@@ -28,7 +28,8 @@ Hệ thống giữ nguyên trọn vẹn cấu trúc 80 bảng hiện tại và h
 | Học viên | `minhanh.hs@lmsplus.edu.vn` (`HS50101`) | `123456` |
 
 ## Tài liệu Hướng dẫn Sử dụng
-- Xem trọn bộ **[Hướng dẫn Sử dụng Chi tiết theo từng Module (kèm ảnh chụp màn hình)](./docs/user-guide/README.md)** trong thư mục `docs/user-guide/`.
+- Xem bản đọc trực tiếp (Markdown + ảnh): **[Hướng dẫn Sử dụng Chi tiết theo từng Module](./docs/user-guide/README.md)** trong `docs/user-guide/`.
+- Tải bản Word (`.docx` kèm đầy đủ ảnh chụp màn hình): **[Bản gộp toàn bộ module (.docx)](./docs/user-guide/docx/LMSPLUS-Huong-dan-su-dung-toan-bo-module.docx)** hoặc từng chương trong `docs/user-guide/docx/`.
 
 ## Triển khai lên Vercel
 Dự án đã cấu hình sẵn `vercel.json` và Serverless API (`api/index.mjs`) dùng Node.js 24 (`pg` cho PostgreSQL 18 qua `DATABASE_URL`, tự fallback `node:sqlite` trên `/tmp` nếu chưa khai báo `DATABASE_URL`):

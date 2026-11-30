@@ -53,3 +53,11 @@ Hệ thống phân quyền theo 7 vai trò chuẩn (`ROLE_DISPLAY_LABELS`):
 | **[04 — Tổng quan, Lớp Môn học, Điểm danh & Phòng Trực tuyến](./04-lop-mon-hoc-va-giang-day.md)** | Dashboard Bento, Lịch dạy tuần/tháng, 12 tab Lớp môn học, Điểm danh 1 màn hình & Mã 6 số động, Phòng Zoom/Meet (bao gồm cảnh báo Sandbox 3.001 & sửa link), Nhật ký 24h | Giảng viên, Trợ giảng, Giáo vụ |
 | **[05 — Điều phối Thời khóa biểu, Duyệt đơn nghỉ & Giờ dạy](./05-dieu-phoi-va-van-hanh.md)** | Bảng xếp lịch kéo-thả & kiểm toán 6 ràng buộc, Cơ sở/Phòng/Ngày lễ/Lịch bận GV, Duyệt đơn xin nghỉ, Thống kê & Chốt bảng giờ giảng chuyển Tài chính | Giáo vụ, Trưởng bộ môn, Quản trị viên, Giảng viên |
 | **[06 — Cổng Học viên (Learner Portal)](./06-cong-hoc-vien.md)** | Không gian học tập, Học bài giảng & Video Strict/Quiz, Lịch học của tôi, Bài kiểm tra & Phúc khảo, Bài tập Rubric, Đơn xin nghỉ & Điểm danh 6 số | Học viên |
+
+---
+
+## 4. Phiên bản Microsoft Word (`.docx`)
+
+Toàn bộ tài liệu và ảnh chụp màn hình đã được đóng gói sẵn sang định dạng `.docx` trong thư mục **docs/user-guide/docx/**:
+- **Bản đầy đủ gộp tất cả module (32 ảnh):** [LMSPLUS-Huong-dan-su-dung-toan-bo-module.docx](./docx/LMSPLUS-Huong-dan-su-dung-toan-bo-module.docx)
+- **Từng file rời theo chương:** [00-Muc-luc-va-Tong-quan.docx](./docx/00-Muc-luc-va-Tong-quan.docx), [01-Dang-nhap-va-Giao-dien-chung.docx](./docx/01-Dang-nhap-va-Giao-dien-chung.docx), [02-To-chuc-Dao-tao.docx](./docx/02-To-chuc-Dao-tao.docx), [03-Lesson-Studio-va-Hoc-lieu.docx](./docx/03-Lesson-Studio-va-Hoc-lieu.docx), [04-Lop-Mon-hoc-va-Giang-day.docx](./docx/04-Lop-Mon-hoc-va-Giang-day.docx), [05-Dieu-phoi-va-Van-hanh.docx](./docx/05-Dieu-phoi-va-Van-hanh.docx), [06-Cong-Hoc-vien.docx](./docx/06-Cong-Hoc-vien.docx)
