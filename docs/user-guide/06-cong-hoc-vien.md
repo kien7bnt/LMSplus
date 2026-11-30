@@ -48,16 +48,20 @@ Trong trang **Chi tiết Lớp môn học**, học viên sử dụng 8 tab: *Bà
 
 ---
 
-## 4. Bài kiểm tra & Phúc khảo (`/learn/exams`)
+## 4. Bài kiểm tra & Phúc khảo (`/learn/exams` & `/learn/exams/:examId/take`)
 
 ![Danh sách Bài kiểm tra dành cho Học viên](./screenshots/27-student-exams.png)
 
 1. Xem danh sách đề kiểm tra đang mở kèm thông tin lớp, số câu, tổng điểm, thời lượng giới hạn và số lượt đã thi.
-2. Bấm **Bắt đầu làm bài** (hoặc **Tiếp tục làm bài** nếu còn lượt đang làm dở):
-   - Bộ đếm ngược thời gian hiển thị liên tục ở đầu phiên làm bài.
-   - Đáp án được **lưu nháp tự động** định kỳ để tránh mất bài khi rớt mạng.
-3. Bấm **Nộp bài**: hệ thống chấm tức thì phần trắc nghiệm và hiển thị điểm chi tiết từng câu + nhận xét giảng viên (sau khi chấm tự luận).
-4. Nếu có thắc mắc về điểm số, bấm **Gửi phúc khảo**, nhập lý do và điểm đề nghị xem xét để gửi tới Trưởng bộ môn / Giảng viên xử lý.
+2. Bấm **Bắt đầu làm bài** (hoặc **Tiếp tục làm bài** nếu còn lượt đang làm dở): hệ thống chuyển sang **màn hình làm bài kiểm tra toàn trang riêng** (`/learn/exams/:examId/take`, không mở dạng popup):
+   - Bộ đếm ngược thời gian (`Còn lại MM:SS`) hiển thị trên thanh đầu trang kèm **bảng điều hướng số thứ tự câu hỏi** (*Tổng quan bài làm*) giúp nhảy nhanh tới từng câu và theo dõi số câu đã trả lời.
+   - Đáp án được **lưu nháp tự động** định kỳ mỗi 25 giây hoặc bấm **Lưu tạm bài làm**; hệ thống cảnh báo nếu rời trang khi chưa lưu.
+3. Bấm **Nộp bài kiểm tra** (hoặc hết giờ tự nộp): hệ thống **tự động chấm điểm và trả kết quả ngay lập tức** cho toàn bộ các loại câu không phải tự luận (*Trắc nghiệm 1 đáp án*, *Nhiều đáp án*, *Đúng / Sai*, *Điền khuyết*), đồng thời cập nhật Sổ điểm và hiển thị chi tiết điểm đạt, câu trả lời của bạn, đáp án đúng & giải thích ngay trên màn hình kết quả (nếu đề có kèm câu tự luận ngắn, phần khách quan vẫn được chấm & hiện điểm tự động ngay trong khi chờ giảng viên chấm tự luận).
+4. Học viên cũng có thể bấm **Xem kết quả** tại bảng lịch sử lượt thi để mở lại màn hình chi tiết bài làm bất kỳ lúc nào, hoặc bấm **Phúc khảo** nếu cần đề nghị xem xét lại điểm.
+
+![Màn hình làm bài kiểm tra toàn trang dành cho Học viên](./screenshots/27d-student-exam-fullpage.png)
+
+![Kết quả tự động chấm điểm ngay sau khi nộp bài kiểm tra](./screenshots/27e-student-exam-auto-result.png)
 
 ---
 

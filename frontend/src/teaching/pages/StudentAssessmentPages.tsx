@@ -3,10 +3,15 @@
  * Có thể dùng độc lập (/learn/exams, /learn/assignments) hoặc nhúng trong Không gian Lớp môn học (prop classId).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useBreadcrumbTrail } from '../../layout/BreadcrumbContext';
 import {
   AssignmentItemGrade,
   AssignmentQuestionItem,
   AssignmentSubmissionRow,
+  ClassExamItem,
+  ExamAttemptDetail,
+  ExamQuestionAttemptItem,
   GradeAppealItem,
   QuestionType,
   StudentAssignmentItem,
@@ -29,6 +34,7 @@ import {
   label,
   useAsync,
   useToast,
+  useUnsavedWarning,
 } from '../ui';
 
 const readFileAsBase64 = (file: File) =>
@@ -39,40 +45,50 @@ const readFileAsBase64 = (file: File) =>
     r.readAsDataURL(file);
   });
 
-const formatStudentAnswerText = (
-  grade: AssignmentItemGrade,
-  questions: AssignmentQuestionItem[] = []
+type ReadableCorrectAnswer = {
+  correct_option_ids?: string[];
+  accepted_texts?: string[];
+  sample_answer?: string;
+  keywords?: string[];
+};
+
+const formatReadableAnswer = (
+  questionType: QuestionType,
+  resp: Record<string, unknown> | null | undefined,
+  options: Array<{ id: string; text: string }> = []
 ): string => {
-  const q = questions.find((x) => x.id === grade.question_id);
-  const resp = grade.student_response || {};
-  if (typeof resp.text === 'string' && resp.text.trim()) return resp.text.trim();
-  if (Array.isArray(resp.selected_option_ids) && resp.selected_option_ids.length > 0) {
-    const names = (resp.selected_option_ids as string[]).map(
-      (id) => q?.options?.find((o) => o.id === id)?.text || id
-    );
-    return names.join(', ');
+  const safe = resp || {};
+  if (typeof safe.text === 'string' && safe.text.trim()) return safe.text.trim();
+  if (Array.isArray(safe.selected_option_ids) && safe.selected_option_ids.length > 0) {
+    return (safe.selected_option_ids as string[])
+      .map((id) => options.find((o) => o.id === id)?.text || id)
+      .join(', ');
   }
-  if (typeof resp.selected_option_id === 'string' && resp.selected_option_id) {
-    const sid = resp.selected_option_id;
-    if (grade.question_type === 'TRUE_FALSE') return sid === 'true' ? 'Đúng' : sid === 'false' ? 'Sai' : sid;
-    return q?.options?.find((o) => o.id === sid)?.text || sid;
+  const singleId = typeof safe.selected_option_id === 'string'
+    ? safe.selected_option_id
+    : typeof safe.option_id === 'string'
+      ? safe.option_id
+      : '';
+  if (singleId) {
+    if (questionType === 'TRUE_FALSE') return singleId === 'true' ? 'Đúng' : singleId === 'false' ? 'Sai' : singleId;
+    return options.find((o) => o.id === singleId)?.text || singleId;
   }
-  if (typeof resp.boolean_answer === 'boolean') return resp.boolean_answer ? 'Đúng' : 'Sai';
+  if (typeof safe.boolean_answer === 'boolean') return safe.boolean_answer ? 'Đúng' : 'Sai';
+  if (typeof safe.value === 'boolean') return safe.value ? 'Đúng' : 'Sai';
   return 'Chưa trả lời';
 };
 
-const formatCorrectAnswerText = (
-  grade: AssignmentItemGrade,
-  questions: AssignmentQuestionItem[] = []
+const formatReadableCorrectAnswer = (
+  questionType: QuestionType,
+  ca: ReadableCorrectAnswer | undefined,
+  options: Array<{ id: string; text: string }> = []
 ): string => {
-  const ca = grade.correct_answer;
   if (!ca) return '';
-  const q = questions.find((x) => x.id === grade.question_id);
   if (Array.isArray(ca.correct_option_ids) && ca.correct_option_ids.length > 0) {
     return ca.correct_option_ids
       .map((id) => {
-        if (grade.question_type === 'TRUE_FALSE') return id === 'true' ? 'Đúng' : 'Sai';
-        return q?.options?.find((o) => o.id === id)?.text || id;
+        if (questionType === 'TRUE_FALSE') return id === 'true' ? 'Đúng' : 'Sai';
+        return options.find((o) => o.id === id)?.text || id;
       })
       .join(', ');
   }
@@ -81,12 +97,39 @@ const formatCorrectAnswerText = (
   return '';
 };
 
+const formatStudentAnswerText = (
+  grade: AssignmentItemGrade,
+  questions: AssignmentQuestionItem[] = []
+): string => {
+  const q = questions.find((x) => x.id === grade.question_id);
+  return formatReadableAnswer(grade.question_type, grade.student_response, q?.options || []);
+};
+
+const formatCorrectAnswerText = (
+  grade: AssignmentItemGrade,
+  questions: AssignmentQuestionItem[] = []
+): string => {
+  const q = questions.find((x) => x.id === grade.question_id);
+  return formatReadableCorrectAnswer(grade.question_type, grade.correct_answer, q?.options || []);
+};
+
+const isQuestionAnswered = (resp: Record<string, unknown> | undefined): boolean => {
+  if (!resp) return false;
+  if (typeof resp.selected_option_id === 'string' && resp.selected_option_id.trim() !== '') return true;
+  if (typeof resp.option_id === 'string' && resp.option_id.trim() !== '') return true;
+  if (Array.isArray(resp.selected_option_ids) && resp.selected_option_ids.length > 0) return true;
+  if (typeof resp.boolean_answer === 'boolean' || typeof resp.value === 'boolean') return true;
+  if (typeof resp.text === 'string' && resp.text.trim() !== '') return true;
+  return false;
+};
+
 const QuestionResponseInputs: React.FC<{
   questions: Array<{ id: string; question_type: QuestionType; prompt: string; points: number; options: Array<{ id: string; text: string }> }>;
   answers: Record<string, Record<string, unknown>>;
   namePrefix: string;
+  anchorPrefix?: string;
   onSetAnswer: (qId: string, val: Record<string, unknown>) => void;
-}> = ({ questions, answers, namePrefix, onSetAnswer }) => (
+}> = ({ questions, answers, namePrefix, anchorPrefix, onSetAnswer }) => (
   <div className="t-list">
     {questions.map((q, idx) => {
       const ans = answers[q.id] || {};
@@ -94,10 +137,18 @@ const QuestionResponseInputs: React.FC<{
         ? (ans.selected_option_ids as string[])
         : typeof ans.selected_option_id === 'string'
           ? [ans.selected_option_id]
-          : [];
+          : typeof ans.option_id === 'string'
+            ? [ans.option_id]
+            : [];
+      const pickedSingleId =
+        typeof ans.selected_option_id === 'string'
+          ? ans.selected_option_id
+          : typeof ans.option_id === 'string'
+            ? ans.option_id
+            : '';
 
       return (
-        <div key={q.id} className="ls-block-surface">
+        <div key={q.id} id={anchorPrefix ? `${anchorPrefix}_${q.id}` : undefined} className="ls-block-surface">
           <div style={{ marginBottom: 8 }}>
             <strong>Câu {idx + 1}</strong>{' '}
             <span className="t-muted t-small tabular-nums">({q.points} điểm)</span>
@@ -111,7 +162,7 @@ const QuestionResponseInputs: React.FC<{
                   <input
                     type="radio"
                     name={`${namePrefix}_q_${q.id}`}
-                    checked={ans.selected_option_id === opt.id}
+                    checked={pickedSingleId === opt.id}
                     onChange={() => onSetAnswer(q.id, { selected_option_id: opt.id })}
                   />
                   <span>{opt.text}</span>
@@ -179,29 +230,6 @@ const QuestionResponseInputs: React.FC<{
   </div>
 );
 
-interface ActiveExamSession {
-  exam: { id: string; title: string; time_limit_minutes: number };
-  attemptId: string;
-  attemptNumber: number;
-  questions: Array<{ id: string; question_type: QuestionType; prompt: string; points: number; options: Array<{ id: string; text: string }> }>;
-  answers: Record<string, Record<string, unknown>>;
-  remainingSec: number;
-  submittedResult: {
-    grading_status: string;
-    auto_score: number;
-    manual_score: number;
-    total_score: number;
-    max_score: number;
-    teacher_feedback?: string;
-    questions?: Array<{
-      id: string;
-      prompt: string;
-      points: number;
-      grade?: { is_correct: boolean; earned_points: number; max_points: number; feedback: string; grading_status: string };
-    }>;
-  } | null;
-}
-
 function formatCountdown(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
   const mm = String(Math.floor(s / 60)).padStart(2, '0');
@@ -209,15 +237,402 @@ function formatCountdown(sec: number): string {
   return `${mm}:${ss}`;
 }
 
-export const StudentExamsPage: React.FC<{ classId?: string }> = ({ classId }) => {
+// Chống StrictMode double-POST khi mở mới lượt làm bài kiểm tra
+const inflightExamStarts = new Map<string, Promise<{ exam: ClassExamItem; attempt: ExamAttemptDetail }>>();
+
+function startStudentExamDedup(examId: string): Promise<{ exam: ClassExamItem; attempt: ExamAttemptDetail }> {
+  const existing = inflightExamStarts.get(examId);
+  if (existing) return existing;
+  const p = masterApi.startStudentExam(examId).finally(() => {
+    inflightExamStarts.delete(examId);
+  });
+  inflightExamStarts.set(examId, p);
+  return p;
+}
+
+export const StudentExamAttemptPage: React.FC = () => {
+  const { examId = '' } = useParams();
+  const [sp, setSp] = useSearchParams();
+  const attemptIdParam = sp.get('attemptId');
+  const navigate = useNavigate();
+  const location = useLocation();
   const toast = useToast();
-  const push = useCallback(
-    (title: string, detail = '', tone: 'success' | 'error' | 'info' = 'info') => toast({ title, detail: detail || undefined, tone }),
-    [toast]
+
+  const backTo =
+    (location.state as { backTo?: string } | null)?.backTo || '/learn/exams';
+
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [exam, setExam] = useState<ClassExamItem | null>(null);
+  const [attempt, setAttempt] = useState<ExamAttemptDetail | null>(null);
+  const [answers, setAnswers] = useState<Record<string, Record<string, unknown>>>({});
+  const [remainingSec, setRemainingSec] = useState(0);
+  const [dirty, setDirty] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+
+  const answersRef = useRef(answers);
+  answersRef.current = answers;
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  const attemptRef = useRef(attempt);
+  attemptRef.current = attempt;
+  const autoSubmittedRef = useRef(false);
+
+  const isSubmitted = Boolean(attempt?.submitted_at && attempt?.grading_status !== 'IN_PROGRESS');
+
+  useBreadcrumbTrail(
+    exam && attempt
+      ? [
+          { label: 'Bài kiểm tra', to: backTo },
+          { label: exam.title },
+          { label: isSubmitted ? `Kết quả lượt #${attempt.attempt_number}` : `Làm bài (Lượt #${attempt.attempt_number})` },
+        ]
+      : [{ label: 'Bài kiểm tra', to: backTo }, { label: 'Làm bài kiểm tra' }]
   );
+
+  useUnsavedWarning(Boolean(attempt && !isSubmitted && dirty && !submitting));
+
+  const applyLoadedAttempt = useCallback((loadedExam: ClassExamItem, loadedAttempt: ExamAttemptDetail) => {
+    setExam(loadedExam);
+    setAttempt(loadedAttempt);
+    setAnswers(((loadedAttempt.answers || {}) as Record<string, Record<string, unknown>>));
+    setRemainingSec(loadedAttempt.remaining_seconds ?? loadedExam.time_limit_minutes * 60);
+    setDirty(false);
+    autoSubmittedRef.current = false;
+  }, []);
+
+  const loadSession = useCallback(async (forceNew = false) => {
+    if (!examId) return;
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const data =
+        attemptIdParam && !forceNew
+          ? await masterApi.getStudentExamAttempt(attemptIdParam)
+          : await startStudentExamDedup(examId);
+      applyLoadedAttempt(data.exam, data.attempt);
+    } catch (err) {
+      // Nếu đã hết lượt nhưng vừa bấm tải lại trang không kèm attemptId -> nạp lượt mới nhất để xem kết quả
+      try {
+        const listRes = await masterApi.listStudentExams();
+        const found = listRes.items.find((it) => it.id === examId);
+        const latestSub = found?.attempts?.[0];
+        if (latestSub && latestSub.submitted_at) {
+          const fallbackData = await masterApi.getStudentExamAttempt(latestSub.id);
+          applyLoadedAttempt(fallbackData.exam, fallbackData.attempt);
+          setSp({ attemptId: latestSub.id }, { replace: true });
+          return;
+        }
+      } catch {
+        // ignore fallback lookup errors
+      }
+      setLoadError(errMsg(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [examId, attemptIdParam, applyLoadedAttempt, setSp]);
+
+  useEffect(() => {
+    void loadSession(false);
+  }, [loadSession]);
+
+  const handleSubmit = useCallback(async (isAutoTimeout = false) => {
+    const cur = attemptRef.current;
+    if (!cur || cur.submitted_at || submitting) return;
+    setSubmitting(true);
+    try {
+      const res = await masterApi.submitStudentExamAttempt(cur.id, answersRef.current);
+      setExam(res.exam);
+      setAttempt(res.attempt);
+      setDirty(false);
+      setSp({ attemptId: res.attempt.id }, { replace: true });
+      const msg =
+        res.attempt.grading_status === 'AUTO_GRADED'
+          ? `Hệ thống đã tự động chấm: ${res.attempt.total_score}/${res.attempt.max_score} điểm`
+          : `Đã ghi nhận phần tự động (${res.attempt.auto_score} điểm) · Chờ giảng viên chấm tự luận`;
+      toast({
+        tone: 'success',
+        title: isAutoTimeout ? 'Hết giờ làm bài — hệ thống đã tự động nộp bài' : 'Đã nộp bài kiểm tra thành công',
+        detail: msg,
+      });
+    } catch (ex) {
+      toast({ tone: 'error', title: 'Không nộp được bài kiểm tra', detail: errMsg(ex) });
+    } finally {
+      setSubmitting(false);
+    }
+  }, [setSp, submitting, toast]);
+
+  const submitRef = useRef(handleSubmit);
+  submitRef.current = handleSubmit;
+
+  // Đồng hồ đếm ngược 1s mỗi giây khi bài kiểm tra đang làm
+  useEffect(() => {
+    if (!attempt?.id || isSubmitted) return undefined;
+    const timer = window.setInterval(() => {
+      setRemainingSec((prev) => {
+        if (prev <= 1) {
+          if (!autoSubmittedRef.current) {
+            autoSubmittedRef.current = true;
+            void submitRef.current(true);
+          }
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [attempt?.id, isSubmitted]);
+
+  // Tự động lưu nháp mỗi 25s nếu học viên có thay đổi câu trả lời
+  useEffect(() => {
+    if (!attempt?.id || isSubmitted) return undefined;
+    const autoSave = window.setInterval(() => {
+      if (!dirtyRef.current) return;
+      masterApi
+        .saveStudentExamAttempt(attempt.id, answersRef.current)
+        .then(() => setDirty(false))
+        .catch(() => {
+          // non-blocking
+        });
+    }, 25000);
+    return () => window.clearInterval(autoSave);
+  }, [attempt?.id, isSubmitted]);
+
+  const setAnswer = (questionId: string, val: Record<string, unknown>) => {
+    setAnswers((prev) => ({ ...prev, [questionId]: val }));
+    setDirty(true);
+  };
+
+  const handleSaveDraft = async () => {
+    if (!attempt || isSubmitted) return;
+    setSavingDraft(true);
+    try {
+      await masterApi.saveStudentExamAttempt(attempt.id, answers);
+      setDirty(false);
+      toast({ tone: 'info', title: 'Đã lưu tạm bài làm kiểm tra' });
+    } catch (ex) {
+      toast({ tone: 'error', title: 'Lưu tạm thất bại', detail: errMsg(ex) });
+    } finally {
+      setSavingDraft(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="t-page">
+        <Loading rows={5} />
+      </div>
+    );
+  }
+
+  if (loadError || !exam || !attempt) {
+    return (
+      <div className="t-page">
+        <PageHeader
+          title="Không mở được bài kiểm tra"
+          actions={
+            <Btn onClick={() => navigate(backTo)}>← Quay lại danh sách bài kiểm tra</Btn>
+          }
+        />
+        <ErrorState error={new Error(loadError || 'Không tìm thấy dữ liệu bài kiểm tra.')} onRetry={() => loadSession(false)} />
+      </div>
+    );
+  }
+
+  const questions = attempt.questions || [];
+  const answeredCount = questions.filter((q) => isQuestionAnswered(answers[q.id])).length;
+  const isUrgent = !isSubmitted && remainingSec <= 60;
+
+  return (
+    <div className="t-page">
+      <PageHeader
+        title={`${exam.title} — Lượt #${attempt.attempt_number}`}
+        subtitle={
+          <span className="t-sub tabular-nums">
+            {questions.length} câu hỏi · Tổng {attempt.max_score || exam.total_points} điểm · Điểm đạt {exam.pass_score_pct}%
+            {exam.description ? ` · ${exam.description}` : ''}
+          </span>
+        }
+        actions={
+          <div className="t-actions">
+            <Btn variant="ghost" onClick={() => navigate(backTo)} disabled={submitting}>
+              ← Quay lại danh sách
+            </Btn>
+            {!isSubmitted ? (
+              <>
+                <div className={`m-timer-pill${isUrgent ? ' m-timer-pill--urgent' : ''}`} aria-live="polite">
+                  Còn lại: {formatCountdown(remainingSec)}
+                </div>
+                <Btn onClick={handleSaveDraft} loading={savingDraft} disabled={submitting}>
+                  Lưu tạm bài làm
+                </Btn>
+                <Btn variant="primary" loading={submitting} onClick={() => void handleSubmit(false)}>
+                  Nộp bài kiểm tra
+                </Btn>
+              </>
+            ) : (
+              exam.max_attempts > attempt.attempt_number && (
+                <Btn
+                  variant="primary"
+                  onClick={() => {
+                    setSp({}, { replace: true });
+                    void loadSession(true);
+                  }}
+                >
+                  Làm lại lượt mới
+                </Btn>
+              )
+            )}
+          </div>
+        }
+      />
+
+      {isSubmitted ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div
+            className={
+              attempt.grading_status === 'PENDING_MANUAL'
+                ? 'm-semantic-notice m-semantic-notice--warning'
+                : attempt.passed === false
+                  ? 'm-semantic-notice m-semantic-notice--warning'
+                  : 'm-semantic-notice m-semantic-notice--success'
+            }
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+              <strong style={{ fontSize: 16 }}>
+                Kết quả lượt làm #{attempt.attempt_number}
+              </strong>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <Badge kind="gradingStatus" value={attempt.grading_status} />
+                {attempt.passed !== null && attempt.passed !== undefined && (
+                  <Tone tone={attempt.passed ? 'success' : 'danger'}>
+                    {attempt.passed ? `Đạt (>= ${attempt.pass_score_pct ?? exam.pass_score_pct}%)` : `Chưa đạt (< ${attempt.pass_score_pct ?? exam.pass_score_pct}%)`}
+                  </Tone>
+                )}
+              </div>
+            </div>
+            <div className="tabular-nums" style={{ marginTop: 8, display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+              <span>
+                Tổng điểm: <strong style={{ fontSize: 18 }}>{attempt.total_score}/{attempt.max_score}</strong>
+                {attempt.max_score > 0 && ` (${Math.round((attempt.total_score / attempt.max_score) * 100)}%)`}
+              </span>
+              <span>
+                Tự động chấm (trắc nghiệm / Đúng-Sai / Điền khuyết):{' '}
+                <strong>
+                  {attempt.auto_score}
+                  {attempt.auto_max_score ? `/${attempt.auto_max_score}` : ''} điểm
+                </strong>
+              </span>
+              {(attempt.manual_max_score ?? 0) > 0 && (
+                <span>
+                  Tự luận: <strong>{attempt.manual_score}/{attempt.manual_max_score} điểm</strong>
+                  {attempt.grading_status === 'PENDING_MANUAL' && ' (đang chờ giảng viên chấm)'}
+                </span>
+              )}
+            </div>
+            {attempt.teacher_feedback && (
+              <div className="m-measure" style={{ marginTop: 8 }}>
+                <strong>Nhận xét giảng viên:</strong> {attempt.teacher_feedback}
+              </div>
+            )}
+          </div>
+
+          <Card title={`Chi tiết bài làm & đáp án (${questions.length} câu)`}>
+            <div className="t-list">
+              {questions.map((q: ExamQuestionAttemptItem, idx) => {
+                const stuText = formatReadableAnswer(q.question_type, q.response, q.options);
+                const correctText = formatReadableCorrectAnswer(q.question_type, q.correct_answer, q.options);
+                return (
+                  <div key={q.id} className="ls-block-surface">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
+                      <strong className="m-measure">
+                        Câu {idx + 1}: {q.prompt}
+                      </strong>
+                      {q.grade && (
+                        <Tone tone={q.grade.grading_status === 'PENDING_REVIEW' ? 'warning' : q.grade.is_correct ? 'success' : 'danger'}>
+                          {q.grade.grading_status === 'PENDING_REVIEW'
+                            ? `Chờ GV chấm (${q.grade.max_points} điểm)`
+                            : `${q.grade.earned_points}/${q.grade.max_points} điểm`}
+                        </Tone>
+                      )}
+                    </div>
+                    <div className="t-small" style={{ marginTop: 8 }}>
+                      <strong>Câu trả lời của bạn:</strong> {stuText}
+                    </div>
+                    {correctText && !q.grade?.is_correct && q.grade?.grading_status !== 'PENDING_REVIEW' && (
+                      <div className="t-small" style={{ marginTop: 4 }}>
+                        <strong>Đáp án đúng:</strong> {correctText}
+                      </div>
+                    )}
+                    {q.grade?.feedback && (
+                      <div className="t-small t-muted" style={{ marginTop: 4 }}>{q.grade.feedback}</div>
+                    )}
+                    {q.explanation && (
+                      <div className="t-small t-muted m-measure" style={{ marginTop: 4 }}>
+                        <strong>Giải thích:</strong> {q.explanation}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </Card>
+        </div>
+      ) : (
+        <div className="exam-workspace-grid">
+          <Card title={`Nội dung đề kiểm tra (${questions.length} câu)`}>
+            <QuestionResponseInputs
+              questions={questions}
+              answers={answers}
+              namePrefix={`exam_${attempt.id}`}
+              anchorPrefix="exam-q"
+              onSetAnswer={setAnswer}
+            />
+          </Card>
+
+          <aside className="exam-workspace-side" aria-label="Bảng điều hướng câu hỏi">
+            <Card title="Tổng quan bài làm">
+              <div className="t-small t-muted tabular-nums" style={{ marginBottom: 12 }}>
+                Đã trả lời: <strong>{answeredCount}/{questions.length}</strong> câu
+              </div>
+              <div className="exam-q-nav-grid" style={{ marginBottom: 16 }}>
+                {questions.map((q, idx) => {
+                  const answered = isQuestionAnswered(answers[q.id]);
+                  return (
+                    <button
+                      key={q.id}
+                      type="button"
+                      className={`exam-q-nav-btn${answered ? ' is-answered' : ''}`}
+                      onClick={() => document.getElementById(`exam-q-${q.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+                      aria-label={`Đi tới câu ${idx + 1}${answered ? ' (đã trả lời)' : ''}`}
+                    >
+                      {idx + 1}
+                    </button>
+                  );
+                })}
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <Btn onClick={handleSaveDraft} loading={savingDraft} disabled={submitting}>
+                  Lưu tạm bài làm
+                </Btn>
+                <Btn variant="primary" loading={submitting} onClick={() => void handleSubmit(false)}>
+                  Nộp bài kiểm tra ({answeredCount}/{questions.length})
+                </Btn>
+              </div>
+            </Card>
+          </aside>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export const StudentExamsPage: React.FC<{ classId?: string }> = ({ classId }) => {
+  const navigate = useNavigate();
+  const toast = useToast();
   const res = useAsync(() => masterApi.listStudentExams({ class_id: classId }), [classId]);
   const appealsReq = useAsync(() => masterApi.listStudentAppeals({ class_id: classId }), [classId]);
-  const [runner, setRunner] = useState<ActiveExamSession | null>(null);
   const [busy, setBusy] = useState(false);
   const [appealTarget, setAppealTarget] = useState<{
     target_type: 'EXAM';
@@ -229,67 +644,12 @@ export const StudentExamsPage: React.FC<{ classId?: string }> = ({ classId }) =>
   const [appealReason, setAppealReason] = useState('');
   const [appealReqScore, setAppealReqScore] = useState('');
 
-  const startOrResume = async (examItem: StudentExamItem) => {
-    setBusy(true);
-    try {
-      const started = await masterApi.startStudentExam(examItem.id);
-      const initialAnswers = (started.attempt.answers || {}) as Record<string, Record<string, unknown>>;
-      setRunner({
-        exam: { id: started.exam.id, title: started.exam.title, time_limit_minutes: started.exam.time_limit_minutes },
-        attemptId: started.attempt.id,
-        attemptNumber: started.attempt.attempt_number,
-        questions: started.attempt.questions || [],
-        answers: initialAnswers,
-        remainingSec: started.attempt.remaining_seconds ?? started.exam.time_limit_minutes * 60,
-        submittedResult: null,
-      });
-    } catch (ex) {
-      push('Không thể bắt đầu bài kiểm tra', errMsg(ex), 'error');
-    } finally {
-      setBusy(false);
-    }
+  const backToPath = classId ? `/learn/classes/${classId}?tab=exams` : '/learn/exams';
+
+  const openExamWorkspace = (examItem: StudentExamItem, attemptId?: string) => {
+    const query = attemptId ? `?attemptId=${encodeURIComponent(attemptId)}` : '';
+    navigate(`/learn/exams/${examItem.id}/take${query}`, { state: { backTo: backToPath } });
   };
-
-  const handleSubmitAttempt = useCallback(
-    async (session: ActiveExamSession) => {
-      setBusy(true);
-      try {
-        const result = await masterApi.submitStudentExamAttempt(session.attemptId, session.answers);
-        setRunner((prev) =>
-          prev && prev.attemptId === session.attemptId
-            ? { ...prev, submittedResult: result.attempt }
-            : prev
-        );
-        push('Đã nộp bài kiểm tra thành công', '', 'success');
-        res.reload();
-      } catch (ex) {
-        push('Không nộp được bài kiểm tra', errMsg(ex), 'error');
-      } finally {
-        setBusy(false);
-      }
-    },
-    [push, res]
-  );
-
-  const submitAttemptRef = useRef(handleSubmitAttempt);
-  submitAttemptRef.current = handleSubmitAttempt;
-  const hasSubmitted = Boolean(runner?.submittedResult);
-
-  // Bộ đếm ngược thời gian làm bài (chỉ khởi tạo 1 interval theo attemptId, không reset mỗi giây)
-  useEffect(() => {
-    if (!runner?.attemptId || hasSubmitted) return undefined;
-    const timer = window.setInterval(() => {
-      setRunner((prev) => {
-        if (!prev || prev.submittedResult) return prev;
-        if (prev.remainingSec <= 1) {
-          void submitAttemptRef.current(prev);
-          return { ...prev, remainingSec: 0 };
-        }
-        return { ...prev, remainingSec: prev.remainingSec - 1 };
-      });
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [runner?.attemptId, hasSubmitted]);
 
   const submitExamAppeal = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -321,20 +681,6 @@ export const StudentExamsPage: React.FC<{ classId?: string }> = ({ classId }) =>
     }
   }
 
-  const setAnswer = (questionId: string, val: Record<string, unknown>) => {
-    setRunner((prev) => (prev ? { ...prev, answers: { ...prev.answers, [questionId]: val } } : prev));
-  };
-
-  const saveDraft = async () => {
-    if (!runner || runner.submittedResult) return;
-    try {
-      await masterApi.saveStudentExamAttempt(runner.attemptId, runner.answers);
-      push('Đã lưu tạm bài làm', '', 'info');
-    } catch (ex) {
-      push('Lưu tạm thất bại', errMsg(ex), 'error');
-    }
-  };
-
   const mainBody = (
     <>
       {res.loading && <Loading rows={3} />}
@@ -354,7 +700,7 @@ export const StudentExamsPage: React.FC<{ classId?: string }> = ({ classId }) =>
               }
               actions={
                 ex.can_start && (
-                  <Btn small variant="primary" loading={busy} onClick={() => startOrResume(ex)}>
+                  <Btn small variant="primary" onClick={() => openExamWorkspace(ex)}>
                     {ex.in_progress_attempt_id ? 'Tiếp tục làm bài' : ex.attempts_used > 0 ? 'Làm lại lượt mới' : 'Bắt đầu làm bài'}
                   </Btn>
                 )
@@ -381,7 +727,7 @@ export const StudentExamsPage: React.FC<{ classId?: string }> = ({ classId }) =>
                         <th>Điểm tự luận</th>
                         <th>Tổng điểm</th>
                         <th>Nộp lúc</th>
-                        <th className="actions">Phúc khảo</th>
+                        <th className="actions">Thao tác</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -396,26 +742,37 @@ export const StudentExamsPage: React.FC<{ classId?: string }> = ({ classId }) =>
                             <td className="tabular-nums"><strong>{a.total_score}/{a.max_score}</strong></td>
                             <td className="tabular-nums">{fmtDateTime(a.submitted_at)}</td>
                             <td className="actions">
-                              {attAppeal ? (
-                                <Badge kind="appealStatus" value={attAppeal.status} />
-                              ) : a.submitted_at ? (
-                                <Btn
-                                  small
-                                  onClick={() => {
-                                    setAppealTarget({
-                                      target_type: 'EXAM',
-                                      attempt_id: a.id,
-                                      title: `${ex.title} (#${a.attempt_number})`,
-                                      current_score: a.total_score,
-                                      max_score: a.max_score,
-                                    });
-                                    setAppealReason('');
-                                    setAppealReqScore(String(a.total_score));
-                                  }}
-                                >
-                                  Phúc khảo
-                                </Btn>
-                              ) : null}
+                              <div className="t-actions">
+                                {a.submitted_at ? (
+                                  <Btn small onClick={() => openExamWorkspace(ex, a.id)}>
+                                    Xem kết quả
+                                  </Btn>
+                                ) : (
+                                  <Btn small variant="primary" onClick={() => openExamWorkspace(ex)}>
+                                    Làm tiếp
+                                  </Btn>
+                                )}
+                                {attAppeal ? (
+                                  <Badge kind="appealStatus" value={attAppeal.status} />
+                                ) : a.submitted_at ? (
+                                  <Btn
+                                    small
+                                    onClick={() => {
+                                      setAppealTarget({
+                                        target_type: 'EXAM',
+                                        attempt_id: a.id,
+                                        title: `${ex.title} (#${a.attempt_number})`,
+                                        current_score: a.total_score,
+                                        max_score: a.max_score,
+                                      });
+                                      setAppealReason('');
+                                      setAppealReqScore(String(a.total_score));
+                                    }}
+                                  >
+                                    Phúc khảo
+                                  </Btn>
+                                ) : null}
+                              </div>
                             </td>
                           </tr>
                         );
@@ -427,64 +784,6 @@ export const StudentExamsPage: React.FC<{ classId?: string }> = ({ classId }) =>
             </Card>
           ))}
         </div>
-      )}
-
-      {runner && (
-        <Modal
-          title={`${runner.exam.title} (Lượt #${runner.attemptNumber})`}
-          width={820}
-          onClose={() => { if (!busy) setRunner(null); }}
-          footer={
-            runner.submittedResult ? (
-              <Btn variant="primary" onClick={() => setRunner(null)}>Đóng kết quả</Btn>
-            ) : (
-              <>
-                <div className="m-timer-pill" aria-live="polite" style={{ marginRight: 'auto' }}>
-                  Còn lại: {formatCountdown(runner.remainingSec)}
-                </div>
-                <Btn onClick={saveDraft} disabled={busy}>Lưu tạm bài làm</Btn>
-                <Btn variant="primary" loading={busy} onClick={() => handleSubmitAttempt(runner)}>Nộp bài kiểm tra</Btn>
-              </>
-            )
-          }
-        >
-          {runner.submittedResult ? (
-            <div>
-              <div className="m-semantic-notice m-semantic-notice--success" style={{ marginBottom: 16 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <strong>Kết quả lượt làm #{runner.attemptNumber}</strong>
-                  <Badge kind="gradingStatus" value={runner.submittedResult.grading_status} />
-                </div>
-                <div style={{ marginTop: 6 }} className="tabular-nums">
-                  Tổng điểm hiện tại: <strong>{runner.submittedResult.total_score}/{runner.submittedResult.max_score}</strong> (Tự động: {runner.submittedResult.auto_score}, Tự luận: {runner.submittedResult.manual_score})
-                </div>
-                {runner.submittedResult.teacher_feedback && (
-                  <div style={{ marginTop: 6 }}>Nhận xét: {runner.submittedResult.teacher_feedback}</div>
-                )}
-              </div>
-              {runner.submittedResult.questions?.map((q, idx) => (
-                <div key={q.id} className="ls-block-surface" style={{ marginBottom: 10 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                    <strong>Câu {idx + 1}: {q.prompt}</strong>
-                    {q.grade && (
-                      <Tone tone={q.grade.grading_status === 'PENDING_REVIEW' ? 'warning' : q.grade.is_correct ? 'success' : 'danger'}>
-                        {q.grade.earned_points}/{q.grade.max_points} điểm
-                      </Tone>
-                    )}
-                  </div>
-                  {q.grade?.feedback && <div className="t-small t-muted" style={{ marginTop: 4 }}>{q.grade.feedback}</div>}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <QuestionResponseInputs
-              questions={runner.questions}
-              answers={runner.answers}
-              namePrefix="exam"
-              onSetAnswer={setAnswer}
-            />
-          )}
-        </Modal>
       )}
 
       {appealTarget && (

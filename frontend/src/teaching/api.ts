@@ -582,24 +582,9 @@ export const masterApi = {
   // Học viên làm bài kiểm tra
   listStudentExams: (p: { class_id?: string } = {}) => get<{ items: StudentExamItem[] }>(`/learn/exams${qs(p)}`),
   startStudentExam: (examId: string) =>
-    send<{
-      exam: ClassExamItem;
-      attempt: {
-        id: string;
-        attempt_number: number;
-        grading_status: string;
-        auto_score: number;
-        manual_score: number;
-        total_score: number;
-        max_score: number;
-        answers: Record<string, unknown>;
-        item_grades: Record<string, { earned_points?: number; is_correct?: boolean; feedback?: string } | unknown>;
-        started_at: string;
-        submitted_at: string | null;
-        remaining_seconds?: number;
-        questions: Array<{ id: string; question_type: QuestionType; prompt: string; points: number; options: Array<{ id: string; text: string }> }>;
-      };
-    }>('POST', `/learn/exams/${examId}/start`, {}),
+    send<{ exam: ClassExamItem; attempt: ExamAttemptDetail }>('POST', `/learn/exams/${examId}/start`, {}),
+  getStudentExamAttempt: (attemptId: string) =>
+    get<{ exam: ClassExamItem; attempt: ExamAttemptDetail }>(`/learn/exam-attempts/${attemptId}`),
   saveStudentExamAttempt: (attemptId: string, answers: Record<string, unknown>) =>
     send<{ attempt_id: string; saved_at: string }>('PUT', `/learn/exam-attempts/${attemptId}/save`, { answers }),
   submitStudentExamAttempt: (attemptId: string, answers: Record<string, unknown>) =>

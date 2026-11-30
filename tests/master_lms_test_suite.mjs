@@ -1115,6 +1115,93 @@ await t('ONLINE-DIRECT-ASSIGNMENT', 'Giao bài tập làm trực tiếp, không 
   assert.equal(essaySub.score, null);
 });
 
+// ----------------------------------------------------------------------
+// 10. BÀI KIỂM TRA HỌC VIÊN: TỰ ĐỘNG CHẤM CÂU KHÔNG PHẢI TỰ LUẬN & XEM KẾT QUẢ QUA ROUTE RIÊNG
+// ----------------------------------------------------------------------
+await t('AUTO-GRADED-EXAM', 'Kiểm tra tất cả dạng câu không phải tự luận tự động chấm (AUTO_GRADED), giữ lộ trình GET /learn/exam-attempts/:id và hỗ trợ hỗn hợp tự luận', async () => {
+  const autoExam = expectStatus(
+    await api('POST', '/classes/sc_toan5_5a1/exams', GV, {
+      title: `Kiểm tra khách quan toàn bộ ${Date.now()}`,
+      time_limit_minutes: 15,
+      max_attempts: 2,
+      pass_score_pct: 60,
+      status: 'PUBLISHED',
+      questions: [
+        {
+          question_type: 'SINGLE_CHOICE',
+          prompt: '1/2 + 1/4 = ?',
+          points: 3,
+          options: [
+            { id: 'a', text: '3/4', is_correct: true },
+            { id: 'b', text: '2/6', is_correct: false },
+          ],
+        },
+        {
+          question_type: 'MULTIPLE_CHOICE',
+          prompt: 'Chọn tất cả phân số bằng 1/2:',
+          points: 3,
+          options: [
+            { id: 'a', text: '2/4', is_correct: true },
+            { id: 'b', text: '3/6', is_correct: true },
+            { id: 'c', text: '2/3', is_correct: false },
+          ],
+        },
+        {
+          question_type: 'TRUE_FALSE',
+          prompt: '0,25 = 1/4 là đúng hay sai?',
+          points: 2,
+          answer_key: { boolean_answer: true },
+        },
+        {
+          question_type: 'FILL_BLANK',
+          prompt: 'Viết 1/2 dưới dạng số thập phân:',
+          points: 2,
+          accepted_text: '0.5|0,5',
+        },
+      ],
+    }),
+    201
+  );
+
+  const started = expectStatus(await api('POST', `/learn/exams/${autoExam.id}/start`, HS1, {}), 201);
+  // Trước khi nộp, không lộ đáp án đúng
+  for (const q of started.attempt.questions) {
+    assert.equal(q.correct_answer, undefined);
+  }
+
+  // Kiểm tra endpoint GET /learn/exam-attempts/:attemptId phục vụ tải lại trang riêng
+  const resumed = expectStatus(await api('GET', `/learn/exam-attempts/${started.attempt.id}`, HS1), 200);
+  assert.equal(resumed.attempt.id, started.attempt.id);
+
+  const qSc = started.attempt.questions.find((q) => q.question_type === 'SINGLE_CHOICE');
+  const qMc = started.attempt.questions.find((q) => q.question_type === 'MULTIPLE_CHOICE');
+  const qTf = started.attempt.questions.find((q) => q.question_type === 'TRUE_FALSE');
+  const qFb = started.attempt.questions.find((q) => q.question_type === 'FILL_BLANK');
+
+  const submitted = expectStatus(
+    await api('POST', `/learn/exam-attempts/${started.attempt.id}/submit`, HS1, {
+      answers: {
+        [qSc.id]: { selected_option_id: 'a' },
+        [qMc.id]: { selected_option_ids: ['a', 'b'] },
+        [qTf.id]: { boolean_answer: true },
+        [qFb.id]: { text: '0,5' },
+      },
+    }),
+    200
+  );
+  assert.equal(submitted.attempt.grading_status, 'AUTO_GRADED');
+  assert.equal(submitted.attempt.auto_score, 10);
+  assert.equal(submitted.attempt.total_score, 10);
+  assert.equal(submitted.attempt.auto_max_score, 10);
+  assert.equal(submitted.attempt.manual_max_score, 0);
+  assert.equal(submitted.attempt.passed, true);
+  assert.ok(submitted.attempt.questions.every((q) => q.grade?.is_correct === true && q.correct_answer));
+
+  const reviewFetched = expectStatus(await api('GET', `/learn/exam-attempts/${started.attempt.id}`, HS1), 200);
+  assert.equal(reviewFetched.attempt.grading_status, 'AUTO_GRADED');
+  assert.equal(reviewFetched.attempt.total_score, 10);
+});
+
 console.log('----------------------------------------------------------------------');
 console.log(`TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
 if (failed > 0) process.exit(1);

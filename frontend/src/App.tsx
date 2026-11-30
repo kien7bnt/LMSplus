@@ -25,6 +25,7 @@ const SchedulePage = lazy(() => import('./teaching/pages/SchedulePage').then((m)
 const TeachingHoursPage = lazy(() => import('./teaching/pages/TeachingHoursPage').then((m) => ({ default: m.TeachingHoursPage })));
 const TimetablePage = lazy(() => import('./teaching/pages/TimetablePage').then((m) => ({ default: m.TimetablePage })));
 const StudentAssignmentsPage = lazy(() => import('./teaching/pages/StudentAssessmentPages').then((m) => ({ default: m.StudentAssignmentsPage })));
+const StudentExamAttemptPage = lazy(() => import('./teaching/pages/StudentAssessmentPages').then((m) => ({ default: m.StudentExamAttemptPage })));
 const StudentExamsPage = lazy(() => import('./teaching/pages/StudentAssessmentPages').then((m) => ({ default: m.StudentExamsPage })));
 const StudentClassPage = lazy(() => import('./teaching/pages/StudentPages').then((m) => ({ default: m.StudentClassPage })));
 const StudentHomePage = lazy(() => import('./teaching/pages/StudentPages').then((m) => ({ default: m.StudentHomePage })));
@@ -223,6 +224,7 @@ export const App: React.FC = () => {
 
           {/* Cổng Học viên */}
           <Route path="/learn" element={<StudentHomePage />} />
+          <Route path="/learn/exams/:examId/take" element={<StudentExamAttemptPage />} />
           <Route path="/learn/exams" element={<StudentExamsPage />} />
           <Route path="/learn/assignments" element={<StudentAssignmentsPage />} />
           <Route path="/learn/leave-requests" element={<StudentLeaveRequestsPage />} />

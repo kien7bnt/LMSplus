@@ -4320,6 +4320,60 @@ textarea.t-input {
   font-variant-numeric: tabular-nums;
   font-weight: 700;
 }
+.m-timer-pill--urgent {
+  border-color: var(--status-danger);
+  color: var(--status-danger);
+}
+
+/* Dedicated Full-Page Exam Runner Layout */
+.exam-workspace-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 288px;
+  gap: 24px;
+  align-items: start;
+}
+.exam-workspace-side {
+  position: sticky;
+  top: calc(var(--app-header-h, 64px) + 16px);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.exam-q-nav-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+.exam-q-nav-btn {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+  transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1), border-color 150ms cubic-bezier(0.2, 0, 0, 1);
+}
+.exam-q-nav-btn:hover {
+  background: var(--bg-surface-hover);
+}
+.exam-q-nav-btn.is-answered {
+  background: var(--accent-learning-tint);
+  border-color: var(--accent-learning);
+  color: var(--text-primary);
+}
+@media (max-width: 960px) {
+  .exam-workspace-grid {
+    grid-template-columns: 1fr;
+  }
+  .exam-workspace-side {
+    position: static;
+  }
+}
 
 /* ============================================================================
  * STEADI BENTO DASHBOARD SYSTEM (Airy, Pill-Segmented, Brand Token Fidelity)

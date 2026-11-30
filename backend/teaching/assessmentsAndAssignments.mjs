@@ -632,6 +632,16 @@ async function finalizeExamAttempt(db, exam, attempt, rawAnswersOverride = null)
   );
 
   await syncExamGradebookForStudent(db, exam, attempt.student_id, null);
+  if (gradingStatus === 'AUTO_GRADED') {
+    await pushNotification(
+      db,
+      attempt.student_id,
+      'EXAM_AUTO_GRADED',
+      `Kết quả bài kiểm tra: ${exam.title}`,
+      `Hệ thống đã tự động chấm bài kiểm tra của bạn: ${autoScore}/${maxScore} điểm.`,
+      `/learn/exams/${exam.id}/take?attemptId=${attempt.id}`
+    );
+  }
   return await db.prepare('SELECT * FROM class_exam_attempts WHERE id = ?').get(attempt.id);
 }
 
@@ -660,19 +670,44 @@ function studentAttemptDto(attempt, exam, qRows, revealAnswers = false) {
   const itemGrades = safeJson(attempt.item_grades_json, {});
   const submitted = Boolean(attempt.submitted_at);
 
+  let autoMaxScore = 0;
+  let manualMaxScore = 0;
+
   const questions = orderedRows.map((r) => {
     const spec = safeJson(r.question_snapshot_json, {});
+    const pts = Number(r.points ?? spec.points ?? 1);
+    const gItem = itemGrades[r.id] || null;
+    const isAutoGradedItem = spec.question_type !== 'SHORT_ANSWER' || gItem?.grading_status === 'GRADED';
+    if (gItem?.grading_status === 'PENDING_REVIEW' || (!submitted && spec.question_type === 'SHORT_ANSWER' && spec.answer_key?.manual_review !== false)) {
+      manualMaxScore += pts;
+    } else {
+      autoMaxScore += pts;
+    }
     const st = stripQuestionForStudent(
-      { ...spec, id: r.id, points: Number(r.points ?? spec.points ?? 1) },
-      { revealAnswer: submitted && revealAnswers, revealExplanation: submitted }
+      { ...spec, id: r.id, points: pts },
+      {
+        revealAnswer: submitted && (revealAnswers || (isAutoGradedItem && gItem?.grading_status === 'GRADED')),
+        revealExplanation: submitted,
+      }
     );
     return {
       ...st,
       bank_question_id: r.bank_question_id || null,
       response: answers[r.id] || null,
-      grade: submitted ? itemGrades[r.id] || null : null,
+      grade: submitted ? gItem : null,
     };
   });
+
+  autoMaxScore = Math.round(autoMaxScore * 100) / 100;
+  manualMaxScore = Math.round(manualMaxScore * 100) / 100;
+  const maxScoreNum = Number(attempt.max_score || 0);
+  const totalScoreNum = Number(attempt.total_score || 0);
+  const passPct = Number(exam.pass_score_pct ?? 50);
+  const pctScore = maxScoreNum > 0 ? Math.round((totalScoreNum / maxScoreNum) * 1000) / 10 : null;
+  const passed =
+    submitted && attempt.grading_status !== 'PENDING_MANUAL' && pctScore !== null
+      ? pctScore >= passPct
+      : null;
 
   const limitSec = Number(exam.time_limit_minutes || 20) * 60;
   const startedMs = Date.parse(attempt.started_at);
@@ -687,9 +722,13 @@ function studentAttemptDto(attempt, exam, qRows, revealAnswers = false) {
     attempt_number: attempt.attempt_number,
     grading_status: attempt.grading_status,
     auto_score: Number(attempt.auto_score || 0),
+    auto_max_score: autoMaxScore,
     manual_score: Number(attempt.manual_score || 0),
-    total_score: Number(attempt.total_score || 0),
-    max_score: Number(attempt.max_score || 0),
+    manual_max_score: manualMaxScore,
+    total_score: totalScoreNum,
+    max_score: maxScoreNum,
+    pass_score_pct: passPct,
+    passed,
     teacher_feedback: attempt.teacher_feedback || '',
     started_at: attempt.started_at,
     submitted_at: attempt.submitted_at || null,
@@ -1206,6 +1245,27 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
         attempt: studentAttemptDto(created, exam, qRows, false),
       },
     ];
+  });
+
+  route('GET', '/learn/exam-attempts/:attemptId', async ({ db, user, params }) => {
+    let attempt = await db.prepare('SELECT * FROM class_exam_attempts WHERE id = ?').get(params.attemptId);
+    if (!attempt) fail(404, 'ATTEMPT_NOT_FOUND', 'Không tìm thấy lượt làm bài.');
+    if (attempt.student_id !== user.id) fail(403, 'ATTEMPT_FORBIDDEN', 'Bạn không có quyền truy cập lượt làm bài này.');
+    const exam = await db.prepare('SELECT * FROM class_exams WHERE id = ?').get(attempt.exam_id);
+    if (!exam) fail(404, 'EXAM_NOT_FOUND', 'Không tìm thấy bài kiểm tra.');
+    await requireStudentInClass(db, user, exam.subject_class_id);
+
+    if (!attempt.submitted_at && attempt.grading_status === 'IN_PROGRESS' && checkAttemptWindowExpired(exam, attempt)) {
+      attempt = await tx(db, async () => await finalizeExamAttempt(db, exam, attempt));
+    }
+    const qRows = await db
+      .prepare('SELECT * FROM class_exam_questions WHERE exam_id = ? ORDER BY sort_order, id')
+      .all(exam.id);
+    const reveal = Boolean(attempt.submitted_at) && (attempt.grading_status !== 'PENDING_MANUAL' || exam.status === 'CLOSED');
+    return {
+      exam: await hydrateExamDto(db, exam),
+      attempt: studentAttemptDto(attempt, exam, qRows, reveal),
+    };
   });
 
   route('PUT', '/learn/exam-attempts/:attemptId/save', async ({ db, user, body, params }) => {

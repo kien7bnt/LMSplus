@@ -30,10 +30,12 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
   const [publishNow, setPublishNow] = useState(true);
   const [selectedBankIds, setSelectedBankIds] = useState<string[]>([]);
   const [customPrompt, setCustomPrompt] = useState('');
-  const [customType, setCustomType] = useState<'SHORT_ANSWER' | 'SINGLE_CHOICE'>('SHORT_ANSWER');
+  const [customType, setCustomType] = useState<'SHORT_ANSWER' | 'SINGLE_CHOICE' | 'TRUE_FALSE' | 'FILL_BLANK'>('SINGLE_CHOICE');
   const [optA, setOptA] = useState('');
   const [optB, setOptB] = useState('');
   const [correctOpt, setCorrectOpt] = useState<'A' | 'B'>('A');
+  const [tfCorrect, setTfCorrect] = useState<'true' | 'false'>('true');
+  const [blankAccepted, setBlankAccepted] = useState('');
   const [customPoints, setCustomPoints] = useState(2);
   const [saving, setSaving] = useState(false);
 
@@ -59,6 +61,20 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
     if (customPrompt.trim()) {
       if (customType === 'SHORT_ANSWER') {
         inlineQuestions.push({ question_type: 'SHORT_ANSWER', prompt: customPrompt.trim(), points: customPoints });
+      } else if (customType === 'TRUE_FALSE') {
+        inlineQuestions.push({
+          question_type: 'TRUE_FALSE',
+          prompt: customPrompt.trim(),
+          points: customPoints,
+          answer_key: { boolean_answer: tfCorrect === 'true' },
+        });
+      } else if (customType === 'FILL_BLANK') {
+        inlineQuestions.push({
+          question_type: 'FILL_BLANK',
+          prompt: customPrompt.trim(),
+          points: customPoints,
+          accepted_text: blankAccepted.trim() || 'Đáp án đúng',
+        });
       } else {
         inlineQuestions.push({
           question_type: 'SINGLE_CHOICE',
@@ -279,9 +295,16 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
             <Field label="Hoặc thêm 1 câu hỏi trực tiếp vào đề (tùy chọn)" wide asDiv>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 12, borderRadius: 'var(--radius-md)', backgroundColor: 'var(--bg-surface-subtle)', border: '1px solid var(--border-subtle)' }}>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  <select className="t-input" style={{ width: 180 }} value={customType} onChange={(e) => setCustomType(e.target.value as 'SHORT_ANSWER' | 'SINGLE_CHOICE')}>
+                  <select
+                    className="t-input"
+                    style={{ width: 220 }}
+                    value={customType}
+                    onChange={(e) => setCustomType(e.target.value as 'SHORT_ANSWER' | 'SINGLE_CHOICE' | 'TRUE_FALSE' | 'FILL_BLANK')}
+                  >
+                    <option value="SINGLE_CHOICE">Trắc nghiệm 1 đáp án (Tự chấm)</option>
+                    <option value="TRUE_FALSE">Đúng / Sai (Tự chấm)</option>
+                    <option value="FILL_BLANK">Điền đáp án ngắn (Tự chấm)</option>
                     <option value="SHORT_ANSWER">Tự luận ngắn (Giáo viên chấm)</option>
-                    <option value="SINGLE_CHOICE">Trắc nghiệm 1 đáp án</option>
                   </select>
                   <input type="number" className="t-input tabular-nums" style={{ width: 110 }} min={1} max={100} value={customPoints} onChange={(e) => setCustomPoints(Number(e.target.value) || 1)} aria-label="Điểm câu hỏi" />
                 </div>
@@ -295,6 +318,20 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                       <option value="B">Đáp án đúng: B</option>
                     </select>
                   </div>
+                )}
+                {customType === 'TRUE_FALSE' && (
+                  <select className="t-input" value={tfCorrect} onChange={(e) => setTfCorrect(e.target.value as 'true' | 'false')}>
+                    <option value="true">Đáp án đúng: Đúng</option>
+                    <option value="false">Đáp án đúng: Sai</option>
+                  </select>
+                )}
+                {customType === 'FILL_BLANK' && (
+                  <input
+                    className="t-input"
+                    value={blankAccepted}
+                    onChange={(e) => setBlankAccepted(e.target.value)}
+                    placeholder="Đáp án đúng (nhiều đáp án cách nhau bởi |)"
+                  />
                 )}
               </div>
             </Field>

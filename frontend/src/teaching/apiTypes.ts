@@ -1410,7 +1410,7 @@ export interface StudentExamItem extends ClassExamItem {
   attempts: Array<{
     id: string;
     attempt_number: number;
-    grading_status: 'IN_PROGRESS' | 'PENDING_MANUAL' | 'GRADED';
+    grading_status: 'IN_PROGRESS' | 'PENDING_MANUAL' | 'AUTO_GRADED' | 'GRADED';
     auto_score: number;
     manual_score: number;
     total_score: number;
@@ -1658,25 +1658,58 @@ export interface StudentOverviewData {
   notifications: { unread_count: number; items: NotificationItem[] };
 }
 
+export interface ExamQuestionAttemptItem {
+  id: string;
+  question_id?: string | null;
+  question_type: QuestionType;
+  prompt: string;
+  points: number;
+  options: Array<{ id: string; text: string; is_correct?: boolean }>;
+  response?: Record<string, unknown> | null;
+  correct_answer?: {
+    correct_option_ids?: string[];
+    accepted_texts?: string[];
+    sample_answer?: string;
+    keywords?: string[];
+  };
+  explanation?: string;
+  grade?: {
+    question_id: string;
+    question_type?: QuestionType;
+    grading_status: 'GRADED' | 'PENDING_REVIEW';
+    is_correct: boolean;
+    earned_points: number;
+    max_points: number;
+    feedback: string;
+    normalized_response?: Record<string, unknown>;
+  } | null;
+}
+
 export interface ExamAttemptDetail {
   id: string;
+  exam_id?: string;
+  class_id?: string;
   student_id?: string;
   student_code?: string;
   student_name?: string;
   attempt_number: number;
-  grading_status: 'IN_PROGRESS' | 'PENDING_MANUAL' | 'GRADED';
+  grading_status: 'IN_PROGRESS' | 'PENDING_MANUAL' | 'AUTO_GRADED' | 'GRADED';
   auto_score: number;
+  auto_max_score?: number;
   manual_score: number;
+  manual_max_score?: number;
   total_score: number;
   max_score: number;
+  pass_score_pct?: number;
+  passed?: boolean | null;
   teacher_feedback: string;
-  answers: Record<string, unknown>;
-  item_grades: Record<string, { earned_points?: number; is_correct?: boolean; feedback?: string } | unknown>;
+  answers?: Record<string, unknown>;
+  item_grades?: Record<string, { earned_points?: number; is_correct?: boolean; feedback?: string } | unknown>;
   started_at: string;
   submitted_at: string | null;
   graded_at?: string | null;
   remaining_seconds?: number;
-  questions?: Array<{ id: string; question_type: QuestionType; prompt: string; points: number; options: Array<{ id: string; text: string }> }>;
+  questions?: ExamQuestionAttemptItem[];
 }
 
 export type LifecycleStatus = 'DRAFT' | 'PENDING_APPROVAL' | 'PUBLISHED' | 'DEPRECATED';
