@@ -400,7 +400,7 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
     const title = text(body, 'title', { required: true, min: 3, max: 200, label: 'tên bài tập' });
     const description = text(body, 'description', { max: 2000, label: 'mô tả' }) || '';
     const instructions = text(body, 'instructions', { required: true, max: 10000, label: 'hướng dẫn làm bài' });
-    const submissionType = oneOf(body, 'submission_type', ['TEXT', 'FILE', 'LINK', 'MIXED'], { fallback: 'MIXED', label: 'hình thức nộp' });
+    const submissionType = oneOf(body, 'submission_type', ['ONLINE_DIRECT', 'TEXT', 'FILE', 'LINK', 'MIXED'], { fallback: 'MIXED', label: 'hình thức nộp' });
     const maxScore = Number.isFinite(Number(body.max_score)) ? Math.max(1, Math.min(1000, Number(body.max_score))) : 10;
     const maxAttempts = intField(body, 'max_attempts', { min: 1, max: 20, label: 'số lần nộp tối đa' }) ?? 3;
     const allowResubmit = body.allow_resubmit === false ? 0 : 1;
@@ -450,7 +450,7 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
         ).run(
           id, course.id, topic?.id || null, chapter.id, lesson.id, title,
           String(raw.description || '').slice(0, 2000), instructions,
-          ['TEXT', 'FILE', 'LINK', 'MIXED'].includes(raw.submission_type) ? raw.submission_type : 'MIXED',
+          ['ONLINE_DIRECT', 'TEXT', 'FILE', 'LINK', 'MIXED'].includes(raw.submission_type) ? raw.submission_type : 'MIXED',
           Number(raw.max_score || 10), Number(raw.max_attempts || 3), raw.allow_resubmit === false ? 0 : 1,
           JSON.stringify(Array.isArray(raw.rubric) ? raw.rubric : []), JSON.stringify(Array.isArray(raw.tags) ? raw.tags : []),
           user.id, now, now
@@ -480,7 +480,7 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
     if ('title' in body) f.title = text(body, 'title', { required: true, min: 3, max: 200, label: 'tên bài tập' });
     if ('description' in body) f.description = text(body, 'description', { max: 2000, label: 'mô tả' }) || '';
     if ('instructions' in body) f.instructions = text(body, 'instructions', { required: true, max: 10000, label: 'hướng dẫn' });
-    if ('submission_type' in body) f.submission_type = oneOf(body, 'submission_type', ['TEXT', 'FILE', 'LINK', 'MIXED'], { required: true });
+    if ('submission_type' in body) f.submission_type = oneOf(body, 'submission_type', ['ONLINE_DIRECT', 'TEXT', 'FILE', 'LINK', 'MIXED'], { required: true });
     if ('max_score' in body) f.max_score = Number(body.max_score) || 10;
     if ('max_attempts' in body) f.max_attempts = intField(body, 'max_attempts', { min: 1, max: 20, required: true });
     if ('allow_resubmit' in body) f.allow_resubmit = body.allow_resubmit ? 1 : 0;

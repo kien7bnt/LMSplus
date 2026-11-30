@@ -634,11 +634,21 @@ export const masterApi = {
     ),
   saveStudentAssignmentDraft: (
     assignmentId: string,
-    body: { submission_text?: string; submission_link?: string; attachments?: Array<{ title?: string; name?: string; url: string }> }
+    body: {
+      submission_text?: string;
+      submission_link?: string;
+      answers?: Record<string, Record<string, unknown>>;
+      attachments?: Array<{ title?: string; name?: string; url: string }>;
+    }
   ) => send<AssignmentSubmissionRow>('PUT', `/learn/assignments/${assignmentId}/draft`, body),
   submitStudentAssignment: (
     assignmentId: string,
-    body: { submission_text?: string; submission_link?: string; attachments?: Array<{ title?: string; name?: string; url: string }> }
+    body: {
+      submission_text?: string;
+      submission_link?: string;
+      answers?: Record<string, Record<string, unknown>>;
+      attachments?: Array<{ title?: string; name?: string; url: string }>;
+    }
   ) => send<AssignmentSubmissionRow>('POST', `/learn/assignments/${assignmentId}/submit`, body),
 
   // Phúc khảo điểm

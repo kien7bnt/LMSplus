@@ -1073,7 +1073,7 @@ export type CurriculumStatus = 'DRAFT' | 'ACTIVE' | 'ARCHIVED';
 export type CohortStatus = 'PLANNING' | 'ACTIVE' | 'COMPLETED' | 'ARCHIVED';
 export type ExamScopeType = 'COURSE' | 'TOPIC' | 'CHAPTER' | 'LESSON';
 export type ScoringPolicy = 'HIGHEST' | 'LATEST' | 'AVERAGE';
-export type AssignmentSubmissionType = 'TEXT' | 'FILE' | 'LINK' | 'MIXED';
+export type AssignmentSubmissionType = 'ONLINE_DIRECT' | 'TEXT' | 'FILE' | 'LINK' | 'MIXED';
 export type LeaveRequestStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
 export type LeaveReasonCategory = 'SICK' | 'FAMILY' | 'OFFICIAL_DUTY' | 'ACADEMIC_CONFLICT' | 'OTHER';
 export type ForumCategory = 'QA' | 'DISCUSSION' | 'ANNOUNCEMENT' | 'EXPERIENCE';
@@ -1462,6 +1462,34 @@ export interface GradeAppealItem {
   updated_at: string;
 }
 
+export interface AssignmentQuestionItem {
+  id: string;
+  question_id?: string | null;
+  question_type: QuestionType;
+  prompt: string;
+  points: number;
+  options: Array<{ id: string; text: string }>;
+}
+
+export interface AssignmentItemGrade {
+  question_id: string;
+  prompt: string;
+  question_type: QuestionType;
+  grading_status: 'GRADED' | 'PENDING_REVIEW';
+  is_correct: boolean;
+  earned_points: number;
+  max_points: number;
+  feedback: string;
+  student_response?: Record<string, unknown>;
+  correct_answer?: {
+    correct_option_ids?: string[];
+    accepted_texts?: string[];
+    sample_answer?: string;
+    keywords?: string[];
+  };
+  explanation?: string;
+}
+
 export interface ClassAssignmentItem {
   id: string;
   class_id: string;
@@ -1481,7 +1509,8 @@ export interface ClassAssignmentItem {
   allow_resubmit: boolean;
   due_at: string | null;
   rubric?: RubricItem[];
-  attachments: Array<{ title: string; url: string }>;
+  attachments: Array<Record<string, unknown> & { title?: string; url?: string }>;
+  question_count?: number;
   status: 'DRAFT' | 'PUBLISHED' | 'CLOSED';
   students_touched: number;
   submissions_total: number;
@@ -1500,6 +1529,9 @@ export interface AssignmentSubmissionRow {
   submission_link: string;
   attachments: Array<{ title?: string; name?: string; url: string; file_name?: string; mime_type?: string; size_bytes?: number }>;
   rubric_scores?: RubricScoreItem[];
+  answers?: Record<string, Record<string, unknown>>;
+  item_grades?: AssignmentItemGrade[];
+  auto_score?: number | null;
   status: 'DRAFT' | 'SUBMITTED' | 'GRADED' | 'RETURNED';
   score: number | null;
   teacher_feedback: string;
@@ -1512,6 +1544,7 @@ export interface StudentAssignmentItem extends ClassAssignmentItem {
   class_code: string;
   class_title: string;
   course_title: string;
+  questions?: AssignmentQuestionItem[];
   latest_submission: AssignmentSubmissionRow | null;
   submissions: AssignmentSubmissionRow[];
   submitted_count: number;

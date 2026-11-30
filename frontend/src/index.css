@@ -1156,12 +1156,16 @@ textarea.t-input {
 .t-modal {
   width: 100%;
   min-width: 0;
+  max-height: calc(100dvh - 48px);
+  display: flex;
+  flex-direction: column;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-floating);
 }
 .t-modal__head {
+  flex: 0 0 auto;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -1176,6 +1180,9 @@ textarea.t-input {
   overflow-wrap: anywhere;
 }
 .t-modal__body {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  min-height: 0;
   padding: var(--card-pad);
   display: flex;
   flex-direction: column;
@@ -1183,6 +1190,7 @@ textarea.t-input {
   min-width: 0;
 }
 .t-modal__foot {
+  flex: 0 0 auto;
   display: flex;
   justify-content: flex-end;
   gap: 8px;

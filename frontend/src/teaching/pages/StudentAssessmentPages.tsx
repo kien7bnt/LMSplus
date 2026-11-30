@@ -4,6 +4,9 @@
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AssignmentItemGrade,
+  AssignmentQuestionItem,
+  AssignmentSubmissionRow,
   GradeAppealItem,
   QuestionType,
   StudentAssignmentItem,
@@ -35,6 +38,146 @@ const readFileAsBase64 = (file: File) =>
     r.onerror = () => reject(new Error('Không đọc được tệp đã chọn.'));
     r.readAsDataURL(file);
   });
+
+const formatStudentAnswerText = (
+  grade: AssignmentItemGrade,
+  questions: AssignmentQuestionItem[] = []
+): string => {
+  const q = questions.find((x) => x.id === grade.question_id);
+  const resp = grade.student_response || {};
+  if (typeof resp.text === 'string' && resp.text.trim()) return resp.text.trim();
+  if (Array.isArray(resp.selected_option_ids) && resp.selected_option_ids.length > 0) {
+    const names = (resp.selected_option_ids as string[]).map(
+      (id) => q?.options?.find((o) => o.id === id)?.text || id
+    );
+    return names.join(', ');
+  }
+  if (typeof resp.selected_option_id === 'string' && resp.selected_option_id) {
+    const sid = resp.selected_option_id;
+    if (grade.question_type === 'TRUE_FALSE') return sid === 'true' ? 'Đúng' : sid === 'false' ? 'Sai' : sid;
+    return q?.options?.find((o) => o.id === sid)?.text || sid;
+  }
+  if (typeof resp.boolean_answer === 'boolean') return resp.boolean_answer ? 'Đúng' : 'Sai';
+  return 'Chưa trả lời';
+};
+
+const formatCorrectAnswerText = (
+  grade: AssignmentItemGrade,
+  questions: AssignmentQuestionItem[] = []
+): string => {
+  const ca = grade.correct_answer;
+  if (!ca) return '';
+  const q = questions.find((x) => x.id === grade.question_id);
+  if (Array.isArray(ca.correct_option_ids) && ca.correct_option_ids.length > 0) {
+    return ca.correct_option_ids
+      .map((id) => {
+        if (grade.question_type === 'TRUE_FALSE') return id === 'true' ? 'Đúng' : 'Sai';
+        return q?.options?.find((o) => o.id === id)?.text || id;
+      })
+      .join(', ');
+  }
+  if (Array.isArray(ca.accepted_texts) && ca.accepted_texts.length > 0) return ca.accepted_texts.join(' / ');
+  if (ca.sample_answer) return ca.sample_answer;
+  return '';
+};
+
+const QuestionResponseInputs: React.FC<{
+  questions: Array<{ id: string; question_type: QuestionType; prompt: string; points: number; options: Array<{ id: string; text: string }> }>;
+  answers: Record<string, Record<string, unknown>>;
+  namePrefix: string;
+  onSetAnswer: (qId: string, val: Record<string, unknown>) => void;
+}> = ({ questions, answers, namePrefix, onSetAnswer }) => (
+  <div className="t-list">
+    {questions.map((q, idx) => {
+      const ans = answers[q.id] || {};
+      const selectedIds = Array.isArray(ans.selected_option_ids)
+        ? (ans.selected_option_ids as string[])
+        : typeof ans.selected_option_id === 'string'
+          ? [ans.selected_option_id]
+          : [];
+
+      return (
+        <div key={q.id} className="ls-block-surface">
+          <div style={{ marginBottom: 8 }}>
+            <strong>Câu {idx + 1}</strong>{' '}
+            <span className="t-muted t-small tabular-nums">({q.points} điểm)</span>
+            <div className="m-measure" style={{ marginTop: 4 }}>{q.prompt}</div>
+          </div>
+
+          {q.question_type === 'SINGLE_CHOICE' && (
+            <div className="t-list">
+              {q.options.map((opt) => (
+                <label key={opt.id} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, cursor: 'pointer' }}>
+                  <input
+                    type="radio"
+                    name={`${namePrefix}_q_${q.id}`}
+                    checked={ans.selected_option_id === opt.id}
+                    onChange={() => onSetAnswer(q.id, { selected_option_id: opt.id })}
+                  />
+                  <span>{opt.text}</span>
+                </label>
+              ))}
+            </div>
+          )}
+
+          {q.question_type === 'MULTIPLE_CHOICE' && (
+            <div className="t-list">
+              {q.options.map((opt) => {
+                const checked = selectedIds.includes(opt.id);
+                return (
+                  <label key={opt.id} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => {
+                        const next = checked ? selectedIds.filter((id) => id !== opt.id) : [...selectedIds, opt.id];
+                        onSetAnswer(q.id, { selected_option_ids: next });
+                      }}
+                    />
+                    <span>{opt.text}</span>
+                  </label>
+                );
+              })}
+            </div>
+          )}
+
+          {q.question_type === 'TRUE_FALSE' && (
+            <div className="t-actions">
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: 'pointer' }}>
+                <input
+                  type="radio"
+                  name={`${namePrefix}_tf_${q.id}`}
+                  checked={ans.boolean_answer === true || ans.selected_option_id === 'true'}
+                  onChange={() => onSetAnswer(q.id, { boolean_answer: true, selected_option_id: 'true', value: true })}
+                />
+                Đúng
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: 'pointer' }}>
+                <input
+                  type="radio"
+                  name={`${namePrefix}_tf_${q.id}`}
+                  checked={ans.boolean_answer === false || ans.selected_option_id === 'false'}
+                  onChange={() => onSetAnswer(q.id, { boolean_answer: false, selected_option_id: 'false', value: false })}
+                />
+                Sai
+              </label>
+            </div>
+          )}
+
+          {(q.question_type === 'FILL_BLANK' || q.question_type === 'SHORT_ANSWER') && (
+            <textarea
+              className="t-input"
+              rows={q.question_type === 'SHORT_ANSWER' ? 4 : 2}
+              value={typeof ans.text === 'string' ? ans.text : ''}
+              onChange={(e) => onSetAnswer(q.id, { text: e.target.value })}
+              placeholder={q.question_type === 'FILL_BLANK' ? 'Nhập đáp án ngắn gọn…' : 'Nhập câu trả lời của bạn…'}
+            />
+          )}
+        </div>
+      );
+    })}
+  </div>
+);
 
 interface ActiveExamSession {
   exam: { id: string; title: string; time_limit_minutes: number };
@@ -334,85 +477,12 @@ export const StudentExamsPage: React.FC<{ classId?: string }> = ({ classId }) =>
               ))}
             </div>
           ) : (
-            <div className="t-list">
-              {runner.questions.map((q, idx) => {
-                const ans = runner.answers[q.id] || {};
-                const selectedIds = Array.isArray(ans.selected_option_ids)
-                  ? (ans.selected_option_ids as string[])
-                  : typeof ans.selected_option_id === 'string'
-                    ? [ans.selected_option_id]
-                    : [];
-
-                return (
-                  <div key={q.id} className="ls-block-surface">
-                    <div style={{ marginBottom: 8 }}>
-                      <strong>Câu {idx + 1}</strong> <span className="t-muted t-small tabular-nums">({q.points} điểm)</span>
-                      <div className="m-measure" style={{ marginTop: 4 }}>{q.prompt}</div>
-                    </div>
-
-                    {q.question_type === 'SINGLE_CHOICE' && (
-                      <div className="t-list">
-                        {q.options.map((opt) => (
-                          <label key={opt.id} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, cursor: 'pointer' }}>
-                            <input
-                              type="radio"
-                              name={`q_${q.id}`}
-                              checked={ans.selected_option_id === opt.id}
-                              onChange={() => setAnswer(q.id, { selected_option_id: opt.id })}
-                            />
-                            <span>{opt.text}</span>
-                          </label>
-                        ))}
-                      </div>
-                    )}
-
-                    {q.question_type === 'MULTIPLE_CHOICE' && (
-                      <div className="t-list">
-                        {q.options.map((opt) => {
-                          const checked = selectedIds.includes(opt.id);
-                          return (
-                            <label key={opt.id} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, cursor: 'pointer' }}>
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() => {
-                                  const next = checked ? selectedIds.filter((id) => id !== opt.id) : [...selectedIds, opt.id];
-                                  setAnswer(q.id, { selected_option_ids: next });
-                                }}
-                              />
-                              <span>{opt.text}</span>
-                            </label>
-                          );
-                        })}
-                      </div>
-                    )}
-
-                    {q.question_type === 'TRUE_FALSE' && (
-                      <div className="t-actions">
-                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: 'pointer' }}>
-                          <input type="radio" name={`tf_${q.id}`} checked={ans.boolean_answer === true} onChange={() => setAnswer(q.id, { boolean_answer: true })} />
-                          Đúng
-                        </label>
-                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: 'pointer' }}>
-                          <input type="radio" name={`tf_${q.id}`} checked={ans.boolean_answer === false} onChange={() => setAnswer(q.id, { boolean_answer: false })} />
-                          Sai
-                        </label>
-                      </div>
-                    )}
-
-                    {(q.question_type === 'FILL_BLANK' || q.question_type === 'SHORT_ANSWER') && (
-                      <textarea
-                        className="t-input"
-                        rows={q.question_type === 'SHORT_ANSWER' ? 4 : 2}
-                        value={typeof ans.text === 'string' ? ans.text : ''}
-                        onChange={(e) => setAnswer(q.id, { text: e.target.value })}
-                        placeholder="Nhập câu trả lời của bạn…"
-                      />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
+            <QuestionResponseInputs
+              questions={runner.questions}
+              answers={runner.answers}
+              namePrefix="exam"
+              onSetAnswer={setAnswer}
+            />
           )}
         </Modal>
       )}
@@ -477,6 +547,8 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
   const res = useAsync(() => masterApi.listStudentAssignments({ class_id: classId }), [classId]);
   const appealsReq = useAsync(() => masterApi.listStudentAppeals({ class_id: classId }), [classId]);
   const [editing, setEditing] = useState<StudentAssignmentItem | null>(null);
+  const [submittedResult, setSubmittedResult] = useState<AssignmentSubmissionRow | null>(null);
+  const [answers, setAnswers] = useState<Record<string, Record<string, unknown>>>({});
   const [submissionText, setSubmissionText] = useState('');
   const [submissionLink, setSubmissionLink] = useState('');
   const [uploadedFiles, setUploadedFiles] = useState<Array<{ title?: string; name?: string; file_name?: string; url: string; mime_type?: string; size_bytes?: number }>>([]);
@@ -495,11 +567,23 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
 
   const openEditor = (item: StudentAssignmentItem) => {
     setEditing(item);
+    setSubmittedResult(null);
     const draft = item.latest_submission?.status === 'DRAFT' ? item.latest_submission : null;
+    setAnswers(draft?.answers && typeof draft.answers === 'object' ? draft.answers : {});
     setSubmissionText(draft?.submission_text || '');
     setSubmissionLink(draft?.submission_link || '');
-    setUploadedFiles(Array.isArray(draft?.attachments) ? draft!.attachments.filter((f) => f.url && !f.url.includes('https://') ? true : f.file_name !== undefined) : []);
+    setUploadedFiles(Array.isArray(draft?.attachments) ? draft!.attachments.filter((f) => (f.url && !f.url.includes('https://') ? true : f.file_name !== undefined)) : []);
     setErr(null);
+  };
+
+  const openResultViewer = (item: StudentAssignmentItem, sub: AssignmentSubmissionRow) => {
+    setEditing(item);
+    setSubmittedResult(sub);
+    setErr(null);
+  };
+
+  const setQuestionAnswer = (qId: string, val: Record<string, unknown>) => {
+    setAnswers((prev) => ({ ...prev, [qId]: val }));
   };
 
   const handleFileChosen = async (file: File) => {
@@ -533,18 +617,25 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
     const body = {
       submission_text: submissionText,
       submission_link: submissionLink,
+      answers,
       attachments: mergedAttachments,
     };
     try {
       if (submitNow) {
-        await masterApi.submitStudentAssignment(editing.id, body);
-        push('Đã nộp bài tập thành công', '', 'success');
+        const resultSub = await masterApi.submitStudentAssignment(editing.id, body);
+        setSubmittedResult(resultSub);
+        push(
+          resultSub.status === 'GRADED' ? 'Đã nộp bài & chấm điểm tự động' : 'Đã nộp bài tập thành công',
+          resultSub.status === 'GRADED' && resultSub.score !== null ? `Điểm đạt: ${resultSub.score}/${editing.max_score}` : '',
+          'success'
+        );
+        res.reload();
       } else {
         await masterApi.saveStudentAssignmentDraft(editing.id, body);
         push('Đã lưu bản nháp bài tập', '', 'info');
+        setEditing(null);
+        res.reload();
       }
-      setEditing(null);
-      res.reload();
     } catch (ex) {
       setErr(errMsg(ex));
     } finally {
@@ -609,9 +700,20 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
                 }
                 actions={
                   <div className="t-actions">
+                    {sub && sub.status !== 'DRAFT' && (
+                      <Btn small onClick={() => openResultViewer(a, sub)}>
+                        Xem kết quả &amp; bài làm
+                      </Btn>
+                    )}
                     {a.can_submit && (
                       <Btn small variant="primary" onClick={() => openEditor(a)}>
-                        {sub?.status === 'DRAFT' ? 'Sửa bản nháp & Nộp' : a.submitted_count > 0 ? 'Nộp lại bài' : 'Làm & Nộp bài'}
+                        {sub?.status === 'DRAFT'
+                          ? 'Làm tiếp & Nộp bài'
+                          : a.submitted_count > 0
+                            ? 'Làm lại bài'
+                            : a.submission_type === 'ONLINE_DIRECT' || (a.questions && a.questions.length > 0)
+                              ? 'Làm bài trực tiếp'
+                              : 'Làm & Nộp bài'}
                       </Btn>
                     )}
                     {sub && (sub.status === 'GRADED' || sub.status === 'RETURNED') && !subAppeal && (
@@ -654,13 +756,26 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
                 )}
 
                 {sub && sub.status !== 'DRAFT' && (
-                  <div className="m-semantic-notice" style={{ marginTop: 12 }}>
+                  <div className={sub.status === 'GRADED' ? 'm-semantic-notice m-semantic-notice--success' : 'm-semantic-notice'} style={{ marginTop: 12 }}>
                     <div>
                       <strong>Bài nộp lần #{sub.attempt_number}</strong> ({fmtDateTime(sub.submitted_at)})
-                      {sub.score !== null && (
-                        <> · Điểm đạt: <strong className="tabular-nums">{sub.score}/{a.max_score}</strong></>
-                      )}
+                      {sub.score !== null ? (
+                        <> · Điểm chính thức: <strong className="tabular-nums">{sub.score}/{a.max_score}</strong></>
+                      ) : sub.auto_score !== null && sub.auto_score !== undefined ? (
+                        <> · Tự động chấm: <strong className="tabular-nums">{sub.auto_score}/{a.max_score}</strong> (chờ GV chấm tự luận)</>
+                      ) : null}
                     </div>
+                    {Array.isArray(sub.item_grades) && sub.item_grades.length > 0 && (
+                      <div className="t-small tabular-nums" style={{ marginTop: 4 }}>
+                        Kết quả câu hỏi trực tuyến: đúng {sub.item_grades.filter((g) => g.is_correct && g.grading_status === 'GRADED').length}/{sub.item_grades.length} câu
+                        {sub.item_grades.some((g) => g.grading_status === 'PENDING_REVIEW') ? ' (có câu tự luận chờ GV chấm)' : ''}
+                      </div>
+                    )}
+                    {sub.submission_text && (
+                      <div className="t-small m-measure" style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}>
+                        <strong>Bài làm trực tiếp:</strong> {sub.submission_text.length > 260 ? `${sub.submission_text.slice(0, 260)}…` : sub.submission_text}
+                      </div>
+                    )}
                     {Array.isArray(sub.attachments) && sub.attachments.length > 0 && (
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
                         {sub.attachments.map((att, ai) => (
@@ -700,64 +815,219 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
 
       {editing && (
         <Modal
-          title={`Nộp bài tập: ${editing.title}`}
-          onClose={() => setEditing(null)}
-          width={680}
+          title={submittedResult ? `Kết quả bài tập: ${editing.title}` : `Làm bài tập: ${editing.title}`}
+          onClose={() => { if (!busy && !uploadingFile) { setEditing(null); setSubmittedResult(null); } }}
+          width={760}
           footer={
-            <>
-              <Btn variant="ghost" onClick={() => setEditing(null)} disabled={busy || uploadingFile}>Hủy</Btn>
-              <Btn onClick={() => handleSave(false)} disabled={busy || uploadingFile}>Lưu nháp</Btn>
-              <Btn variant="primary" loading={busy} disabled={uploadingFile} onClick={() => handleSave(true)}>Nộp bài chính thức</Btn>
-            </>
+            submittedResult ? (
+              <>
+                {editing.can_submit && editing.allow_resubmit && editing.submitted_count < editing.max_attempts && (
+                  <Btn variant="secondary" onClick={() => openEditor(editing)}>
+                    Làm lại lượt mới
+                  </Btn>
+                )}
+                <Btn variant="primary" onClick={() => { setEditing(null); setSubmittedResult(null); }}>
+                  Đóng kết quả
+                </Btn>
+              </>
+            ) : (
+              <>
+                <Btn variant="ghost" onClick={() => { setEditing(null); setSubmittedResult(null); }} disabled={busy || uploadingFile}>Hủy</Btn>
+                <Btn onClick={() => handleSave(false)} disabled={busy || uploadingFile}>Lưu nháp</Btn>
+                <Btn variant="primary" loading={busy} disabled={uploadingFile} onClick={() => handleSave(true)}>Nộp bài &amp; Xem kết quả</Btn>
+              </>
+            )
           }
         >
-          <div className="t-form-grid">
-            <Field label="Nội dung bài làm" wide>
-              <textarea className="t-input" rows={5} value={submissionText} onChange={(e) => setSubmissionText(e.target.value)} placeholder="Trình bày bài làm hoặc ghi chú cho giảng viên…" />
-            </Field>
-            {(editing.submission_type === 'FILE' || editing.submission_type === 'MIXED') && (
-              <Field label="Đính kèm tệp bài làm (PDF, DOCX, XLSX, ZIP, Ảnh — tối đa 15MB)" wide>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <div>
-                    <label className="t-btn t-btn--small" style={{ cursor: 'pointer', minHeight: 44 }}>
-                      {uploadingFile ? 'Đang tải tệp…' : '+ Chọn tệp bài làm'}
-                      <input
-                        type="file"
-                        accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.png,.jpg,.jpeg,.webp"
-                        style={{ display: 'none' }}
-                        disabled={uploadingFile}
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          if (f) void handleFileChosen(f);
-                          e.currentTarget.value = '';
-                        }}
-                      />
-                    </label>
-                  </div>
-                  {uploadedFiles.length > 0 && (
-                    <div className="t-list">
-                      {uploadedFiles.map((f, fi) => (
-                        <div key={fi} className="t-list-item" style={{ padding: '6px 10px' }}>
-                          <a href={f.url} target="_blank" rel="noopener noreferrer" className="t-small t-row-link">
-                            {f.file_name || f.name || f.title || 'Tệp đính kèm'}
-                          </a>
-                          <Btn small variant="ghost" onClick={() => setUploadedFiles((prev) => prev.filter((_, idx) => idx !== fi))}>
-                            Gỡ
-                          </Btn>
-                        </div>
-                      ))}
-                    </div>
+          {submittedResult ? (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <div className={submittedResult.status === 'GRADED' ? 'm-semantic-notice m-semantic-notice--success' : 'm-semantic-notice'}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <strong>Kết quả nộp lần #{submittedResult.attempt_number}</strong>
+                  <Badge kind="gradingStatus" value={submittedResult.status} />
+                </div>
+                <div className="tabular-nums" style={{ marginTop: 6 }}>
+                  {submittedResult.score !== null ? (
+                    <>
+                      Điểm đạt: <strong>{submittedResult.score}/{editing.max_score}</strong> (
+                      {Math.round((Number(submittedResult.score) / Math.max(1, Number(editing.max_score))) * 100)}%)
+                    </>
+                  ) : submittedResult.auto_score !== null && submittedResult.auto_score !== undefined ? (
+                    <>
+                      Điểm phần tự động chấm: <strong>{submittedResult.auto_score}/{editing.max_score}</strong> · Phần tự luận đang chờ giảng viên chấm
+                    </>
+                  ) : (
+                    <>Đã ghi nhận bài làm trực tiếp lúc {fmtDateTime(submittedResult.submitted_at)} · Đang chờ giảng viên chấm điểm</>
                   )}
                 </div>
-              </Field>
-            )}
-            {(editing.submission_type === 'LINK' || editing.submission_type === 'MIXED') && (
-              <Field label="Liên kết bài nộp / Google Docs / GitHub (https://...)" wide>
-                <input type="url" className="t-input" value={submissionLink} onChange={(e) => setSubmissionLink(e.target.value)} placeholder="https://..." />
-              </Field>
-            )}
-            {err && <p className="t-field__error t-field--wide" role="alert">{err}</p>}
-          </div>
+                {submittedResult.teacher_feedback && (
+                  <div className="t-small m-measure" style={{ marginTop: 6 }}>
+                    <strong>Nhận xét:</strong> {submittedResult.teacher_feedback}
+                  </div>
+                )}
+              </div>
+
+              {Array.isArray(submittedResult.item_grades) && submittedResult.item_grades.length > 0 && (
+                <div className="t-list">
+                  {submittedResult.item_grades.map((g, gi) => {
+                    const correctTxt = formatCorrectAnswerText(g, editing.questions);
+                    return (
+                      <div key={`${g.question_id}_${gi}`} className="ls-block-surface">
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                          <strong className="m-measure">Câu {gi + 1}: {g.prompt}</strong>
+                          <Tone tone={g.grading_status === 'PENDING_REVIEW' ? 'warning' : g.is_correct ? 'success' : 'danger'}>
+                            {g.grading_status === 'PENDING_REVIEW' ? 'Chờ GV chấm' : `${g.earned_points}/${g.max_points} điểm`}
+                          </Tone>
+                        </div>
+                        <div className="t-small" style={{ marginTop: 6 }}>
+                          <strong>Câu trả lời của bạn:</strong> {formatStudentAnswerText(g, editing.questions)}
+                        </div>
+                        {correctTxt && !g.is_correct && (
+                          <div className="t-small" style={{ marginTop: 4 }}>
+                            <strong>Đáp án đúng:</strong> {correctTxt}
+                          </div>
+                        )}
+                        {g.feedback && (
+                          <div className="t-small t-muted" style={{ marginTop: 4 }}>{g.feedback}</div>
+                        )}
+                        {g.explanation && (
+                          <div className="t-small t-muted m-measure" style={{ marginTop: 4 }}>
+                            <strong>Giải thích:</strong> {g.explanation}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {submittedResult.submission_text && (
+                <div className="ls-block-surface">
+                  <strong className="t-small">Nội dung bài làm trực tiếp đã nộp</strong>
+                  <div className="m-measure" style={{ whiteSpace: 'pre-wrap', marginTop: 6 }}>{submittedResult.submission_text}</div>
+                </div>
+              )}
+
+              {Array.isArray(submittedResult.rubric_scores) && submittedResult.rubric_scores.length > 0 && (
+                <div className="ls-block-surface">
+                  <strong className="t-small">Chi tiết điểm theo tiêu chí (Rubric)</strong>
+                  <ul className="t-small" style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+                    {submittedResult.rubric_scores.map((rs) => (
+                      <li key={rs.criterion_id}>
+                        {rs.criterion}: <strong className="tabular-nums">{rs.points}/{rs.max_points}</strong>
+                        {rs.comment ? ` — ${rs.comment}` : ''}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {Array.isArray(submittedResult.attachments) && submittedResult.attachments.length > 0 && (
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {submittedResult.attachments.map((att, ai) => (
+                    <a key={ai} href={att.url} target="_blank" rel="noopener noreferrer" className="t-btn t-btn--small">
+                      {att.file_name || att.name || att.title || 'Tệp / Liên kết đã nộp'}
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="t-form-grid">
+              {editing.instructions && (
+                <div
+                  className="t-field--wide"
+                  style={{
+                    padding: 12,
+                    borderRadius: 'var(--radius-md)',
+                    background: 'var(--bg-surface-subtle)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <strong className="t-small">Yêu cầu &amp; Hướng dẫn làm bài</strong>
+                    <Badge kind="submissionType" value={editing.submission_type} />
+                  </div>
+                  <div className="m-measure t-small" style={{ whiteSpace: 'pre-wrap', marginTop: 6 }}>{editing.instructions}</div>
+                </div>
+              )}
+
+              {Array.isArray(editing.questions) && editing.questions.length > 0 && (
+                <div className="t-field--wide">
+                  <QuestionResponseInputs
+                    questions={editing.questions}
+                    answers={answers}
+                    namePrefix={`assign_${editing.id}`}
+                    onSetAnswer={setQuestionAnswer}
+                  />
+                </div>
+              )}
+
+              {(editing.submission_type === 'ONLINE_DIRECT' ||
+                editing.submission_type === 'TEXT' ||
+                editing.submission_type === 'MIXED' ||
+                !editing.questions?.length) && (
+                <Field
+                  label={editing.questions && editing.questions.length > 0 ? 'Ghi chú / Lời giải trình bày thêm (tùy chọn)' : 'Nội dung bài làm trực tiếp'}
+                  required={(!editing.questions || editing.questions.length === 0) && (editing.submission_type === 'ONLINE_DIRECT' || editing.submission_type === 'TEXT')}
+                  wide
+                >
+                  <textarea
+                    className="t-input"
+                    rows={editing.questions && editing.questions.length > 0 ? 3 : 6}
+                    value={submissionText}
+                    onChange={(e) => setSubmissionText(e.target.value)}
+                    placeholder="Nhập câu trả lời, phân tích hoặc lời giải trực tiếp trên phần mềm…"
+                  />
+                </Field>
+              )}
+
+              {(editing.submission_type === 'FILE' || editing.submission_type === 'MIXED') && (
+                <Field asDiv label="Đính kèm tệp bài làm (PDF, DOCX, XLSX, ZIP, Ảnh — tối đa 15MB)" wide>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div>
+                      <label className="t-btn t-btn--small" style={{ cursor: 'pointer', minHeight: 44 }}>
+                        {uploadingFile ? 'Đang tải tệp…' : '+ Chọn tệp bài làm'}
+                        <input
+                          type="file"
+                          accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.png,.jpg,.jpeg,.webp"
+                          style={{ display: 'none' }}
+                          disabled={uploadingFile}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void handleFileChosen(f);
+                            e.currentTarget.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
+                    {uploadedFiles.length > 0 && (
+                      <div className="t-list">
+                        {uploadedFiles.map((f, fi) => (
+                          <div key={fi} className="t-list-item" style={{ padding: '6px 10px' }}>
+                            <a href={f.url} target="_blank" rel="noopener noreferrer" className="t-small t-row-link">
+                              {f.file_name || f.name || f.title || 'Tệp đính kèm'}
+                            </a>
+                            <Btn small variant="ghost" onClick={() => setUploadedFiles((prev) => prev.filter((_, idx) => idx !== fi))}>
+                              Gỡ
+                            </Btn>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </Field>
+              )}
+
+              {(editing.submission_type === 'LINK' || editing.submission_type === 'MIXED') && (
+                <Field label="Liên kết bài nộp / Google Docs / GitHub (https://...)" wide>
+                  <input type="url" className="t-input" value={submissionLink} onChange={(e) => setSubmissionLink(e.target.value)} placeholder="https://..." />
+                </Field>
+              )}
+
+              {err && <p className="t-field__error t-field--wide" role="alert">{err}</p>}
+            </div>
+          )}
         </Modal>
       )}
 

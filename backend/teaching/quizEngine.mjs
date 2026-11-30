@@ -264,7 +264,13 @@ export function gradeQuestionResponse(question, rawResponse = {}) {
   const key = question.answer_key || {};
 
   if (qType === 'SINGLE_CHOICE' || qType === 'TRUE_FALSE') {
-    const boolShortcut = typeof rawResponse.value === 'boolean' ? (rawResponse.value ? 'true' : 'false') : undefined;
+    const rawBool =
+      typeof rawResponse.boolean_answer === 'boolean'
+        ? rawResponse.boolean_answer
+        : typeof rawResponse.value === 'boolean'
+          ? rawResponse.value
+          : undefined;
+    const boolShortcut = typeof rawBool === 'boolean' ? (rawBool ? 'true' : 'false') : undefined;
     const selectedId = String(
       rawResponse.selected_option_id ??
         rawResponse.option_id ??

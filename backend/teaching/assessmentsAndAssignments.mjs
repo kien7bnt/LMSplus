@@ -78,15 +78,67 @@ function normalizeRubricScores(rawList) {
   });
 }
 
+const ALLOWED_SUBMISSION_TYPES = ['ONLINE_DIRECT', 'TEXT', 'FILE', 'LINK', 'MIXED'];
+
+function hasQuestionAnswerValue(resp) {
+  if (!resp || typeof resp !== 'object') return false;
+  if (typeof resp.selected_option_id === 'string' && resp.selected_option_id.trim() !== '') return true;
+  if (Array.isArray(resp.selected_option_ids) && resp.selected_option_ids.length > 0) return true;
+  if (typeof resp.boolean_answer === 'boolean' || typeof resp.value === 'boolean') return true;
+  if (typeof resp.text === 'string' && resp.text.trim() !== '') return true;
+  return false;
+}
+
+function sanitizeAssignmentAnswers(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const out = {};
+  for (const [k, v] of Object.entries(raw).slice(0, 100)) {
+    const cleanKey = String(k || '').trim().slice(0, 80);
+    if (!cleanKey || !v || typeof v !== 'object') continue;
+    const item = {};
+    if (typeof v.selected_option_id === 'string') item.selected_option_id = v.selected_option_id.trim().slice(0, 80);
+    if (Array.isArray(v.selected_option_ids)) {
+      item.selected_option_ids = v.selected_option_ids.slice(0, 30).map((x) => String(x).trim().slice(0, 80)).filter(Boolean);
+    }
+    if (typeof v.boolean_answer === 'boolean') item.boolean_answer = v.boolean_answer;
+    if (typeof v.value === 'boolean') item.value = v.value;
+    if (typeof v.text === 'string') item.text = v.text.slice(0, 10000);
+    if (Object.keys(item).length > 0) out[cleanKey] = item;
+  }
+  return out;
+}
+
 function sanitizeAttachmentArray(rawList) {
   if (!Array.isArray(rawList)) return [];
-  return rawList.slice(0, 20).map((item) => {
+  return rawList.slice(0, 30).map((item, idx) => {
     if (typeof item === 'string') {
       const chk = sanitizeExternalHttpUrl(item, { allowRelative: true });
       if (!chk.ok) fail(422, 'INVALID_ATTACHMENT_URL', chk.message);
       return chk.url;
     }
     if (item && typeof item === 'object') {
+      if (item.kind === 'INLINE_QUESTION') {
+        try {
+          const spec = normalizeQuestionSpec(item, `Câu hỏi #${idx + 1}`);
+          const rawId = String(item.id || `iq_${idx + 1}`).trim();
+          const cleanId = /^[A-Za-z0-9_-]{1,80}$/.test(rawId) ? rawId : `iq_${idx + 1}`;
+          return {
+            kind: 'INLINE_QUESTION',
+            id: cleanId,
+            prompt: spec.prompt,
+            question_type: spec.question_type,
+            points: Number(spec.points || 1),
+            options: spec.options,
+            answer_key: spec.answer_key,
+            explanation: spec.explanation || '',
+            correct_feedback: spec.correct_feedback || '',
+            wrong_feedback: spec.wrong_feedback || '',
+          };
+        } catch (err) {
+          if (err instanceof QuizValidationError) fail(400, 'INVALID_QUESTION', err.message);
+          throw err;
+        }
+      }
       const next = { ...item };
       if (next.url !== undefined && next.url !== null && String(next.url).trim() !== '') {
         const chk = sanitizeExternalHttpUrl(String(next.url), { allowRelative: true });
@@ -98,11 +150,115 @@ function sanitizeAttachmentArray(rawList) {
     return item;
   });
 }
+
+function stripQuestionKeysFromAttachment(att) {
+  if (!att || typeof att !== 'object') return att;
+  if (att.kind !== 'INLINE_QUESTION' && att.kind !== 'BANK_QUESTION') return att;
+  return {
+    kind: att.kind,
+    ...(att.id ? { id: att.id } : {}),
+    ...(att.bank_question_id ? { bank_question_id: att.bank_question_id } : {}),
+    prompt: att.prompt,
+    question_type: att.question_type,
+    points: Number(att.points || 1),
+    options: Array.isArray(att.options)
+      ? att.options.map((o) => ({ id: o.id, text: o.text }))
+      : [],
+  };
+}
+
+async function resolveAssignmentQuestionSpecs(db, rawAttachments) {
+  const list = Array.isArray(rawAttachments) ? rawAttachments : [];
+  const bankIds = Array.from(
+    new Set(
+      list
+        .filter((x) => x && typeof x === 'object' && x.kind === 'BANK_QUESTION' && x.bank_question_id)
+        .map((x) => String(x.bank_question_id))
+    )
+  );
+  const bankMap = new Map();
+  if (bankIds.length > 0) {
+    const ph = bankIds.map(() => '?').join(',');
+    const rows = await db
+      .prepare(`SELECT * FROM question_bank_items WHERE id IN (${ph}) AND deleted_at IS NULL`)
+      .all(...bankIds);
+    for (const r of rows) bankMap.set(r.id, r);
+  }
+
+  const out = [];
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    if (!item || typeof item !== 'object') continue;
+    if (item.kind === 'BANK_QUESTION' && item.bank_question_id) {
+      const bId = String(item.bank_question_id);
+      const row = bankMap.get(bId);
+      if (row) {
+        const spec = mapBankRowToSpec(row, item.points !== undefined ? Number(item.points) : undefined);
+        out.push({ id: bId, kind: 'BANK_QUESTION', bank_question_id: bId, spec });
+      } else {
+        out.push({
+          id: bId,
+          kind: 'BANK_QUESTION',
+          bank_question_id: bId,
+          spec: {
+            id: bId,
+            question_type: item.question_type || 'SHORT_ANSWER',
+            prompt: String(item.prompt || `Câu hỏi ${i + 1}`),
+            options: Array.isArray(item.options) ? item.options : [],
+            answer_key: {},
+            points: Number(item.points || 1),
+          },
+        });
+      }
+    } else if (item.kind === 'INLINE_QUESTION') {
+      const qId = String(item.id || `iq_${i + 1}`);
+      out.push({
+        id: qId,
+        kind: 'INLINE_QUESTION',
+        bank_question_id: null,
+        spec: {
+          id: qId,
+          question_type: item.question_type || 'SINGLE_CHOICE',
+          prompt: String(item.prompt || ''),
+          options: Array.isArray(item.options) ? item.options : [],
+          answer_key: item.answer_key && typeof item.answer_key === 'object' ? item.answer_key : {},
+          points: Number(item.points || 1),
+          explanation: item.explanation || '',
+          correct_feedback: item.correct_feedback || '',
+          wrong_feedback: item.wrong_feedback || '',
+        },
+      });
+    }
+  }
+  return out;
+}
+
+function hydrateAssignmentSubmissionDto(row, { revealAnswers = false } = {}) {
+  if (!row) return null;
+  const rawGrades = safeJson(row.item_grades_json, []);
+  const itemGrades = Array.isArray(rawGrades)
+    ? rawGrades.map((g) => {
+        if (!g || typeof g !== 'object') return g;
+        if (revealAnswers) return g;
+        const { correct_answer: _ca, explanation: _ex, ...safeRest } = g;
+        return safeRest;
+      })
+    : [];
+  return {
+    ...row,
+    attachments: safeJson(row.attachments_json, []),
+    rubric_scores: safeJson(row.rubric_scores_json, []),
+    answers: safeJson(row.answers_json, {}),
+    item_grades: itemGrades,
+    auto_score: row.auto_score !== null && row.auto_score !== undefined ? Number(row.auto_score) : null,
+  };
+}
 import { requireClassAccess, getClass } from './classes.mjs';
 import { getClassContentVersionKey, resolveLessonTreeIds } from './masterSchema.mjs';
 import {
   normalizeQuestionSpec,
   stripQuestionForStudent,
+  publicCorrectAnswer,
   gradeQuestionResponse,
   QuizValidationError,
 } from './quizEngine.mjs';
@@ -363,6 +519,11 @@ async function hydrateAssignmentDto(db, a) {
   const chapter = a.chapter_id ? await db.prepare('SELECT id, title FROM chapters WHERE id = ?').get(a.chapter_id) : null;
   const lesson = a.lesson_id ? await db.prepare('SELECT id, title FROM lessons WHERE id = ?').get(a.lesson_id) : null;
 
+  const rawAttachments = safeJson(a.attachments_json, []);
+  const questionCount = rawAttachments.filter(
+    (x) => x && typeof x === 'object' && (x.kind === 'BANK_QUESTION' || x.kind === 'INLINE_QUESTION')
+  ).length;
+
   return {
     id: a.id,
     class_id: a.subject_class_id,
@@ -382,7 +543,8 @@ async function hydrateAssignmentDto(db, a) {
     allow_resubmit: Boolean(a.allow_resubmit),
     due_at: a.due_at || null,
     rubric: safeJson(a.rubric_json, []),
-    attachments: safeJson(a.attachments_json, []),
+    attachments: rawAttachments,
+    question_count: questionCount,
     status: a.status,
     students_touched: Number(agg?.students_touched || 0),
     submissions_total: Number(agg?.submissions_total || 0),
@@ -1117,13 +1279,25 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
     const title = body?.title !== undefined
       ? text(body, 'title', { required: true, max: 200, label: 'tiêu đề bài tập' })
       : bankItem?.title || fail(400, 'TITLE_REQUIRED', 'Vui lòng nhập tiêu đề bài tập.');
-    const instructions = body?.instructions !== undefined
-      ? text(body, 'instructions', { required: true, max: 8000, label: 'hướng dẫn làm bài' })
+    const attachments = sanitizeAttachmentArray(
+      Array.isArray(body?.attachments)
+        ? body.attachments
+        : bankItem ? safeJson(bankItem.attachments_json, []) : []
+    );
+    const questionItemCount = attachments.filter(
+      (x) => x && typeof x === 'object' && (x.kind === 'BANK_QUESTION' || x.kind === 'INLINE_QUESTION')
+    ).length;
+
+    let instructions = body?.instructions !== undefined
+      ? text(body, 'instructions', { max: 8000, label: 'hướng dẫn làm bài' })
       : bankItem?.instructions || '';
+    if (!instructions && questionItemCount > 0) {
+      instructions = `Hoàn thành ${questionItemCount} câu hỏi thực hành trực tiếp bên dưới và bấm Nộp bài để xem kết quả.`;
+    }
     if (!instructions) fail(400, 'INSTRUCTIONS_REQUIRED', 'Vui lòng nhập hướng dẫn làm bài tập.');
 
     const submissionType = body?.submission_type !== undefined
-      ? oneOf(body, 'submission_type', ['TEXT', 'FILE', 'LINK', 'MIXED'], { label: 'hình thức nộp' })
+      ? oneOf(body, 'submission_type', ALLOWED_SUBMISSION_TYPES, { label: 'hình thức nộp' })
       : bankItem?.submission_type || 'MIXED';
     const maxScore = body?.max_score !== undefined ? Number(body.max_score) : Number(bankItem?.max_score ?? 10);
     if (Number.isNaN(maxScore) || maxScore <= 0 || maxScore > 1000) {
@@ -1140,11 +1314,6 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
     const rubric = body?.rubric !== undefined
       ? normalizeRubricArray(body.rubric)
       : bankItem ? normalizeRubricArray(safeJson(bankItem.rubric_json, [])) : [];
-    const attachments = sanitizeAttachmentArray(
-      Array.isArray(body?.attachments)
-        ? body.attachments
-        : bankItem ? safeJson(bankItem.attachments_json, []) : []
-    );
 
     const scopeLinks = await validateScopeLinks(db, cls.course_id, 'LESSON', {
       lesson_id: body?.lesson_id ?? bankItem?.lesson_id,
@@ -1204,7 +1373,7 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
     const title = body?.title !== undefined ? text(body, 'title', { required: true, max: 200 }) : a.title;
     const instructions = body?.instructions !== undefined ? text(body, 'instructions', { required: true, max: 8000 }) : a.instructions;
     const submissionType = body?.submission_type !== undefined
-      ? oneOf(body, 'submission_type', ['TEXT', 'FILE', 'LINK', 'MIXED'])
+      ? oneOf(body, 'submission_type', ALLOWED_SUBMISSION_TYPES)
       : a.submission_type;
     const maxScore = body?.max_score !== undefined ? Number(body.max_score) : Number(a.max_score || 10);
     if (Number.isNaN(maxScore) || maxScore <= 0 || maxScore > 1000) fail(400, 'INVALID_MAX_SCORE', 'Thang điểm không hợp lệ.');
@@ -1280,11 +1449,7 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
     const latestByStudent = new Map();
     for (const s of allSubs) {
       if (!latestByStudent.has(s.student_id)) {
-        latestByStudent.set(s.student_id, {
-          ...s,
-          attachments: safeJson(s.attachments_json, []),
-          rubric_scores: safeJson(s.rubric_scores_json, []),
-        });
+        latestByStudent.set(s.student_id, hydrateAssignmentSubmissionDto(s, { revealAnswers: true }));
       }
     }
 
@@ -1300,11 +1465,7 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
 
     return {
       assignment: await hydrateAssignmentDto(db, a),
-      submissions: allSubs.map((s) => ({
-        ...s,
-        attachments: safeJson(s.attachments_json, []),
-        rubric_scores: safeJson(s.rubric_scores_json, []),
-      })),
+      submissions: allSubs.map((s) => hydrateAssignmentSubmissionDto(s, { revealAnswers: true })),
       roster_status: rosterStatus,
     };
   });
@@ -1385,11 +1546,7 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
     });
 
     const updated = await db.prepare('SELECT * FROM class_assignment_submissions WHERE id = ?').get(sub.id);
-    return {
-      ...updated,
-      attachments: safeJson(updated.attachments_json, []),
-      rubric_scores: safeJson(updated.rubric_scores_json, []),
-    };
+    return hydrateAssignmentSubmissionDto(updated, { revealAnswers: true });
   });
 
   // =========================================================================
@@ -1424,6 +1581,13 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
     const nowMs = Date.now();
     const items = await mapAsync(rows, async (a) => {
       const dto = await hydrateAssignmentDto(db, a);
+      const qSpecs = await resolveAssignmentQuestionSpecs(db, dto.attachments);
+      const studentQuestions = qSpecs
+        .map((q) => stripQuestionForStudent({ ...q.spec, id: q.id }, { revealAnswer: false, revealExplanation: false }))
+        .filter(Boolean);
+      const safeAttachments = Array.isArray(dto.attachments)
+        ? dto.attachments.map(stripQuestionKeysFromAttachment)
+        : [];
       const clsInfo = clsMap.get(a.subject_class_id);
       const subs = (await db
         .prepare(
@@ -1432,11 +1596,7 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
            ORDER BY attempt_number DESC`
         )
         .all(a.id, user.id))
-        .map((s) => ({
-          ...s,
-          attachments: safeJson(s.attachments_json, []),
-          rubric_scores: safeJson(s.rubric_scores_json, []),
-        }));
+        .map((s) => hydrateAssignmentSubmissionDto(s, { revealAnswers: s.status === 'GRADED' }));
 
       const latest = subs[0] || null;
       const submittedCount = subs.filter((s) => s.status !== 'DRAFT').length;
@@ -1449,6 +1609,8 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
 
       return {
         ...dto,
+        attachments: safeAttachments,
+        questions: studentQuestions,
         class_code: clsInfo?.code || '',
         class_title: clsInfo?.title || '',
         course_title: clsInfo?.course_title || '',
@@ -1476,16 +1638,28 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
     }
     const submissionLink = subLinkCheck.url;
     const attachments = sanitizeAttachmentArray(Array.isArray(body?.attachments) ? body.attachments : []);
+    const answers = sanitizeAssignmentAnswers(body?.answers);
+    const hasQuestionAnswers = Object.values(answers).some(hasQuestionAnswerValue);
+    const rawAssignAttachments = safeJson(a.attachments_json, []);
+    const qSpecs = await resolveAssignmentQuestionSpecs(db, rawAssignAttachments);
 
     if (targetState === 'SUBMITTED') {
-      if (!submissionText && !submissionLink && attachments.length === 0) {
-        fail(400, 'SUBMISSION_EMPTY', 'Vui lòng nhập nội dung, gắn link hoặc đính kèm tệp trước khi nộp bài.');
+      if (!submissionText && !submissionLink && attachments.length === 0 && !hasQuestionAnswers) {
+        fail(400, 'SUBMISSION_EMPTY', 'Vui lòng nhập nội dung, trả lời câu hỏi, gắn link hoặc đính kèm tệp trước khi nộp bài.');
       }
       if (a.submission_type === 'LINK' && !submissionLink) {
         fail(400, 'SUBMISSION_LINK_REQUIRED', 'Bài tập này yêu cầu nộp qua đường dẫn (Link).');
       }
-      if (a.submission_type === 'TEXT' && !submissionText) {
+      if (a.submission_type === 'TEXT' && !submissionText && !hasQuestionAnswers) {
         fail(400, 'SUBMISSION_TEXT_REQUIRED', 'Bài tập này yêu cầu nhập câu trả lời trực tiếp.');
+      }
+      if (a.submission_type === 'ONLINE_DIRECT') {
+        if (qSpecs.length > 0 && !hasQuestionAnswers && !submissionText) {
+          fail(400, 'SUBMISSION_ANSWERS_REQUIRED', 'Vui lòng làm ít nhất 1 câu hỏi hoặc nhập phần bài làm trước khi nộp.');
+        }
+        if (qSpecs.length === 0 && !submissionText) {
+          fail(400, 'SUBMISSION_TEXT_REQUIRED', 'Bài tập trực tiếp yêu cầu nhập nội dung bài làm trước khi nộp.');
+        }
       }
     }
 
@@ -1502,23 +1676,119 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
     const verKey = getClassContentVersionKey(cls);
     const now = nowIso();
 
+    let finalStatus = targetState;
+    let itemGrades = [];
+    let autoScore = null;
+    let finalScore = null;
+    let gradedAt = null;
+    let teacherFeedback = '';
+
+    if (targetState === 'SUBMITTED' && qSpecs.length > 0) {
+      let rawEarned = 0;
+      let rawMax = 0;
+      let hasManualQuestion = false;
+      itemGrades = qSpecs.map((q) => {
+        const resp = answers[q.id] ?? (q.bank_question_id ? answers[q.bank_question_id] : undefined) ?? {};
+        const graded = gradeQuestionResponse({ ...q.spec, id: q.id }, resp);
+        const pts = Number(q.spec.points || 1);
+        rawMax += pts;
+        if (graded.grading_status === 'PENDING_REVIEW') {
+          hasManualQuestion = true;
+        } else {
+          rawEarned += Number(graded.earned_points || 0);
+        }
+        return {
+          question_id: q.id,
+          prompt: q.spec.prompt,
+          question_type: q.spec.question_type,
+          grading_status: graded.grading_status,
+          is_correct: Boolean(graded.is_correct),
+          earned_points: Number(graded.earned_points || 0),
+          max_points: pts,
+          feedback: graded.feedback,
+          student_response: graded.normalized_response,
+          correct_answer: publicCorrectAnswer(q.spec),
+          explanation: q.spec.explanation || '',
+        };
+      });
+
+      const assignMax = Number(a.max_score || 10);
+      autoScore =
+        rawMax > 0
+          ? Math.abs(rawMax - assignMax) > 0.001
+            ? Math.min(assignMax, Math.round((rawEarned / rawMax) * assignMax * 100) / 100)
+            : Math.min(assignMax, Math.round(rawEarned * 100) / 100)
+          : 0;
+
+      const shouldAutoFinalize =
+        !hasManualQuestion &&
+        (a.submission_type === 'ONLINE_DIRECT' || (!submissionLink && attachments.length === 0));
+      if (shouldAutoFinalize) {
+        finalStatus = 'GRADED';
+        finalScore = autoScore;
+        gradedAt = now;
+        teacherFeedback = 'Hệ thống tự động chấm điểm và hiển thị kết quả ngay sau khi nộp bài.';
+      }
+    }
+
+    const notifySubmittedOrSyncGradebook = async () => {
+      if (finalStatus === 'GRADED' && finalScore !== null) {
+        await syncGradebookEntry(db, {
+          classId: cls.id,
+          studentId: user.id,
+          sourceType: 'ASSIGNMENT',
+          sourceId: a.id,
+          title: a.title,
+          score: finalScore,
+          maxScore: Number(a.max_score || 10),
+          gradedBy: null,
+        });
+      }
+      if (targetState === 'SUBMITTED') {
+        const teachers = await db
+          .prepare("SELECT user_id FROM teaching_staff_assignments WHERE subject_class_id = ? AND is_active = 1 AND staff_role IN ('PRIMARY_INSTRUCTOR','CO_INSTRUCTOR')")
+          .all(cls.id);
+        for (const t of teachers) {
+          await pushNotification(
+            db,
+            t.user_id,
+            'ASSIGNMENT_SUBMITTED',
+            `Học viên nộp bài: ${a.title}`,
+            finalStatus === 'GRADED'
+              ? `${user.full_name} vừa làm bài trực tuyến trong lớp ${cls.code} (Hệ thống tự động chấm ${finalScore}/${a.max_score}).`
+              : `${user.full_name} vừa nộp bài tập trong lớp ${cls.code}.`,
+            `/classes/${cls.id}`
+          );
+        }
+      }
+    };
+
     if (latest && latest.status === 'DRAFT') {
       await db.prepare(
         `UPDATE class_assignment_submissions
          SET submission_text = ?, submission_link = ?, attachments_json = ?,
-             status = ?, submitted_at = ?, updated_at = ?
+             answers_json = ?, item_grades_json = ?, auto_score = ?,
+             score = ?, teacher_feedback = COALESCE(NULLIF(?, ''), teacher_feedback),
+             status = ?, submitted_at = ?, graded_at = ?, updated_at = ?
          WHERE id = ?`
       ).run(
         submissionText,
         submissionLink,
         JSON.stringify(attachments),
-        targetState,
+        JSON.stringify(answers),
+        JSON.stringify(itemGrades),
+        autoScore,
+        finalScore,
+        teacherFeedback,
+        finalStatus,
         targetState === 'SUBMITTED' ? now : null,
+        gradedAt,
         now,
         latest.id
       );
+      await notifySubmittedOrSyncGradebook();
       const updated = await db.prepare('SELECT * FROM class_assignment_submissions WHERE id = ?').get(latest.id);
-      return { ...updated, attachments: safeJson(updated.attachments_json, []) };
+      return hydrateAssignmentSubmissionDto(updated, { revealAnswers: finalStatus === 'GRADED' });
     }
 
     if (submittedCount > 0 && !a.allow_resubmit) {
@@ -1533,8 +1803,9 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
     await db.prepare(
       `INSERT INTO class_assignment_submissions
          (id, class_assignment_id, subject_class_id, student_id, content_version_key, attempt_number,
-          submission_text, submission_link, attachments_json, status, max_score, submitted_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          submission_text, submission_link, attachments_json, answers_json, item_grades_json,
+          auto_score, score, max_score, teacher_feedback, status, submitted_at, graded_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       subId,
       a.id,
@@ -1545,23 +1816,22 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
       submissionText,
       submissionLink,
       JSON.stringify(attachments),
-      targetState,
+      JSON.stringify(answers),
+      JSON.stringify(itemGrades),
+      autoScore,
+      finalScore,
       Number(a.max_score || 10),
+      teacherFeedback || null,
+      finalStatus,
       targetState === 'SUBMITTED' ? now : null,
+      gradedAt,
       now
     );
 
-    if (targetState === 'SUBMITTED') {
-      const teachers = await db
-        .prepare("SELECT user_id FROM teaching_staff_assignments WHERE subject_class_id = ? AND is_active = 1 AND staff_role IN ('PRIMARY_INSTRUCTOR','CO_INSTRUCTOR')")
-        .all(cls.id);
-      for (const t of teachers) {
-        await pushNotification(db, t.user_id, 'ASSIGNMENT_SUBMITTED', `Học viên nộp bài: ${a.title}`, `${user.full_name} vừa nộp bài tập trong lớp ${cls.code}.`, `/classes/${cls.id}`);
-      }
-    }
+    await notifySubmittedOrSyncGradebook();
 
     const created = await db.prepare('SELECT * FROM class_assignment_submissions WHERE id = ?').get(subId);
-    return { ...created, attachments: safeJson(created.attachments_json, []) };
+    return hydrateAssignmentSubmissionDto(created, { revealAnswers: finalStatus === 'GRADED' });
   }
 
   route('PUT', '/learn/assignments/:assignmentId/draft', async ({ db, user, body, params }) => {
@@ -1688,11 +1958,9 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
       average_scale_10: avg10,
       gradebook_entries: entries,
       exam_attempts: examAttempts,
-      assignment_submissions: assignmentSubs.map((s) => ({
-        ...s,
-        attachments: safeJson(s.attachments_json, []),
-        rubric_scores: safeJson(s.rubric_scores_json, []),
-      })),
+      assignment_submissions: assignmentSubs.map((s) =>
+        hydrateAssignmentSubmissionDto(s, { revealAnswers: s.status === 'GRADED' })
+      ),
     };
   });
 

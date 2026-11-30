@@ -295,7 +295,8 @@ const LABELS: Record<string, Record<string, [string, string]>> = {
     HARD: ['Khó', 'danger'],
   },
   submissionType: {
-    MIXED: ['Tổng hợp (Bài viết + Link/Tệp)', 'info'],
+    ONLINE_DIRECT: ['Làm trực tiếp trên phần mềm', 'success'],
+    MIXED: ['Tổng hợp (Trực tiếp + Link/Tệp)', 'info'],
     BOTH: ['Văn bản hoặc Liên kết/Tệp', 'info'],
     TEXT: ['Văn bản trực tuyến', 'neutral'],
     LINK: ['Liên kết (Link)', 'neutral'],
@@ -455,24 +456,28 @@ export const Tone: React.FC<{ tone: 'neutral' | 'success' | 'warning' | 'danger'
   <span className={`t-badge t-badge--${tone}`}>{children}</span>
 );
 
-export const Field: React.FC<{ label: string; hint?: string; error?: string; required?: boolean; children: React.ReactNode; wide?: boolean }> = ({
+export const Field: React.FC<{ label: string; hint?: string; error?: string; required?: boolean; children: React.ReactNode; wide?: boolean; asDiv?: boolean }> = ({
   label: text,
   hint,
   error,
   required,
   children,
   wide,
-}) => (
-  <label className={`t-field${wide ? ' t-field--wide' : ''}`}>
-    <span className="t-field__label">
-      {text}
-      {required && <span aria-hidden="true"> *</span>}
-    </span>
-    {children}
-    {hint && !error && <span className="t-field__hint">{hint}</span>}
-    {error && <span className="t-field__error" role="alert">{error}</span>}
-  </label>
-);
+  asDiv,
+}) => {
+  const Tag = asDiv ? 'div' : 'label';
+  return (
+    <Tag className={`t-field${wide ? ' t-field--wide' : ''}`}>
+      <span className="t-field__label">
+        {text}
+        {required && <span aria-hidden="true"> *</span>}
+      </span>
+      {children}
+      {hint && !error && <span className="t-field__hint">{hint}</span>}
+      {error && <span className="t-field__error" role="alert">{error}</span>}
+    </Tag>
+  );
+};
 
 export const Tabs: React.FC<{ tabs: Array<{ id: string; label: string; badge?: React.ReactNode }>; active: string; onChange: (id: string) => void }> = ({
   tabs,
@@ -519,8 +524,12 @@ export const Modal: React.FC<{
   onCloseRef.current = onClose;
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
-    const first = ref.current?.querySelector<HTMLElement>('input, select, textarea, button:not(.t-modal__close)');
-    first?.focus();
+    const first = ref.current?.querySelector<HTMLElement>(
+      '[autofocus], input:not([type="hidden"]), textarea, select, button:not(.t-modal__close)'
+    );
+    if (first && (!ref.current?.contains(document.activeElement) || document.activeElement === ref.current)) {
+      first.focus();
+    }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onCloseRef.current();
     };

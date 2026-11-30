@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ClassAssignmentItem, ClassDetail, ClassExamItem, ClassQuizAnalytics, DeliveryMode, EnrollResult, EnrollmentSource,
-  GradeAppealItem, masterApi, RubricItem, RubricScoreItem, saveBlob, SessionSummary, teachingApi, VirtualProviderType,
+  AssignmentSubmissionType, ClassAssignmentItem, ClassDetail, ClassExamItem, ClassQuizAnalytics, DeliveryMode,
+  EnrollResult, EnrollmentSource, GradeAppealItem, masterApi, QuestionType, RubricItem, RubricScoreItem,
+  saveBlob, SessionSummary, teachingApi, VirtualProviderType,
 } from '../api';
 import { attendanceLink, SessionRow, virtualSessionLink } from '../components/SessionRow';
 import {
@@ -275,7 +276,7 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                 )}
               </Field>
             )}
-            <Field label="Hoặc thêm 1 câu hỏi trực tiếp vào đề (tùy chọn)" wide>
+            <Field label="Hoặc thêm 1 câu hỏi trực tiếp vào đề (tùy chọn)" wide asDiv>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 12, borderRadius: 'var(--radius-md)', backgroundColor: 'var(--bg-surface-subtle)', border: '1px solid var(--border-subtle)' }}>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <select className="t-input" style={{ width: 180 }} value={customType} onChange={(e) => setCustomType(e.target.value as 'SHORT_ANSWER' | 'SINGLE_CHOICE')}>
@@ -417,6 +418,90 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
   );
 };
 
+type InlineQuestionDraft = {
+  id: string;
+  question_type: 'SINGLE_CHOICE' | 'TRUE_FALSE' | 'FILL_BLANK' | 'SHORT_ANSWER';
+  prompt: string;
+  points: number;
+  optA: string;
+  optB: string;
+  optC: string;
+  optD: string;
+  correctOpt: 'A' | 'B' | 'C' | 'D';
+  booleanCorrect: boolean;
+  acceptedText: string;
+};
+
+const createEmptyInlineQuestion = (idx: number): InlineQuestionDraft => ({
+  id: `iq_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+  question_type: 'SINGLE_CHOICE',
+  prompt: '',
+  points: 2,
+  optA: '',
+  optB: '',
+  optC: '',
+  optD: '',
+  correctOpt: 'A',
+  booleanCorrect: true,
+  acceptedText: '',
+});
+
+const serializeInlineQuestion = (q: InlineQuestionDraft): Record<string, unknown> | null => {
+  const prompt = q.prompt.trim();
+  if (!prompt) return null;
+  if (q.question_type === 'SINGLE_CHOICE') {
+    const rawOpts = [
+      { key: 'A', id: 'opt_a', text: q.optA.trim() },
+      { key: 'B', id: 'opt_b', text: q.optB.trim() },
+      { key: 'C', id: 'opt_c', text: q.optC.trim() },
+      { key: 'D', id: 'opt_d', text: q.optD.trim() },
+    ].filter((o) => o.text.length > 0);
+    const options = (rawOpts.length >= 2
+      ? rawOpts
+      : [
+          { key: 'A', id: 'opt_a', text: q.optA.trim() || 'Phương án A' },
+          { key: 'B', id: 'opt_b', text: q.optB.trim() || 'Phương án B' },
+        ]).map((o) => ({ id: o.id, text: o.text, is_correct: o.key === q.correctOpt }));
+    if (!options.some((o) => o.is_correct) && options[0]) options[0].is_correct = true;
+    return {
+      kind: 'INLINE_QUESTION',
+      id: q.id,
+      question_type: 'SINGLE_CHOICE',
+      prompt,
+      points: Number(q.points) || 1,
+      options,
+    };
+  }
+  if (q.question_type === 'TRUE_FALSE') {
+    return {
+      kind: 'INLINE_QUESTION',
+      id: q.id,
+      question_type: 'TRUE_FALSE',
+      prompt,
+      points: Number(q.points) || 1,
+      answer_key: { boolean_answer: q.booleanCorrect },
+    };
+  }
+  if (q.question_type === 'FILL_BLANK') {
+    return {
+      kind: 'INLINE_QUESTION',
+      id: q.id,
+      question_type: 'FILL_BLANK',
+      prompt,
+      points: Number(q.points) || 1,
+      accepted_text: q.acceptedText.trim() || 'Đáp án đúng',
+    };
+  }
+  return {
+    kind: 'INLINE_QUESTION',
+    id: q.id,
+    question_type: 'SHORT_ANSWER',
+    prompt,
+    points: Number(q.points) || 1,
+    answer_key: { manual_review: true },
+  };
+};
+
 export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: () => void }> = ({ cls, onOpenEditClass }) => {
   const toast = useToast();
   const req = useAsync(() => masterApi.listClassAssignments(cls.id), [cls.id]);
@@ -426,10 +511,11 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
   const [bankItemId, setBankItemId] = useState('');
   const [title, setTitle] = useState('');
   const [instructions, setInstructions] = useState('');
-  const [subType, setSubType] = useState<'TEXT' | 'LINK' | 'FILE' | 'MIXED'>('MIXED');
+  const [subType, setSubType] = useState<AssignmentSubmissionType>('ONLINE_DIRECT');
   const [maxScore, setMaxScore] = useState(10);
   const [maxScoreTouched, setMaxScoreTouched] = useState(false);
   const [selectedQuestions, setSelectedQuestions] = useState<BankQuestionAttachment[]>([]);
+  const [inlineQuestions, setInlineQuestions] = useState<InlineQuestionDraft[]>([]);
   const [dueAt, setDueAt] = useState('');
   const [publishNow, setPublishNow] = useState(true);
   const [rubric, setRubric] = useState<RubricItem[]>([]);
@@ -452,12 +538,19 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
 
   const canManage = cls.capabilities.can_manage_class;
 
+  const syncQuestionPoints = (bankQs: BankQuestionAttachment[], inlineQs: InlineQuestionDraft[]) => {
+    if (maxScoreTouched) return;
+    const sumBank = bankQs.reduce((sum, q) => sum + (Number(q.points) || 0), 0);
+    const sumInline = inlineQs
+      .filter((q) => q.prompt.trim().length > 0)
+      .reduce((sum, q) => sum + (Number(q.points) || 0), 0);
+    const total = sumBank + sumInline;
+    if (total > 0) setMaxScore(total);
+  };
+
   const handleQuestionsChange = (next: BankQuestionAttachment[]) => {
     setSelectedQuestions(next);
-    if (!maxScoreTouched) {
-      const total = next.reduce((sum, q) => sum + (Number(q.points) || 0), 0);
-      if (total > 0) setMaxScore(total);
-    }
+    syncQuestionPoints(next, inlineQuestions);
   };
 
   const handleInsertPrompt = (text: string, totalPoints: number) => {
@@ -465,12 +558,50 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
     if (!maxScoreTouched && totalPoints > 0) setMaxScore(totalPoints);
   };
 
+  const openCreateModal = () => {
+    setBankItemId('');
+    setTitle('');
+    setInstructions('');
+    setSubType('ONLINE_DIRECT');
+    setMaxScore(10);
+    setMaxScoreTouched(false);
+    setSelectedQuestions([]);
+    setInlineQuestions([]);
+    setDueAt('');
+    setPublishNow(true);
+    setRubric([]);
+    setCreateOpen(true);
+  };
+
   const createAssignment = async (e: React.FormEvent) => {
     e.preventDefault();
+    const serializedInline = inlineQuestions
+      .map(serializeInlineQuestion)
+      .filter((x): x is Record<string, unknown> => x !== null);
+    const mergedQuestionCount = selectedQuestions.length + serializedInline.length;
+    const baseInstructions = mergeInstructionsWithQuestions(instructions, selectedQuestions);
+    const finalInstructions =
+      baseInstructions.trim() ||
+      (mergedQuestionCount > 0
+        ? `Hoàn thành ${mergedQuestionCount} câu hỏi thực hành trực tiếp bên dưới và bấm Nộp bài để xem kết quả.`
+        : '');
+
+    if (!title.trim()) {
+      toast({ tone: 'error', title: 'Vui lòng nhập tên bài tập' });
+      return;
+    }
+    if (!finalInstructions) {
+      toast({ tone: 'error', title: 'Vui lòng nhập hướng dẫn làm bài hoặc thêm ít nhất 1 câu hỏi' });
+      return;
+    }
+
     setSaving(true);
     try {
-      const finalInstructions = mergeInstructionsWithQuestions(instructions, selectedQuestions);
       const validRubric = rubric.filter((r) => r.criterion.trim().length > 0);
+      const allAttachments: Array<Record<string, unknown>> = [
+        ...(selectedQuestions as unknown as Array<Record<string, unknown>>),
+        ...serializedInline,
+      ];
       await masterApi.createClassAssignment(cls.id, {
         assignment_bank_item_id: bankItemId || undefined,
         title: title.trim(),
@@ -480,10 +611,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
         due_at: dueAt ? new Date(dueAt).toISOString() : undefined,
         status: publishNow ? 'PUBLISHED' : 'DRAFT',
         rubric: validRubric.length > 0 ? validRubric : undefined,
-        attachments:
-          selectedQuestions.length > 0
-            ? (selectedQuestions as unknown as Array<Record<string, unknown>>)
-            : undefined,
+        attachments: allAttachments.length > 0 ? allAttachments : undefined,
       });
       toast({ tone: 'success', title: 'Đã giao bài tập mới cho lớp' });
       setCreateOpen(false);
@@ -492,6 +620,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
       setInstructions('');
       setRubric([]);
       setSelectedQuestions([]);
+      setInlineQuestions([]);
       setMaxScoreTouched(false);
       req.reload();
     } catch (ex) {
@@ -529,7 +658,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
         title="Bài tập thực hành của lớp"
         actions={
           canManage && (
-            <Btn variant="primary" small onClick={() => setCreateOpen(true)}>
+            <Btn variant="primary" small onClick={openCreateModal}>
               + Giao bài tập lớp
             </Btn>
           )
@@ -546,6 +675,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                 <thead>
                   <tr>
                     <th>Bài tập</th>
+                    <th>Hình thức</th>
                     <th className="num">Điểm tối đa</th>
                     <th>Hạn nộp</th>
                     <th>Trạng thái</th>
@@ -556,7 +686,18 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                 <tbody>
                   {req.data.items.map((a: ClassAssignmentItem) => (
                     <tr key={a.id}>
-                      <td><strong>{a.title}</strong><span className="t-sub">{a.instructions.slice(0, 80)}</span></td>
+                      <td>
+                        <strong>{a.title}</strong>
+                        <span className="t-sub">{a.instructions.slice(0, 80)}</span>
+                      </td>
+                      <td>
+                        <Badge kind="submissionType" value={a.submission_type} />
+                        {Number(a.question_count || 0) > 0 && (
+                          <span className="t-sub tabular-nums" style={{ display: 'block', marginTop: 4 }}>
+                            {a.question_count} câu hỏi trực tuyến
+                          </span>
+                        )}
+                      </td>
                       <td className="num tabular-nums">{a.max_score}</td>
                       <td className="tabular-nums">{a.due_at ? fmtDateTime(a.due_at) : 'Không giới hạn'}</td>
                       <td><Badge kind="examStatus" value={a.status} /></td>
@@ -612,10 +753,21 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
           }
         >
           <form id="create-class-assignment" className="t-form-grid" onSubmit={createAssignment}>
-            {cls.course?.id && (bankReq.data?.items || []).length > 0 && (
+            <Field label="Tên bài tập" required wide>
+              <input
+                className="t-input"
+                autoFocus
+                required
+                placeholder="VD: Bài tập thực hành rút gọn phân số"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+              />
+            </Field>
+            {cls.course?.id && (
               <Field label="Nạp nhanh từ Ngân hàng bài tập (tùy chọn)" wide>
                 <select
                   className="t-input"
+                  disabled={bankReq.loading}
                   value={bankItemId}
                   onChange={(e) => {
                     const id = e.target.value;
@@ -627,24 +779,38 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                       setSubType(picked.submission_type);
                       setMaxScore(picked.max_score);
                       setSelectedQuestions(extractBankQuestionAttachments(picked.attachments));
+                      setInlineQuestions([]);
                       setRubric(Array.isArray(picked.rubric) ? (picked.rubric as unknown as RubricItem[]) : []);
                       setMaxScoreTouched(false);
                     }
                   }}
                 >
-                  <option value="">-- Nhập mới hoàn toàn --</option>
+                  <option value="">
+                    {bankReq.loading
+                      ? 'Đang tải danh sách bài tập mẫu...'
+                      : (bankReq.data?.items || []).length === 0
+                        ? '-- Nhập mới hoàn toàn (Ngân hàng chưa có mẫu) --'
+                        : '-- Nhập mới hoàn toàn --'}
+                  </option>
                   {(bankReq.data?.items || []).map((it) => (
                     <option key={it.id} value={it.id}>{it.title} ({it.max_score}đ)</option>
                   ))}
                 </select>
               </Field>
             )}
-            <Field label="Tên bài tập" required wide>
-              <input className="t-input" required value={title} onChange={(e) => setTitle(e.target.value)} />
-            </Field>
-            <Field label="Hình thức nộp">
-              <select className="t-input" value={subType} onChange={(e) => setSubType(e.target.value as 'TEXT' | 'LINK' | 'FILE' | 'MIXED')}>
-                <option value="MIXED">Văn bản / Liên kết / Tệp</option>
+            <Field
+              label="Hình thức làm & nộp bài"
+              hint={
+                subType === 'ONLINE_DIRECT'
+                  ? 'Học viên làm trực tiếp trên phần mềm (trắc nghiệm/tự luận), nộp và xem kết quả ngay.'
+                  : subType === 'MIXED'
+                    ? 'Học viên có thể trả lời trực tiếp câu hỏi/văn bản hoặc nộp kèm link, tệp.'
+                    : undefined
+              }
+            >
+              <select className="t-input" value={subType} onChange={(e) => setSubType(e.target.value as AssignmentSubmissionType)}>
+                <option value="ONLINE_DIRECT">Làm trực tiếp trên phần mềm (Chấm & xem kết quả ngay)</option>
+                <option value="MIXED">Tổng hợp (Làm trực tiếp + Link / Tệp)</option>
                 <option value="TEXT">Văn bản trực tiếp</option>
                 <option value="LINK">Liên kết (Link)</option>
                 <option value="FILE">Tệp đính kèm</option>
@@ -672,13 +838,159 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
               onChange={handleQuestionsChange}
               onInsertPrompt={handleInsertPrompt}
             />
+            <div
+              className="t-field t-field--wide"
+              style={{
+                padding: 12,
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--bg-surface-subtle)',
+                border: '1px solid var(--border-subtle)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <div>
+                  <span className="t-field__label">Soạn nhanh câu hỏi làm trực tiếp trên phần mềm (tùy chọn)</span>
+                  <div className="t-sub">Tạo nhanh câu trắc nghiệm, Đúng/Sai hoặc điền khuyết để hệ thống chấm tự động ngay khi học viên nộp.</div>
+                </div>
+                <Btn
+                  small
+                  onClick={() => {
+                    setInlineQuestions((prev) => {
+                      const next = [...prev, createEmptyInlineQuestion(prev.length + 1)];
+                      syncQuestionPoints(selectedQuestions, next);
+                      return next;
+                    });
+                  }}
+                >
+                  + Thêm câu hỏi trực tiếp
+                </Btn>
+              </div>
+              {inlineQuestions.map((iq, idx) => (
+                <div
+                  key={iq.id}
+                  style={{
+                    padding: 12,
+                    borderRadius: 'var(--radius-md)',
+                    background: 'var(--bg-surface)',
+                    border: '1px solid var(--border-subtle)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 8,
+                  }}
+                >
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                    <strong className="t-small tabular-nums">Câu {idx + 1}</strong>
+                    <select
+                      className="t-input"
+                      style={{ flex: '1 1 180px' }}
+                      aria-label={`Loại câu hỏi ${idx + 1}`}
+                      value={iq.question_type}
+                      onChange={(e) => {
+                        const qType = e.target.value as InlineQuestionDraft['question_type'];
+                        setInlineQuestions((prev) => prev.map((x, i) => (i === idx ? { ...x, question_type: qType } : x)));
+                      }}
+                    >
+                      <option value="SINGLE_CHOICE">Trắc nghiệm 1 đáp án (Tự chấm)</option>
+                      <option value="TRUE_FALSE">Đúng / Sai (Tự chấm)</option>
+                      <option value="FILL_BLANK">Điền đáp án ngắn (Tự chấm)</option>
+                      <option value="SHORT_ANSWER">Tự luận trực tiếp (GV chấm)</option>
+                    </select>
+                    <input
+                      type="number"
+                      min={0.5}
+                      max={100}
+                      step="0.5"
+                      className="t-input tabular-nums"
+                      style={{ width: 92 }}
+                      aria-label={`Điểm câu hỏi ${idx + 1}`}
+                      value={iq.points}
+                      onChange={(e) => {
+                        const pts = Math.max(0.5, Number(e.target.value) || 1);
+                        setInlineQuestions((prev) => {
+                          const next = prev.map((x, i) => (i === idx ? { ...x, points: pts } : x));
+                          syncQuestionPoints(selectedQuestions, next);
+                          return next;
+                        });
+                      }}
+                    />
+                    <Btn
+                      small
+                      variant="ghost"
+                      onClick={() => {
+                        setInlineQuestions((prev) => {
+                          const next = prev.filter((_, i) => i !== idx);
+                          syncQuestionPoints(selectedQuestions, next);
+                          return next;
+                        });
+                      }}
+                    >
+                      Xóa
+                    </Btn>
+                  </div>
+                  <input
+                    className="t-input"
+                    placeholder={`Nội dung câu hỏi ${idx + 1}...`}
+                    value={iq.prompt}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setInlineQuestions((prev) => {
+                        const next = prev.map((x, i) => (i === idx ? { ...x, prompt: val } : x));
+                        syncQuestionPoints(selectedQuestions, next);
+                        return next;
+                      });
+                    }}
+                  />
+                  {iq.question_type === 'SINGLE_CHOICE' && (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
+                      <input className="t-input" placeholder="Đáp án A" value={iq.optA} onChange={(e) => setInlineQuestions((prev) => prev.map((x, i) => (i === idx ? { ...x, optA: e.target.value } : x)))} />
+                      <input className="t-input" placeholder="Đáp án B" value={iq.optB} onChange={(e) => setInlineQuestions((prev) => prev.map((x, i) => (i === idx ? { ...x, optB: e.target.value } : x)))} />
+                      <input className="t-input" placeholder="Đáp án C (tùy chọn)" value={iq.optC} onChange={(e) => setInlineQuestions((prev) => prev.map((x, i) => (i === idx ? { ...x, optC: e.target.value } : x)))} />
+                      <input className="t-input" placeholder="Đáp án D (tùy chọn)" value={iq.optD} onChange={(e) => setInlineQuestions((prev) => prev.map((x, i) => (i === idx ? { ...x, optD: e.target.value } : x)))} />
+                      <select
+                        className="t-input"
+                        aria-label={`Đáp án đúng câu ${idx + 1}`}
+                        value={iq.correctOpt}
+                        onChange={(e) => setInlineQuestions((prev) => prev.map((x, i) => (i === idx ? { ...x, correctOpt: e.target.value as 'A' | 'B' | 'C' | 'D' } : x)))}
+                      >
+                        <option value="A">Đáp án đúng: A</option>
+                        <option value="B">Đáp án đúng: B</option>
+                        <option value="C">Đáp án đúng: C</option>
+                        <option value="D">Đáp án đúng: D</option>
+                      </select>
+                    </div>
+                  )}
+                  {iq.question_type === 'TRUE_FALSE' && (
+                    <select
+                      className="t-input"
+                      aria-label={`Đáp án Đúng/Sai câu ${idx + 1}`}
+                      value={iq.booleanCorrect ? 'true' : 'false'}
+                      onChange={(e) => setInlineQuestions((prev) => prev.map((x, i) => (i === idx ? { ...x, booleanCorrect: e.target.value === 'true' } : x)))}
+                    >
+                      <option value="true">Đáp án đúng: Đúng</option>
+                      <option value="false">Đáp án đúng: Sai</option>
+                    </select>
+                  )}
+                  {iq.question_type === 'FILL_BLANK' && (
+                    <input
+                      className="t-input"
+                      placeholder="Đáp án đúng (nhiều đáp án cách nhau bởi dấu | )"
+                      value={iq.acceptedText}
+                      onChange={(e) => setInlineQuestions((prev) => prev.map((x, i) => (i === idx ? { ...x, acceptedText: e.target.value } : x)))}
+                    />
+                  )}
+                </div>
+              ))}
+            </div>
             <Field label="Hướng dẫn làm bài" wide>
               <textarea
                 className="t-input"
                 rows={4}
                 placeholder={
-                  selectedQuestions.length > 0
-                    ? 'Nhập thêm ghi chú cho học viên (câu hỏi đã chọn sẽ được tự động đính kèm khi giao bài)...'
+                  selectedQuestions.length > 0 || inlineQuestions.length > 0
+                    ? 'Nhập thêm ghi chú cho học viên (câu hỏi đã chọn sẽ được đính kèm để làm trực tiếp trên phần mềm)...'
                     : 'Nhập yêu cầu và hướng dẫn làm bài cho học viên...'
                 }
                 value={instructions}
@@ -768,10 +1080,20 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                           <td><strong>{r.student_name}</strong><span className="t-sub tabular-nums">{r.student_code}</span></td>
                           <td><Badge kind="gradingStatus" value={r.latest_status || 'DRAFT'} /></td>
                           <td className="num tabular-nums">{sub && sub.score !== null ? `${sub.score}/${subsReq.data!.assignment.max_score}` : '—'}</td>
-                          <td style={{ maxWidth: 280 }}>
+                          <td style={{ maxWidth: 320 }}>
                             {sub ? (
                               <div style={{ fontSize: 13 }}>
-                                {sub.submission_text.slice(0, 100)}
+                                {sub.auto_score !== null && sub.auto_score !== undefined && (
+                                  <div className="t-small tabular-nums" style={{ marginBottom: 4 }}>
+                                    <Tone tone="info">Tự động chấm: {sub.auto_score}/{subsReq.data!.assignment.max_score}đ</Tone>
+                                  </div>
+                                )}
+                                {Array.isArray(sub.item_grades) && sub.item_grades.length > 0 && (
+                                  <div className="t-small t-muted tabular-nums" style={{ marginBottom: 4 }}>
+                                    Đúng {sub.item_grades.filter((g) => g.is_correct && g.grading_status === 'GRADED').length}/{sub.item_grades.length} câu hỏi trực tuyến
+                                  </div>
+                                )}
+                                {sub.submission_text && <div>{sub.submission_text.slice(0, 140)}</div>}
                                 {sub.submission_link ? ` · ${sub.submission_link}` : ''}
                                 {Array.isArray(sub.attachments) && sub.attachments.length > 0 && (
                                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
@@ -828,9 +1150,39 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                 </table>
               </div>
 
-              {gradingSubId && (
+              {gradingSubId && (() => {
+                const targetSub = subsReq.data.submissions.find((s) => s.id === gradingSubId);
+                return (
                 <div style={{ padding: 16, borderRadius: 'var(--radius-md)', backgroundColor: 'var(--bg-surface-subtle)', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <strong>Chấm điểm bài nộp</strong>
+                  <strong>Chấm điểm bài nộp{targetSub?.student_name ? ` — ${targetSub.student_name}` : ''}</strong>
+                  {targetSub && (targetSub.submission_text || (targetSub.item_grades && targetSub.item_grades.length > 0)) && (
+                    <div style={{ padding: 12, borderRadius: 'var(--radius-md)', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-subtle)', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      {targetSub.submission_text && (
+                        <div>
+                          <div className="t-small t-muted">Bài làm trực tiếp của học viên:</div>
+                          <div className="m-measure" style={{ whiteSpace: 'pre-wrap', marginTop: 4 }}>{targetSub.submission_text}</div>
+                        </div>
+                      )}
+                      {Array.isArray(targetSub.item_grades) && targetSub.item_grades.length > 0 && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          <div className="t-small t-muted">Chi tiết câu trả lời trực tuyến:</div>
+                          {targetSub.item_grades.map((g, gi) => (
+                            <div key={`${g.question_id}_${gi}`} style={{ padding: 8, borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--bg-surface-subtle)', border: '1px solid var(--border-subtle)' }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                                <strong className="t-small">Câu {gi + 1}: {g.prompt}</strong>
+                                <Tone tone={g.grading_status === 'PENDING_REVIEW' ? 'warning' : g.is_correct ? 'success' : 'danger'}>
+                                  {g.grading_status === 'PENDING_REVIEW' ? 'Chờ chấm' : `${g.earned_points}/${g.max_points}đ`}
+                                </Tone>
+                              </div>
+                              {typeof g.student_response?.text === 'string' && g.student_response.text && (
+                                <div className="t-small" style={{ marginTop: 4 }}>Trả lời: {g.student_response.text}</div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                   {rubricScores.length > 0 && (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                       <span className="t-small t-muted">Chấm chi tiết theo Rubric (tự động cộng tổng điểm):</span>
@@ -881,7 +1233,8 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                     <Btn variant="ghost" small onClick={() => { setGradingSubId(null); setRubricScores([]); }}>Hủy</Btn>
                   </div>
                 </div>
-              )}
+                );
+              })()}
             </div>
           )}
         </Modal>

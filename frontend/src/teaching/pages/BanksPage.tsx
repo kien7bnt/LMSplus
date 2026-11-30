@@ -1352,6 +1352,7 @@ const CreateBankAssignmentModal: React.FC<{
         </Field>
         <Field label="Hình thức nộp">
           <select className="t-input" value={submissionType} onChange={(e) => setSubmissionType(e.target.value as AssignmentSubmissionType)}>
+            <option value="ONLINE_DIRECT">Làm trực tiếp trên phần mềm (Nộp & xem kết quả ngay)</option>
             <option value="MIXED">Tổng hợp (Bài viết + Link/Tệp)</option>
             <option value="TEXT">Văn bản trực tuyến</option>
             <option value="LINK">Liên kết (Link)</option>

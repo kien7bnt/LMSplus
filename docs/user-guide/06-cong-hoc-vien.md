@@ -65,12 +65,14 @@ Trong trang **Chi tiết Lớp môn học**, học viên sử dụng 8 tab: *Bà
 
 ![Danh sách Bài tập được giao cho Học viên](./screenshots/27b-student-assignments.png)
 
-1. Mở bài tập để xem mô tả, hạn nộp, điểm tối đa và **bảng tiêu chí Rubric** chi tiết.
-2. Tùy theo cấu hình bài tập, nộp bài bằng:
-   - Soạn thảo văn bản trực tiếp,
-   - Dán liên kết sản phẩm (`https://...`), hoặc
-   - Tải lên tệp bài làm (PDF, tài liệu theo định dạng cho phép).
-3. Sau khi giảng viên chấm theo từng tiêu chí Rubric, xem điểm từng tiêu chí và có thể gửi **Phúc khảo** ngay tại bài tập đó.
+1. Mở bài tập để xem mô tả, hạn nộp, điểm tối đa, hình thức nộp và **bảng tiêu chí Rubric** chi tiết.
+2. Tùy theo cấu hình bài tập, học viên thực hiện một trong các hình thức:
+   - **Làm trực tiếp trên phần mềm (`Làm trực tiếp trên phần mềm`):** Trả lời từng câu hỏi tương tác (*Trắc nghiệm 1 đáp án*, *Nhiều đáp án*, *Đúng/Sai*, *Điền đáp án ngắn*, *Tự luận*) và/hoặc nhập bài làm trực tiếp trong ứng dụng (hỗ trợ **Lưu nháp**).
+   - **Tổng hợp / Văn bản / Liên kết / Tệp đính kèm:** Soạn thảo trực tiếp, dán đường dẫn (`https://...`), hoặc tải tệp bài làm (PDF, DOCX, XLSX, ZIP, Ảnh).
+3. Bấm **Nộp bài & Xem kết quả**: đối với bài làm trực tiếp gồm câu hỏi khách quan, hệ thống **tự động chấm điểm, đồng bộ Sổ điểm và hiển thị ngay kết quả chi tiết từng câu + đáp án/phản hồi** ngay trong cửa sổ làm bài; học viên cũng có thể bấm **Xem kết quả & bài làm** bất kỳ lúc nào trên thẻ bài tập để rà soát lại bài đã nộp và điểm/nhận xét từ giảng viên.
+4. Sau khi có điểm chính thức, nếu có thắc mắc, học viên bấm **Phúc khảo điểm** ngay tại bài tập đó.
+
+![Màn hình kết quả làm bài tập trực tiếp ngay sau khi nộp](./screenshots/27c-student-assignment-direct-result.png)
 
 ---
 

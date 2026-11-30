@@ -305,7 +305,7 @@ export async function ensureMasterLmsSchema(db) {
       title TEXT NOT NULL,
       description TEXT,
       instructions TEXT NOT NULL,
-      submission_type TEXT NOT NULL DEFAULT 'MIXED' CHECK (submission_type IN ('TEXT','FILE','LINK','MIXED')),
+      submission_type TEXT NOT NULL DEFAULT 'MIXED' CHECK (submission_type IN ('ONLINE_DIRECT','TEXT','FILE','LINK','MIXED')),
       max_score REAL NOT NULL DEFAULT 10,
       max_attempts INTEGER NOT NULL DEFAULT 3,
       allow_resubmit INTEGER NOT NULL DEFAULT 1,
@@ -406,7 +406,7 @@ export async function ensureMasterLmsSchema(db) {
       lesson_id TEXT NULL,
       title TEXT NOT NULL,
       instructions TEXT NOT NULL,
-      submission_type TEXT NOT NULL DEFAULT 'MIXED' CHECK (submission_type IN ('TEXT','FILE','LINK','MIXED')),
+      submission_type TEXT NOT NULL DEFAULT 'MIXED' CHECK (submission_type IN ('ONLINE_DIRECT','TEXT','FILE','LINK','MIXED')),
       max_score REAL NOT NULL DEFAULT 10,
       max_attempts INTEGER NOT NULL DEFAULT 3,
       allow_resubmit INTEGER NOT NULL DEFAULT 1,
@@ -431,8 +431,11 @@ export async function ensureMasterLmsSchema(db) {
       submission_link TEXT,
       attachments_json TEXT NOT NULL DEFAULT '[]',
       rubric_scores_json TEXT NOT NULL DEFAULT '[]',
+      answers_json TEXT NOT NULL DEFAULT '{}',
+      item_grades_json TEXT NOT NULL DEFAULT '[]',
       status TEXT NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT','SUBMITTED','GRADED','RETURNED')),
       score REAL,
+      auto_score REAL,
       max_score REAL NOT NULL DEFAULT 10,
       teacher_feedback TEXT,
       graded_by TEXT,
@@ -600,6 +603,9 @@ export async function ensureMasterLmsSchema(db) {
   await addColumn(db, 'learning_resources', 'lesson_id', 'TEXT NULL');
   await addColumn(db, 'class_assignments', 'rubric_json', "TEXT NOT NULL DEFAULT '[]'");
   await addColumn(db, 'class_assignment_submissions', 'rubric_scores_json', "TEXT NOT NULL DEFAULT '[]'");
+  await addColumn(db, 'class_assignment_submissions', 'answers_json', "TEXT NOT NULL DEFAULT '{}'");
+  await addColumn(db, 'class_assignment_submissions', 'item_grades_json', "TEXT NOT NULL DEFAULT '[]'");
+  await addColumn(db, 'class_assignment_submissions', 'auto_score', 'REAL NULL');
   await addColumn(db, 'lesson_quiz_submissions', 'content_version_key', "TEXT NOT NULL DEFAULT 'v0'");
 
   await addColumn(db, 'leave_requests', 'class_session_id', 'TEXT NULL');
@@ -628,6 +634,99 @@ export async function ensureMasterLmsSchema(db) {
   await recreateVideoWatchProgressIfNeeded(db);
   await recreateLessonProgressIfNeeded(db);
   await ensureTrainingLifecycleSchema(db);
+  await recreateAssignmentSubmissionCheckIfNeeded(db);
+}
+
+async function recreateAssignmentSubmissionCheckIfNeeded(db) {
+  if (db.isPg) return;
+  const tables = [
+    {
+      name: 'assignment_bank_items',
+      createNewSql: `
+        CREATE TABLE assignment_bank_items__new (
+          id TEXT PRIMARY KEY,
+          course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+          topic_id TEXT NULL,
+          chapter_id TEXT NULL,
+          lesson_id TEXT NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+          title TEXT NOT NULL,
+          description TEXT,
+          instructions TEXT NOT NULL,
+          submission_type TEXT NOT NULL DEFAULT 'MIXED' CHECK (submission_type IN ('ONLINE_DIRECT','TEXT','FILE','LINK','MIXED')),
+          max_score REAL NOT NULL DEFAULT 10,
+          max_attempts INTEGER NOT NULL DEFAULT 3,
+          allow_resubmit INTEGER NOT NULL DEFAULT 1,
+          rubric_json TEXT NOT NULL DEFAULT '[]',
+          attachments_json TEXT NOT NULL DEFAULT '[]',
+          tags_json TEXT NOT NULL DEFAULT '[]',
+          status TEXT NOT NULL DEFAULT 'ACTIVE',
+          created_by TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          deleted_at TEXT,
+          relative_due_days INTEGER NULL,
+          is_mandatory INTEGER NOT NULL DEFAULT 1
+        )`,
+      idxSql: ['CREATE INDEX IF NOT EXISTS idx_abank_course_lesson ON assignment_bank_items(course_id, lesson_id, deleted_at)'],
+    },
+    {
+      name: 'class_assignments',
+      createNewSql: `
+        CREATE TABLE class_assignments__new (
+          id TEXT PRIMARY KEY,
+          subject_class_id TEXT NOT NULL REFERENCES subject_classes(id) ON DELETE CASCADE,
+          course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+          assignment_bank_item_id TEXT NULL,
+          topic_id TEXT NULL,
+          chapter_id TEXT NULL,
+          lesson_id TEXT NULL,
+          title TEXT NOT NULL,
+          instructions TEXT NOT NULL,
+          submission_type TEXT NOT NULL DEFAULT 'MIXED' CHECK (submission_type IN ('ONLINE_DIRECT','TEXT','FILE','LINK','MIXED')),
+          max_score REAL NOT NULL DEFAULT 10,
+          max_attempts INTEGER NOT NULL DEFAULT 3,
+          allow_resubmit INTEGER NOT NULL DEFAULT 1,
+          due_at TEXT,
+          rubric_json TEXT NOT NULL DEFAULT '[]',
+          attachments_json TEXT NOT NULL DEFAULT '[]',
+          status TEXT NOT NULL DEFAULT 'PUBLISHED' CHECK (status IN ('DRAFT','PUBLISHED','CLOSED')),
+          created_by TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          relative_due_days INTEGER NULL,
+          anchor_lesson_id TEXT NULL,
+          is_mandatory INTEGER NOT NULL DEFAULT 1
+        )`,
+      idxSql: ['CREATE INDEX IF NOT EXISTS idx_class_assignments_class ON class_assignments(subject_class_id, status)'],
+    },
+  ];
+
+  for (const tbl of tables) {
+    const row = await db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(tbl.name);
+    if (!row || String(row.sql).includes("'ONLINE_DIRECT'")) continue;
+    const cols = db.sqlite.prepare(`PRAGMA table_info(${tbl.name})`).all().map((c) => c.name);
+    db.sqlite.exec('PRAGMA foreign_keys = OFF');
+    try {
+      db.sqlite.exec('BEGIN');
+      db.sqlite.exec(`DROP TABLE IF EXISTS ${tbl.name}__new`);
+      db.sqlite.exec(tbl.createNewSql);
+      const newCols = new Set(db.sqlite.prepare(`PRAGMA table_info(${tbl.name}__new)`).all().map((c) => c.name));
+      const sharedCols = cols.filter((c) => newCols.has(c));
+      if (sharedCols.length > 0) {
+        const colCsv = sharedCols.join(', ');
+        db.sqlite.exec(`INSERT INTO ${tbl.name}__new (${colCsv}) SELECT ${colCsv} FROM ${tbl.name}`);
+      }
+      db.sqlite.exec(`DROP TABLE ${tbl.name}`);
+      db.sqlite.exec(`ALTER TABLE ${tbl.name}__new RENAME TO ${tbl.name}`);
+      for (const idx of tbl.idxSql) db.sqlite.exec(idx);
+      db.sqlite.exec('COMMIT');
+    } catch (err) {
+      try { db.sqlite.exec('ROLLBACK'); } catch { /* ignore */ }
+      throw err;
+    } finally {
+      db.sqlite.exec('PRAGMA foreign_keys = ON');
+    }
+  }
 }
 
 async function recreateLeaveRequestsIfNeeded(db) {

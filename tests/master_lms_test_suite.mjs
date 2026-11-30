@@ -954,6 +954,167 @@ await t('COHORT-SHARED-LIVE', 'Lớp môn học tự động dùng chung danh s�
   assert.equal(expectStatus(await api('GET', `/classes/${createdCls.id}`, STAFF), 200).student_count, 0);
 });
 
+// ----------------------------------------------------------------------
+// 9. BÀI TẬP LÀM TRỰC TIẾP TRÊN PHẦN MỀM (ONLINE_DIRECT: NỘP & XEM KẾT QUẢ NGAY)
+// ----------------------------------------------------------------------
+await t('ONLINE-DIRECT-ASSIGNMENT', 'Giao bài tập làm trực tiếp, không lộ đáp án trước khi nộp, tự chấm và xem kết quả ngay', async () => {
+  const clsInfo = expectStatus(await api('GET', '/classes/sc_toan5_5a1', GV), 200);
+  const qBankList = expectStatus(await api('GET', `/banks/questions?course_id=${clsInfo.course?.id || 'crs_toan5'}&page_size=10`, GV), 200);
+  const tfOrSc = (qBankList.items || []).find((q) => q.question_type === 'SINGLE_CHOICE' && Array.isArray(q.options) && q.options.some((o) => o.is_correct));
+  const bankPts = tfOrSc ? Number(tfOrSc.points || 2) : 0;
+  const directAsg = expectStatus(
+    await api('POST', '/classes/sc_toan5_5a1/assignments', GV, {
+      title: `Bài tập trực tuyến tự chấm ${Date.now()}`,
+      submission_type: 'ONLINE_DIRECT',
+      max_score: 10 + bankPts,
+      status: 'PUBLISHED',
+      attachments: [
+        {
+          kind: 'INLINE_QUESTION',
+          id: 'iq_sc_1',
+          question_type: 'SINGLE_CHOICE',
+          prompt: 'Phân số nào bằng 1/2?',
+          points: 4,
+          options: [
+            { id: 'opt_a', text: '2/4', is_correct: true },
+            { id: 'opt_b', text: '3/4', is_correct: false },
+          ],
+        },
+        {
+          kind: 'INLINE_QUESTION',
+          id: 'iq_tf_2',
+          question_type: 'TRUE_FALSE',
+          prompt: 'Số 0,5 bằng 1/2 là đúng hay sai?',
+          points: 3,
+          answer_key: { boolean_answer: true },
+        },
+        {
+          kind: 'INLINE_QUESTION',
+          id: 'iq_fb_3',
+          question_type: 'FILL_BLANK',
+          prompt: 'Điền số thập phân tương ứng với 3/4:',
+          points: 3,
+          accepted_text: '0.75|0,75',
+        },
+        ...(tfOrSc
+          ? [
+              {
+                kind: 'BANK_QUESTION',
+                bank_question_id: tfOrSc.id,
+                prompt: tfOrSc.prompt,
+                question_type: tfOrSc.question_type,
+                points: bankPts,
+                options: tfOrSc.options,
+              },
+            ]
+          : []),
+      ],
+    }),
+    201
+  );
+  assert.equal(directAsg.submission_type, 'ONLINE_DIRECT');
+
+  // Học viên xem danh sách bài tập: KHÔNG được lộ đáp án đúng trước khi nộp
+  const beforeList = expectStatus(await api('GET', '/learn/assignments?class_id=sc_toan5_5a1', HS1), 200);
+  const stuItem = beforeList.items.find((x) => x.id === directAsg.id);
+  assert.ok(stuItem && Array.isArray(stuItem.questions) && stuItem.questions.length >= 3);
+  for (const att of stuItem.attachments || []) {
+    assert.equal(att.answer_key, undefined, 'must strip answer_key from student attachments');
+    if (Array.isArray(att.options)) {
+      for (const o of att.options) {
+        assert.equal(o.is_correct, undefined, 'must strip is_correct from student attachments');
+      }
+    }
+  }
+  for (const q of stuItem.questions) {
+    assert.equal(q.correct_answer, undefined, 'must strip correct_answer before submission');
+    for (const o of q.options || []) {
+      assert.equal(o.is_correct, undefined, 'must strip option.is_correct before submission');
+    }
+  }
+
+  // Lưu nháp từng phần rồi nộp bài trực tiếp
+  expectStatus(
+    await api('PUT', `/learn/assignments/${directAsg.id}/draft`, HS1, {
+      answers: { iq_sc_1: { selected_option_id: 'opt_a' } },
+      submission_text: 'Em làm trực tiếp trên hệ thống',
+    }),
+    200
+  );
+
+  const correctBankOptId = tfOrSc?.options?.find((o) => o.is_correct)?.id || tfOrSc?.options?.[0]?.id;
+  const submitted = expectStatus(
+    await api('POST', `/learn/assignments/${directAsg.id}/submit`, HS1, {
+      answers: {
+        iq_sc_1: { selected_option_id: 'opt_a' },
+        iq_tf_2: { boolean_answer: true },
+        iq_fb_3: { text: '0.75' },
+        ...(tfOrSc && correctBankOptId
+          ? { [tfOrSc.id]: { selected_option_id: correctBankOptId } }
+          : {}),
+      },
+      submission_text: 'Em làm trực tiếp trên hệ thống',
+    }),
+    200
+  );
+
+  // Hệ thống tự chấm điểm ngay (GRADED) & trả kết quả chi tiết
+  const expectedTotal = 10 + bankPts;
+  assert.equal(submitted.status, 'GRADED');
+  assert.equal(submitted.score, expectedTotal);
+  assert.equal(submitted.auto_score, expectedTotal);
+  assert.ok(Array.isArray(submitted.item_grades) && submitted.item_grades.length >= 3);
+  assert.ok(submitted.item_grades[0].is_correct === true && submitted.item_grades[0].correct_answer);
+
+  // Kiểm tra sổ điểm tự động cập nhật ngay lập tức
+  const stuGrades = expectStatus(await api('GET', '/learn/classes/sc_toan5_5a1/grades', HS1), 200);
+  assert.ok(
+    stuGrades.gradebook_entries.some((e) => e.source_type === 'ASSIGNMENT' && e.source_id === directAsg.id && Number(e.score) === expectedTotal),
+    'gradebook must sync auto-graded ONLINE_DIRECT assignment immediately'
+  );
+
+  // Bài tập trực tiếp có câu tự luận (SHORT_ANSWER) -> vẫn ghi nhận auto_score phần trắc nghiệm & giữ SUBMITTED chờ GV chấm
+  const mixedDirect = expectStatus(
+    await api('POST', '/classes/sc_toan5_5a1/assignments', GV, {
+      title: `Bài tập trực tiếp tự luận ${Date.now()}`,
+      submission_type: 'ONLINE_DIRECT',
+      max_score: 10,
+      status: 'PUBLISHED',
+      attachments: [
+        {
+          kind: 'INLINE_QUESTION',
+          id: 'iq_obj',
+          question_type: 'TRUE_FALSE',
+          prompt: '1 + 1 = 2?',
+          points: 4,
+          answer_key: { boolean_answer: true },
+        },
+        {
+          kind: 'INLINE_QUESTION',
+          id: 'iq_essay',
+          question_type: 'SHORT_ANSWER',
+          prompt: 'Giải thích cách quy đồng mẫu số.',
+          points: 6,
+          answer_key: { manual_review: true },
+        },
+      ],
+    }),
+    201
+  );
+  const essaySub = expectStatus(
+    await api('POST', `/learn/assignments/${mixedDirect.id}/submit`, HS1, {
+      answers: {
+        iq_obj: { boolean_answer: true },
+        iq_essay: { text: 'Nhân cả tử và mẫu với thừa số phụ thích hợp.' },
+      },
+    }),
+    200
+  );
+  assert.equal(essaySub.status, 'SUBMITTED');
+  assert.equal(essaySub.auto_score, 4);
+  assert.equal(essaySub.score, null);
+});
+
 console.log('----------------------------------------------------------------------');
 console.log(`TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
 if (failed > 0) process.exit(1);
