@@ -544,10 +544,92 @@ export async function ensureTeachingSchema(db) {
     `);
   }
 
+  // Đảm bảo các CSDL cũ nâng cấp CHECK constraint để hỗ trợ MICROSOFT_TEAMS mà giữ nguyên toàn bộ dữ liệu
+  const vProvRow = db.sqlite.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'virtual_provider_configs'").get();
+  if (vProvRow && !String(vProvRow.sql || '').includes('MICROSOFT_TEAMS')) {
+    db.sqlite.exec('PRAGMA foreign_keys = OFF');
+    try {
+      db.sqlite.exec(`
+        BEGIN;
+        DROP TABLE IF EXISTS virtual_provider_configs__new;
+        CREATE TABLE virtual_provider_configs__new (
+          provider TEXT PRIMARY KEY CHECK (provider IN ('ZOOM','GOOGLE_MEET','MICROSOFT_TEAMS','EXTERNAL')),
+          display_name TEXT NOT NULL,
+          auth_mode TEXT NOT NULL DEFAULT 'SERVER_TO_SERVER_OAUTH',
+          account_id TEXT,
+          client_id TEXT,
+          encrypted_credentials_json TEXT,
+          scopes_json TEXT NOT NULL DEFAULT '[]',
+          capabilities_json TEXT NOT NULL DEFAULT '{}',
+          connection_status TEXT NOT NULL DEFAULT 'SANDBOX_READY',
+          last_verified_at TEXT,
+          status_message TEXT,
+          updated_by TEXT,
+          updated_at TEXT NOT NULL
+        );
+        INSERT INTO virtual_provider_configs__new SELECT * FROM virtual_provider_configs;
+        DROP TABLE virtual_provider_configs;
+        ALTER TABLE virtual_provider_configs__new RENAME TO virtual_provider_configs;
+        COMMIT;
+      `);
+    } catch (err) {
+      db.sqlite.exec('ROLLBACK');
+      throw err;
+    } finally {
+      db.sqlite.exec('PRAGMA foreign_keys = ON');
+    }
+  }
+
+  const vRoomRow = db.sqlite.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'virtual_meeting_rooms'").get();
+  if (vRoomRow && !String(vRoomRow.sql || '').includes('MICROSOFT_TEAMS')) {
+    db.sqlite.exec('PRAGMA foreign_keys = OFF');
+    try {
+      db.sqlite.exec(`
+        BEGIN;
+        DROP TABLE IF EXISTS virtual_meeting_rooms__new;
+        CREATE TABLE virtual_meeting_rooms__new (
+          id TEXT PRIMARY KEY,
+          subject_class_id TEXT NOT NULL REFERENCES subject_classes(id) ON DELETE CASCADE,
+          session_id TEXT NULL REFERENCES sessions(session_id) ON DELETE SET NULL,
+          provider TEXT NOT NULL CHECK (provider IN ('ZOOM','GOOGLE_MEET','MICROSOFT_TEAMS','EXTERNAL')),
+          external_platform_name TEXT,
+          creation_mode TEXT NOT NULL DEFAULT 'AUTO_API',
+          is_recurring_room INTEGER NOT NULL DEFAULT 0,
+          room_title TEXT NOT NULL,
+          external_meeting_id TEXT,
+          external_meeting_uuid TEXT,
+          join_url TEXT NOT NULL,
+          encrypted_host_start_url TEXT,
+          encrypted_passcode TEXT,
+          scheduled_start_at TEXT,
+          scheduled_end_at TEXT,
+          room_status TEXT NOT NULL DEFAULT 'SCHEDULED',
+          supports_auto_sync INTEGER NOT NULL DEFAULT 1,
+          provider_metadata_json TEXT NOT NULL DEFAULT '{}',
+          created_by TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        INSERT INTO virtual_meeting_rooms__new SELECT * FROM virtual_meeting_rooms;
+        DROP TABLE virtual_meeting_rooms;
+        ALTER TABLE virtual_meeting_rooms__new RENAME TO virtual_meeting_rooms;
+        CREATE INDEX IF NOT EXISTS idx_virtual_rooms_class ON virtual_meeting_rooms(subject_class_id);
+        CREATE INDEX IF NOT EXISTS idx_virtual_rooms_session ON virtual_meeting_rooms(session_id);
+        CREATE INDEX IF NOT EXISTS idx_virtual_rooms_external ON virtual_meeting_rooms(provider, external_meeting_id);
+        COMMIT;
+      `);
+    } catch (err) {
+      db.sqlite.exec('ROLLBACK');
+      throw err;
+    } finally {
+      db.sqlite.exec('PRAGMA foreign_keys = ON');
+    }
+  }
+
   await db.exec(`
     -- ---- Phòng học trực tuyến & Điểm danh tự động (Virtual Classroom & Auto-Attendance) ----
     CREATE TABLE IF NOT EXISTS virtual_provider_configs (
-      provider TEXT PRIMARY KEY CHECK (provider IN ('ZOOM','GOOGLE_MEET','EXTERNAL')),
+      provider TEXT PRIMARY KEY CHECK (provider IN ('ZOOM','GOOGLE_MEET','MICROSOFT_TEAMS','EXTERNAL')),
       display_name TEXT NOT NULL,
       auth_mode TEXT NOT NULL DEFAULT 'SERVER_TO_SERVER_OAUTH',
       account_id TEXT,
@@ -566,7 +648,7 @@ export async function ensureTeachingSchema(db) {
       id TEXT PRIMARY KEY,
       subject_class_id TEXT NOT NULL REFERENCES subject_classes(id) ON DELETE CASCADE,
       session_id TEXT NULL REFERENCES sessions(session_id) ON DELETE SET NULL,
-      provider TEXT NOT NULL CHECK (provider IN ('ZOOM','GOOGLE_MEET','EXTERNAL')),
+      provider TEXT NOT NULL CHECK (provider IN ('ZOOM','GOOGLE_MEET','MICROSOFT_TEAMS','EXTERNAL')),
       external_platform_name TEXT,
       creation_mode TEXT NOT NULL DEFAULT 'AUTO_API',
       is_recurring_room INTEGER NOT NULL DEFAULT 0,
@@ -1229,7 +1311,62 @@ export async function seedStudioStarterData(db) {
  * Giữ nguyên trạng thái `attendance_saved_at IS NULL` trên buổi học gần nhất của 5A1 để tương thích 100% với bộ test hiện hữu,
  * đồng thời cung cấp sẵn phiên tham gia Zoom thực tế + 1 người tham gia UNKNOWN chờ giảng viên đối soát.
  */
+async function ensureTeamsProviderConfigSeed(db) {
+  const nowIso = new Date().toISOString();
+  if (db.isPg) {
+    try {
+      await db.exec(`
+        ALTER TABLE virtual_provider_configs DROP CONSTRAINT IF EXISTS virtual_provider_configs_provider_check;
+        ALTER TABLE virtual_provider_configs ADD CONSTRAINT virtual_provider_configs_provider_check
+          CHECK (provider IN ('ZOOM','GOOGLE_MEET','MICROSOFT_TEAMS','EXTERNAL'));
+        ALTER TABLE virtual_meeting_rooms DROP CONSTRAINT IF EXISTS virtual_meeting_rooms_provider_check;
+        ALTER TABLE virtual_meeting_rooms ADD CONSTRAINT virtual_meeting_rooms_provider_check
+          CHECK (provider IN ('ZOOM','GOOGLE_MEET','MICROSOFT_TEAMS','EXTERNAL'));
+      `);
+    } catch {
+      // Bỏ qua nếu bảng đã khớp hoặc quyền ALTER hạn chế
+    }
+  }
+  await db.prepare(
+    `INSERT INTO virtual_provider_configs (
+       provider, display_name, auth_mode, account_id, client_id,
+       encrypted_credentials_json, scopes_json, capabilities_json,
+       connection_status, last_verified_at, status_message, updated_by, updated_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'system', ?) ON CONFLICT DO NOTHING`
+  ).run(
+    'MICROSOFT_TEAMS',
+    'Microsoft Teams (Microsoft Graph OnlineMeetings API v1.0)',
+    'MICROSOFT_ENTRA_OAUTH2',
+    'lmsplus-tenant-2026',
+    'ms_teams_client_lmsplus_2026',
+    encryptJsonCredentials({
+      client_secret: 'teams_entra_secret_lmsplus_2026',
+      webhook_secret_token: 'lmsplus-teams-webhook-secret-2026',
+      organizer_user_id: 'lethuha.gv@lmsplus.edu.vn',
+    }),
+    JSON.stringify([
+      'OnlineMeetings.ReadWrite.All',
+      'OnlineMeetingArtifact.Read.All',
+      'CallRecords.Read.All',
+    ]),
+    JSON.stringify({
+      create_meeting: true,
+      update_meeting: true,
+      delete_meeting: true,
+      live_webhooks: true,
+      past_meeting_report: true,
+      attendance_reports: true,
+      auto_attendance: true,
+    }),
+    'SANDBOX_READY',
+    nowIso,
+    'Hỗ trợ tạo phòng họp Microsoft Teams, nhận Webhook vào/ra, đồng bộ Meeting Attendance Reports & tự động điểm danh tương tự Zoom.',
+    nowIso
+  );
+}
+
 export async function seedVirtualClassroomStarterData(db) {
+  await ensureTeamsProviderConfigSeed(db);
   const marker = await db.prepare('SELECT value FROM app_meta WHERE key = ?').get(VIRTUAL_SEED_MARKER);
   if (marker) return;
 

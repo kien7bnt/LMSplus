@@ -53,7 +53,7 @@ export const StudentHomePage: React.FC = () => {
         toast({
           tone: 'info',
           title: 'Phòng học đang dùng link mô phỏng (Sandbox)',
-          detail: 'Không tự mở Zoom vì link Sandbox chưa nối phòng thật (lỗi 3.001).',
+          detail: `Không tự mở ${label('virtualProvider', res.provider)} vì link Sandbox chưa nối phòng thật${res.provider === 'ZOOM' ? ' (lỗi 3.001)' : ''}.`,
         });
       } else {
         toast({
@@ -553,7 +553,8 @@ export const StudentHomePage: React.FC = () => {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             {joinResult.is_sandbox_room ? (
               <div className="t-notice t-notice--warning">
-                Phòng học này đang dùng link mô phỏng (Sandbox) nên chưa mở được trên Zoom/Meet thật (sẽ báo lỗi 3.001). Vui lòng liên hệ giảng viên để cập nhật link phòng học thật.
+                Phòng học {label('virtualProvider', joinResult.provider)} này đang dùng link mô phỏng (Sandbox) nên chưa mở được phòng họp thật
+                {joinResult.provider === 'ZOOM' ? ' (sẽ báo lỗi 3.001)' : ''}. Vui lòng liên hệ giảng viên để cập nhật link phòng học thật.
               </div>
             ) : (
               <div className="t-notice">
@@ -622,7 +623,7 @@ export const StudentClassPage: React.FC = () => {
         toast({
           tone: 'info',
           title: 'Phòng học đang ở chế độ mô phỏng (Sandbox)',
-          detail: 'Không mở tab Zoom ngoài vì đây là link thử nghiệm (lỗi 3.001). Nhờ giảng viên gắn link Zoom/Meet thật để vào lớp.',
+          detail: `Không mở ${label('virtualProvider', res.provider)} ngoài vì đây là link thử nghiệm${res.provider === 'ZOOM' ? ' (lỗi 3.001)' : ''}. Nhờ giảng viên gắn link phòng thật để vào lớp.`,
         });
       } else {
         toast({

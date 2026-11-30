@@ -581,7 +581,7 @@ export interface SessionSummary {
   is_late_confirmation: boolean;
 }
 
-export type VirtualProviderType = 'ZOOM' | 'GOOGLE_MEET' | 'EXTERNAL';
+export type VirtualProviderType = 'ZOOM' | 'GOOGLE_MEET' | 'MICROSOFT_TEAMS' | 'EXTERNAL';
 export type VirtualAttendanceStatus = 'PRESENT' | 'LATE' | 'PARTIAL' | 'ABSENT' | 'EXCUSED' | 'UNKNOWN' | 'MANUAL_REVIEW';
 export type VirtualSyncStatus = 'IDLE' | 'WAITING_PROVIDER_DATA' | 'SYNCING' | 'ATTENDANCE_CALCULATED' | 'NEEDS_REVIEW' | 'CONFIRMED';
 
@@ -616,6 +616,7 @@ export interface VirtualProviderConfig {
   auth_mode: string;
   account_id: string;
   client_id: string;
+  organizer_user_id?: string;
   has_client_secret: boolean;
   masked_client_secret: string;
   has_webhook_secret: boolean;
@@ -754,6 +755,7 @@ export interface VirtualSessionDetail {
     provider_live_api?: {
       ZOOM: boolean;
       GOOGLE_MEET: boolean;
+      MICROSOFT_TEAMS?: boolean;
     };
   };
 }

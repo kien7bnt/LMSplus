@@ -161,10 +161,14 @@ export const VirtualSessionPage: React.FC = () => {
     try {
       const res = await teachingApi.joinVirtualRoom(sessionId);
       if (res.is_sandbox_room || room?.is_sandbox_room) {
+        const providerName = label('virtualProvider', res.provider);
         toast({
           tone: 'info',
-          title: 'Đang dùng link mô phỏng Sandbox — không mở tab Zoom ngoài',
-          detail: 'Link tự sinh chưa gắn phòng Zoom thật nên mở trực tiếp sẽ báo lỗi 3.001. Nhấn "Chỉnh sửa link & phòng" để dán link thật.',
+          title: `Đang dùng link mô phỏng Sandbox — không mở tab ${providerName} ngoài`,
+          detail:
+            res.provider === 'ZOOM'
+              ? 'Link tự sinh chưa gắn phòng Zoom thật nên mở trực tiếp sẽ báo lỗi 3.001. Nhấn "Chỉnh sửa link & phòng" để dán link thật.'
+              : `Link tự sinh ${providerName} dùng để kiểm thử LMS Gateway & điểm danh tự động. Nhấn "Chỉnh sửa link & phòng" để dán link phòng họp thật.`,
         });
       } else {
         toast({
@@ -189,10 +193,14 @@ export const VirtualSessionPage: React.FC = () => {
     try {
       const res = await teachingApi.startVirtualRoomHost(sessionId);
       if (res.is_sandbox_room || room?.is_sandbox_room) {
+        const providerName = label('virtualProvider', room?.provider || 'ZOOM');
         toast({
           tone: 'info',
-          title: 'Buổi học đã chuyển sang Đang diễn ra (chế độ Sandbox)',
-          detail: 'Chưa mở tab Zoom ngoài vì đây là link mô phỏng Sandbox (sẽ báo lỗi 3.001). Bấm "Chỉnh sửa link & phòng" để dán link Zoom/Meet thật.',
+          title: `Buổi học ${providerName} đã chuyển sang Đang diễn ra (Sandbox)`,
+          detail:
+            room?.provider === 'ZOOM'
+              ? 'Chưa mở tab Zoom ngoài vì đây là link mô phỏng Sandbox (sẽ báo lỗi 3.001). Bấm "Chỉnh sửa link & phòng" để dán link phòng thật.'
+              : `Buổi học ${providerName} đang chạy ở chế độ Sandbox để theo dõi điểm danh. Bấm "Chỉnh sửa link & phòng" nếu muốn gắn link họp thật.`,
         });
       } else {
         toast({
@@ -382,14 +390,16 @@ export const VirtualSessionPage: React.FC = () => {
       {room && room.is_sandbox_room && (
         <div className="t-notice t-notice--warning" role="status" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
           <div style={{ flex: '1 1 360px' }}>
-            <strong>Phòng học đang dùng link mô phỏng (Sandbox) — Chưa kết nối Zoom/Meet API thật</strong>
+            <strong>Phòng {label('virtualProvider', room.provider)} đang dùng link mô phỏng (Sandbox) — Chưa kết nối API thật</strong>
             <div style={{ marginTop: 4 }}>
-              Đường dẫn tự sinh ở chế độ Sandbox chỉ dùng để thử nghiệm trên LMSPLUS và <strong>không tồn tại trên máy chủ Zoom/Meet thật</strong> (mở trực tiếp sẽ báo lỗi <code>3.001</code>). Hãy bấm <em>Dán link Zoom / Meet thật</em> để thay bằng phòng họp thật của bạn.
+              Đường dẫn tự sinh ở chế độ Sandbox dùng để kiểm thử trên LMSPLUS và <strong>không mở phòng {label('virtualProvider', room.provider)} thật</strong>
+              {room.provider === 'ZOOM' ? <> (mở trực tiếp trên Zoom sẽ báo lỗi <code>3.001</code>)</> : null}.
+              {' '}Hãy bấm <em>Dán link phòng thật</em> để thay bằng đường dẫn cuộc họp thật của bạn.
             </div>
           </div>
           {canManage && (
             <Btn small variant="primary" onClick={() => setRoomModalOpen(true)}>
-              Dán link Zoom / Meet thật
+              Dán link phòng thật
             </Btn>
           )}
         </div>
@@ -467,7 +477,7 @@ export const VirtualSessionPage: React.FC = () => {
           {!room ? (
             <EmptyState
               title="Buổi học chưa gắn phòng trực tuyến"
-              text="Dán link Zoom, Google Meet có sẵn (hoặc tạo phòng mô phỏng / API) để học viên tham gia và theo dõi buổi học."
+              text="Dán link Zoom, Microsoft Teams, Google Meet có sẵn (hoặc tạo phòng tự động) để học viên tham gia và theo dõi điểm danh."
               action={
                 canManage && (
                   <Btn variant="primary" onClick={() => setRoomModalOpen(true)}>
@@ -511,7 +521,8 @@ export const VirtualSessionPage: React.FC = () => {
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                       <code style={{ fontFamily: 'var(--font-mono)', fontSize: 13 }}>{room.join_url}</code>
                       <span className="t-sub">
-                        Link mô phỏng Sandbox (mở trực tiếp trên Zoom sẽ báo lỗi 3.001 — cần thay bằng link thật).
+                        Link mô phỏng Sandbox ({label('virtualProvider', room.provider)}
+                        {room.provider === 'ZOOM' ? ' — mở trực tiếp trên Zoom sẽ báo lỗi 3.001' : ''}; cần thay bằng link thật khi dạy trực tiếp).
                       </span>
                     </div>
                   ) : (
@@ -712,7 +723,7 @@ export const VirtualSessionPage: React.FC = () => {
                 title="Chưa có lượt vào/ra nào khớp bộ lọc"
                 text={
                   room?.supports_auto_sync
-                    ? 'Khi học viên vào hoặc rời phòng Zoom / Google Meet, các phiên tham gia sẽ hiển thị trực tiếp tại đây.'
+                    ? 'Khi học viên vào hoặc rời phòng Zoom / Microsoft Teams / Google Meet, các phiên tham gia sẽ hiển thị trực tiếp tại đây.'
                     : 'Nền tảng liên kết ngoài không gửi dữ liệu người tham gia tự động.'
                 }
               />
@@ -1085,6 +1096,7 @@ export const VirtualSessionPage: React.FC = () => {
         <SimulateWebhookModal
           classId={classId}
           sessionId={sessionId}
+          provider={room?.provider}
           onClose={() => setSimulateModalOpen(false)}
           onSimulated={() => {
             setSimulateModalOpen(false);

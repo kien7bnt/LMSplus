@@ -75,29 +75,29 @@ Lớp môn học gồm **12 tab nghiệp vụ**:
 ![Màn hình Phòng học trực tuyến và cảnh báo Sandbox](./screenshots/18-virtual-room-live.png)
 
 ### Nhận diện Phòng thật vs Phòng mô phỏng (Sandbox)
-- Nếu hệ thống **chưa cấu hình Zoom / Google Meet Cloud OAuth API thật**, các phòng tạo mẫu hoặc tạo tự động chạy ở chế độ **`Link mô phỏng (Sandbox)`** để kiểm thử luồng điểm danh và Webhook.
-- Trên giao diện hiển thị banner cảnh báo rõ ràng (kèm badge **Link mô phỏng (Sandbox)**): mở trực tiếp link mô phỏng này lên máy chủ `zoom.us` sẽ báo lỗi **`3.001` (*Liên kết cuộc họp này không hợp lệ*)**, nên hệ thống tự động chặn không mở tab Zoom ngoài khi bấm *Tham gia phòng* hoặc *Bắt đầu với quyền Host*.
-- Để giảng viên & học viên mở được phòng Zoom / Google Meet **thật**, hãy bấm nút **Dán link Zoom / Meet thật** hoặc **Chỉnh sửa link & phòng**.
+- Nếu hệ thống **chưa cấu hình Cloud OAuth API thật** cho **Zoom**, **Microsoft Teams (Microsoft Graph + Entra ID)** hoặc **Google Meet**, các phòng tạo tự động chạy ở chế độ **`Link mô phỏng (Sandbox)`** để kiểm thử luồng tham gia LMS Gateway, mô phỏng Webhook và tổng hợp điểm danh tự động.
+- Trên giao diện hiển thị banner cảnh báo rõ ràng (kèm badge **Link mô phỏng (Sandbox)**): link mô phỏng không mở cuộc họp thật (riêng Zoom Sandbox sẽ báo lỗi **`3.001`** nếu mở ngoài), nên hệ thống tự chặn mở tab ngoài khi bấm *Tham gia phòng* hoặc *Bắt đầu với quyền Host*.
+- Để giảng viên & học viên mở được phòng **Zoom / Microsoft Teams / Google Meet** thật, hãy bấm nút **Dán link phòng thật** hoặc **Chỉnh sửa link & cấu hình** (hoặc Admin cấu hình OAuth / Tenant ID trong tab *Quy tắc điểm danh & Kết nối Provider*).
 
-### Chỉnh sửa & Gắn link Zoom / Google Meet / Teams thật
+### Chỉnh sửa & Gắn link Zoom / Microsoft Teams / Google Meet thật
 
 ![Modal Thiết lập và Chỉnh sửa link Phòng học trực tuyến](./screenshots/19-virtual-room-edit-modal.png)
 
-1. Bấm **Chỉnh sửa link & phòng** (hoặc trong modal **Sửa** của tab *Lịch học*, chọn *Chỉnh sửa link & thông tin phòng hiện tại*).
+1. Bấm **Chỉnh sửa link & cấu hình** (hoặc trong modal **Sửa** của tab *Lịch học*, chọn *Chỉnh sửa link & thông tin phòng hiện tại*).
 2. Ở ô **Chế độ thiết lập phòng họp**, hệ thống hỗ trợ 5 chế độ:
-   - **Chỉnh sửa link & thông tin phòng hiện tại (`EDIT_CURRENT`):** Sửa trực tiếp link, nền tảng (`Zoom Meeting`, `Google Meet`, `Nền tảng ngoài`), tên phòng, Meeting ID, Passcode mà giữ nguyên phòng hiện có.
-   - **Nhập / Gắn link phòng có sẵn (`EXTERNAL_LINK`):** Chế độ mặc định khi tạo phòng mới chưa kết nối API — dán link cuộc họp thật từ Zoom/Google Meet/Teams (`https://...`).
-   - **Tạo phòng họp mới tự động qua API (`CREATE_NEW`):** Tự sinh phòng Zoom/Meet (dùng API thật nếu đã cấu hình OAuth, hoặc Sandbox nếu chưa).
+   - **Chỉnh sửa link & thông tin phòng hiện tại (`EDIT_CURRENT`):** Sửa trực tiếp link, nền tảng (**Zoom Meeting**, **Microsoft Teams**, **Google Meet**, hoặc **Nền tảng ngoài**), tên phòng, Meeting ID, Passcode mà giữ nguyên phòng hiện có.
+   - **Nhập / Gắn link phòng có sẵn (`EXTERNAL_LINK`):** Chế độ gắn link cuộc họp thật trực tiếp từ Zoom, Microsoft Teams hoặc Google Meet (`https://...`); khi chọn **Zoom / Microsoft Teams / Google Meet**, hệ thống vẫn giữ tính năng theo dõi lượt bấm tham gia LMS Gateway và tổng hợp điểm danh.
+   - **Tạo phòng họp mới tự động qua API (`CREATE_NEW`):** Tự sinh phòng **Zoom**, **Microsoft Teams (Graph OnlineMeetings API)** hoặc **Google Meet (Spaces API)** — dùng API thật nếu đã cấu hình OAuth/Entra ID, hoặc Sandbox nếu chưa.
    - **Tạo phòng cố định dùng chung cho nhiều buổi (`RECURRING_CLASS`)** và **Sử dụng lại phòng họp đã tạo của lớp (`REUSE_EXISTING`)**.
-3. Khi dán hoặc gõ URL Zoom (`https://us05web.zoom.us/j/...`) hay Google Meet (`https://meet.google.com/...`) vào ô **Link phòng học**, hệ thống **tự động trích xuất `Mã phòng (Meeting ID)`** đồng bộ theo link mới.
+3. Khi dán hoặc gõ URL Zoom (`https://us05web.zoom.us/j/...`), Microsoft Teams (`https://teams.microsoft.com/meet/...` hoặc `/l/meetup-join/...`) hay Google Meet (`https://meet.google.com/...`) vào ô **Link phòng học**, hệ thống **tự động trích xuất `Mã phòng (Meeting ID)`** đồng bộ theo link mới.
 4. Bấm **Lưu thay đổi phòng**: cảnh báo Sandbox tự biến mất, nút **Tham gia phòng** / **Bắt đầu với quyền Host** mở trực tiếp phòng học thật.
 
 ### Theo dõi Trực tiếp, Đối chiếu Danh tính & Chốt Điểm danh
-- **4 tab phía dưới trang Phòng học trực tuyến:**
-  1. **Theo dõi trực tiếp & Lượt vào/ra:** Liệt kê thời điểm vào/rời phòng, nhận diện `UNKNOWN` (khi học viên vào bằng tên hiển thị không khớp email/token — hệ thống **không tự đoán theo tên** để tránh điểm danh nhầm; giảng viên bấm **Gán học viên** để xác nhận thủ công).
+- **4 tab phía dưới trang Phòng học trực tuyến (hỗ trợ đồng nhất cho Zoom, Microsoft Teams & Google Meet):**
+  1. **Theo dõi trực tiếp & Lượt vào/ra:** Liệt kê thời điểm vào/rời phòng, nhận diện `UNKNOWN` (khi người tham gia vào bằng tên hiển thị không khớp email/token — hệ thống **không tự đoán theo tên** để tránh điểm danh nhầm; giảng viên bấm **Gán học viên** để xác nhận thủ công) và nút **+ Mô phỏng sự kiện phòng họp**.
   2. **Bảng điểm danh tự động:** Áp dụng thuật toán gộp khoảng thời gian chồng lấn (*Interval Union* — tránh cộng trùng nếu học viên mở 2 thiết bị hoặc rớt mạng vào lại), lọc thời gian rác `< min_valid_seconds` và phân loại `PRESENT`, `LATE`, `PARTIAL`, `ABSENT`, `EXCUSED`, `MANUAL_REVIEW`. Giảng viên có thể **Điều chỉnh** (bắt buộc nhập lý do lưu audit), **Xuất CSV** hoặc **Chốt điểm danh** sang sổ điểm danh chính thức.
-  3. **Quy tắc điểm danh & Kết nối Provider:** Chỉnh *thời gian cho phép vào muộn*, *thời lượng tối thiểu*, *tỷ lệ % tối thiểu* áp dụng cho buổi học hoặc cả lớp; Quản trị viên kiểm tra kết nối Zoom/Meet Adapter tại đây.
-  4. **Lịch sử điều chỉnh & Webhook Log:** Theo dõi toàn bộ log điều chỉnh điểm danh và sự kiện Webhook HMAC-SHA256 nhận được từ nền tảng họp.
+  3. **Quy tắc điểm danh & Kết nối Provider:** Chỉnh *thời gian cho phép vào muộn*, *thời lượng tối thiểu*, *tỷ lệ % tối thiểu* áp dụng cho buổi học hoặc cả lớp; Quản trị viên cấu hình trực tiếp **Account/Tenant ID, Client ID, Client Secret, Organizer User ID, Webhook Secret** và bấm **Kiểm tra kết nối (Validate)** cho từng nền tảng Zoom, Microsoft Teams và Google Meet.
+  4. **Lịch sử điều chỉnh & Webhook Log:** Theo dõi toàn bộ log điều chỉnh điểm danh và sự kiện Webhook / Graph Change Notification đã nhận (Zoom HMAC-SHA256, Microsoft Graph HMAC / ClientState, Google Meet Channel).
 
 ---
 

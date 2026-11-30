@@ -12,7 +12,11 @@ import { requireClassAccess, requireSession } from './classes.mjs';
 import { sessionRoster } from './attendance.mjs';
 import {
   VIRTUAL_PROVIDERS,
+  API_VIRTUAL_PROVIDERS,
   EXTERNAL_NO_SYNC_NOTICE,
+  defaultVirtualPlatformName,
+  formatVirtualMeetingId,
+  normalizeVirtualProvider,
   encryptSecret,
   decryptSecret,
   encryptJsonCredentials,
@@ -23,6 +27,21 @@ import {
   isSandboxVirtualRoom,
   extractMeetingIdFromUrl,
 } from './virtualProviders.mjs';
+
+function formatRoomDisplayLabel(provider, platformName, meetingId) {
+  const norm = normalizeVirtualProvider(provider, 'ZOOM');
+  const short =
+    norm === 'ZOOM'
+      ? 'Zoom'
+      : norm === 'GOOGLE_MEET'
+        ? 'Google Meet'
+        : norm === 'MICROSOFT_TEAMS'
+          ? 'Microsoft Teams'
+          : platformName || 'Online';
+  const fmtId = meetingId ? formatVirtualMeetingId(norm, meetingId) : '';
+  if (!fmtId) return short;
+  return norm === 'GOOGLE_MEET' ? `${short} · ${fmtId}` : `${short} · ID: ${fmtId}`;
+}
 
 export const VIRTUAL_ATTENDANCE_STATUSES = [
   'PRESENT',
@@ -744,13 +763,13 @@ export async function virtualRoomSummaryDto(db, session) {
   return {
     id: room.id,
     provider: room.provider,
-    external_platform_name: room.external_platform_name || (room.provider === 'ZOOM' ? 'Zoom Meeting' : room.provider === 'GOOGLE_MEET' ? 'Google Meet' : 'Phòng trực tuyến'),
+    external_platform_name: room.external_platform_name || defaultVirtualPlatformName(room.provider),
     creation_mode: room.creation_mode,
     is_sandbox_room: isSandboxVirtualRoom(room),
     provider_mode: roomMeta.mode || (room.creation_mode === 'MANUAL_LINK' ? 'MANUAL_LINK' : 'SANDBOX_ADAPTER'),
     is_recurring_room: Boolean(room.is_recurring_room),
     room_title: room.room_title,
-    external_meeting_id: room.external_meeting_id ? formatZoomMeetingId(room.external_meeting_id) : null,
+    external_meeting_id: room.external_meeting_id ? formatVirtualMeetingId(room.provider, room.external_meeting_id) : null,
     join_url: room.join_url,
     has_passcode: Boolean(room.encrypted_passcode),
     room_status: session.live_status === 'LIVE' ? 'LIVE' : session.live_status === 'ENDED' ? 'ENDED' : room.room_status,
@@ -768,12 +787,13 @@ export async function virtualRoomSummaryDto(db, session) {
 }
 
 async function buildVirtualSessionDetailDto(db, user, session, cls, caps, jwtSecret) {
-  const [room, zoomCfg, meetCfg] = await Promise.all([
+  const [room, zoomCfg, meetCfg, teamsCfg] = await Promise.all([
     session.virtual_room_id
       ? db.prepare('SELECT * FROM virtual_meeting_rooms WHERE id = ?').get(session.virtual_room_id)
       : db.prepare('SELECT * FROM virtual_meeting_rooms WHERE session_id = ? ORDER BY created_at DESC LIMIT 1').get(session.session_id),
     createProviderAdapter('ZOOM', { db, jwtSecret }).getConfig(),
     createProviderAdapter('GOOGLE_MEET', { db, jwtSecret }).getConfig(),
+    createProviderAdapter('MICROSOFT_TEAMS', { db, jwtSecret }).getConfig(),
   ]);
 
   const roster = await sessionRoster(db, session);
@@ -926,15 +946,13 @@ async function buildVirtualSessionDetailDto(db, user, session, cls, caps, jwtSec
       ? {
           id: room.id,
           provider: room.provider,
-          external_platform_name:
-            room.external_platform_name ||
-            (room.provider === 'ZOOM' ? 'Zoom Meeting' : room.provider === 'GOOGLE_MEET' ? 'Google Meet' : 'Nền tảng bên ngoài'),
+          external_platform_name: room.external_platform_name || defaultVirtualPlatformName(room.provider),
           creation_mode: room.creation_mode,
           is_sandbox_room: isSandboxVirtualRoom(room),
           provider_mode: detailMeta.mode || (room.creation_mode === 'MANUAL_LINK' ? 'MANUAL_LINK' : 'SANDBOX_ADAPTER'),
           is_recurring_room: Boolean(room.is_recurring_room),
           room_title: room.room_title,
-          external_meeting_id: room.external_meeting_id ? formatZoomMeetingId(room.external_meeting_id) : null,
+          external_meeting_id: room.external_meeting_id ? formatVirtualMeetingId(room.provider, room.external_meeting_id) : null,
           raw_meeting_id: room.external_meeting_id || null,
           join_url: room.join_url,
           passcode: decryptedPasscode,
@@ -973,6 +991,7 @@ async function buildVirtualSessionDetailDto(db, user, session, cls, caps, jwtSec
       provider_live_api: {
         ZOOM: Boolean(zoomCfg?.hasLiveApiCreds),
         GOOGLE_MEET: Boolean(meetCfg?.hasLiveApiCreds),
+        MICROSOFT_TEAMS: Boolean(teamsCfg?.hasLiveApiCreds),
       },
     },
   };
@@ -981,7 +1000,7 @@ async function buildVirtualSessionDetailDto(db, user, session, cls, caps, jwtSec
 // ------------------------------------------------------------------ Xử lý Webhook chung (dùng cho cả HTTP endpoint & Simulator)
 
 export async function processProviderWebhook({ db, provider, headers, rawBody, body, jwtSecret, log, skipSignatureVerify = false }) {
-  const normProvider = String(provider || 'ZOOM').toUpperCase();
+  const normProvider = normalizeVirtualProvider(provider, 'ZOOM');
   const adapter = createProviderAdapter(normProvider, { db, jwtSecret, log });
 
   // 1. Zoom URL Validation Challenge (endpoint.url_validation) — bắt buộc có chữ ký hợp lệ (tránh HMAC oracle)
@@ -994,22 +1013,60 @@ export async function processProviderWebhook({ db, provider, headers, rawBody, b
     return await adapter.createValidationChallengeResponse(plainToken);
   }
 
-  // 2. Xác thực chữ ký HMAC-SHA256 / Channel Token & chống replay cho MỌI provider hỗ trợ Webhook
+  // 2. Xác thực chữ ký HMAC-SHA256 / Channel Token / Microsoft ClientState & chống replay cho MỌI provider hỗ trợ Webhook
+  const graphNotification = normProvider === 'MICROSOFT_TEAMS' && Array.isArray(body?.value) ? body.value[0] : null;
+  const effectiveHeaders =
+    graphNotification?.clientState && !headers['x-ms-client-state']
+      ? { ...headers, 'x-ms-client-state': String(graphNotification.clientState) }
+      : headers;
   if (!skipSignatureVerify) {
     if (typeof adapter.verifyWebhookSignature === 'function') {
-      await adapter.verifyWebhookSignature({ headers, rawBody });
+      await adapter.verifyWebhookSignature({ headers: effectiveHeaders, rawBody });
     } else {
       fail(403, 'WEBHOOK_NOT_SUPPORTED', `Nền tảng ${normProvider} không hỗ trợ nhận sự kiện Webhook.`);
     }
   }
 
-  const eventType = String(body?.event || '').trim();
+  // Hỗ trợ cả định dạng chuẩn hóa (meeting.*) lẫn thông báo thay đổi Microsoft Graph ({ value: [{ changeType, resourceData }] })
+  let normalizedBody = body || {};
+  if (graphNotification && !normalizedBody.event) {
+    const resData = graphNotification.resourceData || {};
+    const change = String(graphNotification.changeType || '').toLowerCase();
+    const mappedEvent =
+      resData.event ||
+      (change === 'created'
+        ? resData.participant ? 'meeting.participant_joined' : 'meeting.started'
+        : change === 'deleted'
+          ? resData.participant ? 'meeting.participant_left' : 'meeting.ended'
+          : 'meeting.participant_joined');
+    normalizedBody = {
+      event: mappedEvent,
+      event_id: graphNotification.id || normalizedBody.event_id,
+      event_ts: resData.event_ts || Date.now(),
+      payload: {
+        object: {
+          id: resData.meeting_id || resData.joinMeetingId || resData.onlineMeetingId || resData.id || '',
+          start_time: resData.startDateTime || resData.start_time,
+          end_time: resData.endDateTime || resData.end_time,
+          participant: resData.participant || {
+            user_id: resData.participantId || resData.identity?.id || '',
+            user_name: resData.displayName || resData.identity?.displayName || 'Người tham gia Teams',
+            email: resData.emailAddress || resData.email || '',
+            join_time: resData.joinDateTime,
+            leave_time: resData.leaveDateTime,
+          },
+        },
+      },
+    };
+  }
+
+  const eventType = String(normalizedBody?.event || '').trim();
   if (!eventType) {
     fail(422, 'MISSING_WEBHOOK_EVENT', 'Sự kiện Webhook không có trường event.');
   }
 
-  const eventTs = Number(body?.event_ts || Date.now());
-  const payloadObj = body?.payload?.object || {};
+  const eventTs = Number(normalizedBody?.event_ts || Date.now());
+  const payloadObj = normalizedBody?.payload?.object || {};
   const rawMeetingId = String(payloadObj.id || payloadObj.meeting_id || '').replace(/\s+/g, '');
   const participant = payloadObj.participant || {};
   const partId = String(participant.user_id || participant.id || participant.participant_user_id || '');
@@ -1017,7 +1074,7 @@ export async function processProviderWebhook({ db, provider, headers, rawBody, b
 
   // Khóa idempotency duy nhất cho từng sự kiện
   const eventKey =
-    String(body?.event_id || '').trim() ||
+    String(normalizedBody?.event_id || '').trim() ||
     `${normProvider}:${eventType}:${rawMeetingId}:${partId}:${partActionTime}:${eventTs}`;
 
   const existingEvent = await db.prepare('SELECT * FROM virtual_webhook_events WHERE event_key = ?').get(eventKey);
@@ -1108,7 +1165,7 @@ export async function processProviderWebhook({ db, provider, headers, rawBody, b
           ).run(endIso, durSec, now, op.id);
         }
 
-        const waitReport = Boolean(body?.payload?.wait_for_final_report);
+        const waitReport = Boolean(normalizedBody?.payload?.wait_for_final_report);
         await db.prepare("UPDATE virtual_meeting_rooms SET room_status = 'ENDED', updated_at = ? WHERE id = ?").run(now, room.id);
         await db.prepare(
           `UPDATE sessions
@@ -1181,7 +1238,12 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
     if (!isAdmin(user)) {
       fail(403, 'VIRTUAL_PROVIDER_ADMIN_ONLY', 'Chỉ Quản trị viên hệ thống mới được xem cấu hình tích hợp phòng học trực tuyến.');
     }
-    const rows = await db.prepare('SELECT * FROM virtual_provider_configs ORDER BY provider').all();
+    const rows = await db
+      .prepare(
+        `SELECT * FROM virtual_provider_configs
+         ORDER BY CASE provider WHEN 'ZOOM' THEN 0 WHEN 'MICROSOFT_TEAMS' THEN 1 WHEN 'GOOGLE_MEET' THEN 2 ELSE 3 END`
+      )
+      .all();
     return {
       items: rows.map((r) => {
         const creds = decryptJsonCredentials(r.encrypted_credentials_json, jwtSecret);
@@ -1191,6 +1253,7 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
           auth_mode: r.auth_mode,
           account_id: r.account_id || '',
           client_id: r.client_id || '',
+          organizer_user_id: creds.organizer_user_id || creds.default_host_email || '',
           has_client_secret: Boolean(creds.client_secret),
           masked_client_secret: maskSecret(creds.client_secret || ''),
           has_webhook_secret: Boolean(creds.webhook_secret_token),
@@ -1212,7 +1275,7 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
     if (!isAdmin(user)) {
       fail(403, 'VIRTUAL_PROVIDER_ADMIN_ONLY', 'Chỉ Quản trị viên hệ thống được cấu hình kết nối và khóa bí mật nền tảng.');
     }
-    const provider = String(params.provider || '').toUpperCase();
+    const provider = normalizeVirtualProvider(params.provider, '');
     if (!VIRTUAL_PROVIDERS.includes(provider)) {
       fail(422, 'UNSUPPORTED_PROVIDER', 'Nền tảng không hợp lệ.');
     }
@@ -1230,6 +1293,12 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
         : {}),
       ...(typeof body.refresh_token === 'string' && body.refresh_token.trim()
         ? { refresh_token: body.refresh_token.trim() }
+        : {}),
+      ...(typeof body.organizer_user_id === 'string' && body.organizer_user_id.trim()
+        ? { organizer_user_id: body.organizer_user_id.trim() }
+        : {}),
+      ...(typeof body.default_host_email === 'string' && body.default_host_email.trim()
+        ? { default_host_email: body.default_host_email.trim() }
         : {}),
     };
 
@@ -1258,6 +1327,7 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
       provider,
       account_id: accountId || '',
       client_id: clientId || '',
+      organizer_user_id: nextCreds.organizer_user_id || nextCreds.default_host_email || '',
       has_client_secret: Boolean(nextCreds.client_secret),
       has_webhook_secret: Boolean(nextCreds.webhook_secret_token),
       updated_at: now,
@@ -1269,7 +1339,7 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
     if (!isAdmin(user)) {
       fail(403, 'VIRTUAL_PROVIDER_ADMIN_ONLY', 'Chỉ Quản trị viên hệ thống mới được kiểm tra kết nối nền tảng.');
     }
-    const provider = String(params.provider || '').toUpperCase();
+    const provider = normalizeVirtualProvider(params.provider, '');
     const adapter = createProviderAdapter(provider, { db, jwtSecret, log });
     return await adapter.validateMeetingConnection();
   });
@@ -1288,9 +1358,9 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
       items: rows.map((r) => ({
         id: r.id,
         provider: r.provider,
-        external_platform_name: r.external_platform_name || (r.provider === 'ZOOM' ? 'Zoom Meeting' : r.provider === 'GOOGLE_MEET' ? 'Google Meet' : 'Nền tảng bên ngoài'),
+        external_platform_name: r.external_platform_name || defaultVirtualPlatformName(r.provider),
         room_title: r.room_title,
-        external_meeting_id: r.external_meeting_id ? formatZoomMeetingId(r.external_meeting_id) : null,
+        external_meeting_id: r.external_meeting_id ? formatVirtualMeetingId(r.provider, r.external_meeting_id) : null,
         join_url: r.join_url,
         is_recurring_room: Boolean(r.is_recurring_room),
         supports_auto_sync: Boolean(r.supports_auto_sync),
@@ -1342,10 +1412,15 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
         `UPDATE sessions
          SET virtual_room_id = ?, room_or_link = ?, delivery_mode = CASE WHEN delivery_mode = 'OFFLINE' THEN 'ONLINE' ELSE delivery_mode END
          WHERE session_id = ?`
-      ).run(existingRoom.id, `${existingRoom.provider === 'ZOOM' ? 'Zoom' : existingRoom.provider === 'GOOGLE_MEET' ? 'Google Meet' : existingRoom.external_platform_name || 'Online'} · ${existingRoom.external_meeting_id ? formatZoomMeetingId(existingRoom.external_meeting_id) : existingRoom.room_title}`, session.session_id);
+      ).run(
+        existingRoom.id,
+        formatRoomDisplayLabel(existingRoom.provider, existingRoom.external_platform_name, existingRoom.external_meeting_id) || existingRoom.room_title,
+        session.session_id
+      );
     } else if (mode === 'MANUAL_LINK') {
       const normalizedBody = {
         ...body,
+        provider: body.provider ? normalizeVirtualProvider(body.provider) : body.provider,
         room_title: body.room_title ?? body.room_name,
         external_meeting_id: body.external_meeting_id ?? body.meeting_code,
       };
@@ -1356,12 +1431,16 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
         fail(422, 'INVALID_MEETING_URL', 'Đường dẫn phòng học trực tuyến phải bắt đầu bằng https://', { field: 'join_url' });
       }
       const externalPlatformName = text(normalizedBody, 'external_platform_name', { max: 100, label: 'tên nền tảng' }) ||
-        (provider === 'ZOOM' ? 'Zoom Meeting' : provider === 'GOOGLE_MEET' ? 'Google Meet' : 'Microsoft Teams / Nền tảng ngoài');
+        defaultVirtualPlatformName(provider);
       const externalMeetingId = text(normalizedBody, 'external_meeting_id', { max: 80, label: 'mã phòng' }) || extractMeetingIdFromUrl(provider, joinUrl) || null;
       const passcode = text(normalizedBody, 'passcode', { max: 60, label: 'mật khẩu phòng' }) || null;
       const isRecurring = Boolean(body.is_recurring_room ?? body.is_recurring ?? recurringFromMode);
-      // Nếu là link ngoài (EXTERNAL) hoặc không có mã phòng API của Zoom/Google Meet -> không giả lập đồng bộ tự động
-      const supportsAutoSync = provider !== 'EXTERNAL' && Boolean(externalMeetingId) && Boolean(body.supports_auto_sync);
+      // Với nền tảng tích hợp (Zoom / Google Meet / Microsoft Teams), bật theo dõi Gateway & Webhook trừ khi tắt tường minh; riêng EXTERNAL giữ nguyên không giả lập
+      const supportsAutoSync =
+        provider !== 'EXTERNAL' &&
+        ('supports_auto_sync' in body
+          ? Boolean(body.supports_auto_sync)
+          : Boolean(externalMeetingId || provider === 'MICROSOFT_TEAMS'));
 
       roomId = `vmr_${crypto.randomBytes(6).toString('hex')}`;
       await tx(db, async () => {
@@ -1397,7 +1476,7 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
           now
         );
 
-        const displayRoom = `${externalPlatformName}${externalMeetingId ? ` · ID: ${formatZoomMeetingId(externalMeetingId)}` : ''}`;
+        const displayRoom = formatRoomDisplayLabel(provider, externalPlatformName, externalMeetingId);
         await db.prepare(
           `UPDATE sessions
            SET virtual_room_id = ?, room_or_link = ?,
@@ -1410,12 +1489,13 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
         }
       });
     } else {
-      // AUTO_API (Tạo phòng tự động qua Zoom / Google Meet Provider Adapter)
+      // AUTO_API (Tạo phòng tự động qua Zoom / Google Meet / Microsoft Teams Provider Adapter)
       const normalizedBody = {
         ...body,
+        provider: body.provider ? normalizeVirtualProvider(body.provider) : body.provider,
         room_title: body.room_title ?? body.room_name,
       };
-      const provider = oneOf(normalizedBody, 'provider', ['ZOOM', 'GOOGLE_MEET'], { fallback: 'ZOOM', label: 'nền tảng' });
+      const provider = oneOf(normalizedBody, 'provider', API_VIRTUAL_PROVIDERS, { fallback: 'ZOOM', label: 'nền tảng' });
       const roomTitle = text(normalizedBody, 'room_title', { max: 200, label: 'tên phòng' }) || `${cls.code} — ${session.session_title}`;
       const passcode = text(normalizedBody, 'passcode', { max: 40, label: 'mật khẩu phòng' }) || null;
       const isRecurring = Boolean(body.is_recurring_room ?? body.is_recurring ?? recurringFromMode);
@@ -1433,6 +1513,7 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
         isRecurring,
       });
 
+      const platformDisplay = defaultVirtualPlatformName(provider);
       roomId = `vmr_${crypto.randomBytes(6).toString('hex')}`;
       await tx(db, async () => {
         await db.prepare(
@@ -1447,7 +1528,7 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
           cls.id,
           session.session_id,
           provider,
-          provider === 'ZOOM' ? 'Zoom Meeting' : 'Google Meet',
+          platformDisplay,
           isRecurring ? 1 : 0,
           roomTitle,
           created.external_meeting_id,
@@ -1464,10 +1545,7 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
           now
         );
 
-        const displayRoom =
-          provider === 'ZOOM'
-            ? `Zoom · ID: ${formatZoomMeetingId(created.external_meeting_id)}`
-            : `Google Meet · ${created.external_meeting_id}`;
+        const displayRoom = formatRoomDisplayLabel(provider, platformDisplay, created.external_meeting_id);
         await db.prepare(
           `UPDATE sessions
            SET virtual_room_id = ?, room_or_link = ?,
@@ -1496,6 +1574,7 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
 
     const normalizedBody = {
       ...body,
+      provider: body.provider ? normalizeVirtualProvider(body.provider) : body.provider,
       room_title: body.room_title ?? body.room_name,
       external_meeting_id: body.external_meeting_id ?? body.meeting_code,
     };
@@ -1504,8 +1583,7 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
       'provider' in normalizedBody
         ? oneOf(normalizedBody, 'provider', VIRTUAL_PROVIDERS, { fallback: room.provider, label: 'nền tảng' })
         : room.provider;
-    const defaultPlatform =
-      nextProvider === 'ZOOM' ? 'Zoom Meeting' : nextProvider === 'GOOGLE_MEET' ? 'Google Meet' : 'Microsoft Teams / Nền tảng ngoài';
+    const defaultPlatform = defaultVirtualPlatformName(nextProvider);
     const nextPlatformName =
       'external_platform_name' in normalizedBody
         ? text(normalizedBody, 'external_platform_name', { max: 100, label: 'tên nền tảng' }) || defaultPlatform
@@ -1552,7 +1630,7 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
     } else if (nextProvider === 'EXTERNAL') {
       nextEncryptedHostUrl = null;
     } else if (nextUrl !== room.join_url) {
-      // Nếu giảng viên thay link Zoom/Meet thủ công mới, đồng bộ lại link mở phòng Host để không dẫn về link cũ
+      // Nếu giảng viên thay link Zoom/Meet/Teams thủ công mới, đồng bộ lại link mở phòng Host để không dẫn về link cũ
       nextEncryptedHostUrl = encryptSecret(nextUrl, jwtSecret);
     }
 
@@ -1565,7 +1643,9 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
         ? 0
         : 'supports_auto_sync' in normalizedBody
           ? Boolean(normalizedBody.supports_auto_sync) ? 1 : 0
-          : room.supports_auto_sync;
+          : room.supports_auto_sync || nextProvider === 'MICROSOFT_TEAMS' || Boolean(nextMeetingId)
+            ? 1
+            : 0;
     const nextCreationMode =
       nextProvider === 'EXTERNAL' || normalizedBody.creation_mode === 'MANUAL_LINK'
         ? 'MANUAL_LINK'
@@ -1580,7 +1660,7 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
       sync_notice: nextSupportsAutoSync ? null : EXTERNAL_NO_SYNC_NOTICE,
     };
 
-    const displayRoom = `${nextPlatformName}${nextMeetingId ? ` · ID: ${formatZoomMeetingId(nextMeetingId)}` : ''}`;
+    const displayRoom = formatRoomDisplayLabel(nextProvider, nextPlatformName, nextMeetingId);
 
     await tx(db, async () => {
       await db.prepare(
@@ -1776,10 +1856,8 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
       class_code: cls.code,
       class_title: cls.title,
       provider: room.provider,
-      external_platform_name:
-        room.external_platform_name ||
-        (room.provider === 'ZOOM' ? 'Zoom Meeting' : room.provider === 'GOOGLE_MEET' ? 'Google Meet' : 'Phòng học trực tuyến'),
-      external_meeting_id: room.external_meeting_id ? formatZoomMeetingId(room.external_meeting_id) : null,
+      external_platform_name: room.external_platform_name || defaultVirtualPlatformName(room.provider),
+      external_meeting_id: room.external_meeting_id ? formatVirtualMeetingId(room.provider, room.external_meeting_id) : null,
       join_url: personalizedJoinUrl,
       is_sandbox_room: isSandboxVirtualRoom(room),
       passcode,
@@ -1858,8 +1936,13 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
     );
   });
 
-  // 12. Nhận Webhook từ Zoom / Google Meet (Hỗ trợ xác thực chữ ký HMAC-SHA256, chống replay & idempotency)
-  route('POST', '/webhooks/:provider', async ({ req, db, params, body, log }) => {
+  // 12. Nhận Webhook từ Zoom / Google Meet / Microsoft Teams (Hỗ trợ chữ ký HMAC, Graph validationToken, chống replay & idempotency)
+  route('POST', '/webhooks/:provider', async ({ req, db, params, query, body, raw, log }) => {
+    const valToken = query?.get('validationToken');
+    if (valToken && normalizeVirtualProvider(params.provider, '') === 'MICROSOFT_TEAMS') {
+      raw(200, { 'Content-Type': 'text/plain; charset=utf-8' }, String(valToken));
+      return;
+    }
     const rawBody = req.__rawBody || JSON.stringify(body || {});
     return await processProviderWebhook({
       db,
@@ -1873,7 +1956,7 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
     });
   });
 
-  // 13. Mô phỏng sự kiện Webhook thời gian thực (cho phép Giảng viên/QA kiểm chứng luồng vào/ra nhiều lần & UNKNOWN ngay trên giao diện)
+  // 13. Mô phỏng sự kiện Webhook thời gian thực cho Zoom / Google Meet / Microsoft Teams
   route('POST', '/sessions/:id/virtual-room/simulate-event', async ({ db, user, params, body, log }) => {
     const { session, cls, caps } = await requireSession(db, user, params.id, 'can_take_attendance');
     const room = session.virtual_room_id
@@ -1888,14 +1971,18 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
     const roster = await sessionRoster(db, session);
     const startMs = Date.parse(session.scheduled_start_at);
     const endMs = Date.parse(session.scheduled_end_at);
-    const zoomAdapter = createProviderAdapter('ZOOM', { db, jwtSecret, log });
+    const activeProvider = normalizeVirtualProvider(room.provider, 'ZOOM');
+    const roomAdapter = createProviderAdapter(activeProvider, { db, jwtSecret, log });
+    const idPrefix = activeProvider === 'MICROSOFT_TEAMS' ? 'ms' : activeProvider === 'GOOGLE_MEET' ? 'gm' : 'zm';
+    const guestLabel = activeProvider === 'MICROSOFT_TEAMS' ? 'Microsoft Teams' : activeProvider === 'GOOGLE_MEET' ? 'Google Meet' : 'Zoom';
+    const targetRoomRef = room.external_meeting_id || room.id;
 
     const dispatchSignedWebhook = async (eventPayload) => {
       const raw = JSON.stringify(eventPayload);
-      const sigHeaders = await zoomAdapter.signWebhookPayload(raw);
+      const sigHeaders = await roomAdapter.signWebhookPayload(raw);
       return await processProviderWebhook({
         db,
-        provider: 'ZOOM',
+        provider: activeProvider,
         headers: sigHeaders,
         rawBody: raw,
         body: eventPayload,
@@ -1914,10 +2001,10 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
         event_ts: Date.now(),
         payload: {
           object: {
-            id: room.external_meeting_id,
+            id: targetRoomRef,
             participant: {
-              user_id: isUnknown ? `unk_${Date.now()}` : `zm_${targetStudent.code}`,
-              user_name: isUnknown ? body.display_name || 'Thiết bị iPad chưa đăng nhập' : targetStudent.full_name,
+              user_id: isUnknown ? `unk_${Date.now()}` : `${idPrefix}_${targetStudent.code}`,
+              user_name: isUnknown ? body.display_name || `Thiết bị khách ${guestLabel} chưa đăng nhập` : targetStudent.full_name,
               email: isUnknown ? '' : targetStudent.email,
               join_time: joinIso,
             },
@@ -1932,9 +2019,9 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
         event_ts: Date.now(),
         payload: {
           object: {
-            id: room.external_meeting_id,
+            id: targetRoomRef,
             participant: {
-              user_id: body.external_participant_id || `zm_${targetStudent.code}`,
+              user_id: body.external_participant_id || `${idPrefix}_${targetStudent.code}`,
               user_name: body.display_name || targetStudent.full_name,
               email: body.email ?? targetStudent.email,
               leave_time: leaveIso,
@@ -1949,7 +2036,7 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
         event_ts: Date.now(),
         payload: {
           object: {
-            id: room.external_meeting_id,
+            id: targetRoomRef,
             start_time: new Date(startMs).toISOString(),
           },
         },
@@ -1970,9 +2057,9 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
               event_ts: Date.now(),
               payload: {
                 object: {
-                  id: room.external_meeting_id,
+                  id: targetRoomRef,
                   participant: {
-                    user_id: `zm_${st.code}_${mIn}`,
+                    user_id: `${idPrefix}_${st.code}_${mIn}`,
                     user_name: st.full_name,
                     email: st.email,
                     join_time: new Date(startMs + mIn * 60000).toISOString(),
@@ -1985,9 +2072,9 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
               event_ts: Date.now(),
               payload: {
                 object: {
-                  id: room.external_meeting_id,
+                  id: targetRoomRef,
                   participant: {
-                    user_id: `zm_${st.code}_${mIn}`,
+                    user_id: `${idPrefix}_${st.code}_${mIn}`,
                     user_name: st.full_name,
                     email: st.email,
                     leave_time: new Date(Math.min(endMs, startMs + mOut * 60000)).toISOString(),
@@ -2003,9 +2090,9 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
             event_ts: Date.now(),
             payload: {
               object: {
-                id: room.external_meeting_id,
+                id: targetRoomRef,
                 participant: {
-                  user_id: `zm_${st.code}`,
+                  user_id: `${idPrefix}_${st.code}`,
                   user_name: st.full_name,
                   email: st.email,
                   join_time: new Date(startMs + 14 * 60000).toISOString(),
@@ -2018,9 +2105,9 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
             event_ts: Date.now(),
             payload: {
               object: {
-                id: room.external_meeting_id,
+                id: targetRoomRef,
                 participant: {
-                  user_id: `zm_${st.code}`,
+                  user_id: `${idPrefix}_${st.code}`,
                   user_name: st.full_name,
                   email: st.email,
                   leave_time: new Date(endMs).toISOString(),
@@ -2035,9 +2122,9 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
             event_ts: Date.now(),
             payload: {
               object: {
-                id: room.external_meeting_id,
+                id: targetRoomRef,
                 participant: {
-                  user_id: `zm_${st.code}`,
+                  user_id: `${idPrefix}_${st.code}`,
                   user_name: st.full_name,
                   email: st.email,
                   join_time: new Date(startMs + 2 * 60000).toISOString(),
@@ -2050,9 +2137,9 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
             event_ts: Date.now(),
             payload: {
               object: {
-                id: room.external_meeting_id,
+                id: targetRoomRef,
                 participant: {
-                  user_id: `zm_${st.code}`,
+                  user_id: `${idPrefix}_${st.code}`,
                   user_name: st.full_name,
                   email: st.email,
                   leave_time: new Date(startMs + 10 * 60000).toISOString(),
@@ -2067,9 +2154,9 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
             event_ts: Date.now(),
             payload: {
               object: {
-                id: room.external_meeting_id,
+                id: targetRoomRef,
                 participant: {
-                  user_id: `zm_${st.code}`,
+                  user_id: `${idPrefix}_${st.code}`,
                   user_name: st.full_name,
                   email: st.email,
                   join_time: new Date(startMs + 1 * 60000).toISOString(),
@@ -2082,9 +2169,9 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
             event_ts: Date.now(),
             payload: {
               object: {
-                id: room.external_meeting_id,
+                id: targetRoomRef,
                 participant: {
-                  user_id: `zm_${st.code}`,
+                  user_id: `${idPrefix}_${st.code}`,
                   user_name: st.full_name,
                   email: st.email,
                   leave_time: new Date(endMs - 1 * 60000).toISOString(),
@@ -2103,10 +2190,10 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
           event_ts: Date.now(),
           payload: {
             object: {
-              id: room.external_meeting_id,
+              id: targetRoomRef,
               participant: {
-                user_id: 'zm_guest_unverified_01',
-                user_name: `${targetUnverified.full_name} (Khách Zoom chưa đăng nhập)`,
+                user_id: `${idPrefix}_guest_unverified_01`,
+                user_name: `${targetUnverified.full_name} (Khách ${guestLabel} chưa đăng nhập)`,
                 email: '',
                 join_time: new Date(startMs + 3 * 60000).toISOString(),
               },
@@ -2118,10 +2205,10 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
           event_ts: Date.now(),
           payload: {
             object: {
-              id: room.external_meeting_id,
+              id: targetRoomRef,
               participant: {
-                user_id: 'zm_guest_unverified_01',
-                user_name: `${targetUnverified.full_name} (Khách Zoom chưa đăng nhập)`,
+                user_id: `${idPrefix}_guest_unverified_01`,
+                user_name: `${targetUnverified.full_name} (Khách ${guestLabel} chưa đăng nhập)`,
                 email: '',
                 leave_time: new Date(endMs - 2 * 60000).toISOString(),
               },
@@ -2162,6 +2249,8 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
     const report = await adapter.getMeetingReport({ room, session });
 
     // Thực hiện hợp nhất report & tính lại điểm danh trong 1 transaction nguyên tử
+    let totalFetched = 0;
+    let matchedCnt = 0;
     await tx(db, async () => {
       for (const p of report.participants || []) {
         const key = `rep_${room.id}_${p.external_participant_id || p.display_name}_${p.join_at}`;
@@ -2204,10 +2293,10 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
         { preserveManualAdjustments: true }
       );
 
-      const totalFetched = (await db
+      totalFetched = (await db
         .prepare('SELECT COUNT(*) n FROM virtual_participant_sessions WHERE session_id = ? AND virtual_room_id = ?')
         .get(session.session_id, room.id)).n;
-      const matchedCnt = (await db
+      matchedCnt = (await db
         .prepare(
           'SELECT COUNT(DISTINCT matched_student_id) n FROM virtual_participant_sessions WHERE session_id = ? AND virtual_room_id = ? AND matched_student_id IS NOT NULL'
         )

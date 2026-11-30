@@ -49,7 +49,7 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
   const [externalCode, setExternalCode] = useState('');
   const lastAutoCodeRef = useRef('');
   const [externalPasscode, setExternalPasscode] = useState('');
-  const [externalPlatformName, setExternalPlatformName] = useState('Microsoft Teams');
+  const [externalPlatformName, setExternalPlatformName] = useState('Nền tảng bên ngoài');
 
   const [date, setDate] = useState(todayVn());
   const [startDate, setStartDate] = useState(cls.start_date || todayVn());
@@ -93,7 +93,13 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
     setExistingRoomId(s.virtual_room?.id || existingRoomsReq.data?.items[0]?.id || '');
     setExternalPlatformName(
       s.virtual_room?.external_platform_name ||
-        (s.virtual_room?.provider === 'ZOOM' ? 'Zoom Meeting' : s.virtual_room?.provider === 'GOOGLE_MEET' ? 'Google Meet' : 'Microsoft Teams')
+        (s.virtual_room?.provider === 'ZOOM'
+          ? 'Zoom Meeting'
+          : s.virtual_room?.provider === 'MICROSOFT_TEAMS'
+            ? 'Microsoft Teams'
+            : s.virtual_room?.provider === 'GOOGLE_MEET'
+              ? 'Google Meet'
+              : 'Nền tảng bên ngoài')
     );
     setExternalUrl(s.virtual_room?.join_url || '');
     setExternalCode(s.virtual_room?.external_meeting_id || '');
@@ -125,7 +131,7 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
             ? 'REUSED_ROOM'
             : 'AUTO_API',
       provider: virtualAction === 'CREATE_NEW' || virtualAction === 'RECURRING_CLASS'
-        ? (provider === 'GOOGLE_MEET' ? 'GOOGLE_MEET' : 'ZOOM')
+        ? (provider === 'EXTERNAL' ? 'ZOOM' : provider)
         : provider,
       room_name: roomName.trim() || title.trim() || `${cls.code} — ${cls.title}`,
       room_title: roomName.trim() || title.trim() || `${cls.code} — ${cls.title}`,
@@ -137,7 +143,14 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
       passcode: externalPasscode.trim() || undefined,
       external_platform_name:
         virtualAction === 'EXTERNAL_LINK'
-          ? externalPlatformName.trim() || (provider === 'ZOOM' ? 'Zoom Meeting' : provider === 'GOOGLE_MEET' ? 'Google Meet' : 'Microsoft Teams')
+          ? externalPlatformName.trim() ||
+            (provider === 'ZOOM'
+              ? 'Zoom Meeting'
+              : provider === 'MICROSOFT_TEAMS'
+                ? 'Microsoft Teams'
+                : provider === 'GOOGLE_MEET'
+                  ? 'Google Meet'
+                  : 'Nền tảng bên ngoài')
           : undefined,
       is_recurring: virtualAction === 'RECURRING_CLASS',
       is_recurring_room: virtualAction === 'RECURRING_CLASS',
@@ -204,10 +217,12 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
             provider,
             external_platform_name:
               provider === 'EXTERNAL'
-                ? externalPlatformName.trim() || 'Microsoft Teams / Nền tảng ngoài'
+                ? externalPlatformName.trim() || 'Nền tảng bên ngoài'
                 : provider === 'ZOOM'
                   ? 'Zoom Meeting'
-                  : 'Google Meet',
+                  : provider === 'MICROSOFT_TEAMS'
+                    ? 'Microsoft Teams'
+                    : 'Google Meet',
             room_title: roomName.trim() || title.trim() || modalMode.virtual_room.room_title,
             join_url: externalUrl.trim(),
             external_meeting_id: externalCode.trim(),
@@ -468,8 +483,8 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
                     {typeof modalMode === 'object' && modalMode.virtual_room && (
                       <option value="EDIT_CURRENT">Chỉnh sửa link &amp; thông tin phòng hiện tại</option>
                     )}
-                    <option value="EXTERNAL_LINK">Nhập / Gắn link phòng có sẵn (Zoom / Meet / Teams)</option>
-                    <option value="CREATE_NEW">Tạo phòng mới tự động (Zoom / Google Meet)</option>
+                    <option value="EXTERNAL_LINK">Nhập / Gắn link phòng có sẵn (Zoom / Microsoft Teams / Google Meet)</option>
+                    <option value="CREATE_NEW">Tạo phòng mới tự động (Zoom / Microsoft Teams / Google Meet)</option>
                     <option value="RECURRING_CLASS">Sử dụng phòng cố định cho nhiều buổi của lớp</option>
                     <option value="REUSE_EXISTING">Sử dụng phòng đã tạo trước đó</option>
                     <option value="NONE">Thiết lập phòng sau</option>
@@ -479,15 +494,17 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
                 {(virtualAction === 'CREATE_NEW' || virtualAction === 'RECURRING_CLASS') && (
                   <>
                     <div className="t-notice t-notice--warning t-field--wide">
-                      <strong>Lưu ý chế độ Sandbox:</strong> Nếu chưa kết nối Zoom/Google Meet OAuth API thật, tùy chọn tạo tự động sẽ sinh link mô phỏng để kiểm thử điểm danh (mở trên Zoom thật sẽ báo lỗi <code>3.001</code>). Để dạy lớp thật ngay, hãy chọn <strong>Nhập / Gắn link phòng có sẵn</strong> và dán link từ ứng dụng Zoom/Meet của bạn.
+                      <strong>Lưu ý chế độ Sandbox:</strong> Nếu chưa kết nối OAuth API thật (Zoom / Microsoft Teams / Google Meet), tùy chọn tạo tự động sẽ sinh link mô phỏng để kiểm thử điểm danh
+                      {provider === 'ZOOM' ? <> (mở trên Zoom thật sẽ báo lỗi <code>3.001</code>)</> : null}. Để dạy lớp thật ngay, hãy chọn <strong>Nhập / Gắn link phòng có sẵn</strong> và dán link từ ứng dụng của bạn.
                     </div>
                     <Field label="Nền tảng họp trực tuyến" required>
                       <select
                         className="t-input"
-                        value={provider === 'GOOGLE_MEET' ? 'GOOGLE_MEET' : 'ZOOM'}
+                        value={provider === 'EXTERNAL' ? 'ZOOM' : provider}
                         onChange={(e) => setProvider(e.target.value as VirtualProviderType)}
                       >
                         <option value="ZOOM">Tạo phòng Zoom (REST API + Webhooks)</option>
+                        <option value="MICROSOFT_TEAMS">Tạo phòng Microsoft Teams (Graph API + Điểm danh)</option>
                         <option value="GOOGLE_MEET">Tạo phòng Google Meet (Spaces API)</option>
                       </select>
                     </Field>
@@ -530,12 +547,16 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
                           setProvider(p);
                           if (p === 'ZOOM') setExternalPlatformName('Zoom Meeting');
                           else if (p === 'GOOGLE_MEET') setExternalPlatformName('Google Meet');
-                          else if (externalPlatformName === 'Zoom Meeting' || externalPlatformName === 'Google Meet') setExternalPlatformName('Microsoft Teams');
+                          else if (p === 'MICROSOFT_TEAMS') setExternalPlatformName('Microsoft Teams');
+                          else if (['Zoom Meeting', 'Google Meet', 'Microsoft Teams'].includes(externalPlatformName)) {
+                            setExternalPlatformName('Nền tảng bên ngoài');
+                          }
                         }}
                       >
                         <option value="ZOOM">Zoom Meeting</option>
+                        <option value="MICROSOFT_TEAMS">Microsoft Teams</option>
                         <option value="GOOGLE_MEET">Google Meet</option>
-                        <option value="EXTERNAL">Nền tảng ngoài (Teams, Webex, Jitsi…)</option>
+                        <option value="EXTERNAL">Nền tảng ngoài (Webex, Jitsi…)</option>
                       </select>
                     </Field>
                     <Field label="Tên phòng trực tuyến">
@@ -552,11 +573,11 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
                           className="t-input"
                           value={externalPlatformName}
                           onChange={(e) => setExternalPlatformName(e.target.value)}
-                          placeholder="Microsoft Teams / Webex"
+                          placeholder="Webex / Jitsi / Khác"
                         />
                       </Field>
                     )}
-                    <Field label="Link phòng học (Zoom / Meet / URL)" wide required>
+                    <Field label="Link phòng học (Zoom / Teams / Meet / URL)" wide required>
                       <input
                         className="t-input"
                         type="url"
@@ -571,7 +592,15 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
                             lastAutoCodeRef.current = nextAuto;
                           }
                         }}
-                        placeholder={provider === 'ZOOM' ? 'https://us02web.zoom.us/j/...' : provider === 'GOOGLE_MEET' ? 'https://meet.google.com/...' : 'https://teams.microsoft.com/...'}
+                        placeholder={
+                          provider === 'ZOOM'
+                            ? 'https://us02web.zoom.us/j/...'
+                            : provider === 'MICROSOFT_TEAMS'
+                              ? 'https://teams.microsoft.com/meet/...'
+                              : provider === 'GOOGLE_MEET'
+                                ? 'https://meet.google.com/...'
+                                : 'https://...'
+                        }
                         required
                       />
                     </Field>

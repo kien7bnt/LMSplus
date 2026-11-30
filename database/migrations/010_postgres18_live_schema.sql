@@ -1111,7 +1111,7 @@ CREATE TABLE IF NOT EXISTS virtual_meeting_rooms (
       id TEXT PRIMARY KEY,
       subject_class_id TEXT NOT NULL REFERENCES subject_classes(id) ON DELETE CASCADE,
       session_id TEXT NULL REFERENCES sessions(session_id) ON DELETE SET NULL,
-      provider TEXT NOT NULL CHECK (provider IN ('ZOOM','GOOGLE_MEET','EXTERNAL')),
+      provider TEXT NOT NULL CHECK (provider IN ('ZOOM','GOOGLE_MEET','MICROSOFT_TEAMS','EXTERNAL')),
       external_platform_name TEXT,
       creation_mode TEXT NOT NULL DEFAULT 'AUTO_API',
       is_recurring_room INTEGER NOT NULL DEFAULT 0,
@@ -1155,7 +1155,7 @@ CREATE TABLE IF NOT EXISTS virtual_participant_sessions (
     );
 
 CREATE TABLE IF NOT EXISTS virtual_provider_configs (
-      provider TEXT PRIMARY KEY CHECK (provider IN ('ZOOM','GOOGLE_MEET','EXTERNAL')),
+      provider TEXT PRIMARY KEY CHECK (provider IN ('ZOOM','GOOGLE_MEET','MICROSOFT_TEAMS','EXTERNAL')),
       display_name TEXT NOT NULL,
       auth_mode TEXT NOT NULL DEFAULT 'SERVER_TO_SERVER_OAUTH',
       account_id TEXT,

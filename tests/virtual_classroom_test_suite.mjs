@@ -600,6 +600,162 @@ await t('CASE-17', 'Trả về cờ is_sandbox_room & provider_live_api chính x
   assert.equal(joinSb.is_sandbox_room, true);
 });
 
+// ---------------------------------------------------------------- Case 18: Microsoft Teams đầy đủ tính năng như Zoom (AUTO_API, Join Token, Webhook/Simulate, Graph Report Sync, Confirm)
+let teamsSessionId = null;
+await t('CASE-18', 'Microsoft Teams hỗ trợ đầy đủ Provider Adapter, tạo phòng, Webhook/Simulate, đồng bộ & chốt điểm danh như Zoom', async () => {
+  // 18a. Admin xem & cấu hình Provider MICROSOFT_TEAMS + kiểm tra kết nối
+  const provList = expectStatus(await apiAsync('GET', '/virtual-providers', ADMIN), 200);
+  const teamsCfg = provList.items.find((p) => p.provider === 'MICROSOFT_TEAMS');
+  assert.ok(teamsCfg, 'Danh sách Provider phải có MICROSOFT_TEAMS');
+  assert.equal(teamsCfg.capabilities?.attendance_reports, true);
+  assert.equal(teamsCfg.capabilities?.auto_attendance, true);
+
+  const updCfg = expectStatus(
+    await apiAsync('PUT', '/virtual-providers/teams', ADMIN, {
+      account_id: 'tenant-school-2026',
+      client_id: 'client-teams-2026',
+      organizer_user_id: 'thuha.gv@lmsplus.edu.vn',
+    }),
+    200
+  );
+  assert.equal(updCfg.provider, 'MICROSOFT_TEAMS');
+  assert.equal(updCfg.organizer_user_id, 'thuha.gv@lmsplus.edu.vn');
+
+  const valCfg = expectStatus(await apiAsync('POST', '/virtual-providers/microsoft_teams/validate', ADMIN, {}), 200);
+  assert.equal(valCfg.provider, 'MICROSOFT_TEAMS');
+  assert.equal(valCfg.connected, true);
+
+  // 18b. Tạo buổi học với phòng Microsoft Teams tự động (AUTO_API / Sandbox)
+  const createTeamsRes = expectStatus(
+    await apiAsync('POST', '/classes/sc_toan5_5a1/sessions', GV, {
+      title: 'Buổi chuyên đề Microsoft Teams: Hình thang & Diện tích',
+      delivery_mode: 'ONLINE',
+      date: '2026-12-03',
+      start_time: '14:00',
+      end_time: '15:30',
+      virtual_room_config: {
+        mode: 'CREATE_NEW',
+        provider: 'MICROSOFT_TEAMS',
+        room_title: '5A1 — Microsoft Teams Trực tuyến',
+        passcode: 'TM5012',
+      },
+    }),
+    201
+  );
+  teamsSessionId = createTeamsRes.created_ids[0];
+  assert.ok(teamsSessionId);
+
+  const detail = expectStatus(await apiAsync('GET', `/sessions/${teamsSessionId}/virtual-room`, GV), 200);
+  assert.equal(detail.room.provider, 'MICROSOFT_TEAMS');
+  assert.equal(detail.room.supports_auto_sync, true);
+  assert.equal(detail.room.is_sandbox_room, true);
+  assert.ok(detail.room.join_url.includes('teams.microsoft.com/meet/'));
+  assert.equal(detail.room.passcode, 'TM5012');
+  assert.equal(detail.capabilities.provider_live_api.MICROSOFT_TEAMS, false);
+
+  // 18c. Học viên tham gia nhận LMS token, không lộ host_start_url
+  const joinRes = expectStatus(await apiAsync('POST', `/sessions/${teamsSessionId}/virtual-room/join`, HS1), 200);
+  assert.equal(joinRes.provider, 'MICROSOFT_TEAMS');
+  assert.ok(joinRes.lms_join_token);
+  assert.equal(joinRes.host_start_url, undefined);
+
+  // 18d. Kiểm tra Webhook Validation Token & chống chữ ký giả Microsoft Teams
+  const valTokenRes = await invokeApiAsync('POST', `${T}/webhooks/microsoft_teams?validationToken=teams_graph_val_ok`, {}, {});
+  assert.equal(valTokenRes.status, 200);
+  assert.equal(valTokenRes.body, 'teams_graph_val_ok');
+
+  const unauthTeamsHook = await invokeApiAsync(
+    'POST',
+    `${T}/webhooks/microsoft_teams`,
+    {},
+    { event: 'meeting.started', payload: { object: { id: detail.room.raw_meeting_id } } }
+  );
+  expectStatus(unauthTeamsHook, 401, 'MISSING_WEBHOOK_SIGNATURE');
+
+  // 18e. Mô phỏng sự kiện Microsoft Teams -> đồng bộ, kiểm tra gộp khoảng thời gian, UNKNOWN & chốt điểm danh
+  const simRes = expectStatus(
+    await apiAsync('POST', `/sessions/${teamsSessionId}/virtual-room/simulate-event`, GV, {
+      scenario: 'REALISTIC_CLASSROOM_BATCH',
+    }),
+    200
+  );
+  assert.ok(simRes.participant_sessions.length >= 10, 'Phải ghi nhận các phiên tham gia từ Webhook Teams');
+  assert.ok(
+    simRes.unknown_participants.some((u) => u.display_name.includes('Microsoft Teams')),
+    'Phải tạo người tham gia khách Teams chưa rõ danh tính để GV đối chiếu'
+  );
+
+  // Graph Notification payload đã ký hợp lệ cập nhật thời gian tham gia
+  const teamsAdapter = getVirtualProviderAdapter(db, 'MICROSOFT_TEAMS');
+  const graphNotifPayload = {
+    value: [
+      {
+        id: `notif_ms_${Date.now()}`,
+        changeType: 'created',
+        resourceData: {
+          meeting_id: detail.room.raw_meeting_id,
+          participant: {
+            user_id: `ms_graph_${hs2Row.code}`,
+            displayName: hs2Row.full_name,
+            email: hs2Row.email,
+            join_time: '2026-12-03T07:01:00.000Z',
+          },
+        },
+      },
+    ],
+  };
+  const signedGraphHeaders = await teamsAdapter.signWebhookPayload(JSON.stringify(graphNotifPayload));
+  const okGraphHook = await invokeApiAsync('POST', `${T}/webhooks/microsoft_teams`, signedGraphHeaders, graphNotifPayload);
+  expectStatus(okGraphHook, 200);
+
+  const synced = expectStatus(await apiAsync('POST', `/sessions/${teamsSessionId}/virtual-attendance/sync`, GV, {}), 200);
+  assert.ok(synced.attendance_rows.length > 0);
+
+  const confirmed = expectStatus(
+    await apiAsync('POST', `/sessions/${teamsSessionId}/virtual-attendance/confirm`, GV, {
+      resolve_unmatched_as_absent: true,
+    }),
+    200
+  );
+  assert.equal(confirmed.session.attendance_sync_status, 'CONFIRMED');
+  assert.ok(confirmed.session.attendance_saved_at);
+});
+
+// ---------------------------------------------------------------- Case 19: Gắn & chỉnh sửa link phòng Microsoft Teams thật (trích xuất Meeting ID tự động, không khóa Sandbox)
+await t('CASE-19', 'Gắn link Microsoft Teams thật & chuyển đổi phòng EXTERNAL sang MICROSOFT_TEAMS tự trích xuất ID', async () => {
+  // 19a. Gắn link Teams /meet/<id> trực tiếp qua POST MANUAL_LINK -> hỗ trợ theo dõi LMS Gateway & is_sandbox_room=false
+  const manualTeams = expectStatus(
+    await apiAsync('POST', `/sessions/${externalSessionId}/virtual-room`, GV, {
+      mode: 'EXTERNAL_LINK',
+      provider: 'MICROSOFT_TEAMS',
+      room_name: 'Phòng Microsoft Teams Chính Thức',
+      join_url: 'https://teams.microsoft.com/meet/498112773841?p=realPassToken',
+      passcode: '998811',
+    }),
+    201
+  );
+  assert.equal(manualTeams.room.provider, 'MICROSOFT_TEAMS');
+  assert.equal(manualTeams.room.is_sandbox_room, false);
+  assert.equal(manualTeams.room.supports_auto_sync, true);
+  assert.equal(manualTeams.room.raw_meeting_id, '498112773841');
+  assert.equal(manualTeams.room.external_meeting_id, '498 112 773 841');
+
+  // 19b. Cập nhật link dạng meetup-join dài qua PATCH -> giữ nguyên room id & trích xuất mã phòng gọn
+  const patchedTeams = expectStatus(
+    await apiAsync('PATCH', `/sessions/${externalSessionId}/virtual-room`, GV, {
+      provider: 'MICROSOFT_TEAMS',
+      room_title: 'Phòng Teams Meetup-Join 5A1',
+      join_url: 'https://teams.microsoft.com/l/meetup-join/19%3ameeting_abc123XYZ999%40thread.v2/0?context=%7b%7d',
+    }),
+    200
+  );
+  assert.equal(patchedTeams.room.id, manualTeams.room.id);
+  assert.equal(patchedTeams.room.provider, 'MICROSOFT_TEAMS');
+  assert.equal(patchedTeams.room.raw_meeting_id, 'abc123XYZ999');
+  assert.equal(patchedTeams.room.is_sandbox_room, false);
+  assert.equal(patchedTeams.room.supports_auto_sync, true);
+});
+
 console.log('----------------------------------------------------------------------');
 console.log(` TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
 console.log('======================================================================');

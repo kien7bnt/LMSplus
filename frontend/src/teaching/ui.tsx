@@ -320,6 +320,7 @@ const LABELS: Record<string, Record<string, [string, string]>> = {
   virtualProvider: {
     ZOOM: ['Zoom Meeting', 'info'],
     GOOGLE_MEET: ['Google Meet', 'success'],
+    MICROSOFT_TEAMS: ['Microsoft Teams', 'info'],
     EXTERNAL: ['Link phòng học ngoài', 'neutral'],
   },
   curriculum: {

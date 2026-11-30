@@ -19,7 +19,11 @@ import { getAttendancePolicy, rateFromCounts } from './attendance.mjs';
 import { virtualRoomSummaryDto } from './virtualClassroom.mjs';
 import {
   VIRTUAL_PROVIDERS,
+  API_VIRTUAL_PROVIDERS,
   EXTERNAL_NO_SYNC_NOTICE,
+  defaultVirtualPlatformName,
+  formatVirtualMeetingId,
+  normalizeVirtualProvider,
   encryptSecret,
   decryptJsonCredentials,
   createProviderAdapter,
@@ -829,6 +833,7 @@ export function registerClassRoutes(route) {
       } else {
         const normalizedVcfg = {
           ...vcfg,
+          provider: vcfg.provider ? normalizeVirtualProvider(vcfg.provider) : vcfg.provider,
           room_title: vcfg.room_title ?? vcfg.room_name,
           external_meeting_id: vcfg.external_meeting_id ?? vcfg.meeting_code,
         };
@@ -851,8 +856,12 @@ export function registerClassRoutes(route) {
           }
           const extId = text(normalizedVcfg, 'external_meeting_id', { max: 80, label: 'mã phòng' }) || extractMeetingIdFromUrl(provider, joinUrl) || null;
           const extPlatformName = text(normalizedVcfg, 'external_platform_name', { max: 100, label: 'tên nền tảng' }) ||
-            (provider === 'ZOOM' ? 'Zoom Meeting' : provider === 'GOOGLE_MEET' ? 'Google Meet' : 'Microsoft Teams / Nền tảng ngoài');
-          const supportsSync = provider !== 'EXTERNAL' && Boolean(extId) && Boolean(vcfg.supports_auto_sync);
+            defaultVirtualPlatformName(provider);
+          const supportsSync =
+            provider !== 'EXTERNAL' &&
+            ('supports_auto_sync' in normalizedVcfg
+              ? Boolean(normalizedVcfg.supports_auto_sync)
+              : Boolean(extId || provider === 'MICROSOFT_TEAMS'));
           await tx(db, async () => {
             await db.prepare(
               `INSERT INTO virtual_meeting_rooms (
@@ -890,6 +899,9 @@ export function registerClassRoutes(route) {
           });
           attachedRoomId = roomId;
         } else {
+          if (!API_VIRTUAL_PROVIDERS.includes(provider)) {
+            fail(422, 'UNSUPPORTED_PROVIDER', 'Nền tảng không hỗ trợ tạo phòng tự động.');
+          }
           const adapter = createProviderAdapter(provider, { db, log });
           const meetingData = await adapter.createMeeting({
             topic: roomTitle,
@@ -898,6 +910,7 @@ export function registerClassRoutes(route) {
             passcode,
             isRecurring,
           });
+          const platformDisplay = defaultVirtualPlatformName(provider);
           await tx(db, async () => {
             await db.prepare(
               `INSERT INTO virtual_meeting_rooms (
@@ -911,7 +924,7 @@ export function registerClassRoutes(route) {
               cls.id,
               created[0],
               provider,
-              provider === 'ZOOM' ? 'Zoom Meeting' : 'Google Meet',
+              platformDisplay,
               isRecurring ? 1 : 0,
               roomTitle,
               meetingData.external_meeting_id,

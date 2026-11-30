@@ -107,7 +107,7 @@ export const SchedulePage: React.FC<{ studentMode?: boolean }> = ({ studentMode 
         toast({
           tone: 'info',
           title: 'Phòng học đang ở chế độ mô phỏng (Sandbox)',
-          detail: 'Link tự sinh chưa gắn phòng Zoom/Meet thật (mở trực tiếp sẽ báo lỗi 3.001). Nhờ giảng viên dán link phòng thật để tham gia.',
+          detail: `Link tự sinh cho ${label('virtualProvider', res.provider)} chưa nối phòng họp thật${res.provider === 'ZOOM' ? ' (mở trực tiếp sẽ báo lỗi 3.001)' : ''}. Nhờ giảng viên dán link phòng thật để tham gia.`,
         });
       } else {
         toast({

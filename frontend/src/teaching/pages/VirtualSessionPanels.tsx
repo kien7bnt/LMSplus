@@ -39,16 +39,20 @@ export const VIRTUAL_STATUS_OPTIONS: Array<{ value: VirtualAttendanceStatus; lab
 
 type RoomConfigMode = 'EDIT_CURRENT' | 'EXTERNAL_LINK' | 'CREATE_NEW' | 'RECURRING_CLASS' | 'REUSE_EXISTING';
 
+const API_PROVIDERS = new Set<VirtualProviderType>(['ZOOM', 'GOOGLE_MEET', 'MICROSOFT_TEAMS']);
+
 const DEFAULT_PLATFORM_NAMES: Record<VirtualProviderType, string> = {
   ZOOM: 'Zoom Meeting',
   GOOGLE_MEET: 'Google Meet',
-  EXTERNAL: 'Microsoft Teams',
+  MICROSOFT_TEAMS: 'Microsoft Teams',
+  EXTERNAL: 'Nền tảng bên ngoài',
 };
 
 function urlPlaceholderForProvider(p: VirtualProviderType): string {
   if (p === 'ZOOM') return 'https://us02web.zoom.us/j/89012345678';
   if (p === 'GOOGLE_MEET') return 'https://meet.google.com/abc-defg-hij';
-  return 'https://teams.microsoft.com/l/meetup-join/...';
+  if (p === 'MICROSOFT_TEAMS') return 'https://teams.microsoft.com/meet/498112773841';
+  return 'https://...';
 }
 
 export function extractMeetingCodeFromUrl(provider: VirtualProviderType, rawUrl: string): string {
@@ -62,6 +66,12 @@ export function extractMeetingCodeFromUrl(provider: VirtualProviderType, rawUrl:
     const m = url.match(/meet\.google\.com\/([a-z]{3}-[a-z]{4}-[a-z]{3})/i);
     if (m) return m[1].toLowerCase();
   }
+  if (provider === 'MICROSOFT_TEAMS' || /teams\.microsoft\.com|teams\.live\.com/i.test(url)) {
+    const mMeet = url.match(/teams\.(?:microsoft|live)\.com\/meet\/([a-z0-9_-]{6,32})/i);
+    if (mMeet) return mMeet[1];
+    const mThread = url.match(/19(?:%3a|:)meeting_([a-z0-9_-]+)/i);
+    if (mThread) return mThread[1].slice(0, 32);
+  }
   return '';
 }
 
@@ -70,12 +80,12 @@ export const ConfigureVirtualRoomModal: React.FC<{
   sessionId: string;
   sessionTitle: string;
   currentRoom: VirtualSessionDetail['room'];
-  liveApiStatus?: { ZOOM: boolean; GOOGLE_MEET: boolean };
+  liveApiStatus?: { ZOOM: boolean; GOOGLE_MEET: boolean; MICROSOFT_TEAMS?: boolean };
   onClose: () => void;
   onSaved: () => void;
 }> = ({ classId, sessionId, sessionTitle, currentRoom, liveApiStatus, onClose, onSaved }) => {
   const toast = useToast();
-  const hasAnyLiveApi = Boolean(liveApiStatus?.ZOOM || liveApiStatus?.GOOGLE_MEET);
+  const hasAnyLiveApi = Boolean(liveApiStatus?.ZOOM || liveApiStatus?.GOOGLE_MEET || liveApiStatus?.MICROSOFT_TEAMS);
   const [mode, setMode] = useState<RoomConfigMode>(
     currentRoom ? 'EDIT_CURRENT' : hasAnyLiveApi ? 'CREATE_NEW' : 'EXTERNAL_LINK'
   );
@@ -125,7 +135,7 @@ export const ConfigureVirtualRoomModal: React.FC<{
 
   const handleModeChange = (nextMode: RoomConfigMode) => {
     setMode(nextMode);
-    if ((nextMode === 'CREATE_NEW' || nextMode === 'RECURRING_CLASS') && provider === 'EXTERNAL') {
+    if ((nextMode === 'CREATE_NEW' || nextMode === 'RECURRING_CLASS') && !API_PROVIDERS.has(provider)) {
       setProvider('ZOOM');
     }
     if (nextMode === 'EDIT_CURRENT' && currentRoom) {
@@ -184,7 +194,7 @@ export const ConfigureVirtualRoomModal: React.FC<{
           provider,
           external_platform_name:
             provider === 'EXTERNAL'
-              ? externalPlatformName.trim() || 'Microsoft Teams / Nền tảng ngoài'
+              ? externalPlatformName.trim() || 'Nền tảng bên ngoài'
               : DEFAULT_PLATFORM_NAMES[provider],
           room_title: roomName.trim() || sessionTitle,
           join_url: joinUrl.trim(),
@@ -203,7 +213,7 @@ export const ConfigureVirtualRoomModal: React.FC<{
           passcode: passcode.trim() || undefined,
           external_platform_name:
             provider === 'EXTERNAL'
-              ? externalPlatformName.trim() || 'Microsoft Teams / Nền tảng ngoài'
+              ? externalPlatformName.trim() || 'Nền tảng bên ngoài'
               : DEFAULT_PLATFORM_NAMES[provider],
           is_recurring_room: isRecurringRoom,
         });
@@ -215,7 +225,7 @@ export const ConfigureVirtualRoomModal: React.FC<{
         });
         toast({ tone: 'success', title: 'Đã sử dụng lại phòng họp đã tạo của lớp' });
       } else {
-        const autoProvider: VirtualProviderType = provider === 'GOOGLE_MEET' ? 'GOOGLE_MEET' : 'ZOOM';
+        const autoProvider: VirtualProviderType = API_PROVIDERS.has(provider) ? provider : 'ZOOM';
         await teachingApi.createVirtualRoom(sessionId, {
           creation_mode: 'AUTO_API',
           provider: autoProvider,
@@ -257,8 +267,8 @@ export const ConfigureVirtualRoomModal: React.FC<{
             {currentRoom && (
               <option value="EDIT_CURRENT">Chỉnh sửa link &amp; thông tin phòng hiện tại</option>
             )}
-            <option value="EXTERNAL_LINK">Nhập / Gắn link phòng có sẵn (Zoom / Google Meet / Teams)</option>
-            <option value="CREATE_NEW">Tạo phòng họp mới tự động qua API (Zoom / Google Meet)</option>
+            <option value="EXTERNAL_LINK">Nhập / Gắn link phòng có sẵn (Zoom / Microsoft Teams / Google Meet)</option>
+            <option value="CREATE_NEW">Tạo phòng họp mới tự động qua API (Zoom / Microsoft Teams / Google Meet)</option>
             <option value="RECURRING_CLASS">Tạo phòng cố định dùng chung cho nhiều buổi của lớp</option>
             <option value="REUSE_EXISTING">Sử dụng lại phòng họp đã tạo của lớp</option>
           </select>
@@ -267,7 +277,8 @@ export const ConfigureVirtualRoomModal: React.FC<{
         {mode === 'EDIT_CURRENT' && currentRoom?.is_sandbox_room && (
           <div className="t-notice t-notice--warning t-field--wide">
             <strong>Phòng hiện tại đang dùng link mô phỏng (Sandbox):</strong> Đường dẫn{' '}
-            <code style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>{currentRoom.join_url}</code> không tồn tại trên Zoom/Meet thật (mở sẽ báo lỗi <code>3.001</code>). Hãy dán link phòng học thật của bạn vào ô bên dưới để thay thế.
+            <code style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>{currentRoom.join_url}</code> là link thử nghiệm nội bộ
+            {currentRoom.provider === 'ZOOM' ? <> (mở trên Zoom thật sẽ báo lỗi <code>3.001</code>)</> : null}. Hãy dán link phòng học thật của bạn vào ô bên dưới để thay thế.
           </div>
         )}
 
@@ -296,8 +307,9 @@ export const ConfigureVirtualRoomModal: React.FC<{
             <Field label="Nền tảng họp trực tuyến" required>
               <select className="t-input" value={provider} onChange={(e) => handleProviderChange(e.target.value as VirtualProviderType)}>
                 <option value="ZOOM">Zoom Meeting</option>
+                <option value="MICROSOFT_TEAMS">Microsoft Teams</option>
                 <option value="GOOGLE_MEET">Google Meet</option>
-                <option value="EXTERNAL">Nền tảng ngoài (Teams, Webex, Jitsi…)</option>
+                <option value="EXTERNAL">Nền tảng ngoài (Webex, Jitsi…)</option>
               </select>
             </Field>
             <Field label="Tên phòng học trực tuyến" required>
@@ -309,15 +321,15 @@ export const ConfigureVirtualRoomModal: React.FC<{
                   className="t-input"
                   value={externalPlatformName}
                   onChange={(e) => setExternalPlatformName(e.target.value)}
-                  placeholder="vd: Microsoft Teams, Webex, Jitsi…"
+                  placeholder="vd: Webex, Jitsi, BigBlueButton…"
                 />
               </Field>
             )}
             <Field
-              label="Link phòng học (Zoom / Google Meet / Meeting URL)"
+              label="Link phòng học (Zoom / Microsoft Teams / Google Meet / URL)"
               wide
               required
-              hint="Dán đường dẫn tham gia trực tiếp bắt đầu bằng https:// (vd: https://us02web.zoom.us/j/...); học viên bấm Tham gia phòng sẽ mở đúng link này."
+              hint={`Dán đường dẫn tham gia trực tiếp bắt đầu bằng https:// (vd: ${urlPlaceholderForProvider(provider)}); học viên bấm Tham gia phòng sẽ mở đúng link này.`}
             >
               <input
                 className="t-input"
@@ -329,7 +341,12 @@ export const ConfigureVirtualRoomModal: React.FC<{
               />
             </Field>
             <Field label="Mã phòng (Meeting ID)">
-              <input className="t-input tabular-nums" value={meetingCode} onChange={(e) => setMeetingCode(e.target.value)} placeholder="vd: 890 1234 5678" />
+              <input
+                className="t-input tabular-nums"
+                value={meetingCode}
+                onChange={(e) => setMeetingCode(e.target.value)}
+                placeholder={provider === 'MICROSOFT_TEAMS' ? 'vd: 498 112 773 841' : 'vd: 890 1234 5678'}
+              />
             </Field>
             <Field label="Mật khẩu phòng (Passcode)" hint="Để trống nếu phòng không yêu cầu mật khẩu.">
               <input className="t-input tabular-nums" value={passcode} onChange={(e) => setPasscode(e.target.value)} placeholder="Tùy chọn" />
@@ -345,14 +362,27 @@ export const ConfigureVirtualRoomModal: React.FC<{
           </>
         ) : (
           <>
-            {!(provider === 'GOOGLE_MEET' ? liveApiStatus?.GOOGLE_MEET : liveApiStatus?.ZOOM) && (
+            {!(
+              provider === 'MICROSOFT_TEAMS'
+                ? liveApiStatus?.MICROSOFT_TEAMS
+                : provider === 'GOOGLE_MEET'
+                  ? liveApiStatus?.GOOGLE_MEET
+                  : liveApiStatus?.ZOOM
+            ) && (
               <div className="t-notice t-notice--warning t-field--wide">
-                <strong>Chế độ Sandbox (Chưa kết nối API OAuth trực tiếp):</strong> Chế độ tạo tự động sẽ sinh link mô phỏng để kiểm thử luồng điểm danh &amp; webhook — mở trực tiếp trên Zoom thật sẽ báo lỗi <code>3.001</code>. Nếu dạy lớp thật ngay, hãy chọn <strong>Nhập / Gắn link phòng có sẵn</strong> ở trên để dán link Zoom/Google Meet của bạn.
+                <strong>Chế độ Sandbox (Chưa kết nối API OAuth trực tiếp):</strong> Chế độ tạo tự động cho{' '}
+                <strong>{label('virtualProvider', API_PROVIDERS.has(provider) ? provider : 'ZOOM')}</strong> sẽ sinh link mô phỏng để kiểm thử luồng điểm danh &amp; webhook
+                {provider === 'ZOOM' ? <> (mở trên Zoom thật sẽ báo lỗi <code>3.001</code>)</> : null}. Nếu dạy lớp thật ngay, hãy chọn <strong>Nhập / Gắn link phòng có sẵn</strong> để dán link thật.
               </div>
             )}
             <Field label="Nền tảng họp trực tuyến" required>
-              <select className="t-input" value={provider === 'GOOGLE_MEET' ? 'GOOGLE_MEET' : 'ZOOM'} onChange={(e) => handleProviderChange(e.target.value as VirtualProviderType)}>
-                <option value="ZOOM">Zoom Meeting (Ưu tiên — REST API + Webhook)</option>
+              <select
+                className="t-input"
+                value={API_PROVIDERS.has(provider) ? provider : 'ZOOM'}
+                onChange={(e) => handleProviderChange(e.target.value as VirtualProviderType)}
+              >
+                <option value="ZOOM">Zoom Meeting (REST API + Webhook)</option>
+                <option value="MICROSOFT_TEAMS">Microsoft Teams (Graph API + Điểm danh tự động)</option>
                 <option value="GOOGLE_MEET">Google Meet (Spaces &amp; Conference Records)</option>
               </select>
             </Field>
@@ -612,9 +642,10 @@ export const AdjustAttendanceModal: React.FC<{
 export const SimulateWebhookModal: React.FC<{
   classId: string;
   sessionId: string;
+  provider?: VirtualProviderType;
   onClose: () => void;
   onSimulated: () => void;
-}> = ({ classId, sessionId, onClose, onSimulated }) => {
+}> = ({ classId, sessionId, provider = 'ZOOM', onClose, onSimulated }) => {
   const toast = useToast();
   const [students, setStudents] = useState<Array<{ id: string; code: string; full_name: string; email: string }>>([]);
   const [eventType, setEventType] = useState<'PARTICIPANT_JOINED' | 'PARTICIPANT_LEFT' | 'MEETING_STARTED' | 'MEETING_ENDED'>('PARTICIPANT_JOINED');
@@ -639,6 +670,12 @@ export const SimulateWebhookModal: React.FC<{
       const now = Date.now();
       const joinAt = new Date(now - durationMinutes * 60000).toISOString();
       const leaveAt = new Date(now).toISOString();
+      const defaultDesktop =
+        provider === 'MICROSOFT_TEAMS'
+          ? 'Microsoft Teams Desktop'
+          : provider === 'GOOGLE_MEET'
+            ? 'Google Meet Web'
+            : 'Zoom Desktop Client';
 
       await teachingApi.simulateVirtualEvent(sessionId, {
         event_type: eventType,
@@ -646,7 +683,7 @@ export const SimulateWebhookModal: React.FC<{
         participant_email: picked ? picked.email : customEmail || undefined,
         join_at: joinAt,
         leave_at: eventType === 'PARTICIPANT_LEFT' ? leaveAt : undefined,
-        device_info: picked ? 'Zoom Desktop Client' : 'Mobile Guest App',
+        device_info: picked ? defaultDesktop : 'Mobile Guest App',
       });
       toast({ tone: 'success', title: 'Đã gửi sự kiện Webhook & cập nhật trạng thái trực tiếp' });
       onSimulated();
@@ -659,7 +696,7 @@ export const SimulateWebhookModal: React.FC<{
 
   return (
     <Modal
-      title="Mô phỏng sự kiện Webhook từ Zoom / Google Meet"
+      title={`Mô phỏng sự kiện Webhook (${label('virtualProvider', provider)})`}
       onClose={onClose}
       width={540}
       footer={
@@ -693,7 +730,7 @@ export const SimulateWebhookModal: React.FC<{
             </Field>
             {pickedStudentId === 'UNKNOWN_GUEST' && (
               <>
-                <Field label="Tên hiển thị trong Zoom">
+                <Field label={`Tên hiển thị trong ${label('virtualProvider', provider)}`}>
                   <input className="t-input" value={customName} onChange={(e) => setCustomName(e.target.value)} />
                 </Field>
                 <Field label="Email (để trống để kiểm thử trạng thái UNKNOWN)">
@@ -721,9 +758,12 @@ export const SimulateWebhookModal: React.FC<{
 };
 
 const PROVIDER_CONN_LABELS: Record<string, string> = {
-  CONNECTED: 'Đã kết nối',
+  CONNECTED: 'Đã kết nối Live API',
   CONFIGURED: 'Đã cấu hình',
+  SANDBOX_READY: 'Sẵn sàng (Sandbox)',
   SANDBOX: 'Chế độ thử nghiệm',
+  MANUAL_ONLY: 'Gắn link thủ công',
+  ERROR: 'Lỗi kết nối',
   DISCONNECTED: 'Mất kết nối',
   NOT_CONFIGURED: 'Chưa cấu hình',
 };
@@ -744,6 +784,44 @@ export const RulesAndProvidersPanel: React.FC<{
   const [applyToClass, setApplyToClass] = useState(true);
   const [savingRules, setSavingRules] = useState(false);
   const [testingProvider, setTestingProvider] = useState<string | null>(null);
+  const [editingProvider, setEditingProvider] = useState<VirtualProviderConfig | null>(null);
+  const [cfgAccountId, setCfgAccountId] = useState('');
+  const [cfgClientId, setCfgClientId] = useState('');
+  const [cfgClientSecret, setCfgClientSecret] = useState('');
+  const [cfgOrganizerId, setCfgOrganizerId] = useState('');
+  const [cfgWebhookSecret, setCfgWebhookSecret] = useState('');
+  const [savingProviderCfg, setSavingProviderCfg] = useState(false);
+
+  const openProviderConfig = (p: VirtualProviderConfig) => {
+    setEditingProvider(p);
+    setCfgAccountId(p.account_id || '');
+    setCfgClientId(p.client_id || '');
+    setCfgClientSecret('');
+    setCfgOrganizerId(p.organizer_user_id || '');
+    setCfgWebhookSecret('');
+  };
+
+  const handleSaveProviderConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingProvider) return;
+    setSavingProviderCfg(true);
+    try {
+      await teachingApi.updateVirtualProvider(editingProvider.provider, {
+        account_id: cfgAccountId.trim(),
+        client_id: cfgClientId.trim(),
+        organizer_user_id: cfgOrganizerId.trim(),
+        ...(cfgClientSecret.trim() ? { client_secret: cfgClientSecret.trim() } : {}),
+        ...(cfgWebhookSecret.trim() ? { webhook_secret_token: cfgWebhookSecret.trim() } : {}),
+      });
+      toast({ tone: 'success', title: `Đã lưu thông số ${label('virtualProvider', editingProvider.provider)}` });
+      setEditingProvider(null);
+      onSaved();
+    } catch (err) {
+      toast({ tone: 'error', title: 'Không lưu được cấu hình Provider', detail: errMsg(err) });
+    } finally {
+      setSavingProviderCfg(false);
+    }
+  };
 
   const handleSaveRules = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -888,7 +966,7 @@ export const RulesAndProvidersPanel: React.FC<{
                 </Tone>
               </div>
               <span className="t-sub tabular-nums">
-                Client ID: {p.client_id || 'Mặc định hệ thống'} · Webhook Secret: {p.has_webhook_secret ? p.masked_webhook_secret : 'Chưa cấu hình'}
+                {p.provider === 'MICROSOFT_TEAMS' ? 'Tenant ID' : 'Account'}: {p.account_id || '—'} · Client ID: {p.client_id || 'Mặc định hệ thống'} · Webhook Secret: {p.has_webhook_secret ? p.masked_webhook_secret : 'Chưa cấu hình'}
               </span>
               <span className="t-sub">{p.status_message}</span>
               <div className="t-actions" style={{ marginTop: 4 }}>
@@ -900,11 +978,48 @@ export const RulesAndProvidersPanel: React.FC<{
                 >
                   Kiểm tra kết nối (Validate)
                 </Btn>
+                {p.provider !== 'EXTERNAL' && (
+                  <Btn small variant="ghost" onClick={() => openProviderConfig(p)}>
+                    Cấu hình API / Webhook
+                  </Btn>
+                )}
               </div>
             </div>
           ))}
         </div>
       </Card>
+
+      {editingProvider && (
+        <Modal
+          title={`Cấu hình kết nối ${label('virtualProvider', editingProvider.provider)}`}
+          onClose={() => setEditingProvider(null)}
+          width={560}
+          footer={
+            <>
+              <Btn variant="ghost" onClick={() => setEditingProvider(null)} disabled={savingProviderCfg}>Hủy</Btn>
+              <Btn variant="primary" type="submit" form="virtual-provider-config-form" loading={savingProviderCfg}>Lưu cấu hình</Btn>
+            </>
+          }
+        >
+          <form id="virtual-provider-config-form" onSubmit={handleSaveProviderConfig} className="t-form-grid">
+            <Field label={editingProvider.provider === 'MICROSOFT_TEAMS' ? 'Microsoft Entra Tenant ID' : 'Account ID / Workspace Domain'}>
+              <input className="t-input" value={cfgAccountId} onChange={(e) => setCfgAccountId(e.target.value)} />
+            </Field>
+            <Field label="OAuth Client ID (App ID)">
+              <input className="t-input" value={cfgClientId} onChange={(e) => setCfgClientId(e.target.value)} />
+            </Field>
+            <Field label="Organizer User ID / Host Email" wide hint={editingProvider.provider === 'MICROSOFT_TEAMS' ? 'Object ID hoặc email Microsoft 365 của người tổ chức họp' : 'Email Host mặc định'}>
+              <input className="t-input" value={cfgOrganizerId} onChange={(e) => setCfgOrganizerId(e.target.value)} placeholder="vd: giangvien@school.edu.vn" />
+            </Field>
+            <Field label="Client Secret (để trống nếu giữ nguyên)">
+              <input className="t-input" type="password" value={cfgClientSecret} onChange={(e) => setCfgClientSecret(e.target.value)} placeholder={editingProvider.has_client_secret ? editingProvider.masked_client_secret : 'Chưa thiết lập'} />
+            </Field>
+            <Field label="Webhook Secret Token (để trống nếu giữ nguyên)">
+              <input className="t-input" type="password" value={cfgWebhookSecret} onChange={(e) => setCfgWebhookSecret(e.target.value)} placeholder={editingProvider.has_webhook_secret ? editingProvider.masked_webhook_secret : 'Chưa thiết lập'} />
+            </Field>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 };

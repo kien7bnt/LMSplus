@@ -19,6 +19,7 @@ export const INSECURE_KNOWN_SECRETS = new Set([
   'lmsplus-production-grade-hmac-secret-2026',
   'lmsplus-zoom-webhook-secret-2026',
   'lmsplus-gmeet-webhook-secret-2026',
+  'lmsplus-teams-webhook-secret-2026',
   'change-me',
   'changeme',
   'secret',
