@@ -37,8 +37,8 @@ Lớp môn học gồm **12 tab nghiệp vụ**:
 | **Nội dung** | Xem bài giảng theo Snapshot đang ghim; bấm mở **Lesson Studio (Chế độ B)** để tùy biến ghi chú riêng cho lớp. |
 | **Lịch học** | Xem danh sách tất cả buổi học, bấm **+ Tạo buổi học** / **+ Tạo lịch lặp theo tuần**, **Sửa**, **Hủy buổi** hoặc **Khôi phục** buổi đã hủy. |
 | **Điểm danh** | Mở nhanh bảng điểm danh buổi gần nhất hoặc điều hướng tới trang điểm danh chuyên sâu. |
-| **Kiểm tra** | Tạo và quản lý đề kiểm tra (lấy câu hỏi từ Ngân hàng hoặc nhập tay), cấu hình thời gian làm bài và số lượt thi. |
-| **Bài tập** | Giao bài tập từ ngân hàng hoặc tạo mới kèm Rubric; hỗ trợ hình thức **Làm trực tiếp trên phần mềm (`ONLINE_DIRECT`)** (gắn câu hỏi ngân hàng hoặc soạn nhanh trắc nghiệm/Đúng-Sai/điền khuyết/tự luận để hệ thống tự chấm & trả kết quả ngay) hoặc nộp Văn bản/Link/Tệp; chấm bài và phản hồi cho từng học viên. |
+| **Kiểm tra** | Tạo và quản lý đề kiểm tra (lấy câu hỏi từ Ngân hàng hoặc nhập tay, hỗ trợ chèn & xem trước công thức **LaTeX / KaTeX**), cấu hình thời gian làm bài và số lượt thi; khi chấm bài hệ thống hiển thị công thức toán học trực quan. |
+| **Bài tập** | Giao bài tập từ ngân hàng hoặc tạo mới kèm Rubric; hỗ trợ hình thức **Làm trực tiếp trên phần mềm (`ONLINE_DIRECT`)** (gắn câu hỏi ngân hàng hoặc soạn nhanh trắc nghiệm/Đúng-Sai/điền khuyết/tự luận kèm công thức **LaTeX** để hệ thống tự chấm & trả kết quả ngay) hoặc nộp Văn bản/Link/Tệp; chấm bài và phản hồi cho từng học viên. |
 | **Bảng điểm** | Bảng điểm tổng hợp toàn lớp theo đầu điểm kiểm tra + bài tập + chuyên cần, cho phép xuất CSV và xử lý đơn phúc khảo. |
 | **Kết quả** | Thống kê phân bố điểm, tiến độ hoàn thành bài học từng học viên. |
 | **Nhật ký** | Xác nhận **Nhật ký giảng dạy** (quy tắc **24 giờ**: quá 24h sau giờ kết thúc chuyển trạng thái `Quá hạn chưa xác nhận` nhưng vẫn cho phép giảng viên xác nhận muộn). |

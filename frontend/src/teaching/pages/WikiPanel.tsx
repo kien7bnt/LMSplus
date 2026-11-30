@@ -3,6 +3,7 @@
  */
 import React, { useState } from 'react';
 import { WikiPageDetail, WikiPageItem, masterApi } from '../api';
+import { LatexInputControl } from '../components/LatexSupport';
 import { WikiMarkdownView, WikiReaderProvider } from '../WikiText';
 import {
   Badge,
@@ -332,8 +333,16 @@ const WikiEditorModal: React.FC<{
         <Field label="Tóm tắt ngắn" wide>
           <input className="t-input" value={summary} onChange={(e) => setSummary(e.target.value)} />
         </Field>
-        <Field label="Nội dung Wiki (hỗ trợ văn bản có cấu trúc / Markdown)" required wide>
-          <textarea className="t-input" rows={8} value={content} onChange={(e) => setContent(e.target.value)} required />
+        <Field label="Nội dung Wiki (hỗ trợ Markdown & công thức LaTeX $...$)" required wide>
+          <LatexInputControl
+            as="textarea"
+            rows={8}
+            value={content}
+            onChange={setContent}
+            required
+            placeholder="Nhập nội dung kiến thức, có thể dùng tiêu đề #, danh sách -, hoặc công thức LaTeX ($...$, $$...$$)…"
+            toggleLabel="Công thức LaTeX"
+          />
         </Field>
         {existing && (
           <Field label="Ghi chú phiên bản chỉnh sửa" wide>

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   QuestionBankItem,
   QuestionOptionSpec,
@@ -6,6 +6,12 @@ import {
   QuestionType,
   teachingApi,
 } from '../api';
+import {
+  LatexInputControl,
+  LatexOptionTarget,
+  LatexOptionsAssistant,
+  MathText,
+} from '../components/LatexSupport';
 import {
   Btn,
   ConfirmDialog,
@@ -112,6 +118,22 @@ export const QuestionForm: React.FC<{
   const qType = value.question_type || 'SINGLE_CHOICE';
   const options = value.options || [];
   const answerKey = value.answer_key || {};
+  const [activeOptIdx, setActiveOptIdx] = useState(0);
+  const optionRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const safeOptIdx = options.length > 0 ? Math.min(activeOptIdx, options.length - 1) : 0;
+  const activeOption = options[safeOptIdx];
+  const activeOptionTarget: LatexOptionTarget | null = activeOption
+    ? {
+        label: `Phương án ${safeOptIdx + 1}`,
+        value: activeOption.text || '',
+        inputEl: optionRefs.current[safeOptIdx] || null,
+        onChange: (nextText) =>
+          syncChoiceOptions(
+            options.map((o) => (o.id === activeOption.id ? { ...o, text: nextText } : o)),
+            qType === 'SINGLE_CHOICE'
+          ),
+      }
+    : null;
 
   const handleTypeChange = (nextType: QuestionType) => {
     if (nextType === qType) return;
@@ -175,13 +197,14 @@ export const QuestionForm: React.FC<{
       </div>
 
       <Field label="Nội dung câu hỏi" required>
-        <textarea
-          className="t-input"
+        <LatexInputControl
+          as="textarea"
           rows={2}
           value={value.prompt || ''}
           disabled={disabled}
-          onChange={(e) => onChange({ ...value, prompt: e.target.value })}
-          placeholder="Nhập câu hỏi rõ ràng, ngắn gọn cho học viên…"
+          onChange={(next) => onChange({ ...value, prompt: next })}
+          placeholder="Nhập câu hỏi rõ ràng, ngắn gọn cho học viên… (dùng $...$ cho công thức)"
+          ariaLabel="Nội dung câu hỏi"
         />
       </Field>
 
@@ -217,12 +240,16 @@ export const QuestionForm: React.FC<{
                   {isCorrect ? '✓ Đúng' : 'Đặt đúng'}
                 </button>
                 <input
+                  ref={(el) => {
+                    optionRefs.current[idx] = el;
+                  }}
                   className="t-input"
                   style={{ flex: '1 1 180px', minWidth: 0 }}
                   value={opt.text}
                   disabled={disabled}
                   placeholder={`Phương án ${idx + 1}…`}
                   aria-label={`Nội dung phương án ${idx + 1}`}
+                  onFocus={() => setActiveOptIdx(idx)}
                   onChange={(e) =>
                     syncChoiceOptions(
                       options.map((o) => (o.id === opt.id ? { ...o, text: e.target.value } : o)),
@@ -247,6 +274,11 @@ export const QuestionForm: React.FC<{
               </div>
             );
           })}
+          <LatexOptionsAssistant
+            activeTarget={activeOptionTarget}
+            previewItems={options.map((o, i) => ({ label: `PA ${i + 1}`, value: o.text || '' }))}
+            disabled={disabled}
+          />
           {!disabled && options.length < 8 && (
             <div>
               <Btn
@@ -393,13 +425,14 @@ export const QuestionForm: React.FC<{
       )}
 
       <Field label="Giải thích chi tiết (hiển thị sau khi học viên nộp bài)">
-        <textarea
-          className="t-input"
+        <LatexInputControl
+          as="textarea"
           rows={2}
           disabled={disabled}
           value={value.explanation || ''}
-          onChange={(e) => onChange({ ...value, explanation: e.target.value })}
+          onChange={(next) => onChange({ ...value, explanation: next })}
           placeholder="Giải thích ngắn gọn vì sao đáp án này đúng…"
+          toggleLabel="LaTeX cho giải thích"
         />
       </Field>
     </div>
@@ -594,7 +627,7 @@ export const QuestionBankModal: React.FC<{
                         </Tone>
                         <span className="t-sub tabular-nums">{item.points || 1} điểm</span>
                       </div>
-                      <strong style={{ fontSize: 15 }}>{item.prompt}</strong>
+                      <strong style={{ fontSize: 15 }}><MathText text={item.prompt} /></strong>
                       {item.tags?.length > 0 && (
                         <span className="t-sub">Chủ đề: {item.tags.join(' · ')}</span>
                       )}

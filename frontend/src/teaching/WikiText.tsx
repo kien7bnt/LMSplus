@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { WikiPageItem } from './api';
+import { LatexFormula, tokenizeMathSegments } from './components/LatexSupport';
 import { Btn, Modal, Tone, fmtDateTime } from './ui';
 
 interface WikiMatchEntry {
@@ -278,25 +279,25 @@ export function extractWikiExcerpt(
 }
 
 // Inline Markdown formatter (bold, italic, code, math) — 100% React elements, zero dangerouslySetInnerHTML
-function renderInlineFormatting(
-  line: string,
+function renderPlainInlineMarkdown(
+  segmentText: string,
   wikiPages: WikiPageItem[],
-  excludePageId?: string,
-  onOpenWiki?: (page: WikiPageItem) => void
-): React.ReactNode {
-  const cleaned = cleanReadableLatex(line);
+  excludePageId: string | undefined,
+  onOpenWiki: ((page: WikiPageItem) => void) | undefined,
+  prefix: string
+): React.ReactNode[] {
   const parts: React.ReactNode[] = [];
   const tokenRe = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)/g;
   let last = 0;
   let m: RegExpExecArray | null;
   let keyIdx = 0;
 
-  while ((m = tokenRe.exec(cleaned)) !== null) {
+  while ((m = tokenRe.exec(segmentText)) !== null) {
     if (m.index > last) {
       parts.push(
         <WikiAnnotatedText
-          key={`t_${keyIdx++}`}
-          text={cleaned.slice(last, m.index)}
+          key={`${prefix}_t_${keyIdx++}`}
+          text={segmentText.slice(last, m.index)}
           wikiPages={wikiPages}
           excludePageId={excludePageId}
           onOpenWiki={onOpenWiki}
@@ -305,20 +306,29 @@ function renderInlineFormatting(
     }
     const tok = m[0];
     if (tok.startsWith('**') && tok.endsWith('**')) {
-      parts.push(<strong key={`b_${keyIdx++}`}>{tok.slice(2, -2)}</strong>);
+      parts.push(
+        <strong key={`${prefix}_b_${keyIdx++}`}>
+          <WikiAnnotatedText
+            text={tok.slice(2, -2)}
+            wikiPages={wikiPages}
+            excludePageId={excludePageId}
+            onOpenWiki={onOpenWiki}
+          />
+        </strong>
+      );
     } else if (tok.startsWith('`') && tok.endsWith('`')) {
-      parts.push(<code key={`c_${keyIdx++}`} className="wiki-inline-code">{tok.slice(1, -1)}</code>);
+      parts.push(<code key={`${prefix}_c_${keyIdx++}`} className="wiki-inline-code">{tok.slice(1, -1)}</code>);
     } else if (tok.startsWith('*') && tok.endsWith('*')) {
-      parts.push(<em key={`i_${keyIdx++}`}>{tok.slice(1, -1)}</em>);
+      parts.push(<em key={`${prefix}_i_${keyIdx++}`}>{tok.slice(1, -1)}</em>);
     }
     last = m.index + tok.length;
   }
 
-  if (last < cleaned.length) {
+  if (last < segmentText.length) {
     parts.push(
       <WikiAnnotatedText
-        key={`t_${keyIdx++}`}
-        text={cleaned.slice(last)}
+        key={`${prefix}_t_${keyIdx++}`}
+        text={segmentText.slice(last)}
         wikiPages={wikiPages}
         excludePageId={excludePageId}
         onOpenWiki={onOpenWiki}
@@ -326,6 +336,25 @@ function renderInlineFormatting(
     );
   }
   return parts;
+}
+
+function renderInlineFormatting(
+  line: string,
+  wikiPages: WikiPageItem[],
+  excludePageId?: string,
+  onOpenWiki?: (page: WikiPageItem) => void
+): React.ReactNode {
+  const mathSegs = tokenizeMathSegments(line);
+  if (mathSegs.length === 0) return null;
+  return mathSegs.map((seg, idx) =>
+    seg.kind === 'math' ? (
+      <LatexFormula key={`m_${idx}`} latex={seg.value} displayMode={seg.display} />
+    ) : (
+      <React.Fragment key={`s_${idx}`}>
+        {renderPlainInlineMarkdown(seg.value, wikiPages, excludePageId, onOpenWiki, `s_${idx}`)}
+      </React.Fragment>
+    )
+  );
 }
 
 export const WikiMarkdownView: React.FC<{
@@ -337,6 +366,8 @@ export const WikiMarkdownView: React.FC<{
   const lines = String(content || '').split(/\r?\n/);
   const nodes: React.ReactNode[] = [];
   let listBuf: string[] = [];
+  let mathBuf: string[] | null = null;
+  let mathClosing: '$$' | '\\]' | null = null;
   let keyIdx = 0;
 
   const flushList = () => {
@@ -354,6 +385,40 @@ export const WikiMarkdownView: React.FC<{
 
   for (const raw of lines) {
     const trimmed = raw.trim();
+
+    if (mathBuf !== null && mathClosing) {
+      if (trimmed === mathClosing || trimmed.endsWith(mathClosing)) {
+        const beforeClose = trimmed === mathClosing ? '' : trimmed.slice(0, -mathClosing.length).trim();
+        if (beforeClose) mathBuf.push(beforeClose);
+        const formula = mathBuf.join('\n').trim();
+        mathBuf = null;
+        mathClosing = null;
+        if (formula) {
+          nodes.push(
+            <div key={`math_${keyIdx++}`} className="t-math" aria-label="Công thức toán học">
+              <LatexFormula latex={formula} displayMode />
+            </div>
+          );
+        }
+      } else {
+        mathBuf.push(raw);
+      }
+      continue;
+    }
+
+    if (trimmed === '$$' || trimmed === '\\[') {
+      flushList();
+      mathBuf = [];
+      mathClosing = trimmed === '$$' ? '$$' : '\\]';
+      continue;
+    }
+    if ((trimmed.startsWith('$$') && !trimmed.endsWith('$$')) || (trimmed.startsWith('\\[') && !trimmed.endsWith('\\]'))) {
+      flushList();
+      mathClosing = trimmed.startsWith('$$') ? '$$' : '\\]';
+      mathBuf = [trimmed.slice(2)];
+      continue;
+    }
+
     if (!trimmed) {
       flushList();
       continue;
@@ -365,11 +430,11 @@ export const WikiMarkdownView: React.FC<{
       nodes.push(
         level <= 2 ? (
           <h3 key={`h_${keyIdx++}`} className="wiki-md-h3">
-            {hMatch[2]}
+            {renderInlineFormatting(hMatch[2], wikiPages, excludePageId, onOpenWiki)}
           </h3>
         ) : (
           <h4 key={`h_${keyIdx++}`} className="wiki-md-h4">
-            {hMatch[2]}
+            {renderInlineFormatting(hMatch[2], wikiPages, excludePageId, onOpenWiki)}
           </h4>
         )
       );
@@ -384,6 +449,13 @@ export const WikiMarkdownView: React.FC<{
     nodes.push(
       <p key={`p_${keyIdx++}`} className="wiki-md-p">
         {renderInlineFormatting(trimmed, wikiPages, excludePageId, onOpenWiki)}
+      </p>
+    );
+  }
+  if (mathBuf !== null && mathBuf.length > 0) {
+    nodes.push(
+      <p key={`p_${keyIdx++}`} className="wiki-md-p">
+        {renderInlineFormatting(mathBuf.join('\n'), wikiPages, excludePageId, onOpenWiki)}
       </p>
     );
   }
@@ -791,31 +863,35 @@ export const WikiAnnotatedText: React.FC<{
   const readerCtx = useContext(WikiReaderContext);
   const effectivePages = wikiPages ?? readerCtx?.wikiPages ?? [];
 
-  const segments = useMemo(
-    () => tokenizeTextWithWiki(text || '', effectivePages, excludePageId),
-    [text, effectivePages, excludePageId]
-  );
+  const mathSegs = useMemo(() => tokenizeMathSegments(text || ''), [text]);
 
   if (!text) return null;
-  if (segments.length === 1 && segments[0].kind === 'text') {
-    return <>{text}</>;
-  }
 
   return (
     <>
-      {segments.map((seg, i) =>
-        seg.kind === 'wiki' && seg.page ? (
-          <WikiTermTrigger
-            key={`${seg.page.id}_${i}`}
-            label={seg.text}
-            matchedKey={seg.matchedKey || seg.text}
-            page={seg.page}
-            onOpenWiki={onOpenWiki}
-          />
-        ) : (
-          <React.Fragment key={i}>{seg.text}</React.Fragment>
-        )
-      )}
+      {mathSegs.map((mSeg, mIdx) => {
+        if (mSeg.kind === 'math') {
+          return <LatexFormula key={`m_${mIdx}`} latex={mSeg.value} displayMode={mSeg.display} />;
+        }
+        const wikiSegs = tokenizeTextWithWiki(mSeg.value, effectivePages, excludePageId);
+        return (
+          <React.Fragment key={`t_${mIdx}`}>
+            {wikiSegs.map((seg, i) =>
+              seg.kind === 'wiki' && seg.page ? (
+                <WikiTermTrigger
+                  key={`${seg.page.id}_${i}`}
+                  label={seg.text}
+                  matchedKey={seg.matchedKey || seg.text}
+                  page={seg.page}
+                  onOpenWiki={onOpenWiki}
+                />
+              ) : (
+                <React.Fragment key={i}>{seg.text}</React.Fragment>
+              )
+            )}
+          </React.Fragment>
+        );
+      })}
     </>
   );
 };

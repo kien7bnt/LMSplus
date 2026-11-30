@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { BankQuestionRow, QuestionType, masterApi } from '../api';
 import { Btn, label, useAsync } from '../ui';
+import { MathText } from './LatexSupport';
 
 export interface BankQuestionAttachment {
   kind: 'BANK_QUESTION';
@@ -233,7 +234,7 @@ export const BankQuestionPicker: React.FC<BankQuestionPickerProps> = ({
                   style={{ marginTop: 4 }}
                 />
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ color: 'var(--text-primary)', fontWeight: checked ? 600 : 400 }}>{row.prompt}</div>
+                  <div style={{ color: 'var(--text-primary)', fontWeight: checked ? 600 : 400 }}><MathText text={row.prompt} /></div>
                   <div className="t-sub tabular-nums">
                     {label('questionType', row.question_type)}
                     {row.lesson_title ? ` · ${row.lesson_title}` : ''} · {row.points}đ

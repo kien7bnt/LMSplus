@@ -10,6 +10,8 @@
     "audit:ui": "node ../.agents/skills/ui-ux-standard/scripts/impeccable_audit.mjs ./src"
   },
   "dependencies": {
+    "@types/katex": "^0.16.8",
+    "katex": "^0.19.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.28.0"

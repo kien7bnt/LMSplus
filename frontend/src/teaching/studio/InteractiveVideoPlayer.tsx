@@ -11,6 +11,7 @@ import {
   VideoWatchProgress,
 } from '../api';
 import { Btn, Tone } from '../ui';
+import { MathText } from '../components/LatexSupport';
 import {
   IconCheck,
   IconPause,
@@ -1204,9 +1205,9 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
                 {isInfoOnly ? (
                   <>
                     <div className="ls-quiz-card__body">
-                      {showCustomTitle && <h3 className="ls-quiz-card__title">{activeMarker.title}</h3>}
+                      {showCustomTitle && <h3 className="ls-quiz-card__title"><MathText text={activeMarker.title} /></h3>}
                       <p className="ls-quiz-card__prompt" style={{ fontWeight: 400, whiteSpace: 'pre-wrap' }}>
-                        {activeMarker.info_body || 'Ghi chú trọng tâm từ giảng viên tại thời điểm này.'}
+                        <MathText text={activeMarker.info_body || 'Ghi chú trọng tâm từ giảng viên tại thời điểm này.'} />
                       </p>
                     </div>
                     <div className="ls-quiz-card__foot">
@@ -1220,7 +1221,7 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
                   <form className="ls-quiz-form" onSubmit={handleSubmitQuizOverlay}>
                     <div className="ls-quiz-card__body">
                       {showCustomTitle && <span className="ls-quiz-card__eyebrow">{activeMarker.title}</span>}
-                      <h3 className="ls-quiz-card__prompt">{activeMarker.question!.prompt}</h3>
+                      <h3 className="ls-quiz-card__prompt"><MathText text={activeMarker.question!.prompt} /></h3>
 
                       {(activeMarker.question!.question_type === 'SINGLE_CHOICE' ||
                         activeMarker.question!.question_type === 'TRUE_FALSE') && (
@@ -1253,7 +1254,7 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
                                 <span className="ls-quiz-choice__key" aria-hidden="true">
                                   {letter}
                                 </span>
-                                <span className="ls-quiz-choice__text">{opt.text}</span>
+                                <span className="ls-quiz-choice__text"><MathText text={opt.text} /></span>
                               </button>
                             );
                           })}
@@ -1285,7 +1286,7 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
                                 <span className="ls-quiz-choice__check" aria-hidden="true">
                                   {selected ? <IconCheck size={13} /> : null}
                                 </span>
-                                <span className="ls-quiz-choice__text">{opt.text}</span>
+                                <span className="ls-quiz-choice__text"><MathText text={opt.text} /></span>
                               </button>
                             );
                           })}
@@ -1336,10 +1337,10 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
                             {feedbackCorrect ? <IconCheck size={15} /> : <IconX size={15} />}
                             <span>{feedbackCorrect ? 'Chính xác!' : 'Chưa chính xác'}</span>
                           </strong>
-                          <span>{submitResult ? submitResult.feedback : activeRt?.lastFeedback}</span>
+                          <span><MathText text={submitResult ? submitResult.feedback : activeRt?.lastFeedback} /></span>
                           {(submitResult?.explanation || activeMarker.question!.explanation) && (
                             <span className="ls-quiz-feedback__explain">
-                              <strong>Giải thích:</strong> {submitResult?.explanation || activeMarker.question!.explanation}
+                              <strong>Giải thích:</strong> <MathText text={submitResult?.explanation || activeMarker.question!.explanation} />
                             </span>
                           )}
                         </div>

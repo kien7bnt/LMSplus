@@ -28,6 +28,7 @@ import {
   SUBMISSION_TYPE_LABELS,
 } from '../BlockRenderer';
 import { WikiAnnotatedText, WikiReaderProvider, WikiTermTrigger, findMatchedWikiTerms } from '../WikiText';
+import { LatexInputControl } from '../components/LatexSupport';
 import {
   Badge,
   Btn,
@@ -2311,14 +2312,14 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                             const detectedWiki = findMatchedWikiTerms(String(c.text || ''), wikiPages);
                             return (
                               <>
-                                <textarea
-                                  className="t-input"
+                                <LatexInputControl
+                                  as="textarea"
                                   rows={4}
                                   disabled={!canEdit}
                                   value={c.text || ''}
-                                  onChange={(e) => updateBlockContent(b.id, { text: e.target.value })}
-                                  placeholder="Nhập nội dung kiến thức bài giảng… (từ khóa trùng thẻ Wiki sẽ tự động hiển thị thẻ trích dẫn kiểu Wikipedia)"
-                                  aria-label="Nội dung đoạn văn"
+                                  onChange={(next) => updateBlockContent(b.id, { text: next })}
+                                  placeholder="Nhập nội dung kiến thức bài giảng… (dùng $...$ cho công thức Toán; từ khóa trùng thẻ Wiki tự động liên kết)"
+                                  ariaLabel="Nội dung đoạn văn"
                                 />
                                 {detectedWiki.length > 0 && (
                                   <WikiReaderProvider wikiPages={wikiPages}>
@@ -2864,16 +2865,20 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                           {/* 8. MATH */}
                           {b.block_type === 'math' && (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                              <Field label="Biểu thức công thức Toán (ký pháp LaTeX)">
-                                <input
-                                  className="t-input"
-                                  style={{ fontFamily: 'var(--font-mono)' }}
+                              <Field label="Biểu thức công thức Toán (ký pháp LaTeX)" wide>
+                                <LatexInputControl
+                                  as="textarea"
+                                  rows={2}
+                                  mode="raw"
+                                  defaultOpen={Boolean(canEdit)}
                                   disabled={!canEdit}
                                   value={c.latex || ''}
-                                  onChange={(e) => updateBlockContent(b.id, { latex: e.target.value })}
+                                  onChange={(next) => updateBlockContent(b.id, { latex: next })}
+                                  placeholder="Ví dụ: \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}"
+                                  ariaLabel="Biểu thức công thức Toán (LaTeX)"
+                                  toggleLabel="Bảng ký hiệu LaTeX"
                                 />
                               </Field>
-                              <div className="t-math">{c.latex}</div>
                             </div>
                           )}
 
@@ -2905,12 +2910,13 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                           {b.block_type === 'quote' && (
                             <div className="t-form-grid">
                               <Field label="Nội dung trích dẫn" wide>
-                                <textarea
-                                  className="t-input"
+                                <LatexInputControl
+                                  as="textarea"
                                   rows={2}
                                   disabled={!canEdit}
                                   value={c.text || ''}
-                                  onChange={(e) => updateBlockContent(b.id, { text: e.target.value })}
+                                  onChange={(next) => updateBlockContent(b.id, { text: next })}
+                                  ariaLabel="Nội dung trích dẫn"
                                 />
                               </Field>
                               <Field label="Nguồn / Tác giả" wide>
@@ -2950,12 +2956,13 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                 />
                               </Field>
                               <Field label="Nội dung" wide>
-                                <textarea
-                                  className="t-input"
+                                <LatexInputControl
+                                  as="textarea"
                                   rows={3}
                                   disabled={!canEdit}
                                   value={c.text || ''}
-                                  onChange={(e) => updateBlockContent(b.id, { text: e.target.value })}
+                                  onChange={(next) => updateBlockContent(b.id, { text: next })}
+                                  ariaLabel="Nội dung hộp ghi chú"
                                 />
                                 {(() => {
                                   const detectedWiki = findMatchedWikiTerms(String(c.text || ''), wikiPages);
@@ -3173,23 +3180,25 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                 />
                               </Field>
                               <Field label="Đề bài / Yêu cầu" wide>
-                                <textarea
-                                  className="t-input"
+                                <LatexInputControl
+                                  as="textarea"
                                   rows={3}
                                   disabled={!canEdit}
                                   value={c.description || ''}
-                                  onChange={(e) => updateBlockContent(b.id, { description: e.target.value })}
+                                  onChange={(next) => updateBlockContent(b.id, { description: next })}
+                                  ariaLabel="Đề bài / Yêu cầu"
                                 />
                               </Field>
                               {b.block_type === 'assignment' && (
                                 <>
                                   <Field label="Hướng dẫn trình bày & tiêu chí chấm" wide>
-                                    <textarea
-                                      className="t-input"
+                                    <LatexInputControl
+                                      as="textarea"
                                       rows={2}
                                       disabled={!canEdit}
                                       value={c.instructions || ''}
-                                      onChange={(e) => updateBlockContent(b.id, { instructions: e.target.value })}
+                                      onChange={(next) => updateBlockContent(b.id, { instructions: next })}
+                                      ariaLabel="Hướng dẫn trình bày & tiêu chí chấm"
                                     />
                                   </Field>
                                   <Field label="Hình thức nộp bài">
@@ -3244,13 +3253,14 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                           {b.block_type === 'step_by_step_solution' && (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                               <Field label="Đề bài / Tình huống mẫu" required wide>
-                                <textarea
-                                  className="t-input"
+                                <LatexInputControl
+                                  as="textarea"
                                   rows={2}
                                   disabled={!canEdit}
                                   value={c.problem || ''}
-                                  onChange={(e) => updateBlockContent(b.id, { problem: e.target.value })}
-                                  placeholder="Ví dụ: Tính diện tích hình thang có đáy lớn 12cm..."
+                                  onChange={(next) => updateBlockContent(b.id, { problem: next })}
+                                  placeholder="Ví dụ: Giải phương trình $x^2 - 5x + 6 = 0$ hoặc tính diện tích hình thang…"
+                                  ariaLabel="Đề bài / Tình huống mẫu"
                                 />
                               </Field>
                               {(Array.isArray(c.steps) ? (c.steps as Array<{ title?: string; explanation?: string }>) : []).map((st, si) => (
@@ -3282,16 +3292,16 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                       </Btn>
                                     )}
                                   </div>
-                                  <textarea
-                                    className="t-input"
+                                  <LatexInputControl
+                                    as="textarea"
                                     rows={2}
                                     disabled={!canEdit}
-                                    aria-label={`Giải thích bước ${si + 1}`}
+                                    ariaLabel={`Giải thích bước ${si + 1}`}
                                     value={st.explanation || ''}
-                                    placeholder="Giải thích chi tiết bước thực hiện..."
-                                    onChange={(e) => {
+                                    placeholder="Giải thích chi tiết bước thực hiện… (hỗ trợ $...$ cho LaTeX)"
+                                    onChange={(next) => {
                                       const arr = [...(Array.isArray(c.steps) ? (c.steps as Array<{ title?: string; explanation?: string }>) : [])];
-                                      arr[si] = { ...arr[si], explanation: e.target.value };
+                                      arr[si] = { ...arr[si], explanation: next };
                                       updateBlockContent(b.id, { steps: arr });
                                     }}
                                   />

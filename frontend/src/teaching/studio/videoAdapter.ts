@@ -657,6 +657,16 @@ const normalizeCompare = (s: string, caseSensitive = false) => {
   return caseSensitive ? trimmed : trimmed.toLowerCase();
 };
 
+const normalizeMathCompare = (s: string, caseSensitive = false) => {
+  let t = String(s || '').trim();
+  if (t.startsWith('$$') && t.endsWith('$$') && t.length > 4) t = t.slice(2, -2);
+  else if (t.startsWith('$') && t.endsWith('$') && t.length > 2) t = t.slice(1, -1);
+  else if (t.startsWith('\\(') && t.endsWith('\\)') && t.length > 4) t = t.slice(2, -2);
+  else if (t.startsWith('\\[') && t.endsWith('\\]') && t.length > 4) t = t.slice(2, -2);
+  t = t.trim().replace(/\s*([{}^_=+\-*/()])\s*/g, '$1').replace(/\s+/g, ' ');
+  return caseSensitive ? t : t.toLowerCase();
+};
+
 export function gradeQuestionInMemory(
   question: QuestionSpec,
   response: Record<string, unknown>,
@@ -702,6 +712,11 @@ export function gradeQuestionInMemory(
     const candidate = normalizeCompare(rawText, Boolean(key.case_sensitive));
     const accepted = (key.accepted_texts || []).map((t) => normalizeCompare(t, Boolean(key.case_sensitive)));
     isCorrect = Boolean(candidate) && accepted.includes(candidate);
+    if (!isCorrect && candidate && (rawText.includes('$') || rawText.includes('\\') || (key.accepted_texts || []).some((t) => /[$\\]/.test(String(t))))) {
+      const candidateMath = normalizeMathCompare(rawText, Boolean(key.case_sensitive));
+      const acceptedMath = (key.accepted_texts || []).map((t) => normalizeMathCompare(t, Boolean(key.case_sensitive)));
+      isCorrect = Boolean(candidateMath) && acceptedMath.includes(candidateMath);
+    }
     feedback = isCorrect
       ? question.correct_feedback || 'Chính xác!'
       : question.wrong_feedback || 'Đáp án điền vào chưa khớp.';

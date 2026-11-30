@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AssignmentSubmissionType, ClassAssignmentItem, ClassDetail, ClassExamItem, ClassQuizAnalytics, DeliveryMode,
@@ -6,6 +6,12 @@ import {
   saveBlob, SessionSummary, teachingApi, VirtualProviderType,
 } from '../api';
 import { attendanceLink, SessionRow, virtualSessionLink } from '../components/SessionRow';
+import {
+  LatexInputControl,
+  LatexOptionTarget,
+  LatexOptionsAssistant,
+  MathText,
+} from '../components/LatexSupport';
 import {
   Badge, Btn, Card, ConfirmDialog, EmptyState, ErrorState, Field, Loading, Modal, ProgressMeter, SearchInput, StatCard, Tone,
   displayClassTitle, errMsg, fmtDate, fmtDateTime, fmtPct, fmtTime, fmtWeekday, label, todayVn, useAsync, useToast,
@@ -37,6 +43,8 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
   const [tfCorrect, setTfCorrect] = useState<'true' | 'false'>('true');
   const [blankAccepted, setBlankAccepted] = useState('');
   const [customPoints, setCustomPoints] = useState(2);
+  const [activeExamOptIdx, setActiveExamOptIdx] = useState(0);
+  const examOptRefs = useRef<Array<HTMLInputElement | null>>([]);
   const [saving, setSaving] = useState(false);
 
   const bankReq = useAsync(
@@ -186,7 +194,7 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                   <tr key={ex.id}>
                     <td>
                       <strong>{ex.title}</strong>
-                      {ex.description && <span className="t-sub">{ex.description}</span>}
+                      {ex.description && <span className="t-sub"><MathText text={ex.description} /></span>}
                     </td>
                     <td className="num tabular-nums">{ex.question_count} câu · {ex.total_points}đ</td>
                     <td className="num tabular-nums">{ex.time_limit_minutes} phút · {ex.max_attempts} lượt</td>
@@ -253,7 +261,14 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
               <input type="number" className="t-input tabular-nums" min={0} max={100} value={passPct} onChange={(e) => setPassPct(Number(e.target.value) || 50)} />
             </Field>
             <Field label="Mô tả / Lưu ý" wide>
-              <textarea className="t-input" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
+              <LatexInputControl
+                as="textarea"
+                rows={2}
+                value={description}
+                onChange={setDescription}
+                placeholder="Hướng dẫn làm bài hoặc lưu ý cho học viên (hỗ trợ LaTeX $...$)…"
+                ariaLabel="Mô tả hoặc lưu ý"
+              />
             </Field>
             <div style={{ gridColumn: '1 / -1' }}>
               <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44 }}>
@@ -283,7 +298,7 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                             }
                           />
                           <span>
-                            <strong>[{label('difficulty', bq.difficulty)}]</strong> {bq.prompt} <em className="t-sub">({bq.points}đ · {bq.lesson_title || 'Lá'})</em>
+                            <strong>[{label('difficulty', bq.difficulty)}]</strong> <MathText text={bq.prompt} /> <em className="t-sub">({bq.points}đ · {bq.lesson_title || 'Lá'})</em>
                           </span>
                         </label>
                       );
@@ -308,17 +323,60 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                   </select>
                   <input type="number" className="t-input tabular-nums" style={{ width: 110 }} min={1} max={100} value={customPoints} onChange={(e) => setCustomPoints(Number(e.target.value) || 1)} aria-label="Điểm câu hỏi" />
                 </div>
-                <textarea className="t-input" rows={2} value={customPrompt} onChange={(e) => setCustomPrompt(e.target.value)} placeholder="Nội dung câu hỏi..." />
-                {customType === 'SINGLE_CHOICE' && (
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                    <input className="t-input" value={optA} onChange={(e) => setOptA(e.target.value)} placeholder="Đáp án A" />
-                    <input className="t-input" value={optB} onChange={(e) => setOptB(e.target.value)} placeholder="Đáp án B" />
-                    <select className="t-input" value={correctOpt} onChange={(e) => setCorrectOpt(e.target.value as 'A' | 'B')}>
-                      <option value="A">Đáp án đúng: A</option>
-                      <option value="B">Đáp án đúng: B</option>
-                    </select>
-                  </div>
-                )}
+                <LatexInputControl
+                  as="textarea"
+                  rows={2}
+                  value={customPrompt}
+                  onChange={setCustomPrompt}
+                  placeholder="Nội dung câu hỏi… (dùng $...$ để chèn công thức LaTeX)"
+                  ariaLabel="Nội dung câu hỏi tự nhập"
+                />
+                {customType === 'SINGLE_CHOICE' && (() => {
+                  const examOpts: Array<{ label: string; value: string; set: (v: string) => void }> = [
+                    { label: 'Đáp án A', value: optA, set: setOptA },
+                    { label: 'Đáp án B', value: optB, set: setOptB },
+                  ];
+                  const safeIdx = Math.min(activeExamOptIdx, 1);
+                  const activeTarget: LatexOptionTarget = {
+                    label: examOpts[safeIdx].label,
+                    value: examOpts[safeIdx].value,
+                    inputEl: examOptRefs.current[safeIdx] || null,
+                    onChange: examOpts[safeIdx].set,
+                  };
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                        <input
+                          ref={(el) => { examOptRefs.current[0] = el; }}
+                          className="t-input"
+                          value={optA}
+                          onFocus={() => setActiveExamOptIdx(0)}
+                          onChange={(e) => setOptA(e.target.value)}
+                          placeholder="Đáp án A"
+                        />
+                        <input
+                          ref={(el) => { examOptRefs.current[1] = el; }}
+                          className="t-input"
+                          value={optB}
+                          onFocus={() => setActiveExamOptIdx(1)}
+                          onChange={(e) => setOptB(e.target.value)}
+                          placeholder="Đáp án B"
+                        />
+                        <select className="t-input" value={correctOpt} onChange={(e) => setCorrectOpt(e.target.value as 'A' | 'B')}>
+                          <option value="A">Đáp án đúng: A</option>
+                          <option value="B">Đáp án đúng: B</option>
+                        </select>
+                      </div>
+                      <LatexOptionsAssistant
+                        activeTarget={activeTarget}
+                        previewItems={[
+                          { label: 'A', value: optA },
+                          { label: 'B', value: optB },
+                        ]}
+                      />
+                    </div>
+                  );
+                })()}
                 {customType === 'TRUE_FALSE' && (
                   <select className="t-input" value={tfCorrect} onChange={(e) => setTfCorrect(e.target.value as 'true' | 'false')}>
                     <option value="true">Đáp án đúng: Đúng</option>
@@ -326,11 +384,13 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                   </select>
                 )}
                 {customType === 'FILL_BLANK' && (
-                  <input
-                    className="t-input"
+                  <LatexInputControl
+                    as="input"
                     value={blankAccepted}
-                    onChange={(e) => setBlankAccepted(e.target.value)}
-                    placeholder="Đáp án đúng (nhiều đáp án cách nhau bởi |)"
+                    onChange={setBlankAccepted}
+                    placeholder="Đáp án đúng (nhiều đáp án cách nhau bởi | )"
+                    ariaLabel="Đáp án đúng điền khuyết"
+                    toggleLabel="LaTeX cho đáp án"
                   />
                 )}
               </div>
@@ -394,10 +454,22 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                   <strong>Chấm điểm lượt làm #{gradingAttemptId.slice(-6)}</strong>
                   {(() => {
                     const att = attemptsReq.data.attempts.find((x) => x.id === gradingAttemptId);
-                    return attemptsReq.data.questions.map((q, qi) => (
+                    return attemptsReq.data.questions.map((q, qi) => {
+                      const rawAns = att?.answers?.[q.id] as Record<string, unknown> | undefined;
+                      const readableStuAns =
+                        typeof rawAns?.text === 'string' && rawAns.text.trim()
+                          ? rawAns.text.trim()
+                          : Array.isArray(rawAns?.selected_option_ids)
+                            ? (rawAns.selected_option_ids as string[]).join(', ')
+                            : typeof rawAns?.selected_option_id === 'string'
+                              ? rawAns.selected_option_id
+                              : typeof rawAns?.boolean_answer === 'boolean'
+                                ? rawAns.boolean_answer ? 'Đúng' : 'Sai'
+                                : JSON.stringify(rawAns ?? '');
+                      return (
                       <div key={q.id} style={{ padding: 10, borderRadius: 'var(--radius-md)', backgroundColor: 'var(--bg-surface)', border: '1px solid var(--border-subtle)' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center' }}>
-                          <span style={{ fontSize: 13 }}><strong>Câu {qi + 1}:</strong> {q.question?.prompt}</span>
+                          <span style={{ fontSize: 13 }}><strong>Câu {qi + 1}:</strong> <MathText text={q.question?.prompt} /></span>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                             <input
                               type="number"
@@ -414,10 +486,11 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                           </div>
                         </div>
                         <div className="t-sub" style={{ marginTop: 6 }}>
-                          Trả lời của học viên: <code>{JSON.stringify(att?.answers?.[q.id] ?? '')}</code>
+                          Trả lời của học viên: <MathText text={readableStuAns} />
                         </div>
                       </div>
-                    ));
+                      );
+                    });
                   })()}
                   <Field label="Nhận xét của giảng viên">
                     <input className="t-input" value={gradeFeedback} onChange={(e) => setGradeFeedback(e.target.value)} />
@@ -553,6 +626,8 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
   const [maxScoreTouched, setMaxScoreTouched] = useState(false);
   const [selectedQuestions, setSelectedQuestions] = useState<BankQuestionAttachment[]>([]);
   const [inlineQuestions, setInlineQuestions] = useState<InlineQuestionDraft[]>([]);
+  const [activeInlineOptKey, setActiveInlineOptKey] = useState<Record<string, 'optA' | 'optB' | 'optC' | 'optD'>>({});
+  const inlineOptRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const [dueAt, setDueAt] = useState('');
   const [publishNow, setPublishNow] = useState(true);
   const [rubric, setRubric] = useState<RubricItem[]>([]);
@@ -967,38 +1042,75 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                       Xóa
                     </Btn>
                   </div>
-                  <input
-                    className="t-input"
-                    placeholder={`Nội dung câu hỏi ${idx + 1}...`}
+                  <LatexInputControl
+                    as="input"
+                    placeholder={`Nội dung câu hỏi ${idx + 1}… (dùng $...$ cho công thức LaTeX)`}
+                    ariaLabel={`Nội dung câu hỏi ${idx + 1}`}
                     value={iq.prompt}
-                    onChange={(e) => {
-                      const val = e.target.value;
+                    onChange={(val) => {
                       setInlineQuestions((prev) => {
                         const next = prev.map((x, i) => (i === idx ? { ...x, prompt: val } : x));
                         syncQuestionPoints(selectedQuestions, next);
                         return next;
                       });
                     }}
+                    toggleLabel="LaTeX"
                   />
-                  {iq.question_type === 'SINGLE_CHOICE' && (
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
-                      <input className="t-input" placeholder="Đáp án A" value={iq.optA} onChange={(e) => setInlineQuestions((prev) => prev.map((x, i) => (i === idx ? { ...x, optA: e.target.value } : x)))} />
-                      <input className="t-input" placeholder="Đáp án B" value={iq.optB} onChange={(e) => setInlineQuestions((prev) => prev.map((x, i) => (i === idx ? { ...x, optB: e.target.value } : x)))} />
-                      <input className="t-input" placeholder="Đáp án C (tùy chọn)" value={iq.optC} onChange={(e) => setInlineQuestions((prev) => prev.map((x, i) => (i === idx ? { ...x, optC: e.target.value } : x)))} />
-                      <input className="t-input" placeholder="Đáp án D (tùy chọn)" value={iq.optD} onChange={(e) => setInlineQuestions((prev) => prev.map((x, i) => (i === idx ? { ...x, optD: e.target.value } : x)))} />
-                      <select
-                        className="t-input"
-                        aria-label={`Đáp án đúng câu ${idx + 1}`}
-                        value={iq.correctOpt}
-                        onChange={(e) => setInlineQuestions((prev) => prev.map((x, i) => (i === idx ? { ...x, correctOpt: e.target.value as 'A' | 'B' | 'C' | 'D' } : x)))}
-                      >
-                        <option value="A">Đáp án đúng: A</option>
-                        <option value="B">Đáp án đúng: B</option>
-                        <option value="C">Đáp án đúng: C</option>
-                        <option value="D">Đáp án đúng: D</option>
-                      </select>
-                    </div>
-                  )}
+                  {iq.question_type === 'SINGLE_CHOICE' && (() => {
+                    const optKeys: Array<{ key: 'optA' | 'optB' | 'optC' | 'optD'; label: string; placeholder: string }> = [
+                      { key: 'optA', label: 'Đáp án A', placeholder: 'Đáp án A' },
+                      { key: 'optB', label: 'Đáp án B', placeholder: 'Đáp án B' },
+                      { key: 'optC', label: 'Đáp án C', placeholder: 'Đáp án C (tùy chọn)' },
+                      { key: 'optD', label: 'Đáp án D', placeholder: 'Đáp án D (tùy chọn)' },
+                    ];
+                    const activeKey = activeInlineOptKey[iq.id] || 'optA';
+                    const activeMeta = optKeys.find((o) => o.key === activeKey) || optKeys[0];
+                    const activeTarget: LatexOptionTarget = {
+                      label: activeMeta.label,
+                      value: iq[activeMeta.key],
+                      inputEl: inlineOptRefs.current[`${iq.id}_${activeMeta.key}`] || null,
+                      onChange: (val) =>
+                        setInlineQuestions((prev) => prev.map((x, i) => (i === idx ? { ...x, [activeMeta.key]: val } : x))),
+                    };
+                    return (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 8 }}>
+                          {optKeys.map((o) => (
+                            <input
+                              key={o.key}
+                              ref={(el) => {
+                                inlineOptRefs.current[`${iq.id}_${o.key}`] = el;
+                              }}
+                              className="t-input"
+                              placeholder={o.placeholder}
+                              value={iq[o.key]}
+                              onFocus={() => setActiveInlineOptKey((prev) => ({ ...prev, [iq.id]: o.key }))}
+                              onChange={(e) =>
+                                setInlineQuestions((prev) =>
+                                  prev.map((x, i) => (i === idx ? { ...x, [o.key]: e.target.value } : x))
+                                )
+                              }
+                            />
+                          ))}
+                          <select
+                            className="t-input"
+                            aria-label={`Đáp án đúng câu ${idx + 1}`}
+                            value={iq.correctOpt}
+                            onChange={(e) => setInlineQuestions((prev) => prev.map((x, i) => (i === idx ? { ...x, correctOpt: e.target.value as 'A' | 'B' | 'C' | 'D' } : x)))}
+                          >
+                            <option value="A">Đáp án đúng: A</option>
+                            <option value="B">Đáp án đúng: B</option>
+                            <option value="C">Đáp án đúng: C</option>
+                            <option value="D">Đáp án đúng: D</option>
+                          </select>
+                        </div>
+                        <LatexOptionsAssistant
+                          activeTarget={activeTarget}
+                          previewItems={optKeys.map((o) => ({ label: o.label.replace('Đáp án ', ''), value: iq[o.key] }))}
+                        />
+                      </div>
+                    );
+                  })()}
                   {iq.question_type === 'TRUE_FALSE' && (
                     <select
                       className="t-input"
@@ -1011,27 +1123,30 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                     </select>
                   )}
                   {iq.question_type === 'FILL_BLANK' && (
-                    <input
-                      className="t-input"
+                    <LatexInputControl
+                      as="input"
                       placeholder="Đáp án đúng (nhiều đáp án cách nhau bởi dấu | )"
+                      ariaLabel={`Đáp án đúng câu ${idx + 1}`}
                       value={iq.acceptedText}
-                      onChange={(e) => setInlineQuestions((prev) => prev.map((x, i) => (i === idx ? { ...x, acceptedText: e.target.value } : x)))}
+                      onChange={(val) => setInlineQuestions((prev) => prev.map((x, i) => (i === idx ? { ...x, acceptedText: val } : x)))}
+                      toggleLabel="LaTeX cho đáp án"
                     />
                   )}
                 </div>
               ))}
             </div>
             <Field label="Hướng dẫn làm bài" wide>
-              <textarea
-                className="t-input"
+              <LatexInputControl
+                as="textarea"
                 rows={4}
                 placeholder={
                   selectedQuestions.length > 0 || inlineQuestions.length > 0
-                    ? 'Nhập thêm ghi chú cho học viên (câu hỏi đã chọn sẽ được đính kèm để làm trực tiếp trên phần mềm)...'
-                    : 'Nhập yêu cầu và hướng dẫn làm bài cho học viên...'
+                    ? 'Nhập thêm ghi chú cho học viên (câu hỏi đã chọn sẽ được đính kèm để làm trực tiếp trên phần mềm; hỗ trợ $...$ cho công thức LaTeX)…'
+                    : 'Nhập yêu cầu và hướng dẫn làm bài cho học viên (hỗ trợ $...$ cho công thức LaTeX)…'
                 }
                 value={instructions}
-                onChange={(e) => setInstructions(e.target.value)}
+                onChange={setInstructions}
+                ariaLabel="Hướng dẫn làm bài"
               />
             </Field>
             <div style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -1130,7 +1245,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                                     Đúng {sub.item_grades.filter((g) => g.is_correct && g.grading_status === 'GRADED').length}/{sub.item_grades.length} câu hỏi trực tuyến
                                   </div>
                                 )}
-                                {sub.submission_text && <div>{sub.submission_text.slice(0, 140)}</div>}
+                                {sub.submission_text && <div><MathText text={sub.submission_text.slice(0, 140)} /></div>}
                                 {sub.submission_link ? ` · ${sub.submission_link}` : ''}
                                 {Array.isArray(sub.attachments) && sub.attachments.length > 0 && (
                                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
@@ -1197,7 +1312,9 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                       {targetSub.submission_text && (
                         <div>
                           <div className="t-small t-muted">Bài làm trực tiếp của học viên:</div>
-                          <div className="m-measure" style={{ whiteSpace: 'pre-wrap', marginTop: 4 }}>{targetSub.submission_text}</div>
+                          <div className="m-measure" style={{ whiteSpace: 'pre-wrap', marginTop: 4 }}>
+                            <MathText text={targetSub.submission_text} />
+                          </div>
                         </div>
                       )}
                       {Array.isArray(targetSub.item_grades) && targetSub.item_grades.length > 0 && (
@@ -1206,13 +1323,13 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                           {targetSub.item_grades.map((g, gi) => (
                             <div key={`${g.question_id}_${gi}`} style={{ padding: 8, borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--bg-surface-subtle)', border: '1px solid var(--border-subtle)' }}>
                               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                                <strong className="t-small">Câu {gi + 1}: {g.prompt}</strong>
+                                <strong className="t-small">Câu {gi + 1}: <MathText text={g.prompt} /></strong>
                                 <Tone tone={g.grading_status === 'PENDING_REVIEW' ? 'warning' : g.is_correct ? 'success' : 'danger'}>
                                   {g.grading_status === 'PENDING_REVIEW' ? 'Chờ chấm' : `${g.earned_points}/${g.max_points}đ`}
                                 </Tone>
                               </div>
                               {typeof g.student_response?.text === 'string' && g.student_response.text && (
-                                <div className="t-small" style={{ marginTop: 4 }}>Trả lời: {g.student_response.text}</div>
+                                <div className="t-small" style={{ marginTop: 4 }}>Trả lời: <MathText text={g.student_response.text} /></div>
                               )}
                             </div>
                           ))}

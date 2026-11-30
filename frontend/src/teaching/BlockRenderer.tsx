@@ -18,6 +18,7 @@ import { InteractiveVideoPlayer } from './studio/InteractiveVideoPlayer';
 import { gradeQuestionInMemory } from './studio/videoAdapter';
 import { Btn, SmartImage, Tone } from './ui';
 import { WikiAnnotatedText, WikiReaderProvider } from './WikiText';
+import { LatexFormula, MathText } from './components/LatexSupport';
 import { IconClipboard, IconFile, IconLink, IconPuzzle } from './components/Icons';
 
 /**
@@ -198,7 +199,7 @@ const LegacyQuestion: React.FC<{ block: LessonBlock; ctx: RenderCtx }> = ({ bloc
     : [];
   return (
     <div className="t-question">
-      <strong>{block.content.question}</strong>
+      <strong><MathText text={String(block.content.question || '')} /></strong>
       {legacyOpts.map((o, idx) => (
         <button
           key={o.id || idx}
@@ -209,7 +210,7 @@ const LegacyQuestion: React.FC<{ block: LessonBlock; ctx: RenderCtx }> = ({ bloc
           data-result={result && result.optionId === o.id ? (result.correct ? 'correct' : 'wrong') : undefined}
           onClick={() => o.id && choose(o.id)}
         >
-          {o.text}
+          <MathText text={o.text || ''} />
         </button>
       ))}
       {result && (
@@ -222,7 +223,7 @@ const LegacyQuestion: React.FC<{ block: LessonBlock; ctx: RenderCtx }> = ({ bloc
           }}
         >
           {result.correct ? '✓ ' : '✗ '}
-          {result.feedback}
+          <MathText text={result.feedback} />
         </span>
       )}
     </div>
@@ -354,7 +355,7 @@ const StandaloneQuizBlockView: React.FC<{ block: LessonBlock; ctx: RenderCtx }> 
           <h3 style={{ margin: 0, fontSize: 18 }}>{c.title || 'Bài kiểm tra kiến thức'}</h3>
           {c.description && (
             <p className="t-sub" style={{ margin: '4px 0 0' }}>
-              {c.description}
+              <MathText text={c.description} />
             </p>
           )}
         </div>
@@ -373,7 +374,7 @@ const StandaloneQuizBlockView: React.FC<{ block: LessonBlock; ctx: RenderCtx }> 
           <div key={qKey} className="ls-quiz-qcard">
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
               <strong>
-                Câu {qi + 1}. {q.prompt}
+                Câu {qi + 1}. <MathText text={q.prompt} />
               </strong>
               <span className="t-sub tabular-nums">{q.points || 1} đ</span>
             </div>
@@ -389,7 +390,7 @@ const StandaloneQuizBlockView: React.FC<{ block: LessonBlock; ctx: RenderCtx }> 
                     aria-pressed={r.selected_option_id === opt.id}
                     onClick={() => setQuestionResp(qKey, { selected_option_id: opt.id })}
                   >
-                    {opt.text}
+                    <MathText text={opt.text} />
                   </button>
                 ))}
               </div>
@@ -416,7 +417,7 @@ const StandaloneQuizBlockView: React.FC<{ block: LessonBlock; ctx: RenderCtx }> 
                       }
                     >
                       {checked ? '☑ ' : '☐ '}
-                      {opt.text}
+                      <MathText text={opt.text} />
                     </button>
                   );
                 })}
@@ -449,10 +450,10 @@ const StandaloneQuizBlockView: React.FC<{ block: LessonBlock; ctx: RenderCtx }> 
             {itemRes && (
               <div className={`ls-quiz-feedback ${itemRes.is_correct ? 'is-correct' : 'is-wrong'}`}>
                 <strong>{itemRes.is_correct ? '✓ Chính xác' : '✗ Chưa chính xác'}</strong>
-                <span>{itemRes.feedback}</span>
+                <span><MathText text={itemRes.feedback} /></span>
                 {itemRes.explanation && (
                   <span className="t-sub" style={{ display: 'block', marginTop: 4 }}>
-                    Giải thích: {itemRes.explanation}
+                    Giải thích: <MathText text={itemRes.explanation} />
                   </span>
                 )}
               </div>
@@ -640,7 +641,7 @@ const renderCoreBlock = (block: LessonBlock, ctx: RenderCtx): React.ReactNode =>
               <thead>
                 <tr>
                   {c.rows[0].map((cell: string, i: number) => (
-                    <th key={i}>{cell}</th>
+                    <th key={i}><MathText text={cell} /></th>
                   ))}
                 </tr>
               </thead>
@@ -662,7 +663,11 @@ const renderCoreBlock = (block: LessonBlock, ctx: RenderCtx): React.ReactNode =>
     case 'math':
       return (
         <div className="t-math" aria-label="Công thức toán học">
-          {c.latex}
+          <LatexFormula
+            latex={String(c.latex || '')}
+            displayMode={typeof c.display === 'boolean' ? c.display : true}
+            stripDelimiters
+          />
         </div>
       );
     case 'code':
@@ -676,13 +681,19 @@ const renderCoreBlock = (block: LessonBlock, ctx: RenderCtx): React.ReactNode =>
       return (
         <blockquote>
           <WikiAnnotatedText text={c.text} wikiPages={ctx.wikiPages} onOpenWiki={ctx.onOpenWikiPage} />
-          {c.cite && <span className="t-sub" style={{ display: 'block', marginTop: 4 }}>— {c.cite}</span>}
+          {c.cite && (
+            <span className="t-sub" style={{ display: 'block', marginTop: 4 }}>
+              — <MathText text={c.cite} />
+            </span>
+          )}
         </blockquote>
       );
     case 'callout':
       return (
         <div className="t-callout">
-          <strong>{c.title || (c.variant ? CALLOUT_TITLES[c.variant] : undefined) || 'Lưu ý'}</strong>
+          <strong>
+            <MathText text={c.title || (c.variant ? CALLOUT_TITLES[c.variant] : undefined) || 'Lưu ý'} />
+          </strong>
           <span style={{ whiteSpace: 'pre-wrap' }}>
             <WikiAnnotatedText text={c.text} wikiPages={ctx.wikiPages} onOpenWiki={ctx.onOpenWikiPage} />
           </span>
@@ -790,7 +801,7 @@ const renderCoreBlock = (block: LessonBlock, ctx: RenderCtx): React.ReactNode =>
           <ol style={{ margin: '8px 0 0', paddingLeft: 20 }}>
             {(Array.isArray(c.steps) ? (c.steps as Array<{ title?: string; explanation?: string }>) : []).map((s, i) => (
               <li key={i}>
-                <strong>{s.title}:</strong>{' '}
+                <strong><MathText text={s.title} />:</strong>{' '}
                 <WikiAnnotatedText text={s.explanation} wikiPages={ctx.wikiPages} onOpenWiki={ctx.onOpenWikiPage} />
               </li>
             ))}

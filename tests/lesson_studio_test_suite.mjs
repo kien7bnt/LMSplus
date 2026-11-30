@@ -1055,6 +1055,20 @@ await t('REGRESSION AUDIT', 'Ảnh bìa base64 khi tải video, gửi lại chun
   assert.equal(studentViewAfterPub2.video_markers.some((m) => m.id === 'vqm_5a1_unpub_v2'), true, 'Sau khi xuất bản v2 học viên thấy mốc mới');
 });
 
+await t('LATEX', 'Chấm điểm FILL_BLANK với biểu thức LaTeX chuẩn hóa dấu $ và khoảng trắng', async () => {
+  const { gradeQuestionResponse } = await import('../backend/teaching/quizEngine.mjs');
+  const q = {
+    question_type: 'FILL_BLANK',
+    prompt: 'Rút gọn phân số $\\frac{6}{8}$:',
+    points: 2,
+    answer_key: { accepted_texts: ['$\\frac{3}{4}$'], case_sensitive: false },
+  };
+  assert.equal(gradeQuestionResponse(q, { text: '$\\frac{3}{4}$' }).is_correct, true);
+  assert.equal(gradeQuestionResponse(q, { text: '$ \\frac{3}{4} $' }).is_correct, true);
+  assert.equal(gradeQuestionResponse(q, { text: '\\frac{3}{4}' }).is_correct, true);
+  assert.equal(gradeQuestionResponse(q, { text: '$\\frac{1}{2}$' }).is_correct, false);
+});
+
 // Dọn tệp tạm của phiên kiểm thử
 try {
   await db.close();

@@ -254,6 +254,16 @@ const normText = (s, caseSensitive = false) => {
   return caseSensitive ? collapsed : collapsed.toLowerCase();
 };
 
+const normMathText = (s, caseSensitive = false) => {
+  let t = String(s ?? '').trim();
+  if (t.startsWith('$$') && t.endsWith('$$') && t.length > 4) t = t.slice(2, -2);
+  else if (t.startsWith('$') && t.endsWith('$') && t.length > 2) t = t.slice(1, -1);
+  else if (t.startsWith('\\(') && t.endsWith('\\)') && t.length > 4) t = t.slice(2, -2);
+  else if (t.startsWith('\\[') && t.endsWith('\\]') && t.length > 4) t = t.slice(2, -2);
+  t = t.trim().replace(/\s*([{}^_=+\-*/()])\s*/g, '$1').replace(/\s+/g, ' ');
+  return caseSensitive ? t : t.toLowerCase();
+};
+
 /**
  * Chấm điểm câu trả lời của học viên cho một câu hỏi.
  * @returns {{ is_correct: boolean, grading_status: 'GRADED'|'PENDING_REVIEW', earned_points: number, max_points: number, feedback: string, normalized_response: object }}
@@ -337,7 +347,12 @@ export function gradeQuestionResponse(question, rawResponse = {}) {
     const caseSensitive = Boolean(key.case_sensitive);
     const candidate = normText(textAns, caseSensitive);
     const accepted = (key.accepted_texts || []).map((t) => normText(t, caseSensitive));
-    const isCorrect = Boolean(candidate) && accepted.includes(candidate);
+    let isCorrect = Boolean(candidate) && accepted.includes(candidate);
+    if (!isCorrect && candidate && (textAns.includes('$') || textAns.includes('\\') || (key.accepted_texts || []).some((t) => /[$\\]/.test(String(t))))) {
+      const candidateMath = normMathText(textAns, caseSensitive);
+      const acceptedMath = (key.accepted_texts || []).map((t) => normMathText(t, caseSensitive));
+      isCorrect = Boolean(candidateMath) && acceptedMath.includes(candidateMath);
+    }
     return {
       is_correct: isCorrect,
       grading_status: 'GRADED',

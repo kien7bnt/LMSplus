@@ -36,7 +36,9 @@ Trong trang **Chi tiết Lớp môn học**, học viên sử dụng 8 tab: *Bà
 2. **Vùng giữa — Nội dung & Trình phát Video tương tác:**
    - Hỗ trợ bật/tắt **Rạp chiếu (Cinema Focus)** làm nổi bật khung bài giảng.
    - Khi bài học gắn **Video Strict / Video Quiz**: học viên cần xem đạt tỷ lệ thời lượng tối thiểu và trả lời các câu hỏi tại **các mốc tương tác** hiện trên thanh tiến trình (các chấm cam) trước khi bấm hoàn thành bài học; nếu chưa đạt điều kiện, hệ thống sẽ báo rõ tiêu chí còn thiếu.
-3. **Cột phải — Wiki & Hỏi đáp bài học:** Tra cứu nhanh thuật ngữ/công thức gắn thẻ `#từ_khóa` ngay bên cạnh bài giảng hoặc chuyển sang tab thảo luận bài học.
+3. **Cột phải — Wiki & Hỏi đáp bài học:** Tra cứu nhanh thuật ngữ/công thức gắn thẻ `#từ_khóa` (hỗ trợ hiển thị công thức toán **KaTeX** trong Wiki và bài học ở cả giao diện Sáng & Tối) ngay bên cạnh bài giảng hoặc chuyển sang tab thảo luận bài học.
+
+![Công thức toán học KaTeX hiển thị trực tiếp trong bài giảng](./screenshots/26c-student-lesson-latex.png)
 
 ---
 
@@ -56,8 +58,11 @@ Trong trang **Chi tiết Lớp môn học**, học viên sử dụng 8 tab: *Bà
 2. Bấm **Bắt đầu làm bài** (hoặc **Tiếp tục làm bài** nếu còn lượt đang làm dở): hệ thống chuyển sang **màn hình làm bài kiểm tra toàn trang riêng** (`/learn/exams/:examId/take`, không mở dạng popup):
    - Bộ đếm ngược thời gian (`Còn lại MM:SS`) hiển thị trên thanh đầu trang kèm **bảng điều hướng số thứ tự câu hỏi** (*Tổng quan bài làm*) giúp nhảy nhanh tới từng câu và theo dõi số câu đã trả lời.
    - Đáp án được **lưu nháp tự động** định kỳ mỗi 25 giây hoặc bấm **Lưu tạm bài làm**; hệ thống cảnh báo nếu rời trang khi chưa lưu.
-3. Bấm **Nộp bài kiểm tra** (hoặc hết giờ tự nộp): hệ thống **tự động chấm điểm và trả kết quả ngay lập tức** cho toàn bộ các loại câu không phải tự luận (*Trắc nghiệm 1 đáp án*, *Nhiều đáp án*, *Đúng / Sai*, *Điền khuyết*), đồng thời cập nhật Sổ điểm và hiển thị chi tiết điểm đạt, câu trả lời của bạn, đáp án đúng & giải thích ngay trên màn hình kết quả (nếu đề có kèm câu tự luận ngắn, phần khách quan vẫn được chấm & hiện điểm tự động ngay trong khi chờ giảng viên chấm tự luận).
+   - **Hỗ trợ nhập công thức toán LaTeX:** Với câu điền khuyết và tự luận, học viên bấm nút **`f(x) Chèn công thức LaTeX`** để chọn nhanh phân số, căn bậc, số mũ, ký hiệu giải tích/hình học và xem ngay kết quả hiển thị công thức trước khi nộp.
+3. Bấm **Nộp bài kiểm tra** (hoặc hết giờ tự nộp): hệ thống **tự động chấm điểm và trả kết quả ngay lập tức** cho toàn bộ các loại câu không phải tự luận (*Trắc nghiệm 1 đáp án*, *Nhiều đáp án*, *Đúng / Sai*, *Điền khuyết* — bao gồm tự động nhận diện công thức LaTeX chuẩn hóa), đồng thời cập nhật Sổ điểm và hiển thị chi tiết điểm đạt, câu trả lời của bạn (hiển thị KaTeX), đáp án đúng & giải thích ngay trên màn hình kết quả (nếu đề có kèm câu tự luận ngắn, phần khách quan vẫn được chấm & hiện điểm tự động ngay trong khi chờ giảng viên chấm tự luận).
 4. Học viên cũng có thể bấm **Xem kết quả** tại bảng lịch sử lượt thi để mở lại màn hình chi tiết bài làm bất kỳ lúc nào, hoặc bấm **Phúc khảo** nếu cần đề nghị xem xét lại điểm.
+
+![Học viên chèn công thức LaTeX và xem trước ngay khi làm bài kiểm tra](./screenshots/27f-student-exam-latex.png)
 
 ![Màn hình làm bài kiểm tra toàn trang dành cho Học viên](./screenshots/27d-student-exam-fullpage.png)
 

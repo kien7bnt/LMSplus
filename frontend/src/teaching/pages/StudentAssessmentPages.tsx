@@ -19,6 +19,10 @@ import {
   masterApi,
 } from '../api';
 import {
+  LatexInputControl,
+  MathText,
+} from '../components/LatexSupport';
+import {
   Badge,
   Btn,
   Card,
@@ -152,7 +156,7 @@ const QuestionResponseInputs: React.FC<{
           <div style={{ marginBottom: 8 }}>
             <strong>Câu {idx + 1}</strong>{' '}
             <span className="t-muted t-small tabular-nums">({q.points} điểm)</span>
-            <div className="m-measure" style={{ marginTop: 4 }}>{q.prompt}</div>
+            <div className="m-measure" style={{ marginTop: 4 }}><MathText text={q.prompt} /></div>
           </div>
 
           {q.question_type === 'SINGLE_CHOICE' && (
@@ -165,7 +169,7 @@ const QuestionResponseInputs: React.FC<{
                     checked={pickedSingleId === opt.id}
                     onChange={() => onSetAnswer(q.id, { selected_option_id: opt.id })}
                   />
-                  <span>{opt.text}</span>
+                  <span><MathText text={opt.text} /></span>
                 </label>
               ))}
             </div>
@@ -185,7 +189,7 @@ const QuestionResponseInputs: React.FC<{
                         onSetAnswer(q.id, { selected_option_ids: next });
                       }}
                     />
-                    <span>{opt.text}</span>
+                    <span><MathText text={opt.text} /></span>
                   </label>
                 );
               })}
@@ -216,12 +220,18 @@ const QuestionResponseInputs: React.FC<{
           )}
 
           {(q.question_type === 'FILL_BLANK' || q.question_type === 'SHORT_ANSWER') && (
-            <textarea
-              className="t-input"
+            <LatexInputControl
+              as="textarea"
               rows={q.question_type === 'SHORT_ANSWER' ? 4 : 2}
               value={typeof ans.text === 'string' ? ans.text : ''}
-              onChange={(e) => onSetAnswer(q.id, { text: e.target.value })}
-              placeholder={q.question_type === 'FILL_BLANK' ? 'Nhập đáp án ngắn gọn…' : 'Nhập câu trả lời của bạn…'}
+              onChange={(next) => onSetAnswer(q.id, { text: next })}
+              placeholder={
+                q.question_type === 'FILL_BLANK'
+                  ? 'Nhập đáp án ngắn gọn (có thể dùng nút Chèn công thức LaTeX)…'
+                  : 'Nhập câu trả lời của bạn (có thể chèn công thức LaTeX)…'
+              }
+              ariaLabel={`Trả lời câu ${idx + 1}`}
+              toggleLabel="Chèn công thức LaTeX"
             />
           )}
         </div>
@@ -451,7 +461,7 @@ export const StudentExamAttemptPage: React.FC = () => {
         subtitle={
           <span className="t-sub tabular-nums">
             {questions.length} câu hỏi · Tổng {attempt.max_score || exam.total_points} điểm · Điểm đạt {exam.pass_score_pct}%
-            {exam.description ? ` · ${exam.description}` : ''}
+            {exam.description ? <> · <MathText text={exam.description} /></> : ''}
           </span>
         }
         actions={
@@ -533,7 +543,7 @@ export const StudentExamAttemptPage: React.FC = () => {
             </div>
             {attempt.teacher_feedback && (
               <div className="m-measure" style={{ marginTop: 8 }}>
-                <strong>Nhận xét giảng viên:</strong> {attempt.teacher_feedback}
+                <strong>Nhận xét giảng viên:</strong> <MathText text={attempt.teacher_feedback} />
               </div>
             )}
           </div>
@@ -547,7 +557,7 @@ export const StudentExamAttemptPage: React.FC = () => {
                   <div key={q.id} className="ls-block-surface">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
                       <strong className="m-measure">
-                        Câu {idx + 1}: {q.prompt}
+                        Câu {idx + 1}: <MathText text={q.prompt} />
                       </strong>
                       {q.grade && (
                         <Tone tone={q.grade.grading_status === 'PENDING_REVIEW' ? 'warning' : q.grade.is_correct ? 'success' : 'danger'}>
@@ -558,19 +568,19 @@ export const StudentExamAttemptPage: React.FC = () => {
                       )}
                     </div>
                     <div className="t-small" style={{ marginTop: 8 }}>
-                      <strong>Câu trả lời của bạn:</strong> {stuText}
+                      <strong>Câu trả lời của bạn:</strong> <MathText text={stuText} />
                     </div>
                     {correctText && !q.grade?.is_correct && q.grade?.grading_status !== 'PENDING_REVIEW' && (
                       <div className="t-small" style={{ marginTop: 4 }}>
-                        <strong>Đáp án đúng:</strong> {correctText}
+                        <strong>Đáp án đúng:</strong> <MathText text={correctText} />
                       </div>
                     )}
                     {q.grade?.feedback && (
-                      <div className="t-small t-muted" style={{ marginTop: 4 }}>{q.grade.feedback}</div>
+                      <div className="t-small t-muted" style={{ marginTop: 4 }}><MathText text={q.grade.feedback} /></div>
                     )}
                     {q.explanation && (
                       <div className="t-small t-muted m-measure" style={{ marginTop: 4 }}>
-                        <strong>Giải thích:</strong> {q.explanation}
+                        <strong>Giải thích:</strong> <MathText text={q.explanation} />
                       </div>
                     )}
                   </div>
@@ -710,7 +720,7 @@ export const StudentExamsPage: React.FC<{ classId?: string }> = ({ classId }) =>
                 <code>{ex.class_code}</code> · {ex.class_title} · {ex.question_count} câu ({ex.total_points} điểm) · Thời gian: <strong className="tabular-nums">{ex.time_limit_minutes} phút</strong> · Tối đa <strong className="tabular-nums">{ex.attempts_used}/{ex.max_attempts}</strong> lượt
                 {ex.close_at && <> · Hạn đóng: {fmtDateTime(ex.close_at)}</>}
               </div>
-              {ex.description && <p className="m-measure" style={{ margin: '0 0 8px' }}>{ex.description}</p>}
+              {ex.description && <p className="m-measure" style={{ margin: '0 0 8px' }}><MathText text={ex.description} /></p>}
               {ex.effective_score !== null && (
                 <div className="m-semantic-notice m-semantic-notice--success">
                   Điểm chính thức ({ex.scoring_policy}): <strong className="tabular-nums">{ex.effective_score}/{ex.total_points}</strong> (<span className="tabular-nums">{ex.effective_pct}%</span>) · {ex.passed ? 'Đạt' : 'Chưa đạt'}
@@ -1039,7 +1049,7 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
                   <code>{a.class_code}</code> · {a.class_title} · Hình thức: {label('submissionType', a.submission_type)} · Thang điểm: <strong className="tabular-nums">{a.max_score}</strong> · Đã nộp <strong className="tabular-nums">{a.submitted_count}/{a.max_attempts}</strong> lần
                   {a.due_at && <> · Hạn nộp: {fmtDateTime(a.due_at)}</>}
                 </div>
-                <p className="m-measure" style={{ whiteSpace: 'pre-wrap' }}>{a.instructions}</p>
+                <p className="m-measure" style={{ whiteSpace: 'pre-wrap' }}><MathText text={a.instructions} /></p>
 
                 {Array.isArray(a.rubric) && a.rubric.length > 0 && (
                   <div style={{ marginTop: 8, padding: 10, borderRadius: 'var(--radius-sm)', backgroundColor: 'var(--bg-surface-subtle)', border: '1px solid var(--border-subtle)' }}>
@@ -1161,7 +1171,7 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
                 </div>
                 {submittedResult.teacher_feedback && (
                   <div className="t-small m-measure" style={{ marginTop: 6 }}>
-                    <strong>Nhận xét:</strong> {submittedResult.teacher_feedback}
+                    <strong>Nhận xét:</strong> <MathText text={submittedResult.teacher_feedback} />
                   </div>
                 )}
               </div>
@@ -1173,25 +1183,25 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
                     return (
                       <div key={`${g.question_id}_${gi}`} className="ls-block-surface">
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                          <strong className="m-measure">Câu {gi + 1}: {g.prompt}</strong>
+                          <strong className="m-measure">Câu {gi + 1}: <MathText text={g.prompt} /></strong>
                           <Tone tone={g.grading_status === 'PENDING_REVIEW' ? 'warning' : g.is_correct ? 'success' : 'danger'}>
                             {g.grading_status === 'PENDING_REVIEW' ? 'Chờ GV chấm' : `${g.earned_points}/${g.max_points} điểm`}
                           </Tone>
                         </div>
                         <div className="t-small" style={{ marginTop: 6 }}>
-                          <strong>Câu trả lời của bạn:</strong> {formatStudentAnswerText(g, editing.questions)}
+                          <strong>Câu trả lời của bạn:</strong> <MathText text={formatStudentAnswerText(g, editing.questions)} />
                         </div>
                         {correctTxt && !g.is_correct && (
                           <div className="t-small" style={{ marginTop: 4 }}>
-                            <strong>Đáp án đúng:</strong> {correctTxt}
+                            <strong>Đáp án đúng:</strong> <MathText text={correctTxt} />
                           </div>
                         )}
                         {g.feedback && (
-                          <div className="t-small t-muted" style={{ marginTop: 4 }}>{g.feedback}</div>
+                          <div className="t-small t-muted" style={{ marginTop: 4 }}><MathText text={g.feedback} /></div>
                         )}
                         {g.explanation && (
                           <div className="t-small t-muted m-measure" style={{ marginTop: 4 }}>
-                            <strong>Giải thích:</strong> {g.explanation}
+                            <strong>Giải thích:</strong> <MathText text={g.explanation} />
                           </div>
                         )}
                       </div>
@@ -1203,7 +1213,9 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
               {submittedResult.submission_text && (
                 <div className="ls-block-surface">
                   <strong className="t-small">Nội dung bài làm trực tiếp đã nộp</strong>
-                  <div className="m-measure" style={{ whiteSpace: 'pre-wrap', marginTop: 6 }}>{submittedResult.submission_text}</div>
+                  <div className="m-measure" style={{ whiteSpace: 'pre-wrap', marginTop: 6 }}>
+                    <MathText text={submittedResult.submission_text} />
+                  </div>
                 </div>
               )}
 
@@ -1247,7 +1259,9 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
                     <strong className="t-small">Yêu cầu &amp; Hướng dẫn làm bài</strong>
                     <Badge kind="submissionType" value={editing.submission_type} />
                   </div>
-                  <div className="m-measure t-small" style={{ whiteSpace: 'pre-wrap', marginTop: 6 }}>{editing.instructions}</div>
+                  <div className="m-measure t-small" style={{ whiteSpace: 'pre-wrap', marginTop: 6 }}>
+                    <MathText text={editing.instructions} />
+                  </div>
                 </div>
               )}
 
@@ -1271,12 +1285,14 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
                   required={(!editing.questions || editing.questions.length === 0) && (editing.submission_type === 'ONLINE_DIRECT' || editing.submission_type === 'TEXT')}
                   wide
                 >
-                  <textarea
-                    className="t-input"
+                  <LatexInputControl
+                    as="textarea"
                     rows={editing.questions && editing.questions.length > 0 ? 3 : 6}
                     value={submissionText}
-                    onChange={(e) => setSubmissionText(e.target.value)}
-                    placeholder="Nhập câu trả lời, phân tích hoặc lời giải trực tiếp trên phần mềm…"
+                    onChange={setSubmissionText}
+                    placeholder="Nhập câu trả lời, phân tích hoặc lời giải trực tiếp trên phần mềm (có thể chèn công thức LaTeX)…"
+                    ariaLabel="Nội dung bài làm trực tiếp"
+                    toggleLabel="Chèn công thức LaTeX"
                   />
                 </Field>
               )}

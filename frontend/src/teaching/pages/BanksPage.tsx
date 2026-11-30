@@ -3,7 +3,7 @@
  * Môn học -> Chủ đề -> Chương -> Bài học (nút lá cuối cùng).
  * Quy tắc cứng: Chỉ cho phép tạo / import ở nút lá Bài học (HTTP 400 LEAF_LESSON_REQUIRED ở backend).
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   AssignmentBankItem,
@@ -21,6 +21,12 @@ import {
   BankQuestionPicker,
   mergeInstructionsWithQuestions,
 } from '../components/BankQuestionPicker';
+import {
+  LatexInputControl,
+  LatexOptionTarget,
+  LatexOptionsAssistant,
+  MathText,
+} from '../components/LatexSupport';
 import {
   Badge,
   Btn,
@@ -372,8 +378,8 @@ export const BanksPage: React.FC = () => {
                           {questionsRes.data.items.map((item) => (
                             <tr key={item.id}>
                               <td style={{ minWidth: 220 }}>
-                                <strong>{item.prompt}</strong>
-                                {item.explanation && <div className="t-small t-muted">{item.explanation}</div>}
+                                <strong><MathText text={item.prompt} /></strong>
+                                {item.explanation && <div className="t-small t-muted"><MathText text={item.explanation} /></div>}
                               </td>
                               <td className="t-small">
                                 {item.course_code} › {item.chapter_title} › <strong>{item.lesson_title}</strong>
@@ -454,7 +460,9 @@ export const BanksPage: React.FC = () => {
                             <tr key={a.id}>
                               <td style={{ minWidth: 200 }}>
                                 <strong>{a.title}</strong>
-                                <div className="t-small t-muted">{a.description || a.instructions.slice(0, 90)}</div>
+                                <div className="t-small t-muted">
+                                  <MathText text={a.description || a.instructions.slice(0, 90)} />
+                                </div>
                               </td>
                               <td className="t-small">{a.course_code} › {a.lesson_title}</td>
                               <td className="t-nowrap">{label('submissionType', a.submission_type)}</td>
@@ -818,6 +826,8 @@ const CreateBankQuestionModal: React.FC<{
   const [difficulty, setDifficulty] = useState<'EASY' | 'MEDIUM' | 'HARD'>(existing?.difficulty || 'MEDIUM');
   const [points, setPoints] = useState(Number(existing?.points ?? 1));
   const [explanation, setExplanation] = useState(existing?.explanation || '');
+  const [activeOptIdx, setActiveOptIdx] = useState(0);
+  const optRefs = useRef<Array<HTMLInputElement | null>>([]);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -913,7 +923,15 @@ const CreateBankQuestionModal: React.FC<{
         </div>
 
         <Field label="Nội dung câu hỏi" required wide>
-          <textarea className="t-input" rows={3} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Nhập đề bài hoặc câu hỏi..." required />
+          <LatexInputControl
+            as="textarea"
+            rows={3}
+            value={prompt}
+            onChange={setPrompt}
+            placeholder="Nhập đề bài hoặc câu hỏi… (dùng $...$ để viết công thức LaTeX)"
+            ariaLabel="Nội dung câu hỏi"
+            required
+          />
         </Field>
 
         {(questionType === 'SINGLE_CHOICE' || questionType === 'MULTIPLE_CHOICE') && (
@@ -964,9 +982,13 @@ const CreateBankQuestionModal: React.FC<{
                       {o.key}
                     </strong>
                     <input
+                      ref={(el) => {
+                        optRefs.current[o.idx] = el;
+                      }}
                       className="t-input"
                       style={{ flex: 1, minWidth: 0, background: 'var(--bg-surface)' }}
                       value={o.val}
+                      onFocus={() => setActiveOptIdx(o.idx)}
                       onChange={(e) => o.set(e.target.value)}
                       placeholder={`Nhập nội dung đáp án ${o.key}${o.idx < 2 ? ' (bắt buộc)' : ' (tùy chọn)'}`}
                       required={o.idx < 2}
@@ -980,6 +1002,30 @@ const CreateBankQuestionModal: React.FC<{
                 );
               })}
             </div>
+            {(() => {
+              const optsMeta = [
+                { label: 'Đáp án A', value: opt1, set: setOpt1 },
+                { label: 'Đáp án B', value: opt2, set: setOpt2 },
+                { label: 'Đáp án C', value: opt3, set: setOpt3 },
+                { label: 'Đáp án D', value: opt4, set: setOpt4 },
+              ];
+              const safeIdx = Math.max(0, Math.min(activeOptIdx, optsMeta.length - 1));
+              const activeMeta = optsMeta[safeIdx];
+              const target: LatexOptionTarget = {
+                label: activeMeta.label,
+                value: activeMeta.value,
+                inputEl: optRefs.current[safeIdx] || null,
+                onChange: activeMeta.set,
+              };
+              return (
+                <div style={{ marginTop: 8 }}>
+                  <LatexOptionsAssistant
+                    activeTarget={target}
+                    previewItems={optsMeta.map((m) => ({ label: m.label, value: m.value }))}
+                  />
+                </div>
+              );
+            })()}
           </div>
         )}
         {questionType === 'TRUE_FALSE' && (
@@ -996,11 +1042,24 @@ const CreateBankQuestionModal: React.FC<{
             required={questionType === 'FILL_BLANK'}
             wide
           >
-            <input className="t-input" value={acceptedTexts} onChange={(e) => setAcceptedTexts(e.target.value)} required={questionType === 'FILL_BLANK'} />
+            <LatexInputControl
+              as="input"
+              value={acceptedTexts}
+              onChange={setAcceptedTexts}
+              required={questionType === 'FILL_BLANK'}
+              toggleLabel="LaTeX cho đáp án"
+            />
           </Field>
         )}
         <Field label="Giải thích đáp án" wide>
-          <textarea className="t-input" rows={2} value={explanation} onChange={(e) => setExplanation(e.target.value)} />
+          <LatexInputControl
+            as="textarea"
+            rows={2}
+            value={explanation}
+            onChange={setExplanation}
+            placeholder="Giải thích ngắn gọn (hỗ trợ $...$ cho LaTeX)…"
+            toggleLabel="LaTeX cho giải thích"
+          />
         </Field>
         {err && <p className="t-field__error t-field--wide" role="alert">{err}</p>}
       </form>
@@ -1396,17 +1455,18 @@ const CreateBankAssignmentModal: React.FC<{
           onInsertPrompt={handleInsertPrompt}
         />
         <Field label="Hướng dẫn chi tiết cho học viên" required={selectedQuestions.length === 0} wide>
-          <textarea
-            className="t-input"
+          <LatexInputControl
+            as="textarea"
             rows={4}
             placeholder={
               selectedQuestions.length > 0
-                ? 'Nhập thêm ghi chú cho học viên (nội dung câu hỏi đã chọn sẽ được tự động đính kèm khi lưu)...'
-                : 'Nhập yêu cầu và hướng dẫn làm bài cho học viên...'
+                ? 'Nhập thêm ghi chú cho học viên (nội dung câu hỏi đã chọn sẽ được tự động đính kèm khi lưu; hỗ trợ $...$ cho công thức LaTeX)…'
+                : 'Nhập yêu cầu và hướng dẫn làm bài cho học viên (hỗ trợ $...$ cho công thức LaTeX)…'
             }
             value={instructions}
-            onChange={(e) => setInstructions(e.target.value)}
+            onChange={setInstructions}
             required={selectedQuestions.length === 0}
+            ariaLabel="Hướng dẫn chi tiết cho học viên"
           />
         </Field>
         {err && <p className="t-field__error t-field--wide" role="alert">{err}</p>}

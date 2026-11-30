@@ -20,6 +20,7 @@ Lesson Studio hỗ trợ 2 chế độ biên soạn rõ rệt:
 3. **Vùng giữa — Canvas soạn thảo khối nội dung:**
    - Thêm nhanh khối bằng nút **+ Chèn khối** hoặc thanh **THÊM NHANH** ở cuối bài: *Đoạn văn bản*, *Video & Quiz*, *Hình ảnh*, *Tài liệu PDF*, *Bài kiểm tra*, *Hộp ghi chú sư phạm*, *Công thức / Mã nguồn*, *Lời giải từng bước*...
    - Mỗi khối hỗ trợ di chuyển lên/xuống (`↑` `↓`), nhân bản, xóa khối và tự động gắn liên kết thẻ Wiki (`#từ_khóa`) nếu khớp thuật ngữ trong Wiki môn học.
+   - **Hỗ trợ nhập liệu & hiển thị toán học LaTeX (KaTeX):** Khối *Công thức Toán (`math`)* và các ô soạn *Đoạn văn*, *Hộp ghi chú*, *Trích dẫn*, *Lời giải từng bước*, *Bài tập*, *Câu hỏi Quiz* và *Wiki* đều có nút **`f(x) Công thức LaTeX`** mở nhanh bảng ký hiệu (Cơ bản, Đại số & Giải tích, Hình & Tập hợp, Hy Lạp & Véctơ) để chèn công thức `$...$` cùng dòng hoặc `$$...$$` tách dòng, kèm khung **Xem trước hiển thị toán học** trực quan theo thời gian thực.
 4. **Cột phải — Inspector (Thuộc tính khối & Cấu hình bài học):**
    - Tab **Thuộc tính khối:** Làm nổi bật khối quan trọng, cho phép học viên thu gọn/mở rộng hoặc ẩn tạm thời khỏi giao diện học viên.
    - Tab **Cấu hình bài học:** Đặt mô tả, mục tiêu, thời lượng (phút) và **Quy tắc hoàn thành bài học**:
@@ -45,8 +46,10 @@ Ngân hàng học liệu liên kết chặt chẽ với **Cây nội dung 4 cấ
 
 - **Cây lọc bên trái:** Nhấp vào bất kỳ cấp nào (*Tất cả*, *Môn học*, *Chủ đề*, *Chương*, *Bài học*) để lọc nhanh câu hỏi tương ứng.
 - **Tạo & Import hàng loạt:**
-  - Bấm **+ Tạo câu hỏi** để soạn câu trắc nghiệm một/nhiều đáp án, đúng/sai hoặc tự luận kèm giải thích & mức độ.
+  - Bấm **+ Tạo câu hỏi** để soạn câu trắc nghiệm một/nhiều đáp án, đúng/sai, điền khuyết hoặc tự luận kèm giải thích & mức độ; hỗ trợ nút **`f(x) Công thức LaTeX`** cho cả đề bài, từng đáp án A/B/C/D, đáp án điền khuyết và phần giải thích kèm hộp **Xem trước hiển thị toán học** (KaTeX).
   - Bấm **Import JSON / CSV** để nhập danh sách nhiều câu hỏi cùng lúc hoặc tải mẫu cấu trúc từ hệ thống.
+
+![Hộp thoại thêm câu hỏi kèm bảng ký hiệu và xem trước LaTeX](./screenshots/11b-latex-editor-preview.png)
 
 ### Tab 2 & 3: Ngân hàng bài tập & Ngân hàng tài nguyên
 
