@@ -853,6 +853,107 @@ await t('FORUM-NOTIF', 'Diễn đàn lớp cô lập chéo lớp (403), thảo l
   assert.equal(notifsAfter.unread_count, 0);
 });
 
+await t('COHORT-SHARED-LIVE', 'Lớp môn học tự động dùng chung danh sách từ Lớp khóa học (liên kết/thêm/rút/gỡ không cần sync thủ công)', async () => {
+  const cohBase = expectStatus(await api('GET', '/cohorts/coh_k5_5a1', STAFF), 200);
+  const cohActiveCount = cohBase.statistics.distinct_active_students;
+  assert.ok(cohActiveCount >= 20, 'seeded cohort coh_k5_5a1 must have active students');
+
+  const sampleCls = expectStatus(await api('GET', '/classes/sc_toan5_5a1', STAFF), 200);
+  const primaryInstr = sampleCls.staff.find((s) => s.staff_role === 'PRIMARY_INSTRUCTOR') || sampleCls.staff[0];
+  assert.ok(primaryInstr?.id, 'sample class must have primary instructor');
+
+  const stuLookup = expectStatus(await api('GET', '/users?role=STUDENT&q=HS50201', STAFF), 200);
+  const hs50201 = stuLookup.items.find((u) => u.code === 'HS50201');
+  assert.ok(hs50201, 'must find student HS50201');
+  assert.equal(
+    cohBase.students.some((s) => s.student_id === hs50201.id && s.status === 'ACTIVE'),
+    false,
+    'HS50201 must not belong to cohort coh_k5_5a1'
+  );
+
+  // 1. Tạo lớp môn học độc lập và thêm 1 học viên HỌC BÙ -> student_count phải cập nhật thành 1
+  const createdCls = expectStatus(
+    await api('POST', '/classes', STAFF, {
+      code: `SH-LIVE-${Date.now().toString().slice(-6)}`,
+      title: 'Lớp kiểm thử dùng chung quân số khóa',
+      course_id: sampleCls.course?.id,
+      instructor_id: primaryInstr.id,
+      status: 'ACTIVE',
+      delivery_mode: 'HYBRID',
+    }),
+    201
+  );
+  assert.equal(createdCls.student_count, 0);
+
+  expectStatus(
+    await api('POST', `/classes/${createdCls.id}/students`, STAFF, {
+      students: ['HS50201'],
+      enrollment_source: 'MAKEUP',
+    }),
+    200
+  );
+  const afterMakeup = expectStatus(await api('GET', `/classes/${createdCls.id}`, STAFF), 200);
+  assert.equal(afterMakeup.student_count, 1, 'student_count must update immediately after adding MAKEUP student');
+
+  // 2. Gắn lớp môn học vào coh_k5_5a1 qua PATCH /classes/:id -> tự dùng chung toàn bộ HV khóa + giữ nguyên MAKEUP
+  const attached = expectStatus(await api('PATCH', `/classes/${createdCls.id}`, STAFF, { cohort_id: 'coh_k5_5a1' }), 200);
+  assert.equal(attached.cohort_id, 'coh_k5_5a1');
+  assert.equal(attached.student_count, cohActiveCount + 1, 'linked class must share all cohort students immediately without manual sync');
+
+  const attachedRoster = expectStatus(await api('GET', `/classes/${createdCls.id}/students?status=ACTIVE`, STAFF), 200);
+  assert.equal(attachedRoster.items.length, cohActiveCount + 1);
+  assert.equal(
+    attachedRoster.items.find((s) => s.id === hs50201.id)?.enrollment_source,
+    'MAKEUP',
+    'MAKEUP student preserved when linking class to cohort'
+  );
+
+  // 3. Mở Lớp khóa học mới + Lớp môn liên kết -> thêm/rút HV ở Khóa (không truyền sync_to_classes) tự cập nhật ngay xuống Lớp môn
+  const freshCohort = expectStatus(
+    await api('POST', '/cohorts', STAFF, {
+      curriculum_id: cohBase.curriculum.id,
+      code: `COH-SH-${Date.now().toString().slice(-6)}`,
+      title: 'Khóa kiểm thử tự dùng chung quân số',
+      status: 'ACTIVE',
+    }),
+    201
+  );
+  const freshCls = expectStatus(
+    await api('POST', '/classes', STAFF, {
+      code: `CLS-SH-${Date.now().toString().slice(-6)}`,
+      title: 'Lớp môn gắn khóa dùng chung',
+      course_id: sampleCls.course?.id,
+      cohort_id: freshCohort.id,
+      instructor_id: primaryInstr.id,
+      status: 'ACTIVE',
+      delivery_mode: 'ONLINE',
+    }),
+    201
+  );
+  expectStatus(await api('POST', `/cohorts/${freshCohort.id}/students`, STAFF, { students: ['HS50201'] }), 200);
+  const freshRosterAfterAdd = expectStatus(await api('GET', `/classes/${freshCls.id}/students?status=ACTIVE`, STAFF), 200);
+  assert.equal(freshRosterAfterAdd.items.length, 1);
+  assert.equal(freshRosterAfterAdd.items[0].code, 'HS50201');
+  assert.equal(freshRosterAfterAdd.items[0].enrollment_source, 'COHORT_SYNCED');
+  assert.equal(expectStatus(await api('GET', `/classes/${freshCls.id}`, STAFF), 200).student_count, 1);
+
+  expectStatus(
+    await api('POST', `/cohorts/${freshCohort.id}/students/${hs50201.id}/withdraw`, STAFF, { reason: 'Kiểm thử rút tự động' }),
+    200
+  );
+  const freshRosterAfterWithdraw = expectStatus(await api('GET', `/classes/${freshCls.id}/students?status=ACTIVE`, STAFF), 200);
+  assert.equal(freshRosterAfterWithdraw.items.length, 0);
+  assert.equal(expectStatus(await api('GET', `/classes/${freshCls.id}`, STAFF), 200).student_count, 0);
+
+  // 4. Gỡ liên kết cohort_id khỏi lớp đầu -> chỉ giữ MAKEUP, sau đó rút MAKEUP -> về 0
+  const detached = expectStatus(await api('PATCH', `/classes/${createdCls.id}`, STAFF, { cohort_id: null }), 200);
+  assert.equal(detached.cohort_id, null);
+  assert.equal(detached.student_count, 1, 'detaching cohort must drop COHORT_SYNCED students and keep MAKEUP');
+
+  expectStatus(await api('DELETE', `/classes/${createdCls.id}/students/${hs50201.id}`, STAFF), 200);
+  assert.equal(expectStatus(await api('GET', `/classes/${createdCls.id}`, STAFF), 200).student_count, 0);
+});
+
 console.log('----------------------------------------------------------------------');
 console.log(`TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
 if (failed > 0) process.exit(1);

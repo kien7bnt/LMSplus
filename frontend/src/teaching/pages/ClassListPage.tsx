@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ClassStatus, ClassSummary, Course, DeliveryMode, teachingApi } from '../api';
+import { ClassStatus, ClassSummary, CohortSummary, Course, DeliveryMode, masterApi, teachingApi } from '../api';
 import {
   Badge, Btn, Card, EmptyState, ErrorState, Field, Loading, Modal, PageHeader, Pagination, SearchInput, Tone,
   displayClassTitle, errMsg, fmtDate, fmtDateTime, fmtPct, label, useAsync, useDebounced, useToast,
@@ -22,6 +22,7 @@ export const ClassFormModal: React.FC<{
   const [title, setTitle] = useState(initial?.title || '');
   const [subject, setSubject] = useState(initial?.subject || '');
   const [courseId, setCourseId] = useState(initial?.course?.id || defaultCourseId || '');
+  const [cohortId, setCohortId] = useState(initial?.cohort_id || initial?.cohort?.id || '');
   const [instructorId, setInstructorId] = useState(
     initial?.staff.find((s) => s.staff_role === 'PRIMARY_INSTRUCTOR')?.id || ''
   );
@@ -37,6 +38,13 @@ export const ClassFormModal: React.FC<{
   const [error, setError] = useState<string | null>(null);
 
   const coursesReq = useAsync(() => teachingApi.courses({ page_size: 100 }), []);
+  const cohortsReq = useAsync(
+    () =>
+      canPickInstructor
+        ? masterApi.listCohorts({ page_size: 100 }).catch(() => ({ items: [] as CohortSummary[] }))
+        : Promise.resolve({ items: [] as CohortSummary[] }),
+    [canPickInstructor]
+  );
   const instructorsReq = useAsync(
     () => (canPickInstructor ? teachingApi.users('INSTRUCTOR') : Promise.resolve({ items: [] })),
     [canPickInstructor]
@@ -45,6 +53,7 @@ export const ClassFormModal: React.FC<{
   const availableCourses: Course[] = (coursesReq.data?.items || []).filter(
     (c) => c.status !== 'ARCHIVED' && c.status !== 'INACTIVE' || c.id === initial?.course?.id
   );
+  const availableCohorts: CohortSummary[] = cohortsReq.data?.items || [];
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -75,6 +84,9 @@ export const ClassFormModal: React.FC<{
       };
       if (canPickInstructor && instructorId) {
         payload.instructor_id = instructorId;
+      }
+      if (canPickInstructor) {
+        payload.cohort_id = cohortId || null;
       }
       const saved = initial ? await teachingApi.updateClass(initial.id, payload) : await teachingApi.createClass(payload);
       toast({ tone: 'success', title: initial ? 'Đã cập nhật thông tin lớp học' : 'Đã tạo lớp học mới' });
@@ -129,6 +141,22 @@ export const ClassFormModal: React.FC<{
             ))}
           </select>
         </Field>
+        {canPickInstructor && (
+          <Field
+            label="Lớp khóa học liên kết (dùng chung danh sách học viên)"
+            wide
+            hint="Khi gắn Lớp khóa học, lớp môn học tự động dùng chung danh sách học viên từ khóa đó."
+          >
+            <select className="t-input" value={cohortId} onChange={(e) => setCohortId(e.target.value)}>
+              <option value="">— Mở độc lập (không dùng chung theo Lớp khóa học) —</option>
+              {availableCohorts.map((ch) => (
+                <option key={ch.id} value={ch.id}>
+                  {ch.code} · {ch.title} ({label('cohort', ch.status)})
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         {canPickInstructor && (
           <Field label="Giảng viên phụ trách chính" required={!initial} wide>
             <select className="t-input" value={instructorId} onChange={(e) => setInstructorId(e.target.value)}>

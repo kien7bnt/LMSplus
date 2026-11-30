@@ -20,13 +20,13 @@ export const StudentsTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
   const [q, setQ] = useState('');
   const [status, setStatus] = useState<'ACTIVE' | 'DROPPED' | 'ALL'>('ACTIVE');
   const [sourceFilter, setSourceFilter] = useState<'ALL' | EnrollmentSource>('ALL');
-  const [enrollSource, setEnrollSource] = useState<EnrollmentSource>('ACADEMIC_ASSIGNED');
+  const [enrollSource, setEnrollSource] = useState<EnrollmentSource>(cls.cohort ? 'MAKEUP' : 'ACADEMIC_ASSIGNED');
   const [addingOpen, setAddingOpen] = useState(false);
   const [importText, setImportText] = useState('');
   const [pickedStudentId, setPickedStudentId] = useState('');
   const [lastImportResult, setLastImportResult] = useState<EnrollResult | null>(null);
   const [busy, setBusy] = useState(false);
-  const [dropTarget, setDropTarget] = useState<{ id: string; name: string } | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ id: string; name: string; source?: EnrollmentSource } | null>(null);
 
   const [staffOpen, setStaffOpen] = useState(false);
   const [staffRole, setStaffRole] = useState<'CO_INSTRUCTOR' | 'TEACHING_ASSISTANT'>('TEACHING_ASSISTANT');
@@ -96,7 +96,31 @@ export const StudentsTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
       {!cls.capabilities.can_manage_roster && (
         <div className="t-notice">
-          Danh sách học viên của lớp được đồng bộ và quản lý bởi bộ phận Giáo vụ. Bạn có thể tra cứu, xem chuyên cần và theo dõi tiến độ từng học viên.
+          {cls.cohort
+            ? `Danh sách học viên chính khóa của lớp được dùng chung trực tiếp từ Lớp khóa học ${cls.cohort.code} và quản lý bởi bộ phận Giáo vụ. Bạn có thể tra cứu, xem chuyên cần và theo dõi tiến độ từng học viên.`
+            : 'Danh sách học viên của lớp được quản lý bởi bộ phận Giáo vụ. Bạn có thể tra cứu, xem chuyên cần và theo dõi tiến độ từng học viên.'}
+        </div>
+      )}
+
+      {cls.cohort && (
+        <div
+          className="m-semantic-notice"
+          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}
+        >
+          <div style={{ maxWidth: '72ch' }}>
+            <strong>Dùng chung danh sách từ Lớp khóa học {cls.cohort.code}:</strong> Danh sách học viên chính khóa của môn này tự động cập nhật theo{' '}
+            <Link className="t-row-link" to={`/teaching/cohorts/${cls.cohort.id}`}>
+              {cls.cohort.title}
+            </Link>
+            . Tại lớp môn học chỉ cần bổ sung các trường hợp ngoại lệ như <strong>Học bù</strong>, <strong>Học lại</strong> hoặc <strong>Bổ sung riêng</strong>.
+          </div>
+          <Link
+            className="t-btn t-btn--secondary t-btn--small"
+            style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }}
+            to={`/teaching/cohorts/${cls.cohort.id}`}
+          >
+            Mở Lớp khóa học
+          </Link>
         </div>
       )}
 
@@ -105,8 +129,16 @@ export const StudentsTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
         padded={false}
         actions={
           cls.capabilities.can_manage_roster && (
-            <Btn variant="primary" small onClick={() => { setAddingOpen(true); setLastImportResult(null); }}>
-              + Thêm / Nhập học viên
+            <Btn
+              variant="primary"
+              small
+              onClick={() => {
+                setEnrollSource(cls.cohort ? 'MAKEUP' : 'ACADEMIC_ASSIGNED');
+                setAddingOpen(true);
+                setLastImportResult(null);
+              }}
+            >
+              {cls.cohort ? '+ Thêm ngoại lệ (Học bù / Học lại)' : '+ Thêm / Nhập học viên'}
             </Btn>
           )
         }
@@ -115,7 +147,7 @@ export const StudentsTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
           <SearchInput value={q} onChange={setQ} placeholder="Tìm theo họ tên, mã số, email…" />
           <select className="t-input" value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value as 'ALL' | EnrollmentSource)} aria-label="Nguồn ghi danh">
             <option value="ALL">Tất cả nguồn</option>
-            <option value="COHORT_SYNCED">Đồng bộ từ Lớp khóa học</option>
+            <option value="COHORT_SYNCED">Theo Lớp khóa học</option>
             <option value="ACADEMIC_ASSIGNED">Giáo vụ phân công</option>
             <option value="MAKEUP">Học bù</option>
             <option value="RETAKE">Học lại</option>
@@ -186,7 +218,7 @@ export const StudentsTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
                       {cls.capabilities.can_manage_roster && (
                         <td className="actions">
                           {st.status === 'ACTIVE' && (
-                            <Btn small variant="danger" onClick={() => setDropTarget({ id: st.id, name: st.full_name })}>
+                            <Btn small variant="danger" onClick={() => setDropTarget({ id: st.id, name: st.full_name, source: st.enrollment_source })}>
                               Rút khỏi lớp
                             </Btn>
                           )}
@@ -338,14 +370,23 @@ export const StudentsTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
 
       {addingOpen && (
         <Modal
-          title="Thêm hoặc nhập danh sách học viên"
+          title={cls.cohort ? 'Thêm học viên ngoại lệ vào lớp môn học' : 'Thêm hoặc nhập danh sách học viên'}
           onClose={() => setAddingOpen(false)}
           width={640}
           footer={<Btn onClick={() => setAddingOpen(false)}>Đóng</Btn>}
         >
+          {cls.cohort && (
+            <div className="m-semantic-notice" style={{ marginBottom: 16 }}>
+              Học viên chính khóa được dùng chung từ{' '}
+              <Link className="t-row-link" to={`/teaching/cohorts/${cls.cohort.id}`}>
+                Lớp khóa học {cls.cohort.code}
+              </Link>
+              . Chỉ dùng biểu mẫu này để ghi nhận học viên <strong>Học bù</strong>, <strong>Học lại</strong> hoặc <strong>Bổ sung riêng</strong> cho môn này (không làm thay đổi quân số Lớp khóa học).
+            </div>
+          )}
           <Field
             label="Nguồn ghi danh vào lớp môn học"
-            hint="Học bù / Học lại / Bổ sung sẽ được giữ nguyên khi đồng bộ danh sách từ Lớp khóa học"
+            hint="Học bù / Học lại / Bổ sung riêng chỉ áp dụng tại lớp môn này và không bị ghi đè khi Lớp khóa học cập nhật danh sách."
           >
             <select
               className="t-input"
@@ -526,7 +567,11 @@ export const StudentsTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
       {dropTarget && (
         <ConfirmDialog
           title="Rút học viên khỏi lớp?"
-          message={`Học viên ${dropTarget.name} sẽ chuyển sang trạng thái đã rút lớp. Lịch sử điểm danh và tiến độ cũ vẫn được bảo toàn.`}
+          message={
+            dropTarget.source === 'COHORT_SYNCED' && cls.cohort
+              ? `Học viên ${dropTarget.name} đang theo học theo danh sách dùng chung từ Lớp khóa học ${cls.cohort.code}. Thao tác này chỉ rút/miễn riêng môn học hiện tại (nếu học viên nghỉ hoặc chuyển toàn khóa, vui lòng thực hiện ở trang Lớp khóa học). Lịch sử điểm danh và tiến độ cũ vẫn được bảo toàn.`
+              : `Học viên ${dropTarget.name} sẽ chuyển sang trạng thái đã rút lớp. Lịch sử điểm danh và tiến độ cũ vẫn được bảo toàn.`
+          }
           confirmLabel="Xác nhận rút lớp"
           danger
           onCancel={() => setDropTarget(null)}

@@ -47,8 +47,53 @@ async function logCohortAudit(db, cohortId, actionType, targetStudentId, payload
   ).run(crypto.randomUUID(), cohortId, actionType, targetStudentId || null, JSON.stringify(payload || {}), user?.id || null, user?.full_name || 'Hệ thống', nowIso());
 }
 
+async function syncSingleClassWithCohortSet(db, cls, activeCohortStudents, activeSet, actorUser = null, { reactivateDropped = true } = {}) {
+  const existingRows = await db
+    .prepare('SELECT id, student_id, enrollment_source, status FROM class_enrollments WHERE subject_class_id = ?')
+    .all(cls.id);
+  const byStudent = new Map(existingRows.map((r) => [r.student_id, r]));
+  const now = nowIso();
+  let insertedCount = 0;
+  let reactivatedCount = 0;
+  let droppedCount = 0;
+
+  for (const sid of activeCohortStudents) {
+    const existing = byStudent.get(sid);
+    if (!existing) {
+      await db.prepare(
+        `INSERT INTO class_enrollments (id, subject_class_id, student_id, enrollment_source, status, enrolled_at, updated_by)
+         VALUES (?, ?, ?, 'COHORT_SYNCED', 'ACTIVE', ?, ?)`
+      ).run(crypto.randomUUID(), cls.id, sid, now, actorUser?.id || null);
+      insertedCount++;
+    } else if (reactivateDropped && existing.status === 'DROPPED' && existing.enrollment_source === 'COHORT_SYNCED') {
+      await db.prepare(
+        `UPDATE class_enrollments SET status = 'ACTIVE', dropped_at = NULL, updated_by = ? WHERE id = ?`
+      ).run(actorUser?.id || null, existing.id);
+      reactivatedCount++;
+    }
+  }
+
+  for (const row of existingRows) {
+    if (row.status === 'ACTIVE' && row.enrollment_source === 'COHORT_SYNCED' && !activeSet.has(row.student_id)) {
+      await db.prepare(
+        `UPDATE class_enrollments SET status = 'DROPPED', dropped_at = ?, updated_by = ? WHERE id = ?`
+      ).run(now, actorUser?.id || null, row.id);
+      droppedCount++;
+    }
+  }
+
+  const activeCount = (await db
+    .prepare(`SELECT COUNT(*) n FROM class_enrollments WHERE subject_class_id = ? AND status = 'ACTIVE'`)
+    .get(cls.id)).n;
+  if (insertedCount || reactivatedCount || droppedCount || Number(cls.student_count || 0) !== activeCount) {
+    await db.prepare('UPDATE subject_classes SET student_count = ?, updated_at = ? WHERE id = ?').run(activeCount, now, cls.id);
+  }
+
+  return { added: insertedCount, reactivated: reactivatedCount, dropped: droppedCount };
+}
+
 /**
- * Đồng bộ danh sách học viên từ Lớp khóa học xuống các Lớp môn học liên kết.
+ * Dùng chung và tự động cập nhật danh sách học viên từ Lớp khóa học sang các Lớp môn học liên kết.
  * Bảo toàn học viên có enrollment_source IN ('MAKEUP','RETAKE','SUPPLEMENTAL','ACADEMIC_ASSIGNED').
  */
 export async function syncCohortRosterToClasses(db, cohortId, actorUser = null, specificClassIds = null) {
@@ -56,10 +101,7 @@ export async function syncCohortRosterToClasses(db, cohortId, actorUser = null, 
     .prepare(`SELECT student_id FROM cohort_enrollments WHERE cohort_id = ? AND status = 'ACTIVE'`)
     .all(cohortId))
     .map((r) => r.student_id);
-  const inactiveCohortStudents = (await db
-    .prepare(`SELECT student_id FROM cohort_enrollments WHERE cohort_id = ? AND status IN ('WITHDRAWN','TRANSFERRED')`)
-    .all(cohortId))
-    .map((r) => r.student_id);
+  const activeSet = new Set(activeCohortStudents);
 
   let classes = await db
     .prepare(`SELECT * FROM subject_classes WHERE cohort_id = ? AND status NOT IN ('ARCHIVED','CANCELLED')`)
@@ -69,49 +111,41 @@ export async function syncCohortRosterToClasses(db, cohortId, actorUser = null, 
     classes = classes.filter((c) => allow.has(c.id));
   }
 
-  const now = nowIso();
   let insertedCount = 0;
   let reactivatedCount = 0;
   let droppedCount = 0;
 
   for (const cls of classes) {
-    for (const sid of activeCohortStudents) {
-      const existing = await db
-        .prepare('SELECT * FROM class_enrollments WHERE subject_class_id = ? AND student_id = ?')
-        .get(cls.id, sid);
-      if (!existing) {
-        await db.prepare(
-          `INSERT INTO class_enrollments (id, subject_class_id, student_id, enrollment_source, status, enrolled_at, updated_by)
-           VALUES (?, ?, ?, 'COHORT_SYNCED', 'ACTIVE', ?, ?)`
-        ).run(crypto.randomUUID(), cls.id, sid, now, actorUser?.id || null);
-        insertedCount++;
-      } else if (existing.status === 'DROPPED' && existing.enrollment_source === 'COHORT_SYNCED') {
-        await db.prepare(
-          `UPDATE class_enrollments SET status = 'ACTIVE', dropped_at = NULL, updated_by = ? WHERE id = ?`
-        ).run(actorUser?.id || null, existing.id);
-        reactivatedCount++;
-      }
-    }
-
-    for (const sid of inactiveCohortStudents) {
-      const existing = await db
-        .prepare(`SELECT * FROM class_enrollments WHERE subject_class_id = ? AND student_id = ? AND status = 'ACTIVE' AND enrollment_source = 'COHORT_SYNCED'`)
-        .get(cls.id, sid);
-      if (existing) {
-        await db.prepare(
-          `UPDATE class_enrollments SET status = 'DROPPED', dropped_at = ?, updated_by = ? WHERE id = ?`
-        ).run(now, actorUser?.id || null, existing.id);
-        droppedCount++;
-      }
-    }
-
-    const activeCount = (await db
-      .prepare(`SELECT COUNT(*) n FROM class_enrollments WHERE subject_class_id = ? AND status = 'ACTIVE'`)
-      .get(cls.id)).n;
-    await db.prepare('UPDATE subject_classes SET student_count = ?, updated_at = ? WHERE id = ?').run(activeCount, now, cls.id);
+    const res = await syncSingleClassWithCohortSet(db, cls, activeCohortStudents, activeSet, actorUser, {
+      reactivateDropped: true,
+    });
+    insertedCount += res.added;
+    reactivatedCount += res.reactivated;
+    droppedCount += res.dropped;
   }
 
   return { classes_synced: classes.length, added: insertedCount, reactivated: reactivatedCount, dropped: droppedCount };
+}
+
+/**
+ * Đảm bảo một Lớp môn học thuộc Lớp khóa học luôn dùng chung danh sách học viên hiện hành của khóa khi đọc dữ liệu.
+ * Không tự bật lại các trường hợp đã chủ động miễn/rút riêng tại lớp môn học đó.
+ */
+export async function ensureClassCohortRosterShared(db, cls, actorUser = null) {
+  if (!cls?.cohort_id || ['ARCHIVED', 'CANCELLED'].includes(cls.status)) return false;
+  const activeCohortStudents = (await db
+    .prepare(`SELECT student_id FROM cohort_enrollments WHERE cohort_id = ? AND status = 'ACTIVE'`)
+    .all(cls.cohort_id))
+    .map((r) => r.student_id);
+  const res = await syncSingleClassWithCohortSet(
+    db,
+    cls,
+    activeCohortStudents,
+    new Set(activeCohortStudents),
+    actorUser,
+    { reactivateDropped: false }
+  );
+  return Boolean(res.added || res.dropped);
 }
 
 async function curriculumDto(db, row) {
@@ -511,6 +545,13 @@ export function registerCurriculaAndCohortRoutes(route) {
       fail(403, 'OUT_OF_SCOPE', 'Bạn không có quyền truy cập lớp khóa học ngoài đơn vị/bộ môn.');
     }
 
+    const activeLinkedClasses = await db
+      .prepare(`SELECT * FROM subject_classes WHERE cohort_id = ? AND status NOT IN ('ARCHIVED','CANCELLED')`)
+      .all(cohort.id);
+    for (const sc of activeLinkedClasses) {
+      await ensureClassCohortRosterShared(db, sc, user);
+    }
+
     const summary = await cohortSummaryDto(db, cohort);
     const studentsRaw = (await db
       .prepare(
@@ -720,7 +761,7 @@ export function registerCurriculaAndCohortRoutes(route) {
         avg_completion_pct: avgCompletion,
         transferred_count: studentsRaw.filter((s) => s.status === 'TRANSFERRED').length,
         withdrawn_count: studentsRaw.filter((s) => s.status === 'WITHDRAWN').length,
-        no_double_counting_note: 'Tổng sĩ số lớp khóa học được đếm theo từng mã học viên duy nhất (DISTINCT), không cộng dồn theo số lớp môn học.',
+        no_double_counting_note: 'Các Lớp môn học thuộc khóa tự động dùng chung danh sách học viên này (thêm, chuyển khóa hoặc rút khỏi khóa cập nhật ngay vào các lớp môn). Tổng sĩ số lớp khóa học được đếm theo từng mã học viên duy nhất (DISTINCT).',
       },
       audit_logs: auditLogs,
       capabilities: {
@@ -754,13 +795,14 @@ export function registerCurriculaAndCohortRoutes(route) {
     return await cohortSummaryDto(db, await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(cohort.id));
   });
 
-  async function enrollStudentsInCohort(db, user, cohort, identifiers, syncNow = true) {
+  async function enrollStudentsInCohort(db, user, cohort, identifiers) {
     if (!identifiers.length) fail(422, 'VALIDATION_ERROR', 'Danh sách học viên trống.');
     const added = [];
     const reactivated = [];
     const already = [];
     const notFound = [];
     const now = nowIso();
+    let syncSummary = { classes_synced: 0, added: 0, reactivated: 0, dropped: 0 };
 
     await tx(db, async () => {
       for (const raw of identifiers) {
@@ -793,12 +835,10 @@ export function registerCurriculaAndCohortRoutes(route) {
         }
         await logCohortAudit(db, cohort.id, 'STUDENT_ENROLLED', u.id, { student_code: u.code, student_name: u.full_name }, user);
       }
-      const syncResult = syncNow ? await syncCohortRosterToClasses(db, cohort.id, user) : { classes_synced: 0 };
+      syncSummary = await syncCohortRosterToClasses(db, cohort.id, user);
       await db.prepare('UPDATE program_cohorts SET updated_at = ? WHERE id = ?').run(now, cohort.id);
-      return syncResult;
     });
 
-    const syncSummary = syncNow ? await syncCohortRosterToClasses(db, cohort.id, user) : { classes_synced: 0 };
     return { added, reactivated, already_enrolled: already, not_found: notFound, sync_summary: syncSummary };
   }
 
@@ -807,8 +847,7 @@ export function registerCurriculaAndCohortRoutes(route) {
     if (!cohort) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy lớp khóa học.');
     requireAdminOrStaff(user, cohort.department_id);
     const ids = Array.isArray(body.students) ? body.students : [];
-    const syncNow = body.sync_to_classes !== false;
-    return await enrollStudentsInCohort(db, user, cohort, ids, syncNow);
+    return await enrollStudentsInCohort(db, user, cohort, ids);
   });
 
   route('POST', '/cohorts/:id/students/import', async ({ db, user, body, params }) => {
@@ -820,7 +859,7 @@ export function registerCurriculaAndCohortRoutes(route) {
       .split(/[\r\n,;\t]+/)
       .map((s) => s.trim().replace(/^"|"$/g, ''))
       .filter((s) => s && !/^(mã|ma|code|email|stt|họ)/i.test(s));
-    return await enrollStudentsInCohort(db, user, cohort, [...new Set(identifiers)], body.sync_to_classes !== false);
+    return await enrollStudentsInCohort(db, user, cohort, [...new Set(identifiers)]);
   });
 
   route('GET', '/cohorts/:id/students/export', async ({ db, user, params, raw }) => {
@@ -949,6 +988,7 @@ export function registerCurriculaAndCohortRoutes(route) {
     const created = [];
     const skipped = [];
     const now = nowIso();
+    let syncRes = { classes_synced: 0, added: 0, reactivated: 0, dropped: 0 };
 
     await tx(db, async () => {
       for (const s of subjects) {
@@ -995,10 +1035,10 @@ export function registerCurriculaAndCohortRoutes(route) {
         }
         created.push({ id: clsId, code: codeCandidate, course_id: s.course_id, course_version_id: latestVer?.id || null });
       }
-      const syncRes = await syncCohortRosterToClasses(db, cohort.id, user);
+      syncRes = await syncCohortRosterToClasses(db, cohort.id, user);
       await logCohortAudit(db, cohort.id, 'CLASSES_GENERATED', null, { created_count: created.length, sync: syncRes }, user);
     });
 
-    return [201, { created, skipped, sync_summary: await syncCohortRosterToClasses(db, cohort.id, user) }];
+    return [201, { created, skipped, sync_summary: syncRes }];
   });
 }

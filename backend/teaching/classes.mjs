@@ -14,7 +14,7 @@ import {
   mapAsync,
 } from './http.mjs';
 import { getClassContentVersionKey } from './masterSchema.mjs';
-import { syncCohortRosterToClasses } from './curriculaAndCohorts.mjs';
+import { ensureClassCohortRosterShared, syncCohortRosterToClasses } from './curriculaAndCohorts.mjs';
 import { getAttendancePolicy, rateFromCounts } from './attendance.mjs';
 import { virtualRoomSummaryDto } from './virtualClassroom.mjs';
 import {
@@ -259,6 +259,14 @@ async function findUsersByIdentifiers(db, identifiers) {
   return { found, notFound };
 }
 
+async function refreshClassStudentCount(db, classId) {
+  const activeCount = (await db
+    .prepare(`SELECT COUNT(*) n FROM class_enrollments WHERE subject_class_id = ? AND status = 'ACTIVE'`)
+    .get(classId)).n;
+  await db.prepare('UPDATE subject_classes SET student_count = ?, updated_at = ? WHERE id = ?').run(activeCount, nowIso(), classId);
+  return activeCount;
+}
+
 async function enrollStudents(db, user, cls, identifiers, log, enrollmentSource = 'ACADEMIC_ASSIGNED') {
   if (identifiers.length === 0) fail(422, 'VALIDATION_ERROR', 'Danh sách học viên trống.');
   if (identifiers.length > 1000) fail(422, 'VALIDATION_ERROR', 'Tối đa 1000 học viên mỗi lần.');
@@ -287,6 +295,7 @@ async function enrollStudents(db, user, cls, identifiers, log, enrollmentSource 
         result.added.push(u.code);
       }
     }
+    await refreshClassStudentCount(db, cls.id);
   });
   log('INFO', `[teaching] roster ${cls.code}: +${result.added.length} ~${result.reactivated.length} (${enrollmentSource}) by ${user.id}`);
   return result;
@@ -434,6 +443,7 @@ export function registerClassRoutes(route) {
   route('GET', '/classes/:id', async ({ db, user, params }) => {
     const { cls, caps } = await requireClassAccess(db, user, params.id);
     if (caps.role === 'STUDENT') fail(403, 'CLASS_ACCESS_DENIED', 'Học viên xem lớp tại mục "Lớp của tôi".');
+    if (cls.cohort_id) await ensureClassCohortRosterShared(db, cls, user);
     const now = nowVn();
     const [upRows, unmarkedRows, unconfRows] = await Promise.all([
       db.prepare(`SELECT * FROM sessions WHERE subject_class_id = ? AND session_status <> 'CANCELLED' AND scheduled_end_at >= ? ORDER BY scheduled_start_at LIMIT 5`).all(cls.id, now),
@@ -471,6 +481,23 @@ export function registerClassRoutes(route) {
     }
     assertDates(f.start_date ?? cls.start_date, f.end_date ?? cls.end_date);
 
+    let cohortChanged = false;
+    let nextCohortId = cls.cohort_id || null;
+    if (body && 'cohort_id' in body) {
+      nextCohortId = body.cohort_id ? text(body, 'cohort_id', { max: 80, label: 'lớp khóa học' }) : null;
+      if (nextCohortId) {
+        const cohort = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(nextCohortId);
+        if (!cohort) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy lớp khóa học liên kết.');
+        if (!isAdmin(user) && cohort.department_id && user.department_id && cohort.department_id !== user.department_id) {
+          fail(403, 'OUT_OF_SCOPE', 'Lớp khóa học không thuộc đơn vị của bạn.');
+        }
+      }
+      if (nextCohortId !== (cls.cohort_id || null)) {
+        f.cohort_id = nextCohortId;
+        cohortChanged = true;
+      }
+    }
+
     let nextPrimary = null;
     if ((isAdmin(user) || isStaff(user)) && body && typeof body.instructor_id === 'string' && body.instructor_id.trim()) {
       const cand = await db.prepare('SELECT * FROM users WHERE id = ?').get(body.instructor_id.trim());
@@ -489,6 +516,19 @@ export function registerClassRoutes(route) {
       if (keys.length) {
         await db.prepare(`UPDATE subject_classes SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`)
           .run(...keys.map((k) => f[k]), nowIso(), cls.id);
+      }
+      if (cohortChanged) {
+        await db.prepare(
+          `UPDATE class_enrollments SET status = 'DROPPED', dropped_at = ?, updated_by = ?
+           WHERE subject_class_id = ? AND status = 'ACTIVE' AND enrollment_source = 'COHORT_SYNCED'`
+        ).run(nowIso(), user.id, cls.id);
+        if (nextCohortId) {
+          await syncCohortRosterToClasses(db, nextCohortId, user, [cls.id]);
+        } else {
+          await refreshClassStudentCount(db, cls.id);
+        }
+      } else if (nextCohortId && f.status && !['ARCHIVED', 'CANCELLED'].includes(f.status)) {
+        await syncCohortRosterToClasses(db, nextCohortId, user, [cls.id]);
       }
       if (nextPrimary) {
         const curPrimary = await db
@@ -513,6 +553,7 @@ export function registerClassRoutes(route) {
   // ---------- Học viên
   route('GET', '/classes/:id/students', async ({ db, user, params, url }) => {
     const { cls, caps } = await requireClassAccess(db, user, params.id, 'can_view_roster');
+    if (cls.cohort_id) await ensureClassCohortRosterShared(db, cls, user);
     const status = url.searchParams.get('status') || 'ACTIVE';
     const q = (url.searchParams.get('q') || '').trim().toLowerCase();
     let rows = await db
@@ -625,7 +666,10 @@ export function registerClassRoutes(route) {
     const { cls } = await requireClassAccess(db, user, params.id, 'can_manage_roster');
     const e = await db.prepare(`SELECT * FROM class_enrollments WHERE subject_class_id = ? AND student_id = ? AND status = 'ACTIVE'`).get(cls.id, params.studentId);
     if (!e) fail(404, 'ENROLLMENT_NOT_FOUND', 'Học viên không có trong lớp.');
-    await db.prepare(`UPDATE class_enrollments SET status = 'DROPPED', dropped_at = ?, updated_by = ? WHERE id = ?`).run(nowIso(), user.id, e.id);
+    await tx(db, async () => {
+      await db.prepare(`UPDATE class_enrollments SET status = 'DROPPED', dropped_at = ?, updated_by = ? WHERE id = ?`).run(nowIso(), user.id, e.id);
+      await refreshClassStudentCount(db, cls.id);
+    });
     log('INFO', `[teaching] roster ${cls.code}: dropped ${params.studentId} by ${user.id}`);
     return { student_id: params.studentId, status: 'DROPPED' };
   });

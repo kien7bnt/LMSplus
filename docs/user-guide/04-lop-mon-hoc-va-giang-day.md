@@ -33,7 +33,7 @@ Lớp môn học gồm **12 tab nghiệp vụ**:
 | Tab | Chức năng chính |
 | --- | --- |
 | **Tổng quan** | Thông tin tổ chức lớp, giảng viên/trợ giảng phụ trách, buổi gần nhất và tiến độ trung bình. |
-| **Học viên** | Xem sĩ số, trạng thái ghi danh, duyệt yêu cầu tham gia (`REQUEST_APPROVAL`), thêm hoặc Import danh sách học viên hàng loạt. |
+| **Học viên** | Nếu lớp thuộc một **Lớp khóa học**, danh sách học viên chính khóa được **tự động dùng chung** theo thời gian thực (*Theo Lớp khóa học*); tại đây chỉ cần thêm các trường hợp ngoại lệ (*Học bù*, *Học lại*, *Bổ sung riêng*), xem chuyên cần/tiến độ và quản lý trợ giảng. |
 | **Nội dung** | Xem bài giảng theo Snapshot đang ghim; bấm mở **Lesson Studio (Chế độ B)** để tùy biến ghi chú riêng cho lớp. |
 | **Lịch học** | Xem danh sách tất cả buổi học, bấm **+ Tạo buổi học** / **+ Tạo lịch lặp theo tuần**, **Sửa**, **Hủy buổi** hoặc **Khôi phục** buổi đã hủy. |
 | **Điểm danh** | Mở nhanh bảng điểm danh buổi gần nhất hoặc điều hướng tới trang điểm danh chuyên sâu. |

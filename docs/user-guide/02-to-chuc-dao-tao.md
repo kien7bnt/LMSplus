@@ -76,9 +76,9 @@ Mỗi **Môn học (Course)** là giáo trình chuẩn có thể dùng chung cho
 ![Quản lý chi tiết Lớp khóa học](./screenshots/09b-cohort-detail.png)
 
 Trang chi tiết gồm 8 tab (*Học viên*, *Khung chương trình*, *Lớp môn học*, *Giảng viên*, *Lịch học*, *Tiến độ*, *Thống kê*, *Nhật ký*) và các nút hành động nhanh trên đầu trang:
-- **+ Thêm / Import học viên** & **Xuất CSV**: Nhập danh sách học viên theo mã hoặc email ở cấp Khóa học; có thể **Chuyển khóa** hoặc **Rút khỏi khóa**.
-- **Đồng bộ quân số xuống Môn học**: Đẩy toàn bộ danh sách học viên đang học xuống các Lớp môn học trực thuộc.
-- **Khởi tạo Môn học từ Khung CT**: Sinh bổ sung lớp môn còn thiếu nếu khung chương trình vừa cập nhật.
+- **+ Thêm / Import học viên** & **Xuất CSV**: Nhập danh sách học viên theo mã hoặc email ở cấp Khóa học; có thể **Chuyển khóa** hoặc **Rút khỏi khóa**. Toàn bộ các **Lớp môn học** trực thuộc tự động dùng chung danh sách học viên này ngay lập tức mà không cần bước đồng bộ thủ công.
+- **Cập nhật khóa**: Chỉnh sửa tên khóa, sĩ số tối đa hoặc trạng thái đào tạo.
+- **Khởi tạo Môn học từ Khung CT**: Sinh bổ sung lớp môn còn thiếu nếu khung chương trình vừa cập nhật; lớp mới tạo tự động thừa hưởng ngay danh sách học viên của khóa.
 
 ---
 

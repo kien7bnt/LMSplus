@@ -334,7 +334,7 @@ const LABELS: Record<string, Record<string, [string, string]>> = {
     ARCHIVED: ['Đã lưu trữ', 'muted'],
   },
   enrollmentSource: {
-    COHORT_SYNCED: ['Đồng bộ từ khóa', 'info'],
+    COHORT_SYNCED: ['Theo Lớp khóa học', 'info'],
     ACADEMIC_ASSIGNED: ['Giáo vụ phân công', 'neutral'],
     MAKEUP: ['Học bù', 'warning'],
     RETAKE: ['Học lại', 'danger'],

@@ -304,23 +304,6 @@ export const CohortDetailPage: React.FC = () => {
 
   const otherCohorts = (allCohorts.data?.items || []).filter((x) => x.id !== c.id);
 
-  const handleSyncRoster = async () => {
-    setBusyAction(true);
-    try {
-      const res = await masterApi.syncCohortRoster(c.id);
-      push(
-        'Đã đồng bộ danh sách học viên',
-        `${res.classes_synced} lớp môn học: +${res.added} mới, ${res.reactivated} kích hoạt lại, ${res.dropped} rút.`,
-        'success'
-      );
-      detail.reload();
-    } catch (ex) {
-      push('Đồng bộ thất bại', errMsg(ex), 'error');
-    } finally {
-      setBusyAction(false);
-    }
-  };
-
   const handleGenerateClasses = async () => {
     setBusyAction(true);
     try {
@@ -389,9 +372,6 @@ export const CohortDetailPage: React.FC = () => {
               >
                 Cập nhật khóa
               </Btn>
-              <Btn onClick={handleSyncRoster} loading={busyAction}>
-                Đồng bộ quân số xuống Môn học
-              </Btn>
               <Btn variant="primary" onClick={handleGenerateClasses} loading={busyAction}>
                 Khởi tạo Môn học từ Khung CT
               </Btn>
@@ -431,7 +411,7 @@ export const CohortDetailPage: React.FC = () => {
             {c.statistics.no_double_counting_note}
           </div>
           {c.students.length === 0 ? (
-            <EmptyState title="Chưa có học viên nào trong lớp khóa học" text="Import danh sách mã học viên hoặc email để đồng bộ xuống tất cả lớp môn học liên kết." />
+            <EmptyState title="Chưa có học viên nào trong lớp khóa học" text="Thêm hoặc import danh sách mã học viên / email tại đây — các Lớp môn học trực thuộc sẽ tự động dùng chung danh sách này." />
           ) : (
             <div className="t-table-wrap">
               <table className="t-table">
@@ -514,7 +494,7 @@ export const CohortDetailPage: React.FC = () => {
           {c.subject_classes.length === 0 ? (
             <EmptyState
               title="Chưa có Lớp môn học nào được tạo"
-              text="Nhấn nút 'Khởi tạo Lớp môn học từ Khung CT' ở góc trên để tự động sinh lớp và đồng bộ học viên."
+              text="Nhấn nút 'Khởi tạo Môn học từ Khung CT' ở góc trên để tự động sinh lớp dùng chung danh sách học viên của khóa này."
             />
           ) : (
             <div className="t-table-wrap">
@@ -524,7 +504,7 @@ export const CohortDetailPage: React.FC = () => {
                     <th>Mã lớp</th>
                     <th>Môn học & Lớp môn</th>
                     <th>Phiên bản gắn (Snapshot)</th>
-                    <th>Đồng bộ từ khóa</th>
+                    <th>Theo Lớp khóa học</th>
                     <th>Học bù / Bổ sung riêng</th>
                     <th>Tổng sĩ số lớp</th>
                     <th>Trạng thái</th>
@@ -698,11 +678,14 @@ export const CohortDetailPage: React.FC = () => {
           footer={
             <>
               <Btn variant="ghost" onClick={() => setImportOpen(false)} disabled={busyAction}>Hủy</Btn>
-              <Btn variant="primary" type="submit" form="cohort-import-form" loading={busyAction}>Xác nhận & Đồng bộ lớp môn</Btn>
+              <Btn variant="primary" type="submit" form="cohort-import-form" loading={busyAction}>Thêm vào khóa</Btn>
             </>
           }
         >
           <form id="cohort-import-form" onSubmit={handleImportSubmit}>
+            <div className="m-semantic-notice" style={{ marginBottom: 16 }}>
+              Học viên được thêm vào đây sẽ tự động cập nhật dùng chung cho tất cả Lớp môn học trực thuộc khóa <strong>{c.code}</strong>.
+            </div>
             <Field label="Danh sách mã học viên hoặc email (cách nhau bởi xuống dòng hoặc dấu phẩy)" required wide>
               <textarea
                 className="t-input"
@@ -731,7 +714,7 @@ export const CohortDetailPage: React.FC = () => {
                   setBusyAction(true);
                   try {
                     await masterApi.withdrawCohortStudent(c.id, withdrawTarget.student_id, withdrawReason);
-                    push('Đã rút học viên khỏi khóa', 'Các lớp môn học đồng bộ đã cập nhật theo quy tắc.', 'info');
+                    push('Đã rút học viên khỏi khóa', 'Các lớp môn học trực thuộc khóa đã tự động cập nhật.', 'info');
                     setWithdrawTarget(null);
                     setWithdrawReason('');
                     detail.reload();
@@ -747,7 +730,7 @@ export const CohortDetailPage: React.FC = () => {
             </>
           }
         >
-          <p>Các lớp môn học đồng bộ theo khóa sẽ chuyển trạng thái ghi danh của học viên sang Rút lớp (không xóa lịch sử học tập). Ghi danh học bù/bổ sung riêng vẫn được giữ nguyên.</p>
+          <p>Các lớp môn học dùng chung danh sách từ khóa sẽ tự động chuyển trạng thái học viên sang Rút khỏi lớp (không xóa lịch sử điểm danh hay tiến độ cũ). Ghi danh học bù/bổ sung riêng vẫn được giữ nguyên.</p>
           <Field label="Lý do rút khỏi khóa" wide>
             <input className="t-input" value={withdrawReason} onChange={(e) => setWithdrawReason(e.target.value)} maxLength={300} />
           </Field>
