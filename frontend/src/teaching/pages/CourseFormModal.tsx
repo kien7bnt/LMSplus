@@ -1,276 +1,306 @@
-import React, { useEffect, useState } from 'react';
-import { normalizeImageUrl } from '../../../../shared/imageUrl.mjs';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Course, CourseStatus, DepartmentItem, teachingApi } from '../api';
-import { Btn, Field, ImageUrlInput, Modal, errMsg, useToast } from '../ui';
+import { MultiSearchSelect, SearchableSelect, SelectOption } from '../components/SearchableSelect';
+import { Btn, Field, Modal, errMsg, useToast } from '../ui';
 import { ApiHttpError } from '../../api/elearningClient';
 
 type FormState = {
   code: string;
   title: string;
-  subject: string;
-  description: string;
-  thumbnail_url: string;
-  objectives: string;
-  target_audience: string;
-  prerequisites: string;
-  intro: string;
-  status: CourseStatus;
-  instructor_id: string;
   department_id: string;
   co_teaching_department_ids: string[];
+  author_instructor_ids: string[];
+  status: CourseStatus;
+  description: string;
+  objectives: string;
+  target_audience: string;
 };
 
-const fromCourse = (c?: Partial<Course>): FormState => ({
-  code: c?.code || '',
-  title: c?.title || '',
-  subject: c?.subject || '',
-  description: c?.description || '',
-  thumbnail_url: c?.thumbnail_url || '',
-  objectives: c?.objectives || '',
-  target_audience: c?.target_audience || '',
-  prerequisites: c?.prerequisites || '',
-  intro: c?.intro || '',
-  status: (c?.status as CourseStatus) || 'DRAFT',
-  instructor_id: c?.instructor_id || '',
-  department_id: c?.owner_department_id || c?.department_id || '',
-  co_teaching_department_ids: Array.isArray(c?.co_teaching_department_ids) ? c.co_teaching_department_ids : [],
-});
+const fromCourse = (c?: Partial<Course>): FormState => {
+  const initialAuthors =
+    Array.isArray(c?.author_instructor_ids) && c.author_instructor_ids.length > 0
+      ? c.author_instructor_ids
+      : c?.instructor_id
+        ? [c.instructor_id]
+        : [];
+  return {
+    code: c?.code || '',
+    title: c?.title || '',
+    department_id: c?.owner_department_id || c?.department_id || '',
+    co_teaching_department_ids: Array.isArray(c?.co_teaching_department_ids) ? c.co_teaching_department_ids : [],
+    author_instructor_ids: initialAuthors,
+    status: (c?.status === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT') as CourseStatus,
+    description: c?.description || '',
+    objectives: c?.objectives || '',
+    target_audience: c?.target_audience || '',
+  };
+};
 
-/** Biểu mẫu tạo / sửa khóa học — 2 bước: thông tin cơ bản → mục tiêu & giới thiệu. */
+const STATUS_OPTIONS: SelectOption[] = [
+  { value: 'DRAFT', label: 'Bản nháp', sublabel: 'Chỉ giảng viên & quản lý thấy' },
+  { value: 'PUBLISHED', label: 'Xuất bản', sublabel: 'Sẵn sàng đưa vào lớp học' },
+];
+
+/** Biểu mẫu tạo / chỉnh sửa môn học gọn 1 bước, hỗ trợ chọn nhiều khoa phối hợp và nhiều giảng viên biên soạn. */
 export const CourseFormModal: React.FC<{
   course?: Course;
   canPickInstructor: boolean;
   onClose: () => void;
-  onSaved: (c: Course) => void;
+  onSaved: (c: Course, action: 'continue' | 'close') => void;
 }> = ({ course, canPickInstructor, onClose, onSaved }) => {
   const editing = Boolean(course);
-  const [step, setStep] = useState(1);
   const [f, setF] = useState<FormState>(fromCourse(course));
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
-  const [instructors, setInstructors] = useState<Array<{ id: string; full_name: string; code: string; department_id?: string | null }>>([]);
+  const [busyAction, setBusyAction] = useState<'continue' | 'close' | null>(null);
+  const [instructors, setInstructors] = useState<Array<{ id: string; full_name: string; code: string }>>([]);
   const [depts, setDepts] = useState<DepartmentItem[]>([]);
   const toast = useToast();
 
   useEffect(() => {
-    if (canPickInstructor) teachingApi.users('INSTRUCTOR').then((r) => setInstructors(r.items)).catch(() => setInstructors([]));
+    setF(fromCourse(course));
+    setErrors({});
+  }, [course]);
+
+  useEffect(() => {
+    if (canPickInstructor) {
+      teachingApi.users('INSTRUCTOR').then((r) => setInstructors(r.items || [])).catch(() => setInstructors([]));
+    }
     teachingApi.listDepartments().then((r) => setDepts(r.items || [])).catch(() => setDepts([]));
   }, [canPickInstructor]);
 
-  const set = (k: keyof FormState) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
-    setF((p) => {
-      const next = { ...p, [k]: e.target.value };
-      if (k === 'department_id') {
-        next.co_teaching_department_ids = p.co_teaching_department_ids.filter((id) => id !== e.target.value);
-      }
-      return next;
-    });
+  const deptOptions = useMemo<SelectOption[]>(
+    () => depts.map((d) => ({ value: d.id, code: d.code, label: d.name })),
+    [depts]
+  );
 
-  const toggleCoTeaching = (deptId: string) => {
-    setF((p) => ({
-      ...p,
-      co_teaching_department_ids: p.co_teaching_department_ids.includes(deptId)
-        ? p.co_teaching_department_ids.filter((id) => id !== deptId)
-        : [...p.co_teaching_department_ids, deptId],
-    }));
-  };
+  const coDeptOptions = useMemo<SelectOption[]>(
+    () => depts.filter((d) => d.id !== f.department_id).map((d) => ({ value: d.id, code: d.code, label: d.name })),
+    [depts, f.department_id]
+  );
 
-  const validateStep1 = () => {
+  const instructorOptions = useMemo<SelectOption[]>(
+    () => instructors.map((u) => ({ value: u.id, code: u.code, label: u.full_name })),
+    [instructors]
+  );
+
+  const validate = () => {
     const e: Record<string, string> = {};
-    if (f.title.trim().length < 3) e.title = 'Tên khóa học cần tối thiểu 3 ký tự.';
-    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{1,39}$/.test(f.code.trim())) e.code = 'Mã gồm 2–40 ký tự: chữ, số, dấu chấm, gạch ngang.';
-    if (f.thumbnail_url.trim()) {
-      const imgCheck = normalizeImageUrl(f.thumbnail_url);
-      if (!imgCheck.ok) e.thumbnail_url = imgCheck.message;
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{1,39}$/.test(f.code.trim())) {
+      e.code = 'Mã môn học gồm 2–40 ký tự: chữ, số, dấu chấm hoặc gạch ngang.';
     }
-    if (canPickInstructor && !editing && !f.instructor_id) e.instructor_id = 'Vui lòng chọn giảng viên phụ trách.';
+    if (f.title.trim().length < 3) {
+      e.title = 'Tên môn học cần tối thiểu 3 ký tự.';
+    }
+    if (canPickInstructor && f.author_instructor_ids.length === 0) {
+      e.instructor_id = 'Vui lòng chọn ít nhất 1 giảng viên phụ trách biên soạn.';
+    }
     setErrors(e);
     return Object.keys(e).length === 0;
   };
 
-  const save = async () => {
-    if (!validateStep1()) {
-      setStep(1);
-      return;
-    }
-    setBusy(true);
+  const save = async (action: 'continue' | 'close') => {
+    if (!validate()) return;
+    setBusyAction(action);
     try {
+      const cleanCoDepts = f.co_teaching_department_ids.filter((id) => id && id !== f.department_id);
       const payload: Record<string, unknown> = {
-        ...f,
-        co_teaching_department_ids: f.co_teaching_department_ids.filter((id) => id && id !== f.department_id),
+        code: f.code.trim().toUpperCase(),
+        title: f.title.trim(),
+        description: f.description.trim(),
+        objectives: f.objectives.trim(),
+        target_audience: f.target_audience.trim(),
+        co_teaching_department_ids: cleanCoDepts,
       };
-      if (!f.department_id) delete payload.department_id;
-      if (typeof payload.thumbnail_url === 'string' && payload.thumbnail_url.trim()) {
-        const imgCheck = normalizeImageUrl(payload.thumbnail_url);
-        if (imgCheck.ok) payload.thumbnail_url = imgCheck.url;
+      if (f.department_id) payload.department_id = f.department_id;
+      if (canPickInstructor && f.author_instructor_ids.length > 0) {
+        payload.instructor_id = f.author_instructor_ids[0];
+        payload.author_instructor_ids = f.author_instructor_ids;
       }
-      if (!canPickInstructor || !payload.instructor_id) delete payload.instructor_id;
-      if (editing) delete payload.status;
+      if (!editing || course?.status === 'DRAFT' || course?.status === 'PUBLISHED') {
+        payload.status = f.status;
+      }
+
       const saved = editing
         ? await teachingApi.updateCourse(course!.id, payload)
         : await teachingApi.createCourse(payload);
-      toast({ tone: 'success', title: editing ? 'Đã lưu thay đổi môn học' : 'Đã tạo môn học', detail: `${saved.code} · ${saved.title}` });
-      onSaved(saved);
+
+      toast({
+        tone: 'success',
+        title: editing ? 'Đã lưu thay đổi môn học' : 'Đã tạo môn học mới',
+        detail: `${saved.code} · ${saved.title}`,
+      });
+      onSaved(saved, action);
     } catch (e) {
       if (e instanceof ApiHttpError && typeof e.detail.field === 'string') {
-        const fieldName = e.detail.field as string;
-        const msg =
-          fieldName === 'thumbnail_url' && f.thumbnail_url.startsWith('data:image/')
-            ? 'Không thể lưu ảnh từ thiết bị. Vui lòng thử tải lại hoặc dán đường dẫn ảnh https://'
-            : e.message;
-        setErrors({ [fieldName]: msg });
-        setStep(['objectives', 'target_audience', 'prerequisites', 'intro'].includes(fieldName) ? 2 : 1);
+        setErrors({ [e.detail.field]: e.message });
       } else {
         toast({ tone: 'error', title: 'Không lưu được môn học', detail: errMsg(e) });
       }
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
+  const busy = busyAction !== null;
+
   return (
     <Modal
-      title={editing ? 'Chỉnh sửa thông tin môn học & giáo trình' : 'Tạo môn học & giáo trình mới'}
+      title={editing ? 'Chỉnh sửa môn học' : 'Tạo môn học'}
       onClose={onClose}
       width={760}
       footer={
         <>
-          <span className="t-sub" style={{ marginRight: 'auto' }}>Bước {step}/2</span>
           <Btn variant="ghost" onClick={onClose} disabled={busy}>
             Hủy
           </Btn>
-          {step === 2 && <Btn onClick={() => setStep(1)}>‹ Quay lại</Btn>}
-          {step === 1 ? (
-            <Btn variant="primary" onClick={() => validateStep1() && setStep(2)}>
-              Tiếp tục ›
-            </Btn>
-          ) : (
-            <Btn variant="primary" onClick={save} loading={busy}>
-              {editing ? 'Lưu thay đổi' : 'Tạo giáo trình'}
-            </Btn>
-          )}
+          <Btn variant="secondary" onClick={() => save('close')} loading={busyAction === 'close'} disabled={busy}>
+            Lưu và đóng
+          </Btn>
+          <Btn variant="primary" onClick={() => save('continue')} loading={busyAction === 'continue'} disabled={busy}>
+            Tiếp tục
+          </Btn>
         </>
       }
     >
-      {step === 1 ? (
-        <div className="t-form-grid">
-          <Field label="Tên giáo trình" required error={errors.title} wide>
-            <input className="t-input" value={f.title} onChange={set('title')} maxLength={200} placeholder="vd: Toán 5 nâng cao" />
-          </Field>
-          <Field label="Mã giáo trình" required error={errors.code} hint="Dùng để tìm kiếm và liên kết lớp học">
-            <input className="t-input" value={f.code} onChange={set('code')} maxLength={40} placeholder="vd: TOAN5-NC" style={{ textTransform: 'uppercase' }} />
-          </Field>
-          <Field label="Môn học / lĩnh vực" error={errors.subject}>
-            <input className="t-input" value={f.subject} onChange={set('subject')} maxLength={100} placeholder="vd: Toán" />
-          </Field>
-          {canPickInstructor && (
-            <Field label="Giảng viên phụ trách" required={!editing} error={errors.instructor_id}>
-              <select className="t-input" value={f.instructor_id} onChange={set('instructor_id')}>
-                <option value="">— Chọn giảng viên —</option>
-                {instructors.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.full_name} ({u.code})
-                  </option>
-                ))}
-              </select>
-            </Field>
-          )}
-          <Field label="Khoa / Đơn vị chủ quản chính" error={errors.department_id} hint="Mỗi môn học có 1 Khoa chủ quản chính">
-            <select className="t-input" value={f.department_id} onChange={set('department_id')}>
-              <option value="">— Theo đơn vị mặc định —</option>
-              {depts.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.code} — {d.name}
-                </option>
-              ))}
-            </select>
-          </Field>
+      <div className="t-form-grid">
+        <Field label="Mã môn học" required error={errors.code}>
+          <input
+            className="t-input"
+            value={f.code}
+            onChange={(e) => {
+              setF((p) => ({ ...p, code: e.target.value }));
+              if (errors.code) setErrors((prev) => ({ ...prev, code: '' }));
+            }}
+            maxLength={40}
+            placeholder="vd: TOAN10-CB"
+            style={{ textTransform: 'uppercase' }}
+          />
+        </Field>
+
+        <Field label="Môn học" required error={errors.title}>
+          <input
+            className="t-input"
+            value={f.title}
+            onChange={(e) => {
+              setF((p) => ({ ...p, title: e.target.value }));
+              if (errors.title) setErrors((prev) => ({ ...prev, title: '' }));
+            }}
+            maxLength={200}
+            placeholder="vd: Toán học lớp 10"
+          />
+        </Field>
+
+        <Field label="Khoa/Bộ môn quản lý" error={errors.department_id} asDiv>
+          <SearchableSelect
+            value={f.department_id}
+            onChange={(deptId) =>
+              setF((p) => ({
+                ...p,
+                department_id: deptId,
+                co_teaching_department_ids: p.co_teaching_department_ids.filter((id) => id !== deptId),
+              }))
+            }
+            options={[{ value: '', label: 'Theo đơn vị mặc định' }, ...deptOptions]}
+            placeholder="Chọn khoa/bộ môn quản lý"
+            searchPlaceholder="Tìm theo mã hoặc tên khoa/bộ môn..."
+            ariaLabel="Khoa/Bộ môn quản lý"
+          />
+        </Field>
+
+        <Field label="Trạng thái" error={errors.status} asDiv>
+          <SearchableSelect
+            value={f.status}
+            onChange={(val) => setF((p) => ({ ...p, status: val as CourseStatus }))}
+            options={STATUS_OPTIONS}
+            searchable={false}
+            placeholder="Chọn trạng thái"
+            ariaLabel="Trạng thái môn học"
+          />
+        </Field>
+
+        <Field
+          label="Các khoa phối hợp giảng dạy (tùy chọn)"
+          hint="Có thể chọn nhiều khoa phối hợp giảng dạy và tìm kiếm nhanh theo mã hoặc tên"
+          wide
+          asDiv
+        >
+          <MultiSearchSelect
+            values={f.co_teaching_department_ids}
+            onChange={(vals) => setF((p) => ({ ...p, co_teaching_department_ids: vals }))}
+            options={coDeptOptions}
+            placeholder="Chọn các khoa phối hợp giảng dạy"
+            searchPlaceholder="Tìm khoa phối hợp theo mã hoặc tên..."
+            emptyText="Chưa có thêm khoa/bộ môn phối hợp khác"
+            ariaLabel="Các khoa phối hợp giảng dạy"
+          />
+        </Field>
+
+        {canPickInstructor && (
           <Field
-            label="Các Khoa phối hợp giảng dạy (tùy chọn)"
-            hint="Giảng viên thuộc Khoa phối hợp có thể tham gia biên soạn & phụ trách lớp"
+            label="Giảng viên phụ trách biên soạn"
+            required
+            error={errors.instructor_id}
+            hint="Giảng viên đầu tiên được chọn là giảng viên phụ trách chính"
             wide
             asDiv
           >
-            {depts.filter((d) => d.id !== f.department_id).length === 0 ? (
-              <span className="t-sub">Chưa có thêm đơn vị phối hợp khác.</span>
-            ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 8 }}>
-                {depts
-                  .filter((d) => d.id !== f.department_id)
-                  .map((d) => {
-                    const checked = f.co_teaching_department_ids.includes(d.id);
-                    return (
-                      <label
-                        key={d.id}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: 8,
-                          padding: '8px 12px',
-                          minHeight: 44,
-                          borderRadius: 'var(--radius-sm)',
-                          border: `1px solid ${checked ? 'var(--accent)' : 'var(--border-subtle)'}`,
-                          background: checked ? 'var(--bg-surface-subtle)' : 'var(--bg-surface)',
-                          cursor: 'pointer',
-                          fontSize: 13,
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleCoTeaching(d.id)}
-                        />
-                        <span>{d.code} — {d.name}</span>
-                      </label>
-                    );
-                  })}
-              </div>
-            )}
-          </Field>
-          {!editing && (
-            <Field label="Trạng thái ban đầu" hint="Bản nháp: chỉ giảng viên thấy. Có thể xuất bản sau.">
-              <select className="t-input" value={f.status} onChange={set('status')}>
-                <option value="DRAFT">Bản nháp</option>
-                <option value="PUBLISHED">Xuất bản ngay</option>
-              </select>
-            </Field>
-          )}
-          <Field label="Mô tả ngắn" error={errors.description} wide>
-            <textarea className="t-input" rows={3} value={f.description} onChange={set('description')} maxLength={2000} />
-          </Field>
-          <Field
-            label="Ảnh bìa khóa học"
-            error={errors.thumbnail_url}
-            wide
-            hint="Hỗ trợ dán link từ Google/Bing Images, Google Drive, Dropbox, link ảnh trực tiếp hoặc chọn ảnh từ máy (tỷ lệ 16:10)"
-          >
-            <ImageUrlInput
-              value={f.thumbnail_url}
-              onChange={(nextUrl) => {
-                setF((p) => ({ ...p, thumbnail_url: nextUrl }));
-                if (errors.thumbnail_url) setErrors((prev) => ({ ...prev, thumbnail_url: '' }));
+            <MultiSearchSelect
+              values={f.author_instructor_ids}
+              onChange={(vals) => {
+                setF((p) => ({ ...p, author_instructor_ids: vals }));
+                if (errors.instructor_id) setErrors((prev) => ({ ...prev, instructor_id: '' }));
               }}
-              variant="cover"
-              ariaLabel="Ảnh bìa khóa học"
+              options={instructorOptions}
+              placeholder="Chọn giảng viên phụ trách biên soạn"
+              searchPlaceholder="Tìm giảng viên theo mã hoặc tên..."
+              emptyText="Không tìm thấy giảng viên phù hợp"
+              ariaLabel="Giảng viên phụ trách biên soạn"
             />
           </Field>
-        </div>
-      ) : (
-        <div className="t-form-grid">
-          <Field label="Mục tiêu học tập" error={errors.objectives} wide>
-            <textarea className="t-input" rows={3} value={f.objectives} onChange={set('objectives')} maxLength={5000} placeholder="Sau khóa học, học viên có thể…" />
-          </Field>
-          <Field label="Đối tượng học" error={errors.target_audience}>
-            <input className="t-input" value={f.target_audience} onChange={set('target_audience')} maxLength={1000} />
-          </Field>
-          <Field label="Kiến thức tiên quyết" error={errors.prerequisites}>
-            <input className="t-input" value={f.prerequisites} onChange={set('prerequisites')} maxLength={2000} />
-          </Field>
-          <Field label="Nội dung giới thiệu" error={errors.intro} wide>
-            <textarea className="t-input" rows={5} value={f.intro} onChange={set('intro')} maxLength={10000} />
-          </Field>
-        </div>
-      )}
+        )}
+
+        <Field label="Mô tả ngắn / Mục tiêu môn học" error={errors.description} wide>
+          <textarea
+            className="t-input"
+            rows={3}
+            value={f.description}
+            onChange={(e) => setF((p) => ({ ...p, description: e.target.value }))}
+            maxLength={2000}
+            placeholder="Nhập mô tả ngắn gọn và mục tiêu cần đạt của môn học..."
+          />
+        </Field>
+
+        <Field
+          label="Chuẩn đầu ra chung của môn học"
+          hint="Mô tả tổng quát chuẩn đầu ra của môn học (độc lập với danh sách CLO chi tiết)"
+          error={errors.objectives}
+          wide
+        >
+          <textarea
+            className="t-input"
+            rows={3}
+            value={f.objectives}
+            onChange={(e) => setF((p) => ({ ...p, objectives: e.target.value }))}
+            maxLength={5000}
+            placeholder="Nhập thông tin chuẩn đầu ra chung sau khi hoàn thành môn học..."
+          />
+        </Field>
+
+        <Field
+          label="Đối tượng học"
+          error={errors.target_audience}
+          wide
+        >
+          <textarea
+            className="t-input"
+            rows={2}
+            value={f.target_audience}
+            onChange={(e) => setF((p) => ({ ...p, target_audience: e.target.value }))}
+            maxLength={1000}
+            placeholder="VD: Học sinh lớp 10 ban Khoa học Tự nhiên, sinh viên năm nhất ngành CNTT..."
+          />
+        </Field>
+      </div>
     </Modal>
   );
 };

@@ -165,11 +165,12 @@ export const teachingApi = {
     send<{ user_id: string; primary_department_id: string | null; items: DepartmentMembershipItem[] }>('PUT', `/users/${userId}/memberships`, { items }),
 
   // Khóa học
-  courses: (p: { q?: string; subject?: string; status?: string; sort?: string; page?: number; page_size?: number }) =>
+  courses: (p: { q?: string; subject?: string; department_id?: string; instructor_id?: string; status?: string; sort?: string; page?: number; page_size?: number }) =>
     get<Paged<Course> & { subjects: string[] }>(`/courses${qs(p)}`),
   course: (id: string) => get<CourseDetail>(`/courses/${id}`),
-  createCourse: (body: Partial<Course> & { instructor_id?: string; co_teaching_department_ids?: string[]; consumer_department_ids?: string[] }) => send<Course>('POST', '/courses', body),
-  updateCourse: (id: string, body: Partial<Course> & { instructor_id?: string; co_teaching_department_ids?: string[]; consumer_department_ids?: string[] }) => send<Course>('PATCH', `/courses/${id}`, body),
+  createCourse: (body: Partial<Course> & { instructor_id?: string; author_instructor_ids?: string[]; co_teaching_department_ids?: string[]; consumer_department_ids?: string[] }) => send<Course>('POST', '/courses', body),
+  updateCourse: (id: string, body: Partial<Course> & { instructor_id?: string; author_instructor_ids?: string[]; co_teaching_department_ids?: string[]; consumer_department_ids?: string[] }) => send<Course>('PATCH', `/courses/${id}`, body),
+  deleteCourse: (id: string) => send<{ deleted_id: string }>('DELETE', `/courses/${id}`),
   setCourseStatus: (id: string, status: CourseStatus) => send<Course>('POST', `/courses/${id}/status`, { status }),
   duplicateCourse: (id: string, body: { code?: string; title?: string }) => send<Course>('POST', `/courses/${id}/duplicate`, body),
   courseStats: (id: string) => get<CourseStats>(`/courses/${id}/stats`),

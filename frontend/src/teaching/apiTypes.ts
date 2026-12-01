@@ -65,6 +65,9 @@ export interface Course {
   status: CourseStatus;
   instructor_id: string;
   instructor_name: string;
+  author_instructor_ids?: string[];
+  author_instructors?: Array<{ id: string; code: string; full_name: string }>;
+  can_manage?: boolean;
   department_id: string;
   department_name?: string;
   owner_department_id?: string | null;
@@ -1960,6 +1963,7 @@ export interface CourseTrainingProfile {
     total_periods: number;
     total_hours: number;
     required_room_type: RoomType;
+    required_room_types?: RoomType[];
     grading_scale: number;
     pass_score: number;
     exam_conditions: { min_attendance_pct: number; require_all_mandatory_assignments: boolean; extra_note?: string };

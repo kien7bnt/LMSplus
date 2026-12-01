@@ -213,6 +213,13 @@ export function registerTrainingPrepRoutes(route) {
         total_periods: totalPeriods,
         total_hours: totalHours,
         required_room_type: course.required_room_type || 'THEORY_ROOM',
+        required_room_types: (() => {
+          const ec = safeJson(course.exam_conditions_json, {});
+          if (Array.isArray(ec?.required_room_types) && ec.required_room_types.length > 0) {
+            return ec.required_room_types.filter((rt) => ROOM_TYPES.includes(rt));
+          }
+          return [course.required_room_type || 'THEORY_ROOM'];
+        })(),
         grading_scale: Number(course.grading_scale || 10),
         pass_score: Number(course.pass_score || 5),
         exam_conditions: safeJson(course.exam_conditions_json, { min_attendance_pct: 70, require_all_mandatory_assignments: true }),
@@ -255,7 +262,13 @@ export function registerTrainingPrepRoutes(route) {
     const practicePeriods = Math.max(0, Math.round(Number(body.practice_periods ?? course.practice_periods ?? 0) || 0));
     const selfStudyPeriods = Math.max(0, Math.round(Number(body.self_study_periods ?? course.self_study_periods ?? 0) || 0));
     const minsPerPeriod = intField(body, 'minutes_per_period', { min: 15, max: 180, label: 'số phút mỗi tiết' }) ?? Number(course.minutes_per_period || 45);
-    const roomType = oneOf(body, 'required_room_type', ROOM_TYPES, { fallback: course.required_room_type || 'THEORY_ROOM', label: 'loại phòng yêu cầu' });
+    const rawRoomTypes = Array.isArray(body.required_room_types)
+      ? [...new Set(body.required_room_types.map((rt) => String(rt || '').trim()).filter((rt) => ROOM_TYPES.includes(rt)))]
+      : null;
+    const roomType = rawRoomTypes && rawRoomTypes.length > 0
+      ? rawRoomTypes[0]
+      : oneOf(body, 'required_room_type', ROOM_TYPES, { fallback: course.required_room_type || 'THEORY_ROOM', label: 'loại phòng yêu cầu' });
+    const finalRoomTypes = rawRoomTypes && rawRoomTypes.length > 0 ? rawRoomTypes : [roomType];
     const rawScale = body.grading_scale ?? course.grading_scale ?? 10;
     const parsedScale = rawScale === 'SCALE_4' ? 4 : rawScale === 'SCALE_100' ? 100 : rawScale === 'SCALE_10' ? 10 : Number(rawScale);
     const gradingScale = Math.max(4, Number.isFinite(parsedScale) ? parsedScale : 10);
@@ -268,8 +281,9 @@ export function registerTrainingPrepRoutes(route) {
           min_attendance_pct: Math.max(0, Math.min(100, Number(body.exam_conditions.min_attendance_pct ?? prevExamCond.min_attendance_pct ?? 70))),
           require_all_mandatory_assignments: Boolean(body.exam_conditions.require_all_mandatory_assignments ?? prevExamCond.require_all_mandatory_assignments ?? true),
           extra_note: String(body.exam_conditions.extra_note ?? prevExamCond.extra_note ?? '').slice(0, 500),
+          required_room_types: finalRoomTypes,
         }
-      : prevExamCond;
+      : { ...prevExamCond, required_room_types: finalRoomTypes };
 
     // Nếu môn đang PUBLISHED mà chỉnh sửa -> tự động mở phiên bản nháp kế tiếp (giữ nguyên các bản đã ban hành)
     let nextLifecycle = getEffectiveCourseLifecycle(course);

@@ -12,31 +12,37 @@ import {
   saveBlob,
   teachingApi,
 } from '../api';
-import { Badge, Btn, Card, ConfirmDialog, EmptyState, ErrorState, Field, Loading, Modal, PageHeader, ProgressMeter, SmartImage, Tone, errMsg, fmtBytes, fmtDate, fmtDateTime, useAsync, useToast } from '../ui';
-import { IconTrash, IconVideo } from '../components/Icons';
+import { Badge, Btn, Card, ConfirmDialog, EmptyState, ErrorState, Field, Loading, Modal, PageHeader, SmartImage, Tone, errMsg, fmtBytes, fmtDate, fmtDateTime, useAsync, useToast } from '../ui';
+import { IconChevronDown, IconChevronRight, IconTrash } from '../components/Icons';
 import { CourseFormModal } from './CourseFormModal';
 import {
   CourseLifecycleAndDiffPanel,
-  CourseSyllabusAndSessionPlanSection,
   CourseTrainingProfileSection,
 } from './CourseTrainingPanels';
 import { CourseWikiPanel } from './WikiPanel';
-import { ForumWorkspace } from './ForumPanel';
 import { CourseOwnershipPanel } from './CourseOwnershipPanel';
+import { BanksPage } from './BanksPage';
 
-type Section = 'overview' | 'training' | 'syllabus' | 'content' | 'versions' | 'resources' | 'wiki' | 'forum' | 'classes' | 'stats';
+type Section = 'info' | 'framework' | 'content' | 'banks' | 'versions' | 'wiki' | 'classes';
 const SECTIONS: Array<{ id: Section; label: string }> = [
-  { id: 'overview', label: 'Tổng quan' },
-  { id: 'training', label: 'Chuẩn đầu ra & Đầu điểm' },
-  { id: 'syllabus', label: 'Đề cương & Chia buổi' },
-  { id: 'content', label: 'Chương & bài học' },
+  { id: 'info', label: 'Thông tin môn học' },
+  { id: 'framework', label: 'Khung môn học' },
+  { id: 'content', label: 'Đề cương' },
+  { id: 'banks', label: 'Ngân hàng học liệu' },
   { id: 'versions', label: 'Phiên bản & Ban hành' },
-  { id: 'resources', label: 'Tài liệu' },
   { id: 'wiki', label: 'Wiki môn học' },
-  { id: 'forum', label: 'Diễn đàn môn học' },
   { id: 'classes', label: 'Lớp môn học sử dụng' },
-  { id: 'stats', label: 'Thống kê' },
 ];
+
+function resolveSection(raw: string | null): Section {
+  if (raw === 'framework' || raw === 'training') return 'framework';
+  if (raw === 'content') return 'content';
+  if (raw === 'banks' || raw === 'syllabus' || raw === 'resources') return 'banks';
+  if (raw === 'versions') return 'versions';
+  if (raw === 'wiki') return 'wiki';
+  if (raw === 'classes') return 'classes';
+  return 'info';
+}
 
 // ------------------------------------------------------------------ Outline editor (drag & drop)
 
@@ -49,6 +55,9 @@ const OutlineEditor: React.FC<{ course: CourseDetail; onChanged: () => void; set
   const [newTopicTitle, setNewTopicTitle] = useState('');
   const [newTopicCode, setNewTopicCode] = useState('');
   const [newLesson, setNewLesson] = useState<Record<string, string>>({});
+  const [newChapterByTopic, setNewChapterByTopic] = useState<Record<string, string>>({});
+  const [collapsedTopics, setCollapsedTopics] = useState<Record<string, boolean>>({});
+  const [collapsedChapters, setCollapsedChapters] = useState<Record<string, boolean>>({});
   const [editing, setEditing] = useState<{ id: string; title: string } | null>(null);
   const [editingLesson, setEditingLesson] = useState<{ id: string; title: string } | null>(null);
   const [editingTopic, setEditingTopic] = useState<{ id: string; code: string; title: string } | null>(null);
@@ -58,6 +67,21 @@ const OutlineEditor: React.FC<{ course: CourseDetail; onChanged: () => void; set
   const treeReq = useAsync(() => masterApi.getCourseTree(course.id), [course.id]);
   const topics = treeReq.data?.topics || course.topics || [];
   const outline = course.outline;
+
+  const toggleTopicOpen = (key: string) => setCollapsedTopics((p) => ({ ...p, [key]: !p[key] }));
+  const toggleChapterOpen = (id: string) => setCollapsedChapters((p) => ({ ...p, [id]: !p[id] }));
+
+  const addChapterInTopic = async (topicId: string | null) => {
+    const key = topicId || '__ungrouped__';
+    const title = (newChapterByTopic[key] || '').trim();
+    if (!title) return;
+    await run(
+      () => teachingApi.createChapter(course.id, { title, topic_id: topicId }),
+      'Đã thêm chương'
+    );
+    setNewChapterByTopic((p) => ({ ...p, [key]: '' }));
+    treeReq.reload();
+  };
 
   const persist = async (next: OutlineChapter[]) => {
     const prev = outline;
@@ -147,15 +171,293 @@ const OutlineEditor: React.FC<{ course: CourseDetail; onChanged: () => void; set
     }
   };
 
+  const topicIdSet = new Set(topics.map((t) => t.id));
+  const chapterIndexMap = new Map(outline.map((ch, idx) => [ch.id, idx]));
+  const ungroupedChapters = outline.filter((ch) => !ch.topic_id || !topicIdSet.has(ch.topic_id));
+
+  const renderChapterBranch = (ch: OutlineChapter) => {
+    const ci = chapterIndexMap.get(ch.id) ?? 0;
+    const isCollapsed = Boolean(collapsedChapters[ch.id]);
+    return (
+      <div
+        key={ch.id}
+        className="t-outline-chapter"
+        data-dragging={drag?.type === 'chapter' && drag.id === ch.id}
+        data-drop={over === ch.id}
+        onDragOver={(e) => {
+          if (!drag) return;
+          e.preventDefault();
+          setOver(ch.id);
+        }}
+        onDragLeave={() => setOver((o) => (o === ch.id ? null : o))}
+        onDrop={(e) => {
+          e.preventDefault();
+          setOver(null);
+          if (!drag) return;
+          if (drag.type === 'chapter') moveChapter(outline.findIndex((c) => c.id === drag.id), ci);
+          else moveLesson(drag.id, ch.id, ch.lessons.length);
+          setDrag(null);
+        }}
+      >
+        <div className="t-outline-chapter__head">
+          <button
+            type="button"
+            className="t-outline-toggle"
+            onClick={() => toggleChapterOpen(ch.id)}
+            aria-expanded={!isCollapsed}
+            aria-label={isCollapsed ? `Mở rộng chương ${ch.title}` : `Thu gọn chương ${ch.title}`}
+          >
+            {isCollapsed ? <IconChevronRight size={15} /> : <IconChevronDown size={15} />}
+          </button>
+          {canManage && (
+            <span className="t-drag" draggable onDragStart={() => setDrag({ type: 'chapter', id: ch.id, from: ch.id })} onDragEnd={() => setDrag(null)} title="Kéo để sắp xếp chương" aria-hidden="true">
+              ⠿
+            </span>
+          )}
+          <span className="t-outline-node-tag t-outline-node-tag--chapter">Chương {ci + 1}</span>
+          {editing?.id === ch.id ? (
+            <form
+              style={{ display: 'flex', gap: 8, flex: '1 1 260px' }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                run(() => teachingApi.updateChapter(ch.id, { title: editing.title }), 'Đã đổi tên chương').then(() => setEditing(null));
+              }}
+            >
+              <input className="t-input" value={editing.title} maxLength={200} autoFocus onChange={(e) => setEditing({ id: ch.id, title: e.target.value })} aria-label="Tên chương" />
+              <Btn type="submit" variant="primary" small>Lưu</Btn>
+              <Btn small variant="ghost" onClick={() => setEditing(null)}>Hủy</Btn>
+            </form>
+          ) : (
+            <strong className="t-outline-chapter__title">{ch.title}</strong>
+          )}
+          <span className="t-sub tabular-nums" style={{ margin: 0 }}>{ch.lessons.length} bài</span>
+          <Badge kind="lesson" value={ch.status} />
+          {canManage && topics.length > 0 && editing?.id !== ch.id && (
+            <select
+              className="t-input"
+              style={{ width: 'auto', minWidth: 140, paddingBlock: 6, fontSize: 13 }}
+              aria-label={`Chủ đề của chương ${ci + 1}`}
+              value={ch.topic_id || ''}
+              onChange={(e) =>
+                run(
+                  async () => {
+                    await teachingApi.updateChapter(ch.id, { topic_id: e.target.value || null });
+                    treeReq.reload();
+                  },
+                  'Đã cập nhật chủ đề chương'
+                )
+              }
+            >
+              <option value="">-- Chưa gắn chủ đề --</option>
+              {topics.map((tp) => (
+                <option key={tp.id} value={tp.id}>
+                  {tp.code} — {tp.title}
+                </option>
+              ))}
+            </select>
+          )}
+          {canManage && editing?.id !== ch.id && (
+            <div className="t-actions">
+              <button type="button" className="t-icon-btn" aria-label="Chuyển chương lên" disabled={ci === 0} onClick={() => moveChapter(ci, ci - 1)}>↑</button>
+              <button type="button" className="t-icon-btn" aria-label="Chuyển chương xuống" disabled={ci === outline.length - 1} onClick={() => moveChapter(ci, ci + 1)}>↓</button>
+              <Btn small variant="ghost" onClick={() => setEditing({ id: ch.id, title: ch.title })}>Đổi tên</Btn>
+              {ch.status === 'ARCHIVED' ? (
+                <Btn small variant="ghost" onClick={() => run(() => teachingApi.updateChapter(ch.id, { status: 'PUBLISHED' }), 'Đã khôi phục chương')}>Khôi phục</Btn>
+              ) : (
+                <Btn
+                  small
+                  variant="ghost"
+                  onClick={() =>
+                    setConfirm({
+                      title: 'Lưu trữ chương?',
+                      message: 'Chương và các bài học bên trong sẽ bị ẩn với học viên. Dữ liệu tiến độ được giữ nguyên và có thể khôi phục.',
+                      label: 'Lưu trữ',
+                      run: () => teachingApi.updateChapter(ch.id, { status: 'ARCHIVED' }),
+                    })
+                  }
+                >
+                  Lưu trữ
+                </Btn>
+              )}
+              <Btn
+                small
+                variant="danger"
+                onClick={() =>
+                  setConfirm({
+                    title: 'Xóa chương?',
+                    message: 'Chỉ xóa được khi chương chưa có bài học nào đã xuất bản hoặc đã có học viên học. Thao tác này không thể hoàn tác.',
+                    label: 'Xóa chương',
+                    danger: true,
+                    run: () => teachingApi.deleteChapter(ch.id),
+                  })
+                }
+              >
+                Xóa
+              </Btn>
+            </div>
+          )}
+        </div>
+
+        {!isCollapsed && (
+          <div className="t-outline-lessons">
+            {ch.lessons.length === 0 && <p className="t-sub" style={{ padding: '8px 12px', margin: 0 }}>Chương chưa có bài học.</p>}
+            {ch.lessons.map((l, li) => (
+              <div
+                key={l.id}
+                className="t-outline-lesson"
+                data-dragging={drag?.type === 'lesson' && drag.id === l.id}
+                data-drop={over === l.id}
+                onDragOver={(e) => {
+                  if (drag?.type !== 'lesson') return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setOver(l.id);
+                }}
+                onDrop={(e) => {
+                  if (drag?.type !== 'lesson') return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setOver(null);
+                  moveLesson(drag.id, ch.id, li);
+                  setDrag(null);
+                }}
+              >
+                {canManage && (
+                  <span className="t-drag" draggable onDragStart={(e) => { e.stopPropagation(); setDrag({ type: 'lesson', id: l.id, from: ch.id }); }} onDragEnd={() => setDrag(null)} title="Kéo để sắp xếp bài học" aria-hidden="true">
+                    ⠿
+                  </span>
+                )}
+                <span className="t-outline-node-tag t-outline-node-tag--lesson tabular-nums">Bài {ci + 1}.{li + 1}</span>
+                <div className="t-lesson-row__title">
+                  {editingLesson?.id === l.id ? (
+                    <form
+                      style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!editingLesson.title.trim()) return;
+                        run(
+                          () => teachingApi.updateLesson(l.id, { title: editingLesson.title.trim() }),
+                          'Đã đổi tên bài học'
+                        ).then(() => setEditingLesson(null));
+                      }}
+                    >
+                      <input
+                        className="t-input"
+                        style={{ flex: '1 1 220px', minWidth: 0 }}
+                        value={editingLesson.title}
+                        maxLength={200}
+                        autoFocus
+                        onChange={(e) => setEditingLesson({ id: l.id, title: e.target.value })}
+                        aria-label="Tên bài học"
+                      />
+                      <div className="t-actions">
+                        <Btn type="submit" variant="primary" small disabled={!editingLesson.title.trim()}>
+                          Lưu
+                        </Btn>
+                        <Btn type="button" small variant="ghost" onClick={() => setEditingLesson(null)}>
+                          Hủy
+                        </Btn>
+                      </div>
+                    </form>
+                  ) : (
+                    <>
+                      <Link to={`/teaching/lessons/${l.id}`}>{l.title}</Link>
+                      <span className="t-sub tabular-nums">
+                        {l.duration_minutes} phút{l.completion_rule === 'REVIEW_CORRECT' ? ' · Hoàn thành khi trả lời đúng câu hỏi' : ''}
+                      </span>
+                    </>
+                  )}
+                </div>
+                <Badge kind="lesson" value={l.publish_status} />
+                {l.has_unpublished_changes && l.publish_status !== 'ARCHIVED' && <Tone tone="warning">Có thay đổi chưa xuất bản</Tone>}
+                {editingLesson?.id !== l.id && (
+                  <Link className="t-btn t-btn--small" to={`/teaching/lessons/${l.id}`}>
+                    {course.capabilities.can_edit_draft ? 'Soạn nội dung' : 'Xem'}
+                  </Link>
+                )}
+                {(canManage || course.capabilities.can_edit_draft) && l.publish_status !== 'ARCHIVED' && editingLesson?.id !== l.id && (
+                  <Btn small variant="ghost" onClick={() => setEditingLesson({ id: l.id, title: l.title })}>
+                    Đổi tên
+                  </Btn>
+                )}
+                {canManage && (
+                  <>
+                    <button type="button" className="t-icon-btn" aria-label="Chuyển bài lên" disabled={li === 0} onClick={() => moveLesson(l.id, ch.id, li - 1)}>↑</button>
+                    <button type="button" className="t-icon-btn" aria-label="Chuyển bài xuống" disabled={li === ch.lessons.length - 1} onClick={() => moveLesson(l.id, ch.id, li + 2)}>↓</button>
+                    {l.publish_status === 'ARCHIVED' ? (
+                      <Btn small variant="ghost" onClick={() => run(() => teachingApi.restoreLesson(l.id), 'Đã khôi phục bài học')}>Khôi phục</Btn>
+                    ) : (
+                      <Btn
+                        small
+                        variant="ghost"
+                        onClick={() =>
+                          setConfirm({
+                            title: 'Lưu trữ bài học?',
+                            message: 'Bài học sẽ bị ẩn khỏi học viên nhưng tiến độ học tập vẫn được giữ lại.',
+                            label: 'Lưu trữ',
+                            run: () => teachingApi.archiveLesson(l.id),
+                          })
+                        }
+                      >
+                        Lưu trữ
+                      </Btn>
+                    )}
+                    <button
+                      type="button"
+                      className="t-icon-btn"
+                      aria-label={`Xóa bài ${l.title}`}
+                      onClick={() =>
+                        setConfirm({
+                          title: 'Xóa bài học?',
+                          message: l.published_version > 0
+                            ? 'Bài học đã từng được xuất bản nên không thể xóa — hệ thống sẽ yêu cầu lưu trữ thay thế.'
+                            : 'Bài học chưa xuất bản sẽ bị xóa vĩnh viễn cùng toàn bộ bản nháp.',
+                          label: 'Xóa',
+                          danger: true,
+                          run: () => teachingApi.deleteLesson(l.id),
+                        })
+                      }
+                    >
+                      <IconTrash size={15} />
+                    </button>
+                  </>
+                )}
+              </div>
+            ))}
+            {canManage && ch.status !== 'ARCHIVED' && (
+              <form
+                className="t-outline-inline-add"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  addLesson(ch.id);
+                }}
+              >
+                <input
+                  className="t-input"
+                  style={{ flex: '1 1 240px' }}
+                  value={newLesson[ch.id] || ''}
+                  maxLength={200}
+                  onChange={(e) => setNewLesson((p) => ({ ...p, [ch.id]: e.target.value }))}
+                  placeholder="Tên bài học mới…"
+                  aria-label={`Tên bài học mới trong chương ${ci + 1}`}
+                />
+                <Btn type="submit" small disabled={!(newLesson[ch.id] || '').trim()}>
+                  + Thêm bài học
+                </Btn>
+              </form>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <Card
-      title="Chương & bài học"
+      title="Đề cương môn học (Chủ đề → Chương → Bài học)"
       actions={
         <div className="t-actions">
           {canManage ? <span className="t-sub">Kéo biểu tượng ⠿ để sắp xếp, hoặc dùng nút ↑ ↓.</span> : <Tone tone="neutral">Chỉ xem</Tone>}
-          <Link className="t-btn t-btn--small t-btn--primary" to={`/teaching/courses/${course.id}/studio`}>
-            <IconVideo size={15} /> Mở Lesson Studio
-          </Link>
         </div>
       }
     >
@@ -172,460 +474,199 @@ const OutlineEditor: React.FC<{ course: CourseDetail; onChanged: () => void; set
         </div>
       )}
 
-      {/* Cây cấu trúc Chủ đề (Chủ đề -> Chương -> Bài học) */}
-      <div style={{ marginBottom: 20, padding: 14, borderRadius: 'var(--radius-md)', backgroundColor: 'var(--bg-surface-subtle)', border: '1px solid var(--border-subtle)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: topics.length || canManage ? 10 : 0 }}>
-          <div>
-            <strong style={{ fontSize: 14 }}>Chủ đề học tập</strong>
-            <span className="t-sub" style={{ margin: '2px 0 0' }}>Nhóm các chương theo chủ đề để đồng bộ với Ngân hàng học liệu.</span>
-          </div>
-          <Link className="t-btn t-btn--small" to={`/teaching/banks?course_id=${course.id}`}>
-            Mở Ngân hàng học liệu
-          </Link>
-        </div>
-        {topics.length > 0 && (
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: canManage ? 12 : 0 }}>
-            {topics.map((tp) =>
-              editingTopic?.id === tp.id ? (
-                <form
-                  key={tp.id}
-                  onSubmit={saveTopic}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 8,
-                    flexWrap: 'wrap',
-                    width: '100%',
-                    padding: 8,
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--border-strong)',
-                    backgroundColor: 'var(--bg-surface)',
-                  }}
-                >
-                  <input
-                    className="t-input"
-                    style={{ width: 120 }}
-                    value={editingTopic.code}
-                    maxLength={40}
-                    onChange={(e) => setEditingTopic({ ...editingTopic, code: e.target.value })}
-                    placeholder="Mã chủ đề…"
-                    aria-label="Sửa mã chủ đề"
-                  />
-                  <input
-                    className="t-input"
-                    style={{ flex: '1 1 200px', minWidth: 0 }}
-                    value={editingTopic.title}
-                    maxLength={200}
-                    autoFocus
-                    onChange={(e) => setEditingTopic({ ...editingTopic, title: e.target.value })}
-                    placeholder="Tên chủ đề…"
-                    aria-label="Sửa tên chủ đề"
-                  />
-                  <div className="t-actions">
-                    <Btn type="submit" small variant="primary" disabled={editingTopic.title.trim().length < 2}>
-                      Lưu
-                    </Btn>
-                    <Btn type="button" small variant="ghost" onClick={() => setEditingTopic(null)}>
-                      Hủy
-                    </Btn>
-                  </div>
-                </form>
-              ) : (
-                <span
-                  key={tp.id}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    minHeight: 44,
-                    padding: '4px 6px 4px 12px',
-                    borderRadius: 'var(--radius-pill)',
-                    border: '1px solid var(--border-subtle)',
-                    backgroundColor: 'var(--bg-surface)',
-                    fontSize: 13,
-                  }}
-                >
-                  <strong className="tabular-nums">{tp.code}</strong>
-                  <span style={{ marginRight: 4 }}>{tp.title}</span>
-                  {canManage && (
-                    <>
-                      <button
-                        type="button"
-                        aria-label={`Sửa chủ đề ${tp.title}`}
-                        title="Sửa tên chủ đề"
-                        style={{
-                          minWidth: 44,
-                          minHeight: 44,
-                          border: 'none',
-                          borderRadius: 'var(--radius-pill)',
-                          background: 'transparent',
-                          cursor: 'pointer',
-                          color: 'var(--text-secondary)',
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                        onClick={() => setEditingTopic({ id: tp.id, code: tp.code, title: tp.title })}
-                      >
-                        <svg width={14} height={14} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <path d="M12 20h9" />
-                          <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
-                        </svg>
-                      </button>
-                      <button
-                        type="button"
-                        aria-label={`Xóa chủ đề ${tp.title}`}
-                        title="Xóa chủ đề"
-                        style={{
-                          minWidth: 44,
-                          minHeight: 44,
-                          border: 'none',
-                          borderRadius: 'var(--radius-pill)',
-                          background: 'transparent',
-                          cursor: 'pointer',
-                          color: 'var(--status-danger)',
-                          fontWeight: 700,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                        }}
-                        onClick={() =>
-                          setConfirm({
-                            title: `Xóa chủ đề "${tp.title}"?`,
-                            message: 'Chủ đề sẽ bị xóa; các chương gắn với chủ đề này sẽ chuyển về chưa phân nhóm.',
-                            label: 'Xóa chủ đề',
-                            danger: true,
-                            run: async () => {
-                              await masterApi.deleteTopic(tp.id);
-                              treeReq.reload();
-                            },
-                          })
-                        }
-                      >
-                        ×
-                      </button>
-                    </>
-                  )}
-                </span>
-              )
-            )}
-          </div>
-        )}
-        {canManage && (
-          <form onSubmit={addTopic} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <input
-              className="t-input"
-              style={{ width: 130 }}
-              value={newTopicCode}
-              maxLength={40}
-              onChange={(e) => setNewTopicCode(e.target.value)}
-              placeholder="Mã chủ đề…"
-              aria-label="Mã chủ đề mới"
-            />
-            <input
-              className="t-input"
-              style={{ flex: '1 1 220px' }}
-              value={newTopicTitle}
-              maxLength={180}
-              onChange={(e) => setNewTopicTitle(e.target.value)}
-              placeholder="Tên chủ đề mới (ví dụ: Đại số tuyến tính)…"
-              aria-label="Tên chủ đề mới"
-            />
-            <Btn type="submit" small disabled={!newTopicTitle.trim()}>
-              + Thêm chủ đề
-            </Btn>
-          </form>
-        )}
-      </div>
-      {outline.length === 0 && <EmptyState title="Chưa có chương nào" text="Thêm chương đầu tiên, sau đó thêm bài học vào chương." />}
-      {outline.map((ch, ci) => (
-        <div
-          key={ch.id}
-          className="t-chapter"
-          data-dragging={drag?.type === 'chapter' && drag.id === ch.id}
-          data-drop={over === ch.id}
-          onDragOver={(e) => {
-            if (!drag) return;
-            e.preventDefault();
-            setOver(ch.id);
-          }}
-          onDragLeave={() => setOver((o) => (o === ch.id ? null : o))}
-          onDrop={(e) => {
-            e.preventDefault();
-            setOver(null);
-            if (!drag) return;
-            if (drag.type === 'chapter') moveChapter(outline.findIndex((c) => c.id === drag.id), ci);
-            else moveLesson(drag.id, ch.id, ch.lessons.length);
-            setDrag(null);
-          }}
-        >
-          <div className="t-chapter__head">
-            {canManage && (
-              <span className="t-drag" draggable onDragStart={() => setDrag({ type: 'chapter', id: ch.id, from: ch.id })} onDragEnd={() => setDrag(null)} title="Kéo để sắp xếp chương" aria-hidden="true">
-                ⠿
-              </span>
-            )}
-            {editing?.id === ch.id ? (
-              <form
-                style={{ display: 'flex', gap: 8, flex: '1 1 300px' }}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  run(() => teachingApi.updateChapter(ch.id, { title: editing.title }), 'Đã đổi tên chương').then(() => setEditing(null));
-                }}
-              >
-                <input className="t-input" value={editing.title} maxLength={200} autoFocus onChange={(e) => setEditing({ id: ch.id, title: e.target.value })} aria-label="Tên chương" />
-                <Btn type="submit" variant="primary" small>Lưu</Btn>
-                <Btn small variant="ghost" onClick={() => setEditing(null)}>Hủy</Btn>
-              </form>
-            ) : (
-              <h3>
-                Chương {ci + 1}. {ch.title}
-              </h3>
-            )}
-            <Badge kind="lesson" value={ch.status} />
-            {canManage && topics.length > 0 && editing?.id !== ch.id && (
-              <select
-                className="t-input"
-                style={{ width: 'auto', minWidth: 150, paddingBlock: 6, fontSize: 13 }}
-                aria-label={`Chủ đề của chương ${ci + 1}`}
-                value={ch.topic_id || ''}
-                onChange={(e) =>
-                  run(
-                    async () => {
-                      await teachingApi.updateChapter(ch.id, { topic_id: e.target.value || null });
-                      treeReq.reload();
-                    },
-                    'Đã cập nhật chủ đề chương'
-                  )
-                }
-              >
-                <option value="">-- Chưa gắn chủ đề --</option>
-                {topics.map((tp) => (
-                  <option key={tp.id} value={tp.id}>
-                    {tp.code} — {tp.title}
-                  </option>
-                ))}
-              </select>
-            )}
-            {canManage && editing?.id !== ch.id && (
-              <div className="t-actions">
-                <button type="button" className="t-icon-btn" aria-label="Chuyển chương lên" disabled={ci === 0} onClick={() => moveChapter(ci, ci - 1)}>↑</button>
-                <button type="button" className="t-icon-btn" aria-label="Chuyển chương xuống" disabled={ci === outline.length - 1} onClick={() => moveChapter(ci, ci + 1)}>↓</button>
-                <Btn small variant="ghost" onClick={() => setEditing({ id: ch.id, title: ch.title })}>Đổi tên</Btn>
-                {ch.status === 'ARCHIVED' ? (
-                  <Btn small variant="ghost" onClick={() => run(() => teachingApi.updateChapter(ch.id, { status: 'PUBLISHED' }), 'Đã khôi phục chương')}>Khôi phục</Btn>
-                ) : (
-                  <Btn
-                    small
-                    variant="ghost"
-                    onClick={() =>
-                      setConfirm({
-                        title: 'Lưu trữ chương?',
-                        message: 'Chương và các bài học bên trong sẽ bị ẩn với học viên. Dữ liệu tiến độ được giữ nguyên và có thể khôi phục.',
-                        label: 'Lưu trữ',
-                        run: () => teachingApi.updateChapter(ch.id, { status: 'ARCHIVED' }),
-                      })
-                    }
-                  >
-                    Lưu trữ
-                  </Btn>
-                )}
-                <Btn
-                  small
-                  variant="danger"
-                  onClick={() =>
-                    setConfirm({
-                      title: 'Xóa chương?',
-                      message: 'Chỉ xóa được khi chương chưa có bài học nào đã xuất bản hoặc đã có học viên học. Thao tác này không thể hoàn tác.',
-                      label: 'Xóa chương',
-                      danger: true,
-                      run: () => teachingApi.deleteChapter(ch.id),
-                    })
-                  }
-                >
-                  Xóa
-                </Btn>
-              </div>
-            )}
-          </div>
+      {canManage && (
+        <form onSubmit={addTopic} className="t-outline-add-topic">
+          <input
+            className="t-input"
+            style={{ width: 140 }}
+            value={newTopicCode}
+            maxLength={40}
+            onChange={(e) => setNewTopicCode(e.target.value)}
+            placeholder="Mã chủ đề…"
+            aria-label="Mã chủ đề mới"
+          />
+          <input
+            className="t-input"
+            style={{ flex: '1 1 240px' }}
+            value={newTopicTitle}
+            maxLength={180}
+            onChange={(e) => setNewTopicTitle(e.target.value)}
+            placeholder="Thêm chủ đề mới (ví dụ: Đại số tuyến tính)…"
+            aria-label="Tên chủ đề mới"
+          />
+          <Btn type="submit" variant="primary" small disabled={!newTopicTitle.trim()}>
+            + Thêm chủ đề
+          </Btn>
+        </form>
+      )}
 
-          {ch.lessons.length === 0 && <p className="t-sub" style={{ padding: '12px 16px', margin: 0 }}>Chương chưa có bài học.</p>}
-          {ch.lessons.map((l, li) => (
-            <div
-              key={l.id}
-              className="t-lesson-row"
-              data-dragging={drag?.type === 'lesson' && drag.id === l.id}
-              data-drop={over === l.id}
-              onDragOver={(e) => {
-                if (drag?.type !== 'lesson') return;
-                e.preventDefault();
-                e.stopPropagation();
-                setOver(l.id);
-              }}
-              onDrop={(e) => {
-                if (drag?.type !== 'lesson') return;
-                e.preventDefault();
-                e.stopPropagation();
-                setOver(null);
-                moveLesson(drag.id, ch.id, li);
-                setDrag(null);
-              }}
-            >
-              {canManage && (
-                <span className="t-drag" draggable onDragStart={(e) => { e.stopPropagation(); setDrag({ type: 'lesson', id: l.id, from: ch.id }); }} onDragEnd={() => setDrag(null)} title="Kéo để sắp xếp bài học" aria-hidden="true">
-                  ⠿
-                </span>
-              )}
-              <div className="t-lesson-row__title">
-                {editingLesson?.id === l.id ? (
-                  <form
-                    style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (!editingLesson.title.trim()) return;
-                      run(
-                        () => teachingApi.updateLesson(l.id, { title: editingLesson.title.trim() }),
-                        'Đã đổi tên bài học'
-                      ).then(() => setEditingLesson(null));
-                    }}
-                  >
+      {topics.length === 0 && outline.length === 0 && (
+        <EmptyState title="Chưa có nội dung đề cương" text="Thêm chủ đề hoặc chương đầu tiên, sau đó thêm bài học vào từng chương." />
+      )}
+
+      <div className="t-outline-tree">
+        {topics.map((tp) => {
+          const topicChapters = outline.filter((ch) => ch.topic_id === tp.id);
+          const lessonsTotal = topicChapters.reduce((sum, ch) => sum + ch.lessons.length, 0);
+          const isCollapsed = Boolean(collapsedTopics[tp.id]);
+          return (
+            <div key={tp.id} className="t-outline-topic">
+              <div className="t-outline-topic__head">
+                <button
+                  type="button"
+                  className="t-outline-toggle"
+                  onClick={() => toggleTopicOpen(tp.id)}
+                  aria-expanded={!isCollapsed}
+                  aria-label={isCollapsed ? `Mở rộng chủ đề ${tp.title}` : `Thu gọn chủ đề ${tp.title}`}
+                >
+                  {isCollapsed ? <IconChevronRight size={16} /> : <IconChevronDown size={16} />}
+                </button>
+                <span className="t-outline-node-tag t-outline-node-tag--topic">Chủ đề · {tp.code}</span>
+                {editingTopic?.id === tp.id ? (
+                  <form onSubmit={saveTopic} style={{ display: 'flex', gap: 8, flex: '1 1 260px', flexWrap: 'wrap' }}>
                     <input
                       className="t-input"
-                      style={{ flex: '1 1 220px', minWidth: 0 }}
-                      value={editingLesson.title}
+                      style={{ width: 120 }}
+                      value={editingTopic.code}
+                      maxLength={40}
+                      onChange={(e) => setEditingTopic({ ...editingTopic, code: e.target.value })}
+                      placeholder="Mã chủ đề…"
+                      aria-label="Sửa mã chủ đề"
+                    />
+                    <input
+                      className="t-input"
+                      style={{ flex: '1 1 200px', minWidth: 0 }}
+                      value={editingTopic.title}
                       maxLength={200}
                       autoFocus
-                      onChange={(e) => setEditingLesson({ id: l.id, title: e.target.value })}
-                      aria-label="Tên bài học"
+                      onChange={(e) => setEditingTopic({ ...editingTopic, title: e.target.value })}
+                      placeholder="Tên chủ đề…"
+                      aria-label="Sửa tên chủ đề"
                     />
-                    <div className="t-actions">
-                      <Btn type="submit" variant="primary" small disabled={!editingLesson.title.trim()}>
-                        Lưu
-                      </Btn>
-                      <Btn type="button" small variant="ghost" onClick={() => setEditingLesson(null)}>
-                        Hủy
-                      </Btn>
-                    </div>
+                    <Btn type="submit" small variant="primary" disabled={editingTopic.title.trim().length < 2}>Lưu</Btn>
+                    <Btn type="button" small variant="ghost" onClick={() => setEditingTopic(null)}>Hủy</Btn>
                   </form>
                 ) : (
-                  <>
-                    <Link to={`/teaching/lessons/${l.id}`}>
-                      Bài {ci + 1}.{li + 1}. {l.title}
-                    </Link>
-                    <span className="t-sub tabular-nums">
-                      {l.duration_minutes} phút{l.completion_rule === 'REVIEW_CORRECT' ? ' · Hoàn thành khi trả lời đúng câu hỏi' : ''}
-                    </span>
-                  </>
+                  <strong className="t-outline-topic__title">{tp.title}</strong>
                 )}
-              </div>
-              <Badge kind="lesson" value={l.publish_status} />
-              {l.has_unpublished_changes && l.publish_status !== 'ARCHIVED' && <Tone tone="warning">Có thay đổi chưa xuất bản</Tone>}
-              {editingLesson?.id !== l.id && (
-                <Link className="t-btn t-btn--small" to={`/teaching/lessons/${l.id}`}>
-                  {course.capabilities.can_edit_draft ? 'Soạn nội dung' : 'Xem'}
-                </Link>
-              )}
-              {(canManage || course.capabilities.can_edit_draft) && l.publish_status !== 'ARCHIVED' && editingLesson?.id !== l.id && (
-                <Btn small variant="ghost" onClick={() => setEditingLesson({ id: l.id, title: l.title })}>
-                  Đổi tên
-                </Btn>
-              )}
-              {canManage && (
-                <>
-                  <button type="button" className="t-icon-btn" aria-label="Chuyển bài lên" disabled={li === 0} onClick={() => moveLesson(l.id, ch.id, li - 1)}>↑</button>
-                  <button type="button" className="t-icon-btn" aria-label="Chuyển bài xuống" disabled={li === ch.lessons.length - 1} onClick={() => moveLesson(l.id, ch.id, li + 2)}>↓</button>
-                  {l.publish_status === 'ARCHIVED' ? (
-                    <Btn small variant="ghost" onClick={() => run(() => teachingApi.restoreLesson(l.id), 'Đã khôi phục bài học')}>Khôi phục</Btn>
-                  ) : (
+                <span className="t-sub tabular-nums" style={{ margin: 0 }}>
+                  {topicChapters.length} chương · {lessonsTotal} bài học
+                </span>
+                {canManage && editingTopic?.id !== tp.id && (
+                  <div className="t-actions">
+                    <Btn small variant="ghost" onClick={() => setEditingTopic({ id: tp.id, code: tp.code, title: tp.title })}>
+                      Sửa
+                    </Btn>
                     <Btn
                       small
                       variant="ghost"
                       onClick={() =>
                         setConfirm({
-                          title: 'Lưu trữ bài học?',
-                          message: 'Bài học sẽ bị ẩn khỏi học viên nhưng tiến độ học tập vẫn được giữ lại.',
-                          label: 'Lưu trữ',
-                          run: () => teachingApi.archiveLesson(l.id),
+                          title: `Xóa chủ đề "${tp.title}"?`,
+                          message: 'Chủ đề sẽ bị xóa; các chương gắn với chủ đề này sẽ chuyển về chưa phân nhóm.',
+                          label: 'Xóa chủ đề',
+                          danger: true,
+                          run: async () => {
+                            await masterApi.deleteTopic(tp.id);
+                            treeReq.reload();
+                          },
                         })
                       }
                     >
-                      Lưu trữ
+                      Xóa
                     </Btn>
+                  </div>
+                )}
+              </div>
+
+              {!isCollapsed && (
+                <div className="t-outline-children">
+                  {topicChapters.length === 0 ? (
+                    <p className="t-sub" style={{ padding: '8px 12px', margin: 0 }}>Chưa có chương nào thuộc chủ đề này.</p>
+                  ) : (
+                    topicChapters.map((ch) => renderChapterBranch(ch))
                   )}
-                  <button
-                    type="button"
-                    className="t-icon-btn"
-                    aria-label={`Xóa bài ${l.title}`}
-                    onClick={() =>
-                      setConfirm({
-                        title: 'Xóa bài học?',
-                        message: l.published_version > 0
-                          ? 'Bài học đã từng được xuất bản nên không thể xóa — hệ thống sẽ yêu cầu lưu trữ thay thế.'
-                          : 'Bài học chưa xuất bản sẽ bị xóa vĩnh viễn cùng toàn bộ bản nháp.',
-                        label: 'Xóa',
-                        danger: true,
-                        run: () => teachingApi.deleteLesson(l.id),
-                      })
-                    }
-                  >
-                    <IconTrash size={15} />
-                  </button>
-                </>
+                  {canManage && (
+                    <form
+                      className="t-outline-inline-add"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        addChapterInTopic(tp.id);
+                      }}
+                    >
+                      <input
+                        className="t-input"
+                        style={{ flex: '1 1 260px' }}
+                        value={newChapterByTopic[tp.id] || ''}
+                        maxLength={200}
+                        onChange={(e) => setNewChapterByTopic((p) => ({ ...p, [tp.id]: e.target.value }))}
+                        placeholder={`Thêm chương mới trong chủ đề "${tp.title}"…`}
+                        aria-label={`Thêm chương mới trong chủ đề ${tp.title}`}
+                      />
+                      <Btn type="submit" small disabled={!(newChapterByTopic[tp.id] || '').trim()}>
+                        + Thêm chương
+                      </Btn>
+                    </form>
+                  )}
+                </div>
               )}
             </div>
-          ))}
-          {canManage && ch.status !== 'ARCHIVED' && (
-            <form
-              className="t-lesson-row"
-              onSubmit={(e) => {
-                e.preventDefault();
-                addLesson(ch.id);
-              }}
-            >
-              <input
-                className="t-input"
-                style={{ flex: '1 1 260px' }}
-                value={newLesson[ch.id] || ''}
-                maxLength={200}
-                onChange={(e) => setNewLesson((p) => ({ ...p, [ch.id]: e.target.value }))}
-                placeholder="Tên bài học mới…"
-                aria-label={`Tên bài học mới trong chương ${ci + 1}`}
-              />
-              <Btn type="submit" small disabled={!(newLesson[ch.id] || '').trim()}>
-                + Thêm bài học
-              </Btn>
-            </form>
-          )}
-        </div>
-      ))}
-      {canManage && (
-        <form
-          style={{ display: 'flex', gap: 8, marginTop: 16, flexWrap: 'wrap' }}
-          onSubmit={(e) => {
-            e.preventDefault();
-            addChapter();
-          }}
-        >
-          {topics.length > 0 && (
-            <select
-              className="t-input"
-              style={{ width: 200 }}
-              aria-label="Chủ đề cho chương mới"
-              value={newChapterTopicId}
-              onChange={(e) => setNewChapterTopicId(e.target.value)}
-            >
-              <option value="">-- Chủ đề (tùy chọn) --</option>
-              {topics.map((tp) => (
-                <option key={tp.id} value={tp.id}>{tp.title}</option>
-              ))}
-            </select>
-          )}
-          <input className="t-input" style={{ flex: '1 1 300px' }} value={newChapter} maxLength={200} onChange={(e) => setNewChapter(e.target.value)} placeholder="Tên chương mới…" aria-label="Tên chương mới" />
-          <Btn type="submit" variant="primary" disabled={!newChapter.trim()}>
-            + Thêm chương
-          </Btn>
-        </form>
-      )}
+          );
+        })}
+
+        {(ungroupedChapters.length > 0 || (topics.length === 0 && canManage)) && (
+          <div className="t-outline-topic t-outline-topic--ungrouped">
+            <div className="t-outline-topic__head">
+              <button
+                type="button"
+                className="t-outline-toggle"
+                onClick={() => toggleTopicOpen('__ungrouped__')}
+                aria-expanded={!collapsedTopics.__ungrouped__}
+                aria-label="Mở rộng hoặc thu gọn nhóm chưa gắn chủ đề"
+              >
+                {collapsedTopics.__ungrouped__ ? <IconChevronRight size={16} /> : <IconChevronDown size={16} />}
+              </button>
+              <span className="t-outline-node-tag">Chưa gắn chủ đề</span>
+              <strong className="t-outline-topic__title">Các chương chung</strong>
+              <span className="t-sub tabular-nums" style={{ margin: 0 }}>{ungroupedChapters.length} chương</span>
+            </div>
+            {!collapsedTopics.__ungrouped__ && (
+              <div className="t-outline-children">
+                {ungroupedChapters.map((ch) => renderChapterBranch(ch))}
+                {canManage && (
+                  <form
+                    className="t-outline-inline-add"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      addChapter();
+                    }}
+                  >
+                    {topics.length > 0 && (
+                      <select
+                        className="t-input"
+                        style={{ width: 200 }}
+                        aria-label="Chủ đề cho chương mới"
+                        value={newChapterTopicId}
+                        onChange={(e) => setNewChapterTopicId(e.target.value)}
+                      >
+                        <option value="">-- Chưa gắn chủ đề --</option>
+                        {topics.map((tp) => (
+                          <option key={tp.id} value={tp.id}>{tp.code} — {tp.title}</option>
+                        ))}
+                      </select>
+                    )}
+                    <input className="t-input" style={{ flex: '1 1 260px' }} value={newChapter} maxLength={200} onChange={(e) => setNewChapter(e.target.value)} placeholder="Tên chương mới…" aria-label="Tên chương mới" />
+                    <Btn type="submit" small disabled={!newChapter.trim()}>
+                      + Thêm chương
+                    </Btn>
+                  </form>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
       {confirm && (
         <ConfirmDialog
           title={confirm.title}
@@ -1212,16 +1253,16 @@ const CourseExamTemplatesCard: React.FC<{ course: CourseDetail; canManage: boole
 export const CourseDetailPage: React.FC = () => {
   const { courseId = '' } = useParams();
   const [params, setParams] = useSearchParams();
-  const section = (params.get('section') as Section) || 'overview';
+  const section = resolveSection(params.get('section'));
   const navigate = useNavigate();
   const toast = useToast();
   const { data, setData, error, loading, reload } = useAsync(() => teachingApi.course(courseId), [courseId]);
   useBreadcrumbTrail(data ? [{ label: data.code }] : []);
   const me = useAsync(() => teachingApi.me(), []);
-  const stats = useAsync(() => (section === 'stats' ? teachingApi.courseStats(courseId) : Promise.resolve(null)), [courseId, section]);
   const [editOpen, setEditOpen] = useState(false);
   const [statusConfirm, setStatusConfirm] = useState<CourseStatus | null>(null);
   const [dupOpen, setDupOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [openingVersion, setOpeningVersion] = useState(false);
 
   if (loading && !data) return <Loading rows={5} />;
@@ -1231,6 +1272,7 @@ export const CourseDetailPage: React.FC = () => {
   const canManage = c.capabilities.can_manage;
   const lifecycleStatus = c.lifecycle_status || 'DRAFT';
   const isDraftEditable = canManage && lifecycleStatus === 'DRAFT';
+  const canDeleteCourse = canManage && c.classes.length === 0;
 
   const openNewDraftVersion = async () => {
     setOpeningVersion(true);
@@ -1279,46 +1321,54 @@ export const CourseDetailPage: React.FC = () => {
         }
         actions={
           <>
-            <Link className="t-btn t-btn--primary" to={`/teaching/courses/${c.id}/studio`}>
-              <IconVideo size={15} /> Mở Lesson Studio
-            </Link>
-            <Link className="t-btn" to={`/teaching/banks?course_id=${c.id}`}>
-              Ngân hàng học liệu
-            </Link>
             {canManage && lifecycleStatus === 'PUBLISHED' && (
               <Btn variant="secondary" loading={openingVersion} onClick={openNewDraftVersion}>
                 + Mở phiên bản biên soạn mới
               </Btn>
             )}
-            {canManage && c.status !== 'PUBLISHED' && <Btn variant="secondary" onClick={() => setStatusConfirm('PUBLISHED')}>Xuất bản giáo trình</Btn>}
+            {canManage && c.status !== 'PUBLISHED' && <Btn variant="primary" onClick={() => setStatusConfirm('PUBLISHED')}>Xuất bản môn học</Btn>}
             {isDraftEditable && <Btn onClick={() => setEditOpen(true)}>Sửa thông tin</Btn>}
             {c.capabilities.can_duplicate && <Btn variant="ghost" onClick={() => setDupOpen(true)}>Sao chép</Btn>}
+            {canManage && (
+              <Btn
+                variant="danger"
+                disabled={!canDeleteCourse}
+                onClick={() => setDeleteOpen(true)}
+                title={
+                  c.classes.length > 0
+                    ? 'Không thể xóa môn học đã đưa vào sử dụng cho lớp học'
+                    : 'Xóa môn học'
+                }
+              >
+                <IconTrash size={15} /> Xóa môn học
+              </Btn>
+            )}
           </>
         }
       />
 
       <div className="t-split">
-        <nav className="t-sidenav" aria-label="Mục quản lý khóa học">
+        <nav className="t-sidenav" aria-label="Mục quản lý môn học">
           {SECTIONS.map((s) => (
             <button key={s.id} type="button" aria-current={section === s.id} onClick={() => setParams({ section: s.id })}>
               {s.label}
               <span className="t-sub tabular-nums" style={{ margin: 0 }}>
-                {s.id === 'content' ? c.lessons_count : s.id === 'resources' ? c.resources_count : s.id === 'classes' ? c.classes.length : ''}
+                {s.id === 'content' ? c.lessons_count : s.id === 'classes' ? c.classes.length : ''}
               </span>
             </button>
           ))}
         </nav>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 24, minWidth: 0 }}>
-          {section === 'overview' && (
+          {section === 'info' && (
             <>
               {canManage && lifecycleStatus !== 'DRAFT' && (
                 <div className="t-notice" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                   <span>
                     {lifecycleStatus === 'PENDING_APPROVAL'
-                      ? 'Khóa học đang chờ phê duyệt ban hành — không thể sửa thông tin, CLO hoặc đầu điểm.'
+                      ? 'Môn học đang chờ phê duyệt ban hành — không thể sửa thông tin, CLO hoặc đầu điểm.'
                       : lifecycleStatus === 'PUBLISHED'
-                        ? 'Khóa học đang ở trạng thái Đã ban hành — thông số đề cương & CLO được đóng băng theo snapshot phiên bản.'
+                        ? 'Môn học đang ở trạng thái Đã ban hành — thông số đề cương & CLO được đóng băng theo snapshot phiên bản.'
                         : 'Phiên bản này đã ngừng áp dụng — chỉ xem.'}
                   </span>
                   {lifecycleStatus === 'PUBLISHED' && (
@@ -1334,7 +1384,7 @@ export const CourseDetailPage: React.FC = () => {
                 <div className="t-stat"><span className="t-stat__label">Lớp sử dụng</span><strong className="t-stat__value tabular-nums">{c.classes.length}</strong></div>
                 <div className="t-stat"><span className="t-stat__label">Cập nhật</span><strong className="t-stat__value tabular-nums" style={{ fontSize: 18 }}>{fmtDate(c.updated_at)}</strong></div>
               </div>
-              <Card title="Thông tin khóa học">
+              <Card title="Thông tin chính môn học">
                 {c.thumbnail_url && (
                   <div className="t-img-preview" style={{ marginBottom: 16 }}>
                     <SmartImage src={c.thumbnail_url} alt={c.title} />
@@ -1342,22 +1392,25 @@ export const CourseDetailPage: React.FC = () => {
                 )}
                 <dl className="t-dl">
                   {[
-                    ['Mô tả', c.description],
-                    ['Mục tiêu học tập', c.objectives],
+                    ['Mã môn', c.code],
+                    ['Tên môn', c.title],
+                    ['Khoa / Bộ môn phụ trách', c.department_name],
+                    ['Giảng viên phụ trách', Array.isArray(c.author_instructors) && c.author_instructors.length > 0 ? c.author_instructors.map((u) => u.full_name).join(', ') : c.instructor_name],
+                    ['Phiên bản', c.version_code || 'v2026.1'],
+                    ['Mô tả / Mục tiêu học tập', c.description],
+                    ['Chuẩn đầu ra', c.objectives],
                     ['Đối tượng học', c.target_audience],
-                    ['Kiến thức tiên quyết', c.prerequisites],
-                    ['Giới thiệu', c.intro],
                   ].map(([k, v]) => (
                     <React.Fragment key={k}>
                       <dt>{k}</dt>
-                      <dd>{v || <span className="t-sub">Chưa cập nhật</span>}</dd>
+                      <dd style={{ whiteSpace: 'pre-line' }}>{v || <span className="t-sub">Chưa cập nhật</span>}</dd>
                     </React.Fragment>
                   ))}
                 </dl>
               </Card>
               <CourseOwnershipPanel courseId={c.id} onChanged={reload} />
               {canManage && (
-                <Card title="Trạng thái khóa học">
+                <Card title="Trạng thái môn học">
                   <div className="t-actions">
                     {(['PUBLISHED', 'DRAFT', 'INACTIVE', 'ARCHIVED'] as CourseStatus[])
                       .filter((s) => s !== c.status)
@@ -1372,28 +1425,28 @@ export const CourseDetailPage: React.FC = () => {
             </>
           )}
 
-          {section === 'training' && (
-            <>
-              <CourseTrainingProfileSection courseId={c.id} onChanged={reload} />
-              <CourseExamTemplatesCard course={c} canManage={canManage} />
-            </>
+          {section === 'framework' && (
+            <CourseTrainingProfileSection
+              courseId={c.id}
+              onChanged={reload}
+              examTemplatesSlot={<CourseExamTemplatesCard course={c} canManage={canManage} />}
+            />
           )}
-          {section === 'syllabus' && <CourseSyllabusAndSessionPlanSection courseId={c.id} canManage={isDraftEditable} />}
+
           {section === 'content' && <OutlineEditor course={c} onChanged={reload} setOutline={(o) => setData({ ...c, outline: o })} />}
+          {section === 'banks' && <BanksPage embeddedCourseId={c.id} />}
           {section === 'versions' && <VersionsSection course={c} onCourseChanged={reload} />}
-          {section === 'resources' && <ResourcesSection courseId={c.id} />}
           {section === 'wiki' && <CourseWikiPanel courseId={c.id} />}
-          {section === 'forum' && <ForumWorkspace mode="course" targetId={c.id} />}
 
           {section === 'classes' && (
             <Card
-              title="Lớp học đang sử dụng khóa học"
+              title="Lớp học đang sử dụng môn học"
               actions={me.data?.can_create_class && c.status !== 'ARCHIVED' && c.status !== 'INACTIVE' && (
-                <Link className="t-btn t-btn--primary t-btn--small" to={`/teaching/classes?new=1&course=${c.id}`}>+ Tạo lớp dùng khóa học này</Link>
+                <Link className="t-btn t-btn--primary t-btn--small" to={`/teaching/classes?new=1&course=${c.id}`}>+ Tạo lớp dùng môn học này</Link>
               )}
             >
               {c.classes.length === 0 ? (
-                <EmptyState title="Chưa có lớp nào sử dụng khóa học" />
+                <EmptyState title="Chưa có lớp nào sử dụng môn học" />
               ) : (
                 <div className="t-table-wrap">
                   <table className="t-table">
@@ -1412,35 +1465,6 @@ export const CourseDetailPage: React.FC = () => {
               )}
             </Card>
           )}
-
-          {section === 'stats' && (
-            <Card title="Mức độ hoàn thành bài học">
-              {stats.loading && <Loading />}
-              {stats.error && <ErrorState error={stats.error} onRetry={stats.reload} />}
-              {stats.data && (stats.data.lessons.length === 0 ? (
-                <EmptyState title="Chưa có bài học nào được xuất bản" />
-              ) : (
-                <>
-                  <p className="t-sub" style={{ marginTop: -8 }}>
-                    {stats.data.published_lessons} bài học đã xuất bản · {stats.data.total_students} học viên thuộc {stats.data.classes.length} lớp.
-                  </p>
-                  <div className="t-table-wrap">
-                    <table className="t-table">
-                      <thead><tr><th>Bài học</th><th>Số học viên đã hoàn thành</th></tr></thead>
-                      <tbody>
-                        {stats.data.lessons.map((l) => (
-                          <tr key={l.lesson_id}>
-                            <td>{l.title}</td>
-                            <td><ProgressMeter value={l.completed_count} total={stats.data!.total_students} label={`Hoàn thành ${l.title}`} /></td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </>
-              ))}
-            </Card>
-          )}
         </div>
       </div>
 
@@ -1457,7 +1481,7 @@ export const CourseDetailPage: React.FC = () => {
       )}
       {statusConfirm && (
         <ConfirmDialog
-          title="Đổi trạng thái khóa học?"
+          title="Đổi trạng thái môn học?"
           message={STATUS_TEXT[statusConfirm]}
           confirmLabel="Xác nhận"
           danger={statusConfirm === 'ARCHIVED' || statusConfirm === 'INACTIVE'}
@@ -1466,19 +1490,19 @@ export const CourseDetailPage: React.FC = () => {
             try {
               await teachingApi.setCourseStatus(c.id, statusConfirm);
               setStatusConfirm(null);
-              toast({ tone: 'success', title: 'Đã cập nhật trạng thái khóa học' });
+              toast({ tone: 'success', title: 'Đã cập nhật trạng thái môn học' });
               reload();
             } catch (ex) {
               setStatusConfirm(null);
-              toast({ tone: 'error', title: 'Không thể đổi trạng thái khóa học', detail: formatUnofficialCoursePublishError(ex) });
+              toast({ tone: 'error', title: 'Không thể đổi trạng thái môn học', detail: formatUnofficialCoursePublishError(ex) });
             }
           }}
         />
       )}
       {dupOpen && (
         <ConfirmDialog
-          title="Sao chép khóa học?"
-          message="Hệ thống tạo một khóa học mới ở trạng thái Bản nháp với toàn bộ chương, bài học (bản nháp) và tài liệu. Lớp đang dùng khóa gốc không bị ảnh hưởng."
+          title="Sao chép môn học?"
+          message="Hệ thống tạo một môn học mới ở trạng thái Bản nháp với toàn bộ chương, bài học (bản nháp) và tài liệu. Lớp đang dùng môn gốc không bị ảnh hưởng."
           confirmLabel="Tạo bản sao"
           onCancel={() => setDupOpen(false)}
           onConfirm={async () => {
@@ -1486,6 +1510,26 @@ export const CourseDetailPage: React.FC = () => {
             setDupOpen(false);
             toast({ tone: 'success', title: 'Đã tạo bản sao', detail: copy.code });
             navigate(`/teaching/courses/${copy.id}`);
+          }}
+        />
+      )}
+      {deleteOpen && (
+        <ConfirmDialog
+          title="Xác nhận xóa môn học"
+          message={`Bạn có chắc muốn xóa môn học "${c.code} — ${c.title}"? Thao tác này không thể hoàn tác.`}
+          confirmLabel="Xóa môn học"
+          danger
+          onCancel={() => setDeleteOpen(false)}
+          onConfirm={async () => {
+            try {
+              await teachingApi.deleteCourse(c.id);
+              setDeleteOpen(false);
+              toast({ tone: 'success', title: 'Đã xóa môn học', detail: `${c.code} · ${c.title}` });
+              navigate('/teaching/courses');
+            } catch (ex) {
+              setDeleteOpen(false);
+              toast({ tone: 'error', title: 'Không thể xóa môn học', detail: errMsg(ex) });
+            }
           }}
         />
       )}

@@ -283,17 +283,16 @@ export const DepartmentsPage: React.FC = () => {
     <div className="t-page">
       <PageHeader
         title="Khoa & Bộ môn"
-        subtitle="Quản lý sơ đồ tổ chức đào tạo, phân công Trưởng bộ môn và theo dõi hồ sơ chờ phê duyệt cấp đơn vị."
         actions={
           canManage ? (
             <Btn variant="primary" onClick={openCreate}>
-              + Thêm đơn vị / Bộ môn
+              + Thêm Khoa/Bộ môn
             </Btn>
           ) : undefined
         }
       />
 
-      <div className="t-stats">
+      {/* <div className="t-stats">
         <StatCard label="Tổng đơn vị hiển thị" value={departments.length} />
         <StatCard label="Đã bổ nhiệm Trưởng ĐV" value={departments.filter((d) => Boolean(d.head_user_id)).length} />
         <StatCard
@@ -307,7 +306,7 @@ export const DepartmentsPage: React.FC = () => {
             departments.reduce((sum, d) => sum + Number(d.members_count || 0), 0)
           }
         />
-      </div>
+      </div> */}
 
       <Card>
         <div className="t-toolbar" style={{ marginBottom: 16 }}>

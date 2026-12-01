@@ -171,6 +171,7 @@ export async function ensureTeachingSchema(db) {
   await addColumn(db, 'courses', 'created_by', 'TEXT');
   await addColumn(db, 'courses', 'created_at', 'TEXT');
   await addColumn(db, 'courses', 'archived_at', 'TEXT');
+  await addColumn(db, 'courses', 'co_instructor_ids_json', "TEXT NOT NULL DEFAULT '[]'");
 
   // ---- Chương / bài học (mở rộng bảng hiện có) ----
   await addColumn(db, 'chapters', 'course_id', 'TEXT');

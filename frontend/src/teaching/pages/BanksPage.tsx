@@ -82,9 +82,9 @@ type LeafLessonOption = {
 
 type SelectedNode = BankTreeSelectedNode;
 
-export const BanksPage: React.FC = () => {
+export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCourseId }) => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialCourseId = searchParams.get('course_id') || '';
+  const initialCourseId = embeddedCourseId || searchParams.get('course_id') || '';
   const initialLessonId = searchParams.get('lesson_id') || '';
   const rawScopeParam = searchParams.get('scope');
   const bankScope: BankScope = rawScopeParam === 'EXAM_BANK' ? 'EXAM_BANK' : 'TEACHING_BANK';
@@ -103,8 +103,8 @@ export const BanksPage: React.FC = () => {
   const push = (title: string, detail = '', tone: 'success' | 'error' | 'info' = 'info') => toast({ title, detail: detail || undefined, tone });
 
   const meRes = useAsync(() => teachingApi.me(), []);
-  const teachingTreeRes = useAsync(() => masterApi.getBanksTree(undefined, 'TEACHING_BANK'), []);
-  const examTreeRes = useAsync(() => masterApi.getBanksTree(undefined, 'EXAM_BANK'), []);
+  const teachingTreeRes = useAsync(() => masterApi.getBanksTree(embeddedCourseId || undefined, 'TEACHING_BANK'), [embeddedCourseId]);
+  const examTreeRes = useAsync(() => masterApi.getBanksTree(embeddedCourseId || undefined, 'EXAM_BANK'), [embeddedCourseId]);
   const treeRes = bankScope === 'EXAM_BANK' ? examTreeRes : teachingTreeRes;
   const [teachingExamCount, setTeachingExamCount] = useState<number | undefined>(undefined);
   const [teachingExamReloadNonce, setTeachingExamReloadNonce] = useState(0);
@@ -183,12 +183,13 @@ export const BanksPage: React.FC = () => {
       if (calibrationFilter !== 'all') base.calibration_status = calibrationFilter;
     }
     if (workflowFilter && bankTab !== 'assets') base.workflow_status = workflowFilter;
+    if (selected.level === 'ALL' && embeddedCourseId) base.course_id = embeddedCourseId;
     if (selected.level === 'COURSE') base.course_id = selected.courseId;
     if (selected.level === 'TOPIC') { base.course_id = selected.courseId; base.topic_id = selected.topicId; }
     if (selected.level === 'CHAPTER') { base.course_id = selected.courseId; base.chapter_id = selected.chapterId; }
     if (selected.level === 'LESSON') { base.course_id = selected.courseId; base.lesson_id = selected.lessonId; }
     return base;
-  }, [selected, dq, page, bankTab, difficultyFilter, questionTypeFilter, calibrationFilter, workflowFilter]);
+  }, [selected, embeddedCourseId, dq, page, bankTab, difficultyFilter, questionTypeFilter, calibrationFilter, workflowFilter]);
 
   const questionsRes = useAsync(
     () => (bankScope === 'TEACHING_BANK' && bankTab === 'questions' ? masterApi.listQuestionBank(filterParams) : Promise.resolve(null)),
@@ -329,34 +330,36 @@ export const BanksPage: React.FC = () => {
   };
 
   const selectedCourseIdForModals =
-    selected.level !== 'ALL' ? (selected as { courseId?: string }).courseId || '' : '';
+    selected.level !== 'ALL' ? (selected as { courseId?: string }).courseId || embeddedCourseId || '' : embeddedCourseId || '';
 
   return (
-    <div className="t-page">
-      <div className="em-header-bar">
-        <div className="em-header-title">
-          <div>
-            <h1>Ngân hàng Học liệu &amp; Kho Đề thi</h1>
-            <p className="em-header-sub">
-              Phân tách 2 kho chuyên biệt (Kho Giảng dạy &amp; Kho Khảo thí) theo cây Đề cương 4 cấp, thang độ khó 4 mức và quy trình duyệt đa cấp.
-            </p>
+    <div className={embeddedCourseId ? 't-embedded-banks' : 't-page'}>
+      {!embeddedCourseId && (
+        <div className="em-header-bar">
+          <div className="em-header-title">
+            <div>
+              <h1>Ngân hàng Học liệu &amp; Kho Đề thi</h1>
+              <p className="em-header-sub">
+                Phân tách 2 kho chuyên biệt (Kho Giảng dạy &amp; Kho Khảo thí) theo cây Đề cương 4 cấp, thang độ khó 4 mức và quy trình duyệt đa cấp.
+              </p>
+            </div>
+          </div>
+          <div className="t-actions" style={{ flexWrap: 'wrap' }}>
+            <Btn variant="secondary" onClick={() => setWorkflowConfigOpen(true)}>
+              Cấu hình Quy trình
+            </Btn>
+            <Btn
+              variant="primary"
+              onClick={() => {
+                setIndependentDefaultCourse(selectedCourseIdForModals);
+                setCreateIndependentOpen(bankScope);
+              }}
+            >
+              + Tạo học liệu độc lập
+            </Btn>
           </div>
         </div>
-        <div className="t-actions" style={{ flexWrap: 'wrap' }}>
-          <Btn variant="secondary" onClick={() => setWorkflowConfigOpen(true)}>
-            Cấu hình Quy trình
-          </Btn>
-          <Btn
-            variant="primary"
-            onClick={() => {
-              setIndependentDefaultCourse(selectedCourseIdForModals);
-              setCreateIndependentOpen(bankScope);
-            }}
-          >
-            + Tạo học liệu độc lập
-          </Btn>
-        </div>
-      </div>
+      )}
 
       {/* Bộ chọn 2 Kho độc lập: Kho Giảng dạy vs Kho Khảo thí */}
       <div className="em-vault-grid" role="tablist" aria-label="Chọn giữa Kho Giảng dạy và Kho Khảo thí">

@@ -665,7 +665,15 @@ export const ConfirmDialog: React.FC<{
 };
 
 export const SearchInput: React.FC<{ value: string; onChange: (v: string) => void; placeholder: string; label?: string }> = ({ value, onChange, placeholder, label: aria }) => (
-  <input type="search" className="t-input t-input--search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={aria || placeholder} />
+  <div className="t-search-wrap">
+    <input type="search" className="t-input t-input--search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={aria || placeholder} />
+    <span className="t-search-wrap__icon" aria-hidden="true">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+        <circle cx="11" cy="11" r="7" />
+        <path d="m20 20-3.5-3.5" />
+      </svg>
+    </span>
+  </div>
 );
 
 /** Giá trị trì hoãn (debounce) để không gọi API liên tục khi gõ. */
