@@ -48,7 +48,19 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
   const [saving, setSaving] = useState(false);
 
   const bankReq = useAsync(
-    () => (createOpen && cls.course?.id ? masterApi.listQuestionBank({ course_id: cls.course.id, page_size: 100 }) : Promise.resolve(null)),
+    async () => {
+      if (!createOpen || !cls.course?.id) return null;
+      const [teachingRes, examRes] = await Promise.all([
+        masterApi.listQuestionBank({ course_id: cls.course.id, bank_scope: 'TEACHING_BANK', page_size: 100 }),
+        masterApi.listQuestionBank({ course_id: cls.course.id, bank_scope: 'EXAM_BANK', only_official: 1, page_size: 100 }),
+      ]);
+      const merged = new Map<string, (typeof teachingRes.items)[number]>();
+      for (const item of [...(examRes.items || []), ...(teachingRes.items || [])]) {
+        if (!merged.has(item.id)) merged.set(item.id, item);
+      }
+      const items = Array.from(merged.values());
+      return { ...teachingRes, items, total: items.length };
+    },
     [createOpen, cls.course?.id]
   );
   const attemptsReq = useAsync(
@@ -297,8 +309,10 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                               )
                             }
                           />
-                          <span>
-                            <strong>[{label('difficulty', bq.difficulty)}]</strong> <MathText text={bq.prompt} /> <em className="t-sub">({bq.points}đ · {bq.lesson_title || 'Lá'})</em>
+                          <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                            <Badge kind="bankScope" value={bq.bank_scope || 'TEACHING_BANK'} />
+                            {bq.workflow_status && <Badge kind="assetWorkflow" value={bq.workflow_status} />}
+                            <strong>[{label('difficulty', bq.difficulty)}]</strong> <MathText text={bq.prompt} /> <em className="t-sub">({bq.points}đ · {bq.lesson_title || 'Kho môn học'})</em>
                           </span>
                         </label>
                       );

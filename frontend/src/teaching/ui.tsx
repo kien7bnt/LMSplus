@@ -460,6 +460,38 @@ const LABELS: Record<string, Record<string, [string, string]>> = {
     PHASE: ['Giai đoạn', 'neutral'],
     CUSTOM: ['Tùy chỉnh', 'neutral'],
   },
+  assetWorkflow: {
+    DRAFT: ['Bản nháp', 'neutral'],
+    REVIEW: ['Chờ thẩm định', 'warning'],
+    APPROVED: ['Đã duyệt (chờ công bố)', 'info'],
+    OFFICIAL: ['Chính thức', 'success'],
+    REJECTED: ['Trả sửa', 'danger'],
+    ARCHIVED: ['Đã lưu trữ', 'muted'],
+  },
+  bankScope: {
+    TEACHING_BANK: ['Ngân hàng Giảng dạy', 'info'],
+    EXAM_BANK: ['Kho Đề thi', 'warning'],
+  },
+  assetPermissionRole: {
+    OWNER: ['Chủ sở hữu', 'success'],
+    CO_AUTHOR: ['Đồng biên soạn', 'info'],
+    CONTRIBUTOR: ['Cộng tác biên soạn', 'info'],
+    CONSUMER: ['Người sử dụng', 'neutral'],
+    APPROVER: ['Người phê duyệt', 'warning'],
+  },
+  shareMode: {
+    LINK_USE: ['Dùng liên kết gốc', 'info'],
+    INDEPENDENT_COPY: ['Sao chép độc lập', 'neutral'],
+    CO_AUTHOR: ['Đồng biên soạn', 'success'],
+  },
+  bloomLevel: {
+    REMEMBER: ['Nhớ', 'neutral'],
+    UNDERSTAND: ['Hiểu', 'info'],
+    APPLY: ['Vận dụng', 'info'],
+    ANALYZE: ['Phân tích', 'warning'],
+    EVALUATE: ['Đánh giá', 'warning'],
+    CREATE: ['Sáng tạo', 'success'],
+  },
 };
 export const label = (kind: keyof typeof LABELS | string, value: string | null | undefined) =>
   (value && LABELS[kind]?.[value]?.[0]) || value || '—';

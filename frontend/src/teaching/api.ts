@@ -7,10 +7,10 @@ import { apiRequest, apiDownload } from '../api/elearningClient';
 
 const T = '/api/v1/teaching';
 
-import type { CourseStatus, ClassStatus, DeliveryMode, AttendanceStatus, LessonStatus, CompletionRule, QuestionType, MarkerBehavior, QuizKind, Paged, AttendancePolicy, TeachingMe, Course, OutlineLesson, EnrollmentSource, CourseTopicSummary, OutlineChapter, CourseDetail, CourseStats, BlockType, BlockDisplayConfig, LessonBlock, QuestionOptionSpec, QuestionSpec, QuestionBankItem, VideoQuizMarker, StudentVideoMarker, VideoWatchProgress, QuizBlockState, MarkerSubmitResult, QuizSubmitResult, LessonEditorData, Resource, StudioCourseData, StudioClassData, StudioClassLessonData, LessonVersionItem, VideoLinkValidation, ClassQuizAnalytics, YouTubeCheck, StaffMember, SessionSummary, VirtualProviderType, VirtualAttendanceStatus, VirtualSyncStatus, VirtualRoomSummary, VirtualProviderConfig, VirtualParticipantSession, VirtualMergedInterval, VirtualAttendanceRow, VirtualAttendanceRules, VirtualSessionDetail, VirtualJoinResult, VirtualAttendanceHistory, ClassCapabilities, ClassSummary, ClassDetail, RosterStudent, EnrollResult, AttendanceRow, AttendanceSheet, AttendanceHistoryItem, AttendanceStats, QrState, Dashboard, LearnClass, LearnClassDetail, LearnLesson, CurriculumStatus, CohortStatus, ExamScopeType, ScoringPolicy, AssignmentSubmissionType, LeaveRequestStatus, LeaveReasonCategory, ForumCategory, CurriculumItem, CurriculumSubjectItem, CohortSummary, CurriculumDetail, CohortStudentProgressRow, CohortDetail, ContentTreeLesson, ContentTreeChapter, ContentTreeTopic, CourseVersionSummary, WikiPageItem, WikiPageDetail, BankTreeCourse, BankQuestionRow, AssignmentBankItem, BankResourceItem, ClassExamItem, StudentExamItem, RubricItem, RubricScoreItem, GradeAppealItem, ClassAssignmentItem, AssignmentSubmissionRow, StudentAssignmentItem, LeaveRequestItem, ForumInfo, ForumThreadItem, ForumReplyItem, NotificationItem, StudentOverviewData, ExamAttemptDetail, LifecycleStatus, RoomType, AssessmentSourceType, AssessmentComponentItem, SessionPlanItem, CourseTrainingProfile, CourseSyllabusData, CourseVersionCompareData, CurriculumStageItem, CurriculumStructureSubject, CurriculumServiceFeeItem, CurriculumStructureTotals, CurriculumBlueprintData, CurriculumVersionCompareData, CampusItem, ClassroomItem, ShiftPresetItem, AcademicHolidayItem, InstructorAvailabilityItem, FacilitiesOverview, TimetableSessionItem, UnscheduledSessionItem, TimetableGridData, TimetableSlotHint, TimetableAuditReport, InstructorQuotaRow, TeachingHoursAnalytics, TeachingTimesheetItem, TeachingTimesheetLineItem, DepartmentMembershipItem, CourseOwnershipData, CourseOwnershipTransferItem, CourseDepartmentRelationItem, CourseCloItem, CurriculumPloItem, PloCloMatrixData, PloCloMappingItem, PloCloCoverageData, BloomLevel } from './apiTypes';
+import type { CourseStatus, ClassStatus, DeliveryMode, AttendanceStatus, LessonStatus, CompletionRule, QuestionType, MarkerBehavior, QuizKind, Paged, AttendancePolicy, TeachingMe, Course, OutlineLesson, EnrollmentSource, CourseTopicSummary, OutlineChapter, CourseDetail, CourseStats, BlockType, BlockDisplayConfig, LessonBlock, QuestionOptionSpec, QuestionSpec, QuestionBankItem, VideoQuizMarker, StudentVideoMarker, VideoWatchProgress, QuizBlockState, MarkerSubmitResult, QuizSubmitResult, LessonEditorData, Resource, StudioCourseData, StudioClassData, StudioClassLessonData, LessonVersionItem, VideoLinkValidation, ClassQuizAnalytics, YouTubeCheck, StaffMember, SessionSummary, VirtualProviderType, VirtualAttendanceStatus, VirtualSyncStatus, VirtualRoomSummary, VirtualProviderConfig, VirtualParticipantSession, VirtualMergedInterval, VirtualAttendanceRow, VirtualAttendanceRules, VirtualSessionDetail, VirtualJoinResult, VirtualAttendanceHistory, ClassCapabilities, ClassSummary, ClassDetail, RosterStudent, EnrollResult, AttendanceRow, AttendanceSheet, AttendanceHistoryItem, AttendanceStats, QrState, Dashboard, LearnClass, LearnClassDetail, LearnLesson, CurriculumStatus, CohortStatus, ExamScopeType, ScoringPolicy, AssignmentSubmissionType, LeaveRequestStatus, LeaveReasonCategory, ForumCategory, CurriculumItem, CurriculumSubjectItem, CohortSummary, CurriculumDetail, CohortStudentProgressRow, CohortDetail, ContentTreeLesson, ContentTreeChapter, ContentTreeTopic, CourseVersionSummary, WikiPageItem, WikiPageDetail, BankTreeCourse, BankQuestionRow, AssignmentBankItem, BankResourceItem, ClassExamItem, StudentExamItem, RubricItem, RubricScoreItem, GradeAppealItem, ClassAssignmentItem, AssignmentSubmissionRow, StudentAssignmentItem, LeaveRequestItem, ForumInfo, ForumThreadItem, ForumReplyItem, NotificationItem, StudentOverviewData, ExamAttemptDetail, LifecycleStatus, RoomType, AssessmentSourceType, AssessmentComponentItem, SessionPlanItem, CourseTrainingProfile, CourseSyllabusData, CourseVersionCompareData, CurriculumStageItem, CurriculumStructureSubject, CurriculumServiceFeeItem, CurriculumStructureTotals, CurriculumBlueprintData, CurriculumVersionCompareData, CampusItem, ClassroomItem, ShiftPresetItem, AcademicHolidayItem, InstructorAvailabilityItem, FacilitiesOverview, TimetableSessionItem, UnscheduledSessionItem, TimetableGridData, TimetableSlotHint, TimetableAuditReport, InstructorQuotaRow, TeachingHoursAnalytics, TeachingTimesheetItem, TeachingTimesheetLineItem, DepartmentMembershipItem, CourseOwnershipData, CourseOwnershipTransferItem, CourseDepartmentRelationItem, CourseCloItem, CurriculumPloItem, PloCloMatrixData, PloCloMappingItem, PloCloCoverageData, BloomLevel, BankScope, AssetKind, AssetWorkflowStatus, ShareMode, AssetPermissionRole, ResourceRole, WorkflowLevelDef, WorkflowConfigItem, ResourceAssetItem, ResourceAssetDetail, ExamBlueprintRule, ExamBlueprintItem, ExamBlueprintPreview } from './apiTypes';
 export * from './apiTypes';
 
-const qs = (params: Record<string, string | number | undefined | null>) => {
+const qs = (params: Record<string, string | number | boolean | undefined | null>) => {
   const s = new URLSearchParams();
   Object.entries(params).forEach(([k, v]) => {
     if (v !== undefined && v !== null && v !== '') s.set(k, String(v));
@@ -561,16 +561,31 @@ export const masterApi = {
   listStudentClassWiki: (classId: string, p: { q?: string; lesson_id?: string } = {}) =>
     get<{ items: WikiPageItem[] }>(`/learn/classes/${classId}/wiki${qs(p)}`),
 
-  // 3 Ngân hàng học liệu đồng bộ theo nút lá
+  // 3 Ngân hàng học liệu đồng bộ theo nút lá & phân scope Teaching Bank / Exam Bank
   getBanksTree: (course_id?: string) => get<{ courses: BankTreeCourse[] }>(`/banks/tree${qs({ course_id })}`),
-  listQuestionBank: (p: { course_id?: string; topic_id?: string; chapter_id?: string; lesson_id?: string; q?: string; question_type?: string; difficulty?: string; page?: number; page_size?: number } = {}) =>
+  listQuestionBank: (p: {
+    course_id?: string;
+    topic_id?: string;
+    chapter_id?: string;
+    lesson_id?: string;
+    q?: string;
+    question_type?: string;
+    difficulty?: string;
+    bank_scope?: BankScope | 'ALL';
+    workflow_status?: AssetWorkflowStatus;
+    clo_id?: string;
+    bloom_level?: BloomLevel;
+    only_official?: boolean | number;
+    page?: number;
+    page_size?: number;
+  } = {}) =>
     get<Paged<BankQuestionRow>>(`/banks/questions${qs(p)}`),
   createQuestionBankItem: (body: Record<string, unknown>) => send<BankQuestionRow>('POST', '/banks/questions', body),
   updateQuestionBankItem: (id: string, body: Record<string, unknown>) => send<BankQuestionRow>('PATCH', `/banks/questions/${id}`, body),
   deleteQuestionBankItem: (id: string) => send<{ deleted_id: string }>('DELETE', `/banks/questions/${id}`),
-  importQuestionBank: (body: { lesson_id: string; node_level: 'LESSON'; items: Array<Record<string, unknown>> }) =>
-    send<{ imported_count: number; lesson_id: string }>('POST', '/banks/questions/import', body),
-  exportQuestionBank: (p: { course_id?: string; topic_id?: string; chapter_id?: string; lesson_id?: string } = {}) =>
+  importQuestionBank: (body: { lesson_id?: string; course_id?: string; node_level?: string; bank_scope?: BankScope; items: Array<Record<string, unknown>> }) =>
+    send<{ imported_count: number; lesson_id: string | null }>('POST', '/banks/questions/import', body),
+  exportQuestionBank: (p: { course_id?: string; topic_id?: string; chapter_id?: string; lesson_id?: string; bank_scope?: BankScope | 'ALL' } = {}) =>
     get<{ exported_at: string; total: number; items: Array<Record<string, unknown>> }>(`/banks/questions/export${qs(p)}`),
 
   listAssignmentBank: (p: { course_id?: string; topic_id?: string; chapter_id?: string; lesson_id?: string; q?: string; page?: number; page_size?: number } = {}) =>
@@ -581,7 +596,7 @@ export const masterApi = {
   importAssignmentBank: (body: { lesson_id: string; node_level: 'LESSON'; items: Array<Record<string, unknown>> }) =>
     send<{ imported_count: number; lesson_id: string }>('POST', '/banks/assignments/import', body),
 
-  listResourceBank: (p: { course_id?: string; topic_id?: string; chapter_id?: string; lesson_id?: string; q?: string; resource_type?: string; page?: number; page_size?: number } = {}) =>
+  listResourceBank: (p: { course_id?: string; topic_id?: string; chapter_id?: string; lesson_id?: string; q?: string; resource_type?: string; workflow_status?: AssetWorkflowStatus; page?: number; page_size?: number } = {}) =>
     get<Paged<BankResourceItem>>(`/banks/resources${qs(p)}`),
   createResourceBankItem: (body: Record<string, unknown>) => send<BankResourceItem>('POST', '/banks/resources', body),
   updateResourceBankItem: (id: string, body: Record<string, unknown>) => send<BankResourceItem>('PATCH', `/banks/resources/${id}`, body),
@@ -1076,6 +1091,87 @@ export const masterApi = {
     send<{ curriculum_id: string; mappings_count: number; mappings: PloCloMappingItem[] }>('PUT', `/curricula/${curriculumId}/plo-clo-matrix`, { mappings }),
   getCurriculumPloCloCoverage: (curriculumId: string, versionId?: string) =>
     get<PloCloCoverageData>(`/curricula/${curriculumId}/plo-clo-coverage${qs({ version_id: versionId })}`),
+
+  // Phase 3: Asset Core độc lập, Chia sẻ 3 chế độ, Workflow Engine & Ma trận đề thi Exam Bank
+  listWorkflowConfigs: () => get<{ items: WorkflowConfigItem[] }>('/workflow/configs'),
+  updateWorkflowConfig: (
+    configId: string,
+    body: Partial<{
+      name: string;
+      required_levels: number;
+      level_roles: WorkflowLevelDef[];
+      require_official_release: boolean;
+      enforce_official_for_exam: boolean;
+      allow_self_approve: boolean;
+    }>
+  ) => send<WorkflowConfigItem>('PUT', `/workflow/configs/${configId}`, body),
+
+  listAssets: (p: {
+    bank_scope?: BankScope;
+    asset_kind?: AssetKind | '';
+    workflow_status?: AssetWorkflowStatus | '';
+    course_id?: string;
+    lesson_id?: string;
+    clo_id?: string;
+    bloom_level?: BloomLevel | '';
+    difficulty?: string;
+    only_official?: boolean | number;
+    q?: string;
+    page?: number;
+    page_size?: number;
+  } = {}) => get<Paged<ResourceAssetItem>>(`/assets${qs(p)}`),
+  createAsset: (body: Record<string, unknown>) => send<ResourceAssetDetail>('POST', '/assets', body),
+  getAsset: (assetId: string) => get<ResourceAssetDetail>(`/assets/${assetId}`),
+  updateAsset: (assetId: string, body: Record<string, unknown>) => send<ResourceAssetDetail>('PATCH', `/assets/${assetId}`, body),
+  deleteAsset: (assetId: string) => send<{ deleted_id: string }>('DELETE', `/assets/${assetId}`),
+  createAssetVersion: (assetId: string, body: { change_note?: string; content_snapshot?: Record<string, unknown> } = {}) =>
+    send<ResourceAssetDetail>('POST', `/assets/${assetId}/versions`, body),
+  linkAssetToLessons: (
+    assetId: string,
+    body: {
+      links?: Array<{ lesson_id: string; resource_role?: ResourceRole; usage_type?: 'MANDATORY' | 'REFERENCE'; sort_order?: number; asset_version_id?: string }>;
+      lesson_id?: string;
+      lesson_ids?: string[];
+      resource_role?: ResourceRole;
+      usage_type?: 'MANDATORY' | 'REFERENCE';
+      sort_order?: number;
+    }
+  ) => send<ResourceAssetDetail>('POST', `/assets/${assetId}/links`, body),
+  unlinkAssetFromLesson: (assetId: string, linkId: string) =>
+    send<{ unlinked_id: string; asset_id: string }>('DELETE', `/assets/${assetId}/links/${linkId}`),
+  shareAsset: (
+    assetId: string,
+    body: {
+      share_mode: ShareMode;
+      target_course_id?: string;
+      target_lesson_id?: string;
+      target_lesson_ids?: string[];
+      target_user_id?: string;
+      target_department_id?: string;
+      permission_role?: AssetPermissionRole;
+      title?: string;
+    }
+  ) => send<{ share_mode: ShareMode; copied_asset?: ResourceAssetDetail; asset?: ResourceAssetDetail }>('POST', `/assets/${assetId}/share`, body),
+  updateAssetPermissions: (
+    assetId: string,
+    permissions: Array<{ subject_type: 'USER' | 'DEPARTMENT'; subject_id: string; permission_role: AssetPermissionRole; share_mode?: ShareMode }>
+  ) => send<ResourceAssetDetail>('PUT', `/assets/${assetId}/permissions`, { permissions }),
+  transitionAssetWorkflow: (
+    assetId: string,
+    body: { action: 'SUBMIT_REVIEW' | 'APPROVE_STEP' | 'PUBLISH_OFFICIAL' | 'RETURN_REVISION' | 'ARCHIVE'; comment?: string }
+  ) => send<ResourceAssetDetail>('POST', `/assets/${assetId}/workflow`, body),
+
+  listExamBlueprints: (courseId?: string) => get<{ items: ExamBlueprintItem[] }>(`/exam-bank/blueprints${qs({ course_id: courseId })}`),
+  createExamBlueprint: (body: {
+    course_id: string;
+    code?: string;
+    title: string;
+    description?: string;
+    duration_minutes?: number;
+    rules: ExamBlueprintRule[];
+  }) => send<ExamBlueprintItem>('POST', '/exam-bank/blueprints', body),
+  previewGenerateExamBlueprint: (blueprintId: string) =>
+    send<ExamBlueprintPreview>('POST', `/exam-bank/blueprints/${blueprintId}/preview-generate`, {}),
 };
 
 

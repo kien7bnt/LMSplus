@@ -268,3 +268,54 @@ Tạo `database/migrations/015_curriculum_snapshot_and_version_pinning_up.sql` &
 - **Kiểm tra trình duyệt thực tế (`http://127.0.0.1:5179` gắn trực tiếp backend Phase 2 cô lập):**
   - Xác nhận 0 console errors, 0 failed HTTP requests (`>= 400`) trên `/admin/departments`, `/teaching/courses/crs_toan5` (Ownership + CLO + khóa `PUBLISHED`), `/teaching/curricula/curr_tieuhoc_k5` (tab `Chuẩn đầu ra & Ma trận PLO–CLO` hiển thị 100% độ phủ PLO, 5 ánh xạ I/R/M và phân tích theo môn).
   - Xác nhận Dark Mode (`data-theme="cinema-dark"`) và Mobile Responsive (`390x844`): không tràn ngang toàn trang (`scrollWidth <= innerWidth`), các bảng rộng cuộn gọn trong khung nội bộ. (Sau đợt duyệt trình duyệt đã tinh gọn tiếp nhãn `Chủ quản duy nhất (Owner)` -> `Đơn vị chủ quản` và bỏ `(CO_TEACHING)` khỏi nhãn checkbox trên `CourseOwnershipPanel.tsx`, rồi chạy lại toàn bộ `build`, `audit:ui` và `npm test` đạt 100%).
+
+---
+
+## 8. Kết quả Thực thi Phase 3 – Hoàn thiện Ngân hàng Học liệu & Workflow Engine (`feat/phase3-resource-banks-workflow`)
+
+### 8.1. Migration & Hạ tầng Asset Core (`§4.11` – `§4.13`)
+- **Migration `017_phase3_asset_core_banks_workflow_up.sql` & `_down.sql` + đồng bộ SQLite (`backend/teaching/trainingLifecycleSchema.mjs`, `backend/teaching/masterSchema.mjs`):**
+  - Bảo toàn nguyên vẹn 80 bảng & 43 index của migration `010`; mở rộng cột tương thích trên `question_bank_items`, `assignment_bank_items`, `learning_resources` (`bank_scope`, `asset_id`, `workflow_status`, `clo_id`, `bloom_level`, `current_version`) và bổ sung 7 bảng chuẩn hóa:
+    1. `workflow_configs`: cấu hình Workflow Engine theo `bank_scope` (`TEACHING_BANK` / `EXAM_BANK`), `asset_kind`, `department_id`, số cấp phê duyệt (`1..3`), `require_official_release`, `enforce_official_for_exam`, `allow_self_approve`.
+    2. `resource_assets`: bảng lõi dùng chung quản lý tài nguyên, câu hỏi luyện tập, câu hỏi thi, bài tập, ma trận đề độc lập (`course_id`/`lesson_id` đều tùy chọn).
+    3. `resource_asset_versions`: lưu snapshot từng phiên bản (`v1`, `v2`, …), ghi chú thay đổi và tách `official_version_id` đang phát hành khỏi bản nháp mới.
+    4. `lesson_resource_links`: liên kết N:N từ 1 `resource_asset` sang nhiều `lessons` thuộc nhiều môn học với `resource_role`, `usage_type`, `sort_order`, `asset_version_id`.
+    5. `resource_permissions`: phân quyền chi tiết theo cá nhân / đơn vị (`OWNER`, `CO_AUTHOR`, `CONTRIBUTOR`, `CONSUMER`, `APPROVER`) hỗ trợ 3 chế độ `LINK_USE`, `INDEPENDENT_COPY`, `CO_AUTHOR`.
+    6. `resource_workflow_logs`: audit log đầy đủ hành động duyệt, trả sửa, cấp độ duyệt và lý do.
+    7. `exam_blueprints`: ma trận đề thi theo `CLO × Bloom × Độ khó` gắn vào `resource_assets`.
+  - Đồng bộ backfill idempotent dữ liệu hiện có, gọi `seedDefaultWorkflowConfigs(db)` an toàn trong `seedTrainingLifecycleStarterData(db)` (tương thích cả PostgreSQL lẫn SQLite khi reseed), và seed câu hỏi Exam Bank mẫu (`qb_exam_toan5_1`, `qb_exam_toan5_2` ở `OFFICIAL`; `qb_exam_toan5_3_approved` ở `APPROVED`) cùng ma trận `bp_toan5_gk` (`MT-TOAN5-GK`) cho môn Toán 5.
+
+### 8.2. Backend Asset Core, Tách Kho, 3 Chế độ Chia sẻ & Workflow Engine
+- **`backend/teaching/resourceCoreService.mjs`, `backend/teaching/banks.mjs`, `backend/teaching/assessmentsAndAssignments.mjs`, `backend/teaching/studio.mjs`, `backend/teaching/http.mjs`, `backend/teaching/routes.mjs`:**
+  - Tách biệt `TEACHING_BANK` và `EXAM_BANK` trên cùng `resource_assets`; giữ nguyên hành vi tương thích ngược `400 LEAF_LESSON_REQUIRED` cho endpoint legacy `POST /banks/*` khi tạo không qua `is_independent`/`EXAM_BANK`; hỗ trợ `POST /assets` tạo học liệu độc lập không bắt buộc `lesson_id`.
+  - Bổ sung API `/workflow/configs`, `/assets`, `/assets/:id`, `/assets/:id/versions`, `/assets/:id/links`, `/assets/:id/links/:linkId`, `/assets/:id/share`, `/assets/:id/permissions`, `/assets/:id/workflow`, `/exam-bank/blueprints`, `/exam-bank/blueprints/:id/preview-generate`.
+  - Cưỡng chế `assertOfficialExamQuestionIfRequired` trong `resolveExamQuestionsInput` (`POST/PATCH /classes/:id/exams`) và `preview-generate`: câu hỏi ở trạng thái `APPROVED` (chưa `OFFICIAL`) bị từ chối với mã `422 EXAM_QUESTION_NOT_OFFICIAL` / `422 INSUFFICIENT_OFFICIAL_QUESTIONS`.
+  - Hỗ trợ kiểm tra phạm vi đơn vị phân cấp (`isDeptOrAncestorAcademic`, `listUserHierarchyDeptIds`) giúp Phòng Đào tạo / Trưởng đơn vị cấp trên duyệt được bước chuyên môn của bộ môn trực thuộc mà vẫn chặn tuyệt đối đơn vị khác nhánh hoặc tài khoản chưa gắn đơn vị.
+  - Khắc phục triệt để lỗi ghi đè `spec.id` ở response `POST`/`PATCH /banks/questions` (`backend/teaching/banks.mjs`) và lỗi `intField` bỏ qua `fallback` gây `500 NOT NULL` ở `POST /classes/:id/exams` (`backend/teaching/http.mjs`).
+
+### 8.3. Giao diện Frontend Phase 3 (`frontend/src/teaching/`)
+- Cập nhật `ui.tsx`, `apiTypes.ts`, `api.ts` với nhãn & kiểu đầy đủ cho `assetWorkflow`, `bankScope`, `assetPermissionRole`, `shareMode`, `bloomLevel`.
+- Tạo mới `BankWorkflowAndSharingPanels.tsx` (`AssetDetailAndWorkflowModal`, `AssetShareAndLinksModal` 3 tab Liên kết nhiều bài học / Sao chép độc lập / Đồng biên soạn & Phân quyền, `WorkflowConfigModal`, `CreateIndependentAssetModal`) và `ExamBankPanels.tsx` (`ExamBankWorkspace` tách `Câu hỏi thi` & `Ma trận đề thi`, tạo ma trận & `Sinh thử từ kho Chính thức`).
+- Tích hợp vào `BanksPage.tsx` (bộ chuyển phân hệ `Ngân hàng Giảng dạy` / `Kho Đề thi & Khảo thí`, tab `Kho dùng chung & Độc lập`, cột & nút `Quy trình` / `Liên kết`) và `ClassAssessmentTabs.tsx` (lấy câu hỏi từ cả `TEACHING_BANK` và câu hỏi `OFFICIAL` của `EXAM_BANK` kèm badge phân biệt).
+
+### 8.4. Kiểm định Cuối Sau Chỉnh sửa Trên Nhánh `feat/phase3-resource-banks-workflow`
+- **`npm --prefix frontend run build`** (`tsc && vite build`): **PASS** (`✓ built in 3.89s`, 102 modules, 0 lỗi).
+- **`npm run audit:ui`**: **PASS** (`Scanned 63 file(s) | Total Issues: 0 (P0 Critical: 0, P1 High: 0)`).
+- **`npm test`** (**14/14 bộ kiểm thử, 177/177 test cases PASS, 0 FAILED**):
+  - `postgres_adapter_test.mjs`: `5/5 PASSED`
+  - `security_audit_test_suite.mjs`: `12/12 PASSED`
+  - `phase1_version_snapshot_test_suite.mjs`: `6/6 PASSED`
+  - `phase2_academic_org_plo_clo_test_suite.mjs`: `6/6 PASSED`
+  - `phase3_resource_banks_workflow_test_suite.mjs`: `6/6 PASSED`
+  - `phase2_architecture_test_suite.mjs`: `4/4 PASSED`
+  - `phase4_business_test_suite.mjs`: `6/6 PASSED`
+  - `phase5_performance_test_suite.mjs`: `5/5 PASSED`
+  - `elearning_full_test_suite.mjs`: `30/30 PASSED`
+  - `teaching_test_suite.mjs`: `48/48 PASSED`
+  - `lesson_studio_test_suite.mjs`: `12/12 PASSED`
+  - `master_lms_test_suite.mjs`: `11/11 PASSED`
+  - `training_lifecycle_test_suite.mjs`: `7/7 PASSED`
+  - `virtual_classroom_test_suite.mjs`: `19/19 PASSED`
+- **Kiểm tra trình duyệt thực tế (`http://127.0.0.1:5179` gắn backend Phase 3 cô lập):**
+  - Xác nhận 0 console errors, 0 failed HTTP requests (`>= 400`) qua các luồng: tạo học liệu độc lập (`Bản nháp`), gắn liên kết sang bài học, xem 3 chế độ chia sẻ, cấu hình Workflow (`WF_TEACHING_DEFAULT`, `WF_EXAM_STRICT`), kiểm tra Kho Đề thi (`QB-QB_EXAM_TOAN5_1..3` phân biệt rõ `2/2 cấp` và tách biệt `Đã duyệt (chờ công bố)` với `Chính thức`), và `Sinh thử từ kho Chính thức` trên ma trận `MT-TOAN5-GK` thành công `2` câu (`4 điểm`).
+  - Xác nhận Desktop (`1280x800`), Dark Mode (`cinema-dark`) và Mobile (`390x844`): không tràn ngang toàn trang, nhãn tab hiển thị đầy đủ không cắt chữ.

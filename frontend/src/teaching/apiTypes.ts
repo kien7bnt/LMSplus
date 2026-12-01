@@ -1349,6 +1349,14 @@ export interface BankQuestionRow extends QuestionBankItem {
   chapter_title: string;
   lesson_id: string | null;
   lesson_title: string;
+  bank_scope?: BankScope;
+  asset_id?: string | null;
+  workflow_status?: AssetWorkflowStatus;
+  clo_id?: string | null;
+  clo_code?: string;
+  bloom_level?: BloomLevel | null;
+  current_version?: number;
+  links_count?: number;
 }
 
 export interface AssignmentBankItem {
@@ -1374,6 +1382,11 @@ export interface AssignmentBankItem {
   tags: string[];
   rubric?: RubricItem[];
   attachments?: Array<Record<string, unknown>>;
+  bank_scope?: BankScope;
+  asset_id?: string | null;
+  workflow_status?: AssetWorkflowStatus;
+  current_version?: number;
+  links_count?: number;
   updated_at: string;
 }
 
@@ -1398,6 +1411,11 @@ export interface BankResourceItem {
   visibility: 'ENROLLED' | 'INSTRUCTOR_ONLY';
   usage_type?: 'MANDATORY' | 'REFERENCE';
   tags?: string[];
+  bank_scope?: BankScope;
+  asset_id?: string | null;
+  workflow_status?: AssetWorkflowStatus;
+  current_version?: number;
+  links_count?: number;
   updated_at: string;
 }
 
@@ -2455,3 +2473,213 @@ export interface PloCloCoverageData {
   }>;
   unlinked_clos: Array<{ id: string; code: string; description: string; course_id: string; course_code: string; course_title: string }>;
 }
+
+// Phase 3 — Asset Core độc lập, Tách Teaching Bank / Exam Bank, Liên kết N:N & Workflow Engine
+export type BankScope = 'TEACHING_BANK' | 'EXAM_BANK';
+export type AssetKind =
+  | 'RESOURCE'
+  | 'VIDEO'
+  | 'PDF'
+  | 'FILE'
+  | 'LINK'
+  | 'PRACTICE_QUESTION'
+  | 'EXAM_QUESTION'
+  | 'ASSIGNMENT'
+  | 'QUIZ'
+  | 'EXAM_MATRIX'
+  | 'EXAM_PAPER_SET';
+export type AssetWorkflowStatus = 'DRAFT' | 'REVIEW' | 'APPROVED' | 'OFFICIAL' | 'REJECTED' | 'ARCHIVED';
+export type ShareMode = 'LINK_USE' | 'INDEPENDENT_COPY' | 'CO_AUTHOR';
+export type AssetPermissionRole = 'OWNER' | 'CO_AUTHOR' | 'CONTRIBUTOR' | 'CONSUMER' | 'APPROVER';
+export type ResourceRole = 'PRIMARY' | 'LEARNING_MATERIAL' | 'REFERENCE' | 'PRACTICE' | 'ASSIGNMENT' | 'ASSESSMENT';
+
+export interface WorkflowLevelDef {
+  level: number;
+  label: string;
+  roles: string[];
+}
+
+export interface WorkflowConfigItem {
+  id: string;
+  code: string;
+  name: string;
+  bank_scope: BankScope;
+  asset_kind: string;
+  department_id: string | null;
+  required_levels: number;
+  level_roles: WorkflowLevelDef[];
+  require_official_release: boolean;
+  enforce_official_for_exam: boolean;
+  allow_self_approve: boolean;
+  is_active: number | boolean;
+  updated_at: string;
+}
+
+export interface AssetCapabilities {
+  explicit_roles: AssetPermissionRole[];
+  can_view: boolean;
+  can_edit: boolean;
+  can_create_version: boolean;
+  can_link: boolean;
+  can_copy: boolean;
+  can_manage_permissions: boolean;
+  can_delete: boolean;
+  can_submit_review: boolean;
+  can_approve_step: boolean;
+  can_return_revision: boolean;
+  can_publish_official: boolean;
+  next_approval_level: number | null;
+  next_approval_label: string | null;
+}
+
+export interface ResourceAssetItem {
+  id: string;
+  asset_code: string;
+  bank_scope: BankScope;
+  asset_kind: AssetKind;
+  course_id: string | null;
+  course_code?: string;
+  course_title?: string;
+  department_id: string | null;
+  owner_user_id: string | null;
+  owner_name?: string;
+  legacy_table: string | null;
+  legacy_id: string | null;
+  source_asset_id: string | null;
+  title: string;
+  description: string;
+  clo_id: string | null;
+  clo_code?: string;
+  bloom_level: BloomLevel | null;
+  difficulty: 'EASY' | 'MEDIUM' | 'HARD' | null;
+  tags: string[];
+  current_version_number: number;
+  latest_version_id: string | null;
+  official_version_id: string | null;
+  workflow_status: AssetWorkflowStatus;
+  current_approval_level: number;
+  required_approval_levels: number;
+  links_count: number;
+  capabilities: AssetCapabilities;
+  updated_at: string;
+}
+
+export interface ResourceAssetVersion {
+  id: string;
+  asset_id: string;
+  version_number: number;
+  version_label: string;
+  content_snapshot: Record<string, unknown>;
+  change_note: string;
+  workflow_status: AssetWorkflowStatus;
+  created_by: string | null;
+  created_by_name: string | null;
+  created_at: string;
+}
+
+export interface LessonResourceLinkItem {
+  id: string;
+  asset_id: string;
+  asset_version_id: string | null;
+  version_label?: string | null;
+  course_id: string;
+  course_code: string;
+  course_title: string;
+  chapter_title?: string | null;
+  lesson_id: string;
+  lesson_title: string;
+  share_mode: ShareMode;
+  resource_role: ResourceRole;
+  usage_type: 'MANDATORY' | 'REFERENCE';
+  sort_order: number;
+  linked_by: string | null;
+  linked_by_name: string | null;
+  linked_at: string;
+}
+
+export interface AssetPermissionItem {
+  id: string;
+  asset_id: string;
+  subject_type: 'USER' | 'DEPARTMENT';
+  subject_id: string;
+  subject_name?: string;
+  subject_code?: string;
+  permission_role: AssetPermissionRole;
+  share_mode: ShareMode;
+  granted_by: string | null;
+  created_at: string;
+}
+
+export interface AssetWorkflowLogItem {
+  id: string;
+  asset_id: string;
+  asset_version_number: number;
+  from_status: string;
+  to_status: string;
+  action: string;
+  approval_level: number;
+  comment: string;
+  actor_id: string;
+  actor_name: string;
+  actor_roles: string[];
+  created_at: string;
+}
+
+export interface ResourceAssetDetail extends ResourceAssetItem {
+  course: { id: string; code: string; title: string; department_id: string | null } | null;
+  clo: { id: string; code: string; title: string; description: string } | null;
+  workflow_config: WorkflowConfigItem;
+  versions: ResourceAssetVersion[];
+  lesson_links: LessonResourceLinkItem[];
+  permissions: AssetPermissionItem[];
+  workflow_logs: AssetWorkflowLogItem[];
+  content: Record<string, unknown> | null;
+}
+
+export interface ExamBlueprintRule {
+  clo_id: string | null;
+  clo_code?: string;
+  bloom_level: BloomLevel | null;
+  difficulty: 'EASY' | 'MEDIUM' | 'HARD' | null;
+  question_count: number;
+  points_per_question: number;
+}
+
+export interface ExamBlueprintItem {
+  id: string;
+  asset_id: string | null;
+  course_id: string;
+  course_code?: string;
+  course_title?: string;
+  code: string;
+  title: string;
+  description: string;
+  duration_minutes: number;
+  total_questions: number;
+  total_points: number;
+  rules: ExamBlueprintRule[];
+  workflow_status: AssetWorkflowStatus;
+  current_approval_level?: number;
+  required_approval_levels?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExamBlueprintPreview {
+  blueprint_id: string;
+  title: string;
+  enforced_official_only: boolean;
+  total_selected: number;
+  total_points: number;
+  questions: Array<{
+    id: string;
+    prompt: string;
+    question_type: QuestionType;
+    difficulty: 'EASY' | 'MEDIUM' | 'HARD';
+    bloom_level: BloomLevel | null;
+    clo_id: string | null;
+    workflow_status: AssetWorkflowStatus;
+    points: number;
+  }>;
+}
+

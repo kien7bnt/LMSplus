@@ -1,7 +1,7 @@
 /**
- * 3 Ngân hàng Học liệu đồng bộ tự động từ Cây nội dung 4 cấp:
- * Môn học -> Chủ đề -> Chương -> Bài học (nút lá cuối cùng).
- * Quy tắc cứng: Chỉ cho phép tạo / import ở nút lá Bài học (HTTP 400 LEAF_LESSON_REQUIRED ở backend).
+ * Hệ thống Ngân hàng Học liệu & Kho Đề thi LMSPLUS:
+ * - Ngân hàng Giảng dạy: đồng bộ từ Cây nội dung Môn học -> Chủ đề -> Chương -> Bài học + Kho dùng chung độc lập.
+ * - Kho Đề thi & Khảo thí: Câu hỏi thi chuẩn hóa (CLO/Bloom) + Ma trận đề thi + Quy trình duyệt đa cấp.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -10,8 +10,10 @@ import {
   AssignmentSubmissionType,
   BankQuestionRow,
   BankResourceItem,
+  BankScope,
   BankTreeCourse,
   QuestionType,
+  ResourceAssetItem,
   masterApi,
   saveBlob,
   teachingApi,
@@ -27,6 +29,14 @@ import {
   LatexOptionsAssistant,
   MathText,
 } from '../components/LatexSupport';
+import {
+  AssetDetailAndWorkflowModal,
+  AssetShareAndLinksModal,
+  CreateIndependentAssetModal,
+  SimpleCourseOption,
+  WorkflowConfigModal,
+} from './BankWorkflowAndSharingPanels';
+import { ExamBankWorkspace } from './ExamBankPanels';
 import {
   Badge,
   Btn,
@@ -73,21 +83,36 @@ export const BanksPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialCourseId = searchParams.get('course_id') || '';
   const initialLessonId = searchParams.get('lesson_id') || '';
+  const rawScopeParam = searchParams.get('scope');
+  const bankScope: BankScope = rawScopeParam === 'EXAM_BANK' ? 'EXAM_BANK' : 'TEACHING_BANK';
+  const setBankScope = (nextScope: BankScope) => {
+    const next = new URLSearchParams(searchParams);
+    if (nextScope === 'TEACHING_BANK') next.delete('scope');
+    else next.set('scope', nextScope);
+    setSearchParams(next, { replace: true });
+  };
   const rawTabParam = searchParams.get('tab');
-  const activeTabFromUrl: 'questions' | 'assignments' | 'resources' =
-    rawTabParam === 'assignments' || rawTabParam === 'resources' ? rawTabParam : 'questions';
+  const activeTabFromUrl: 'questions' | 'assignments' | 'resources' | 'assets' =
+    rawTabParam === 'assignments' || rawTabParam === 'resources' || rawTabParam === 'assets' ? rawTabParam : 'questions';
   const toast = useToast();
   const push = (title: string, detail = '', tone: 'success' | 'error' | 'info' = 'info') => toast({ title, detail: detail || undefined, tone });
 
+  const meRes = useAsync(() => teachingApi.me(), []);
   const treeRes = useAsync(() => masterApi.getBanksTree(), []);
   const [selected, setSelected] = useState<SelectedNode>({ level: 'ALL' });
   const bankTab = activeTabFromUrl;
-  const setBankTab = (nextTab: 'questions' | 'assignments' | 'resources') => {
+  const setBankTab = (nextTab: 'questions' | 'assignments' | 'resources' | 'assets') => {
     const next = new URLSearchParams(searchParams);
     if (nextTab === 'questions') next.delete('tab');
     else next.set('tab', nextTab);
     setSearchParams(next, { replace: true });
   };
+  const [workflowAssetId, setWorkflowAssetId] = useState<string | null>(null);
+  const [shareAssetId, setShareAssetId] = useState<string | null>(null);
+  const [workflowConfigOpen, setWorkflowConfigOpen] = useState(false);
+  const [createIndependentOpen, setCreateIndependentOpen] = useState<BankScope | null>(null);
+  const [independentDefaultCourse, setIndependentDefaultCourse] = useState('');
+  const [examReloadNonce, setExamReloadNonce] = useState(0);
   const [q, setQ] = useState('');
   const dq = useDebounced(q);
   const [page, setPage] = useState(1);
@@ -141,21 +166,43 @@ export const BanksPage: React.FC = () => {
   }, [selected, dq, page]);
 
   const questionsRes = useAsync(
-    () => (bankTab === 'questions' ? masterApi.listQuestionBank(filterParams) : Promise.resolve(null)),
-    [bankTab, filterParams]
+    () => (bankScope === 'TEACHING_BANK' && bankTab === 'questions' ? masterApi.listQuestionBank(filterParams) : Promise.resolve(null)),
+    [bankScope, bankTab, filterParams]
   );
   const assignmentsRes = useAsync(
-    () => (bankTab === 'assignments' ? masterApi.listAssignmentBank(filterParams) : Promise.resolve(null)),
-    [bankTab, filterParams]
+    () => (bankScope === 'TEACHING_BANK' && bankTab === 'assignments' ? masterApi.listAssignmentBank(filterParams) : Promise.resolve(null)),
+    [bankScope, bankTab, filterParams]
   );
   const resourcesRes = useAsync(
-    () => (bankTab === 'resources' ? masterApi.listResourceBank(filterParams) : Promise.resolve(null)),
-    [bankTab, filterParams]
+    () => (bankScope === 'TEACHING_BANK' && bankTab === 'resources' ? masterApi.listResourceBank(filterParams) : Promise.resolve(null)),
+    [bankScope, bankTab, filterParams]
+  );
+  const assetsRes = useAsync(
+    () =>
+      bankScope === 'TEACHING_BANK' && bankTab === 'assets'
+        ? masterApi.listAssets({
+            bank_scope: 'TEACHING_BANK',
+            course_id: selected.level !== 'ALL' ? (selected as { courseId?: string }).courseId : undefined,
+            lesson_id: selected.level === 'LESSON' ? selected.lessonId : undefined,
+            q: dq || undefined,
+            page,
+            page_size: 20,
+          })
+        : Promise.resolve(null),
+    [bankScope, bankTab, selected, dq, page]
   );
 
+  const courseOptions = useMemo<SimpleCourseOption[]>(
+    () => (treeRes.data?.courses || []).map((c) => ({ id: c.id, code: c.code, title: c.title })),
+    [treeRes.data]
+  );
   const editableCourseIds = useMemo(
     () => new Set((treeRes.data?.courses || []).filter((c) => c.can_edit).map((c) => c.id)),
     [treeRes.data]
+  );
+  const canConfigureWorkflow = useMemo(
+    () => Boolean(meRes.data?.user?.roles?.some((r) => ['ADMIN', 'SUPER_ADMIN', 'ACADEMIC_STAFF'].includes(r))),
+    [meRes.data]
   );
 
   const lessonOptions = useMemo<LeafLessonOption[]>(() => {
@@ -222,20 +269,79 @@ export const BanksPage: React.FC = () => {
 
   const reloadAll = () => {
     treeRes.reload();
+    if (bankScope === 'EXAM_BANK') {
+      setExamReloadNonce((n) => n + 1);
+      return;
+    }
     if (bankTab === 'questions') questionsRes.reload();
     if (bankTab === 'assignments') assignmentsRes.reload();
     if (bankTab === 'resources') resourcesRes.reload();
+    if (bankTab === 'assets') assetsRes.reload();
   };
 
   return (
     <div className="t-page">
       <PageHeader
-        title="Ngân hàng học liệu 4 cấp"
-        subtitle="Cây thư mục học liệu tự động sinh từ Cấu trúc Môn học & Giáo trình → Chủ đề → Chương → Bài học. Nhấp chọn cấp cha để xem tổng hợp; chọn Bài học (nút lá) để thêm hoặc import mới."
+        title="Ngân hàng Học liệu & Kho Đề thi"
+        subtitle="Phân tách Ngân hàng Giảng dạy (cây nội dung Môn học → Chủ đề → Chương → Bài học & kho dùng chung) với Kho Đề thi chuẩn hóa."
+        actions={
+          <div className="t-actions" style={{ flexWrap: 'wrap' }}>
+            <Btn variant="secondary" onClick={() => setWorkflowConfigOpen(true)}>
+              Cấu hình Quy trình
+            </Btn>
+            <Btn
+              variant="primary"
+              onClick={() => {
+                const cid = selected.level !== 'ALL' ? (selected as { courseId?: string }).courseId || '' : '';
+                setIndependentDefaultCourse(cid);
+                setCreateIndependentOpen(bankScope);
+              }}
+            >
+              + Tạo học liệu độc lập
+            </Btn>
+          </div>
+        }
       />
 
-      <div className="m-banks-layout">
-        <aside className="m-tree-panel" aria-label="Cây thư mục môn học 4 cấp">
+      <div style={{ marginBottom: 16 }}>
+        <div className="bento-segmented" role="tablist" aria-label="Phân hệ ngân hàng">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={bankScope === 'TEACHING_BANK'}
+            className={`bento-seg-btn ${bankScope === 'TEACHING_BANK' ? 'is-active' : ''}`}
+            onClick={() => { setBankScope('TEACHING_BANK'); setPage(1); }}
+          >
+            Ngân hàng Giảng dạy
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={bankScope === 'EXAM_BANK'}
+            className={`bento-seg-btn ${bankScope === 'EXAM_BANK' ? 'is-active' : ''}`}
+            onClick={() => { setBankScope('EXAM_BANK'); setPage(1); }}
+          >
+            Kho Đề thi & Khảo thí
+          </button>
+        </div>
+      </div>
+
+      {bankScope === 'EXAM_BANK' ? (
+        <ExamBankWorkspace
+          courses={courseOptions}
+          editableCourseIds={editableCourseIds}
+          reloadNonce={examReloadNonce}
+          onReload={reloadAll}
+          onOpenWorkflow={(assetId) => setWorkflowAssetId(assetId)}
+          onOpenShare={(assetId) => setShareAssetId(assetId)}
+          onOpenCreateQuestion={(cid) => {
+            setIndependentDefaultCourse(cid || '');
+            setCreateIndependentOpen('EXAM_BANK');
+          }}
+        />
+      ) : (
+        <div className="m-banks-layout">
+        <aside className="m-tree-panel" aria-label="Cây thư mục môn học">
           <button
             type="button"
             className={`m-tree-node ${selected.level === 'ALL' ? 'is-active' : ''}`}
@@ -320,6 +426,7 @@ export const BanksPage: React.FC = () => {
               { id: 'questions', label: 'Ngân hàng câu hỏi' },
               { id: 'assignments', label: 'Ngân hàng bài tập' },
               { id: 'resources', label: 'Ngân hàng tài nguyên' },
+              { id: 'assets', label: 'Kho dùng chung & Độc lập', badge: assetsRes.data?.total },
             ]}
           />
 
@@ -370,6 +477,7 @@ export const BanksPage: React.FC = () => {
                             <th>Loại</th>
                             <th>Độ khó</th>
                             <th className="num">Điểm</th>
+                            <th>Quy trình</th>
                             <th>Cập nhật</th>
                             <th className="actions">Thao tác</th>
                           </tr>
@@ -387,41 +495,62 @@ export const BanksPage: React.FC = () => {
                               <td className="t-nowrap">{label('questionType', item.question_type)}</td>
                               <td><Badge kind="difficulty" value={item.difficulty} /></td>
                               <td className="num tabular-nums">{item.points}</td>
+                              <td>
+                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                                  <Badge kind="assetWorkflow" value={item.workflow_status || 'OFFICIAL'} />
+                                  <span className="edu-code tabular-nums">v{item.current_version || 1}</span>
+                                  {Boolean(item.links_count && item.links_count > 1) && (
+                                    <span className="edu-code tabular-nums">{item.links_count} bài</span>
+                                  )}
+                                </div>
+                              </td>
                               <td className="tabular-nums t-nowrap">{fmtDateTime(item.updated_at)}</td>
                               <td className="actions">
-                                {Boolean(item.course_id && editableCourseIds.has(item.course_id)) && (
-                                  <div className="t-actions">
-                                    <Btn
-                                      small
-                                      variant="ghost"
-                                      onClick={() => setEditingQuestion(item)}
-                                    >
-                                      Sửa
-                                    </Btn>
-                                    <Btn
-                                      small
-                                      variant="ghost"
-                                      onClick={() =>
-                                        setConfirmDelete({
-                                          title: 'Xóa câu hỏi khỏi ngân hàng?',
-                                          message: `Bạn sắp xóa câu hỏi "${item.prompt.slice(0, 80)}". Hành động này không thể hoàn tác.`,
-                                          onConfirm: async () => {
-                                            try {
-                                              await masterApi.deleteQuestionBankItem(item.id);
-                                              setConfirmDelete(null);
-                                              push('Đã xóa câu hỏi khỏi ngân hàng', '', 'info');
-                                              reloadAll();
-                                            } catch (ex) {
-                                              push('Không xóa được câu hỏi', errMsg(ex), 'error');
-                                            }
-                                          },
-                                        })
-                                      }
-                                    >
-                                      Xóa
-                                    </Btn>
-                                  </div>
-                                )}
+                                <div className="t-actions">
+                                  {item.asset_id && (
+                                    <>
+                                      <Btn small variant="secondary" onClick={() => setWorkflowAssetId(item.asset_id!)}>
+                                        Quy trình
+                                      </Btn>
+                                      <Btn small variant="ghost" onClick={() => setShareAssetId(item.asset_id!)}>
+                                        Liên kết
+                                      </Btn>
+                                    </>
+                                  )}
+                                  {Boolean(item.course_id && editableCourseIds.has(item.course_id)) && (
+                                    <>
+                                      <Btn
+                                        small
+                                        variant="ghost"
+                                        onClick={() => setEditingQuestion(item)}
+                                      >
+                                        Sửa
+                                      </Btn>
+                                      <Btn
+                                        small
+                                        variant="ghost"
+                                        onClick={() =>
+                                          setConfirmDelete({
+                                            title: 'Xóa câu hỏi khỏi ngân hàng?',
+                                            message: `Bạn sắp xóa câu hỏi "${item.prompt.slice(0, 80)}". Hành động này không thể hoàn tác.`,
+                                            onConfirm: async () => {
+                                              try {
+                                                await masterApi.deleteQuestionBankItem(item.id);
+                                                setConfirmDelete(null);
+                                                push('Đã xóa câu hỏi khỏi ngân hàng', '', 'info');
+                                                reloadAll();
+                                              } catch (ex) {
+                                                push('Không xóa được câu hỏi', errMsg(ex), 'error');
+                                              }
+                                            },
+                                          })
+                                        }
+                                      >
+                                        Xóa
+                                      </Btn>
+                                    </>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           ))}
@@ -451,6 +580,7 @@ export const BanksPage: React.FC = () => {
                             <th>Bài học gắn kết</th>
                             <th>Hình thức nộp</th>
                             <th className="num">Thang điểm</th>
+                            <th>Quy trình</th>
                             <th>Cập nhật</th>
                             <th className="actions">Thao tác</th>
                           </tr>
@@ -467,41 +597,59 @@ export const BanksPage: React.FC = () => {
                               <td className="t-small">{a.course_code} › {a.lesson_title}</td>
                               <td className="t-nowrap">{label('submissionType', a.submission_type)}</td>
                               <td className="num tabular-nums">{a.max_score}</td>
+                              <td>
+                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                                  <Badge kind="assetWorkflow" value={a.workflow_status || 'OFFICIAL'} />
+                                  <span className="edu-code tabular-nums">v{a.current_version || 1}</span>
+                                </div>
+                              </td>
                               <td className="tabular-nums t-nowrap">{fmtDateTime(a.updated_at)}</td>
                               <td className="actions">
-                                {editableCourseIds.has(a.course_id) && (
-                                  <div className="t-actions">
-                                    <Btn
-                                      small
-                                      variant="ghost"
-                                      onClick={() => setEditingAssignment(a)}
-                                    >
-                                      Sửa
-                                    </Btn>
-                                    <Btn
-                                      small
-                                      variant="ghost"
-                                      onClick={() =>
-                                        setConfirmDelete({
-                                          title: `Xóa bài tập mẫu "${a.title}"?`,
-                                          message: 'Bài tập mẫu sẽ bị xóa khỏi ngân hàng môn học.',
-                                          onConfirm: async () => {
-                                            try {
-                                              await masterApi.deleteAssignmentBankItem(a.id);
-                                              setConfirmDelete(null);
-                                              push('Đã xóa bài tập mẫu', '', 'info');
-                                              reloadAll();
-                                            } catch (ex) {
-                                              push('Không xóa được bài tập mẫu', errMsg(ex), 'error');
-                                            }
-                                          },
-                                        })
-                                      }
-                                    >
-                                      Xóa
-                                    </Btn>
-                                  </div>
-                                )}
+                                <div className="t-actions">
+                                  {a.asset_id && (
+                                    <>
+                                      <Btn small variant="secondary" onClick={() => setWorkflowAssetId(a.asset_id!)}>
+                                        Quy trình
+                                      </Btn>
+                                      <Btn small variant="ghost" onClick={() => setShareAssetId(a.asset_id!)}>
+                                        Liên kết
+                                      </Btn>
+                                    </>
+                                  )}
+                                  {editableCourseIds.has(a.course_id) && (
+                                    <>
+                                      <Btn
+                                        small
+                                        variant="ghost"
+                                        onClick={() => setEditingAssignment(a)}
+                                      >
+                                        Sửa
+                                      </Btn>
+                                      <Btn
+                                        small
+                                        variant="ghost"
+                                        onClick={() =>
+                                          setConfirmDelete({
+                                            title: `Xóa bài tập mẫu "${a.title}"?`,
+                                            message: 'Bài tập mẫu sẽ bị xóa khỏi ngân hàng môn học.',
+                                            onConfirm: async () => {
+                                              try {
+                                                await masterApi.deleteAssignmentBankItem(a.id);
+                                                setConfirmDelete(null);
+                                                push('Đã xóa bài tập mẫu', '', 'info');
+                                                reloadAll();
+                                              } catch (ex) {
+                                                push('Không xóa được bài tập mẫu', errMsg(ex), 'error');
+                                              }
+                                            },
+                                          })
+                                        }
+                                      >
+                                        Xóa
+                                      </Btn>
+                                    </>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           ))}
@@ -530,6 +678,7 @@ export const BanksPage: React.FC = () => {
                             <th>Tài nguyên</th>
                             <th>Loại</th>
                             <th>Bài học gắn kết</th>
+                            <th>Quy trình</th>
                             <th>Liên kết / Tệp</th>
                             <th className="actions">Thao tác</th>
                           </tr>
@@ -550,6 +699,15 @@ export const BanksPage: React.FC = () => {
                               <td><span className="edu-code">{({ VIDEO: 'Video', DOCUMENT: 'Tài liệu', SLIDE: 'Slide bài giảng', LINK: 'Liên kết', AUDIO: 'Âm thanh', IMAGE: 'Hình ảnh' } as Record<string, string>)[r.resource_type] ?? r.resource_type}</span></td>
                               <td className="t-small">{r.course_code} › {r.lesson_title || r.chapter_title}</td>
                               <td>
+                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                                  <Badge kind="assetWorkflow" value={r.workflow_status || 'OFFICIAL'} />
+                                  <span className="edu-code tabular-nums">v{r.current_version || 1}</span>
+                                  {Boolean(r.links_count && r.links_count > 1) && (
+                                    <span className="edu-code tabular-nums">{r.links_count} bài</span>
+                                  )}
+                                </div>
+                              </td>
+                              <td>
                                 {r.url ? (
                                   <a href={r.url} target="_blank" rel="noopener noreferrer" className="t-row-link t-nowrap">Mở liên kết</a>
                                 ) : (
@@ -564,39 +722,51 @@ export const BanksPage: React.FC = () => {
                                 )}
                               </td>
                               <td className="actions">
-                                {editableCourseIds.has(r.course_id) && (
-                                  <div className="t-actions">
-                                    <Btn
-                                      small
-                                      variant="ghost"
-                                      onClick={() => setEditingResource(r)}
-                                    >
-                                      Sửa
-                                    </Btn>
-                                    <Btn
-                                      small
-                                      variant="ghost"
-                                      onClick={() =>
-                                        setConfirmDelete({
-                                          title: `Xóa tài nguyên "${r.title}"?`,
-                                          message: 'Tài nguyên sẽ bị gỡ khỏi danh mục ngân hàng học liệu.',
-                                          onConfirm: async () => {
-                                            try {
-                                              await masterApi.deleteResourceBankItem(r.id);
-                                              setConfirmDelete(null);
-                                              push('Đã xóa tài nguyên', '', 'info');
-                                              reloadAll();
-                                            } catch (ex) {
-                                              push('Không xóa được tài nguyên', errMsg(ex), 'error');
-                                            }
-                                          },
-                                        })
-                                      }
-                                    >
-                                      Xóa
-                                    </Btn>
-                                  </div>
-                                )}
+                                <div className="t-actions">
+                                  {r.asset_id && (
+                                    <>
+                                      <Btn small variant="secondary" onClick={() => setWorkflowAssetId(r.asset_id!)}>
+                                        Quy trình
+                                      </Btn>
+                                      <Btn small variant="ghost" onClick={() => setShareAssetId(r.asset_id!)}>
+                                        Liên kết
+                                      </Btn>
+                                    </>
+                                  )}
+                                  {editableCourseIds.has(r.course_id) && (
+                                    <>
+                                      <Btn
+                                        small
+                                        variant="ghost"
+                                        onClick={() => setEditingResource(r)}
+                                      >
+                                        Sửa
+                                      </Btn>
+                                      <Btn
+                                        small
+                                        variant="ghost"
+                                        onClick={() =>
+                                          setConfirmDelete({
+                                            title: `Xóa tài nguyên "${r.title}"?`,
+                                            message: 'Tài nguyên sẽ bị gỡ khỏi danh mục ngân hàng học liệu.',
+                                            onConfirm: async () => {
+                                              try {
+                                                await masterApi.deleteResourceBankItem(r.id);
+                                                setConfirmDelete(null);
+                                                push('Đã xóa tài nguyên', '', 'info');
+                                                reloadAll();
+                                              } catch (ex) {
+                                                push('Không xóa được tài nguyên', errMsg(ex), 'error');
+                                              }
+                                            },
+                                          })
+                                        }
+                                      >
+                                        Xóa
+                                      </Btn>
+                                    </>
+                                  )}
+                                </div>
                               </td>
                             </tr>
                           ))}
@@ -608,9 +778,106 @@ export const BanksPage: React.FC = () => {
                 )}
               </>
             )}
+
+            {bankTab === 'assets' && (
+              <>
+                {assetsRes.loading && <Loading rows={4} />}
+                {assetsRes.error && <ErrorState error={assetsRes.error} onRetry={assetsRes.reload} />}
+                {assetsRes.data && assetsRes.data.items.length === 0 && (
+                  <EmptyState
+                    title="Chưa có học liệu độc lập hay dùng chung nào"
+                    text="Nhấn '+ Tạo học liệu độc lập' để tạo tài liệu / câu hỏi dùng chung toàn khóa hoặc gắn nhiều bài học."
+                  />
+                )}
+                {assetsRes.data && assetsRes.data.items.length > 0 && (
+                  <>
+                    <div className="t-table-wrap">
+                      <table className="t-table">
+                        <thead>
+                          <tr>
+                            <th>Học liệu & Phiên bản</th>
+                            <th>Môn học / Chủ sở hữu</th>
+                            <th>Gắn kết bài học</th>
+                            <th>Trạng thái quy trình</th>
+                            <th>Cập nhật</th>
+                            <th className="actions">Thao tác</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {assetsRes.data.items.map((ast: ResourceAssetItem) => (
+                            <tr key={ast.id}>
+                              <td style={{ minWidth: 220 }}>
+                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
+                                  <span className="edu-code">{ast.asset_code}</span>
+                                  <span className="edu-code tabular-nums">v{ast.current_version_number}</span>
+                                </div>
+                                <strong><MathText text={ast.title} /></strong>
+                                {ast.description && <div className="t-small t-muted">{ast.description}</div>}
+                              </td>
+                              <td className="t-small">
+                                <div><strong>{ast.course_code || 'Dùng chung độc lập'}</strong></div>
+                                <div className="t-muted">{ast.owner_name || 'Hệ thống'}</div>
+                              </td>
+                              <td className="tabular-nums">
+                                <span className="edu-code">{ast.links_count} bài học</span>
+                              </td>
+                              <td>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                                  <Badge kind="assetWorkflow" value={ast.workflow_status} />
+                                  <span className="t-small t-muted tabular-nums">
+                                    Duyệt: {ast.current_approval_level}/{ast.required_approval_levels}
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="tabular-nums t-nowrap">{fmtDateTime(ast.updated_at)}</td>
+                              <td className="actions">
+                                <div className="t-actions">
+                                  <Btn small variant="primary" onClick={() => setWorkflowAssetId(ast.id)}>
+                                    Quy trình
+                                  </Btn>
+                                  <Btn small variant="secondary" onClick={() => setShareAssetId(ast.id)}>
+                                    Liên kết / Chia sẻ
+                                  </Btn>
+                                  {ast.capabilities.can_delete && (
+                                    <Btn
+                                      small
+                                      variant="ghost"
+                                      onClick={() =>
+                                        setConfirmDelete({
+                                          title: `Xóa học liệu "${ast.title}"?`,
+                                          message: 'Tài nguyên và mọi liên kết gắn với các bài học sẽ bị gỡ bỏ.',
+                                          onConfirm: async () => {
+                                            try {
+                                              await masterApi.deleteAsset(ast.id);
+                                              setConfirmDelete(null);
+                                              push('Đã xóa học liệu khỏi kho', '', 'info');
+                                              reloadAll();
+                                            } catch (ex) {
+                                              push('Không xóa được học liệu', errMsg(ex), 'error');
+                                            }
+                                          },
+                                        })
+                                      }
+                                    >
+                                      Xóa
+                                    </Btn>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <Pagination page={page} pageSize={assetsRes.data.page_size} total={assetsRes.data.total} onChange={setPage} />
+                  </>
+                )}
+              </>
+            )}
           </Card>
         </div>
-      </div>
+        </div>
+      )}
 
       {(createQuestionOpen || editingQuestion) && canCreateAny && (
         <CreateBankQuestionModal
@@ -675,6 +942,50 @@ export const BanksPage: React.FC = () => {
             setCreateResourceOpen(false);
             setEditingResource(null);
             push(wasEdit ? 'Đã cập nhật tài nguyên' : 'Đã lưu tài nguyên vào ngân hàng', '', 'success');
+            reloadAll();
+          }}
+        />
+      )}
+
+      {workflowAssetId && (
+        <AssetDetailAndWorkflowModal
+          assetId={workflowAssetId}
+          onClose={() => setWorkflowAssetId(null)}
+          onUpdated={reloadAll}
+        />
+      )}
+
+      {shareAssetId && (
+        <AssetShareAndLinksModal
+          assetId={shareAssetId}
+          lessonOptions={lessonOptions}
+          onClose={() => setShareAssetId(null)}
+          onUpdated={reloadAll}
+        />
+      )}
+
+      {workflowConfigOpen && (
+        <WorkflowConfigModal
+          canConfigure={canConfigureWorkflow}
+          onClose={() => setWorkflowConfigOpen(false)}
+          onSaved={reloadAll}
+        />
+      )}
+
+      {createIndependentOpen && (
+        <CreateIndependentAssetModal
+          defaultScope={createIndependentOpen}
+          defaultCourseId={independentDefaultCourse}
+          courses={courseOptions}
+          lessonOptions={lessonOptions}
+          onClose={() => setCreateIndependentOpen(null)}
+          onCreated={(created) => {
+            setCreateIndependentOpen(null);
+            push(`Đã tạo ${created.asset_code} (Bản nháp v1)`, '', 'success');
+            if (created.bank_scope === 'TEACHING_BANK') {
+              setBankScope('TEACHING_BANK');
+              setBankTab('assets');
+            }
             reloadAll();
           }}
         />
