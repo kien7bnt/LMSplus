@@ -19,7 +19,7 @@ import {
 } from './http.mjs';
 import {
   isAdmin, isStaff, isHeadOfDepartment, isInstructor, isStudent,
-  classScopeSql, assertDepartmentScope, sameDept, safeJson,
+  classScopeSql, assertDepartmentScope, sameDept, userDepartmentIds, safeJson,
 } from './scope.mjs';
 import { insertClassSession, vnDate, vnDateTime } from './schema.mjs';
 import { resolveRelativeAssignmentDueDates, getEffectiveSessionPlan } from './trainingPrep.mjs';
@@ -35,7 +35,7 @@ function requireSchedulerAccess(user, deptId = null) {
   if (isStaff(user)) {
     if (deptId) {
       assertDepartmentScope(user, deptId, 'Bạn không có quyền điều phối thời khóa biểu ngoài đơn vị phụ trách.');
-    } else if (!user.department_id) {
+    } else if (!userDepartmentIds(user).length) {
       fail(403, 'DEPARTMENT_SCOPE_REQUIRED', 'Tài khoản Giáo vụ chưa được gán đơn vị phụ trách.');
     }
     return;
@@ -551,9 +551,10 @@ export function registerTimetableRoutes(route) {
       const uWhere = ["COALESCE(s.schedule_state, 'PUBLISHED') = 'UNSCHEDULED'", "s.session_status <> 'CANCELLED'"];
       const uParams = [];
       if (!isAdmin(user)) {
-        if (user.department_id) {
-          uWhere.push('sc.department_id = ?');
-          uParams.push(user.department_id);
+        const depts = userDepartmentIds(user);
+        if (depts.length) {
+          uWhere.push(`sc.department_id IN (${depts.map(() => '?').join(',')})`);
+          uParams.push(...depts);
         } else {
           uWhere.push('1 = 0');
         }
@@ -628,6 +629,7 @@ export function registerTimetableRoutes(route) {
     const classId = session?.subject_class_id || text({ class_id: body.subject_class_id || body.class_id }, 'class_id', { required: true, max: 64, label: 'lớp môn học' });
     const cls = await db.prepare('SELECT * FROM subject_classes WHERE id = ?').get(classId);
     if (!cls) fail(404, 'CLASS_NOT_FOUND', 'Không tìm thấy lớp môn học.');
+    requireSchedulerAccess(user, cls.department_id);
 
     const dates = Array.isArray(body.dates) && body.dates.length
       ? body.dates.slice(0, 14)
@@ -674,6 +676,8 @@ export function registerTimetableRoutes(route) {
     requireSchedulerAccess(user);
     const ses = await db.prepare('SELECT * FROM sessions WHERE session_id = ?').get(params.id);
     if (!ses) fail(404, 'SESSION_NOT_FOUND', 'Không tìm thấy buổi học.');
+    const sesCls = await db.prepare('SELECT department_id FROM subject_classes WHERE id = ?').get(ses.subject_class_id);
+    if (sesCls) requireSchedulerAccess(user, sesCls.department_id);
     if (ses.timesheet_locked_id) {
       fail(409, 'SESSION_TIMESHEET_LOCKED', 'Buổi học đã chốt bảng giờ giảng chuyển Tài chính, không thể dời lịch.');
     }
@@ -749,6 +753,7 @@ export function registerTimetableRoutes(route) {
     const classId = text({ class_id: body.subject_class_id || body.class_id }, 'class_id', { required: true, max: 64, label: 'lớp môn học' });
     const cls = await db.prepare('SELECT * FROM subject_classes WHERE id = ?').get(classId);
     if (!cls) fail(404, 'CLASS_NOT_FOUND', 'Không tìm thấy lớp môn học.');
+    requireSchedulerAccess(user, cls.department_id);
 
     const startDate = dateField(body, 'start_date', { required: true, label: 'ngày bắt đầu' });
     const weekdays = Array.isArray(body.weekdays) ? body.weekdays.map(Number).filter((d) => d >= 0 && d <= 6) : [];
@@ -1218,11 +1223,23 @@ export function registerTimetableRoutes(route) {
       if (c) requireSchedulerAccess(user, c.department_id);
       classIds = [classId];
     } else if (cohortId) {
-      classIds = (await db.prepare("SELECT id FROM subject_classes WHERE cohort_id = ? AND status = 'ACTIVE'" + (!isAdmin(user) ? ' AND department_id = ?' : ''))
-        .all(...(!isAdmin(user) ? [cohortId, user.department_id || ''] : [cohortId]))).map((r) => r.id);
+      const depts = !isAdmin(user) ? userDepartmentIds(user) : [];
+      if (!isAdmin(user) && !depts.length) {
+        classIds = [];
+      } else {
+        const deptClause = !isAdmin(user) ? ` AND department_id IN (${depts.map(() => '?').join(',')})` : '';
+        classIds = (await db.prepare(`SELECT id FROM subject_classes WHERE cohort_id = ? AND status = 'ACTIVE'${deptClause}`)
+          .all(cohortId, ...depts)).map((r) => r.id);
+      }
     } else {
-      classIds = (await db.prepare("SELECT id FROM subject_classes WHERE status = 'ACTIVE'" + (!isAdmin(user) ? ' AND department_id = ?' : '') + " ORDER BY updated_at DESC LIMIT 30")
-        .all(...(!isAdmin(user) ? [user.department_id || ''] : []))).map((r) => r.id);
+      const depts = !isAdmin(user) ? userDepartmentIds(user) : [];
+      if (!isAdmin(user) && !depts.length) {
+        classIds = [];
+      } else {
+        const deptClause = !isAdmin(user) ? ` AND department_id IN (${depts.map(() => '?').join(',')})` : '';
+        classIds = (await db.prepare(`SELECT id FROM subject_classes WHERE status = 'ACTIVE'${deptClause} ORDER BY updated_at DESC LIMIT 30`)
+          .all(...depts)).map((r) => r.id);
+      }
     }
     return await buildTimetableAuditReport(db, classIds);
   });

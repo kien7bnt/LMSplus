@@ -319,3 +319,26 @@ Tạo `database/migrations/015_curriculum_snapshot_and_version_pinning_up.sql` &
 - **Kiểm tra trình duyệt thực tế (`http://127.0.0.1:5179` gắn backend Phase 3 cô lập):**
   - Xác nhận 0 console errors, 0 failed HTTP requests (`>= 400`) qua các luồng: tạo học liệu độc lập (`Bản nháp`), gắn liên kết sang bài học, xem 3 chế độ chia sẻ, cấu hình Workflow (`WF_TEACHING_DEFAULT`, `WF_EXAM_STRICT`), kiểm tra Kho Đề thi (`QB-QB_EXAM_TOAN5_1..3` phân biệt rõ `2/2 cấp` và tách biệt `Đã duyệt (chờ công bố)` với `Chính thức`), và `Sinh thử từ kho Chính thức` trên ma trận `MT-TOAN5-GK` thành công `2` câu (`4 điểm`).
   - Xác nhận Desktop (`1280x800`), Dark Mode (`cinema-dark`) và Mobile (`390x844`): không tràn ngang toàn trang, nhãn tab hiển thị đầy đủ không cắt chữ.
+
+---
+
+## 9. Kết quả Thực thi Phase 4 – Chuẩn hóa Vận hành Giờ giảng, Siết Scope Thời khóa biểu & Làm mới Giao diện Azure Academic (`feat/phase4-delivery-hours-azure-ui`)
+
+- **Phạm vi nghiệp vụ & bảo mật đã vá:**
+  1. **`backend/teaching/teachingHours.mjs`:**
+     - Khóa lỗ hổng bypass phạm vi khi `ACADEMIC_STAFF` thiếu `department_id` (`!user.department_id` ở `PATCH /teaching-hours/sessions/:id/record` chuyển sang `sameDept(user, cls?.department_id)`).
+     - Bổ sung helper `appendDeptScopeFilter` hỗ trợ đầy đủ nhân sự kiêm nhiệm đa bộ môn (`CONCURRENT` qua `userDepartmentIds`) trên `GET /teaching-hours/quotas`, `GET /teaching-hours/analytics`, `GET /teaching-hours/timesheets`, `GET /teaching-hours/timesheets/export-finance` và `POST /teaching-hours/timesheets/generate`.
+     - Chốt kiểm tra `assertDepartmentScope` khi đọc chi tiết `GET /teaching-hours/timesheets/:id`.
+  2. **`backend/teaching/timetableEngine.mjs`:**
+     - Siết `requireSchedulerAccess(user, cls.department_id)` tại `POST /timetable/slot-hints`, `POST /timetable/sessions/:id/move` và `POST /timetable/generate-recurrence`.
+     - Nâng cấp `requireSchedulerAccess` và truy vấn khay chưa xếp lịch / audit sang `userDepartmentIds(user)` để hỗ trợ đa bộ môn kiêm nhiệm.
+  3. **`backend/teaching/classes.mjs` & `frontend/src/teaching/apiTypes.ts`:**
+     - Mở rộng `GET /api/v1/teaching/dashboard` với số liệu thực truy vấn từ DB: `delivery_mode_distribution`, `course_student_distribution`, `calendar_sessions` (cửa sổ -21/+30 ngày) và `teaching_hours_summary` trong tháng.
+- **Chuẩn hóa Bảng màu Azure Academic & Dashboard Điều hành:**
+  - Cập nhật `theme/tokens.css` (nền shell `#F5F7FB`, primary `#026AA7`, accent sky `#0EA5E9`, tint `#EBF5FF`, biến `--brand-ink` bảo đảm WCAG AA >= 4.5:1 trên cả Azure Light, Cinema Dark và Babu Teal) cùng `frontend/src/index.css` và `frontend/src/teaching/ui.tsx`.
+  - Nâng cấp `TopHeader.tsx` (lời chào theo buổi + avatar Azure), `Sidebar.tsx` (ô tìm kiếm menu theo thời gian thực `"Tìm menu..."`), `StudentPages.tsx` (đồng bộ nền hero Azure) và tách `frontend/src/teaching/components/AzureDashboardWidgets.tsx` cho `TeachingDashboard.tsx` (Welcome Hero, 4 KPI Card, Donut Chart hình thức tổ chức lớp, Bar Chart quy mô theo học phần và Rail Lịch công tác + Lịch theo ngày).
+- **Xác minh thực tế sau chỉnh sửa cuối:**
+  - `npm --prefix frontend run build` (`tsc && vite build`): thành công trong `3.98s` (0 lỗi TypeScript/Vite).
+  - `npm run audit:ui` (`impeccable_audit.mjs`): quét `64` file — `0` vấn đề (`P0: 0, P1: 0`).
+  - `npm test`: **15/15 suite — 180/180 case PASSED (0 FAILED)**, bao gồm suite mới `tests/phase4_delivery_hours_azure_test_suite.mjs` (`[P4-01]`, `[P4-02]`, `[P4-03]`).
+  - Kiểm thử trình duyệt thực tế (`http://localhost:5179`) trên Azure Light (`1440x900`), Cinema Dark (`1440x900`), Mobile (`390x844`) và không gian Học viên (`/learn`): 0 console error, 0 failed request, 0 tràn ngang.

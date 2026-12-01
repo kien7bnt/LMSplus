@@ -1,0 +1,299 @@
+#!/usr/bin/env node
+/**
+ * LMSPLUS — PHASE 4 DELIVERY, TIMETABLE SCOPE, TEACHING HOURS & AZURE DASHBOARD REGRESSION SUITE
+ * Kiểm thử các hạng mục Phase 4:
+ *  - [P4-01] Khóa lỗ hổng department_id = null ở teachingHours & hỗ trợ nhân sự kiêm nhiệm CONCURRENT đa bộ môn
+ *  - [P4-02] Khóa Data Scope theo department cho timetable slot-hints / move / generate-recurrence & timesheets/:id
+ *  - [P4-03] Xác minh GET /dashboard trả số liệu thực từ DB (delivery_mode_distribution, course_student_distribution, calendar_sessions, teaching_hours_summary)
+ */
+
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const TMP_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '.tmp');
+fs.mkdirSync(TMP_DIR, { recursive: true });
+process.env.LMSPLUS_DB_PATH = path.join(TMP_DIR, `phase4-ops-${process.pid}.sqlite`);
+process.env.LMSPLUS_UPLOADS_DIR = path.join(TMP_DIR, `uploads-p4-${process.pid}`);
+process.env.LMSPLUS_DISABLE_OEMBED = '1';
+
+const { initSchemaAndSeed, invokeApi, invokeApiAsync, db } = await import('../backend/server_fallback.mjs');
+await initSchemaAndSeed(true);
+
+let passed = 0;
+let failed = 0;
+
+async function t(code, name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log(`  [PASS] [${code}] ${name}`);
+  } catch (err) {
+    failed++;
+    console.error(`  [FAIL] [${code}] ${name}: ${err.message}`);
+    if (err.stack) console.error(err.stack.split('\n').slice(1, 5).join('\n'));
+  }
+}
+
+const login = async (identifier, password = '123456') => {
+  const r = await invokeApi('POST', '/api/v1/elearning/auth/login', {}, { identifier, password });
+  assert.equal(r.status, 200, `login ${identifier} failed: ${JSON.stringify(r.body)}`);
+  return { authorization: `Bearer ${r.body.data.access_token}` };
+};
+
+const api = async (method, url, headers, body) => await invokeApiAsync(method, `/api/v1/teaching${url}`, headers, body);
+const expectStatus = (r, status, errCode) => {
+  assert.equal(
+    r.status,
+    status,
+    `expected HTTP ${status}, got ${r.status}: ${JSON.stringify(r.body).slice(0, 600)}`
+  );
+  if (errCode) {
+    const actualCode = r.body?.detail?.code || r.body?.code || r.body?.error?.code;
+    assert.equal(actualCode, errCode, `expected code ${errCode}, got ${actualCode} (${JSON.stringify(r.body)})`);
+  }
+  return r.body?.data;
+};
+
+const ADMIN = await login('admin@lmsplus.edu.vn');
+const todayYmd = new Date().toISOString().slice(0, 10);
+const currentMonth = todayYmd.slice(0, 7);
+
+let deptAId = '';
+let deptBId = '';
+let staffNull = null;
+let staffAOnly = null;
+let staffAId = '';
+let gvAId = '';
+let gvBId = '';
+let gvA = null;
+let classAId = '';
+let classBId = '';
+let courseAId = '';
+let sesAId = '';
+let sesBId = '';
+
+console.log('======================================================================');
+console.log(' LMSPLUS — PHASE 4 DELIVERY, SCOPE, HOURS & AZURE DASHBOARD SUITE');
+console.log('======================================================================');
+
+{
+  const root = expectStatus(await api('POST', '/departments', ADMIN, { code: 'ORG-P4', name: 'Hệ thống P4', org_type: 'ORGANIZATION' }), 201);
+  const fac = expectStatus(await api('POST', '/departments', ADMIN, { code: 'FAC-P4', name: 'Khoa Công nghệ P4', org_type: 'FACULTY', parent_id: root.id }), 201);
+  const dA = expectStatus(await api('POST', '/departments', ADMIN, { code: 'DEPT-P4-A', name: 'Bộ môn Phần mềm P4', org_type: 'DEPARTMENT', parent_id: fac.id }), 201);
+  const dB = expectStatus(await api('POST', '/departments', ADMIN, { code: 'DEPT-P4-B', name: 'Bộ môn Mạng P4', org_type: 'DEPARTMENT', parent_id: fac.id }), 201);
+  deptAId = dA.id;
+  deptBId = dB.id;
+
+  const mkUser = async (code, email, name, roles, department_id) => {
+    const u = expectStatus(await api('POST', '/users', ADMIN, {
+      code, email, full_name: name, roles, department_id, password: 'Password@2026!',
+    }), 201);
+    return u.id;
+  };
+
+  gvAId = await mkUser('GV-P4-A', 'gv.a.p4@lmsplus.edu.vn', 'ThS. Giảng viên A P4', ['INSTRUCTOR'], deptAId);
+  gvBId = await mkUser('GV-P4-B', 'gv.b.p4@lmsplus.edu.vn', 'ThS. Giảng viên B P4', ['INSTRUCTOR'], deptBId);
+  await mkUser('STF-P4-NULL', 'staff.null.p4@lmsplus.edu.vn', 'Giáo vụ Chưa gán đơn vị', ['ACADEMIC_STAFF'], null);
+  staffAId = await mkUser('STF-P4-A', 'staff.a.p4@lmsplus.edu.vn', 'Giáo vụ Bộ môn A', ['ACADEMIC_STAFF'], deptAId);
+
+  gvA = await login('gv.a.p4@lmsplus.edu.vn', 'Password@2026!');
+  staffNull = await login('staff.null.p4@lmsplus.edu.vn', 'Password@2026!');
+  staffAOnly = await login('staff.a.p4@lmsplus.edu.vn', 'Password@2026!');
+
+  const publishCourse = async (code, title, deptId, instrId) => {
+    const c = expectStatus(await api('POST', '/courses', ADMIN, {
+      code, title, subject: 'CNTT', department_id: deptId, instructor_id: instrId,
+    }), 201);
+    const t1 = expectStatus(await api('POST', `/courses/${c.id}/topics`, ADMIN, { code: 'CD1', title: 'Chủ đề 1' }), 201);
+    const ch1 = expectStatus(await api('POST', `/courses/${c.id}/chapters`, ADMIN, { title: 'Chương 1', topic_id: t1.id }), 201);
+    await expectStatus(await api('POST', `/chapters/${ch1.id}/lessons`, ADMIN, { title: 'Bài 1', duration_minutes: 30 }), 201);
+    expectStatus(await api('POST', `/courses/${c.id}/lifecycle`, ADMIN, { action: 'SUBMIT_REVIEW' }), 200);
+    expectStatus(await api('POST', `/courses/${c.id}/lifecycle`, ADMIN, { action: 'APPROVE_PUBLISH', version_label: 'v1.0' }), 200);
+    return c.id;
+  };
+
+  courseAId = await publishCourse('P4-CRS-A', 'Kiến trúc Phần mềm P4', deptAId, gvAId);
+  const courseBId = await publishCourse('P4-CRS-B', 'Quản trị Mạng P4', deptBId, gvBId);
+
+  const clsA = expectStatus(await api('POST', '/classes', ADMIN, {
+    code: 'LOP-P4-A', title: 'Lớp Phần mềm A', course_id: courseAId, instructor_id: gvAId,
+    delivery_mode: 'OFFLINE', start_date: todayYmd, end_date: '2027-03-30',
+  }), 201);
+  classAId = clsA.id;
+
+  const clsB = expectStatus(await api('POST', '/classes', ADMIN, {
+    code: 'LOP-P4-B', title: 'Lớp Mạng B', course_id: courseBId, instructor_id: gvBId,
+    delivery_mode: 'OFFLINE', start_date: todayYmd, end_date: '2027-03-30',
+  }), 201);
+  classBId = clsB.id;
+
+  const sA = expectStatus(await api('POST', `/classes/${classAId}/sessions`, ADMIN, {
+    title: 'Buổi 1 Phần mềm A',
+    date: todayYmd,
+    start_time: '08:00',
+    end_time: '09:30',
+    delivery_mode: 'OFFLINE',
+    room_or_link: 'Phòng P401',
+    instructor_id: gvAId,
+  }), 201);
+  sesAId = sA.created_ids?.[0] || sA.sessions?.[0]?.id || sA.id;
+
+  const sB = expectStatus(await api('POST', `/classes/${classBId}/sessions`, ADMIN, {
+    title: 'Buổi 1 Mạng B',
+    date: todayYmd,
+    start_time: '13:30',
+    end_time: '15:00',
+    delivery_mode: 'OFFLINE',
+    room_or_link: 'Phòng P402',
+    instructor_id: gvBId,
+  }), 201);
+  sesBId = sB.created_ids?.[0] || sB.sessions?.[0]?.id || sB.id;
+}
+
+await t('P4-01-HOURS-NULL-DEPT-AND-CONCURRENT', 'Chặn Staff null department_id ở teaching-hours & hỗ trợ nhân sự kiêm nhiệm CONCURRENT', async () => {
+  // Staff chưa gán department_id bị chặn tuyệt đối (không còn bypass !user.department_id)
+  expectStatus(await api('PATCH', `/teaching-hours/sessions/${sesAId}/record`, staffNull, {
+    actual_periods: 2,
+    note: 'Bypass attempt',
+  }), 403);
+
+  // Staff chỉ thuộc DEPT-P4-A bị chặn sửa giờ dạy của lớp thuộc DEPT-P4-B
+  expectStatus(await api('PATCH', `/teaching-hours/sessions/${sesBId}/record`, staffAOnly, {
+    actual_periods: 2,
+    note: 'Cross-dept attempt',
+  }), 403);
+
+  // Nhưng được sửa lớp thuộc DEPT-P4-A
+  expectStatus(await api('PATCH', `/teaching-hours/sessions/${sesAId}/record`, staffAOnly, {
+    actual_periods: 3,
+    teaching_note: 'Cập nhật thực tế đúng đơn vị',
+  }), 200);
+
+  // Cấp kiêm nhiệm CONCURRENT tại DEPT-P4-B -> đăng nhập lại -> được phép xem analytics & sửa lớp DEPT-P4-B
+  expectStatus(await api('POST', `/departments/${deptBId}/memberships`, ADMIN, {
+    user_id: staffAId,
+    membership_type: 'CONCURRENT',
+    position_title: 'Giáo vụ kiêm nhiệm Bộ môn B',
+  }), 201);
+
+  const staffConcurrent = await login('staff.a.p4@lmsplus.edu.vn', 'Password@2026!');
+  expectStatus(await api('PATCH', `/teaching-hours/sessions/${sesBId}/record`, staffConcurrent, {
+    actual_periods: 2,
+    teaching_note: 'Cập nhật qua đơn vị kiêm nhiệm CONCURRENT',
+  }), 200);
+
+  const analytics = expectStatus(await api('GET', `/teaching-hours/analytics?period_month=${currentMonth}&include_future=true`, staffConcurrent), 200);
+  const returnedInstrs = new Set((analytics.by_instructor || []).map((x) => x.instructor_id));
+  assert.ok(returnedInstrs.has(gvAId) && returnedInstrs.has(gvBId), 'Giáo vụ kiêm nhiệm phải xem được thống kê của cả 2 bộ môn');
+});
+
+await t('P4-02-TIMETABLE-DEPT-SCOPE', 'Siết Data Scope cho timetable/slot-hints, sessions/:id/move, generate-recurrence và timesheets/:id', async () => {
+  const staffNoB = await login('staff.null.p4@lmsplus.edu.vn', 'Password@2026!');
+  // Tạo 1 giáo vụ mới CHỈ thuộc DEPT-P4-A để test chặn DEPT-P4-B
+  await api('POST', '/users', ADMIN, {
+    code: 'STF-P4-ONLY-A',
+    email: 'staff.only.a.p4@lmsplus.edu.vn',
+    full_name: 'Giáo vụ Riêng A',
+    roles: ['ACADEMIC_STAFF'],
+    department_id: deptAId,
+    password: 'Password@2026!',
+  });
+  const onlyA = await login('staff.only.a.p4@lmsplus.edu.vn', 'Password@2026!');
+
+  // Chặn Staff null department
+  expectStatus(await api('POST', '/timetable/slot-hints', staffNoB, {
+    subject_class_id: classAId,
+    date: todayYmd,
+  }), 403, 'DEPARTMENT_SCOPE_REQUIRED');
+
+  // Chặn Giáo vụ A trên classB / sesB
+  expectStatus(await api('POST', '/timetable/slot-hints', onlyA, {
+    subject_class_id: classBId,
+    date: todayYmd,
+  }), 403, 'OUT_OF_SCOPE');
+
+  expectStatus(await api('POST', `/timetable/sessions/${sesBId}/move`, onlyA, {
+    date: todayYmd,
+    start_time: '15:30',
+    end_time: '17:00',
+  }), 403, 'OUT_OF_SCOPE');
+
+  expectStatus(await api('POST', '/timetable/generate-recurrence', onlyA, {
+    subject_class_id: classBId,
+    start_date: todayYmd,
+    end_date: '2027-01-15',
+    weekdays: [2],
+    start_time: '08:00',
+    end_time: '09:30',
+  }), 403, 'OUT_OF_SCOPE');
+
+  // Cho phép trên chính lớp thuộc đơn vị mình (DEPT-P4-A)
+  const hintsOk = expectStatus(await api('POST', '/timetable/slot-hints', onlyA, {
+    subject_class_id: classAId,
+    date: todayYmd,
+  }), 200);
+  assert.ok(Array.isArray(hintsOk.slots), 'slot-hints trong đúng đơn vị phải trả danh sách slots');
+
+  // Chặn đọc timesheet ID thuộc đơn vị khác
+  await db.prepare(
+    "UPDATE sessions SET confirmation_status = 'CONFIRMED' WHERE session_id = ?"
+  ).run(sesBId);
+  const genB = expectStatus(await api('POST', '/teaching-hours/timesheets/generate', ADMIN, {
+    period_month: currentMonth,
+    instructor_id: gvBId,
+  }), 201);
+  const sheetB = genB.items?.[0];
+  assert.ok(sheetB?.id, 'Tạo bảng giờ giảng cho GV B');
+  expectStatus(await api('GET', `/teaching-hours/timesheets/${sheetB.id}`, onlyA), 403, 'OUT_OF_SCOPE');
+});
+
+await t('P4-03-DASHBOARD-REAL-ANALYTICS', 'GET /dashboard trả về số liệu thật cho Azure Executive Charts & Calendar', async () => {
+  const dashBefore = expectStatus(await api('GET', '/dashboard', gvA), 200);
+  assert.ok(dashBefore.delivery_mode_distribution && typeof dashBefore.delivery_mode_distribution.OFFLINE === 'number', 'Phải có delivery_mode_distribution');
+  assert.ok(Array.isArray(dashBefore.course_student_distribution), 'Phải có course_student_distribution');
+  assert.ok(Array.isArray(dashBefore.calendar_sessions), 'Phải có calendar_sessions');
+  assert.ok(dashBefore.teaching_hours_summary && dashBefore.teaching_hours_summary.period_month === currentMonth, 'Phải có teaching_hours_summary tháng hiện tại');
+
+  const onlineBefore = Number(dashBefore.delivery_mode_distribution.ONLINE || 0);
+  assert.ok(
+    dashBefore.calendar_sessions.some((s) => s.id === sesAId && s.session_date === todayYmd),
+    'Buổi học hôm nay phải xuất hiện trong calendar_sessions thật'
+  );
+
+  // Mở thêm 1 lớp ONLINE và 1 buổi học trong kỳ -> Dashboard phải phản ánh ngay lập tức
+  const clsOnline = expectStatus(await api('POST', '/classes', ADMIN, {
+    code: 'LOP-P4-ONL', title: 'Lớp Online Azure P4', course_id: courseAId, instructor_id: gvAId,
+    delivery_mode: 'ONLINE', start_date: todayYmd, end_date: '2027-03-30',
+  }), 201);
+  const sesOnl = expectStatus(await api('POST', `/classes/${clsOnline.id}/sessions`, ADMIN, {
+    title: 'Buổi Online Live Azure',
+    date: todayYmd,
+    start_time: '19:00',
+    end_time: '20:30',
+    delivery_mode: 'ONLINE',
+    room_or_link: 'https://teams.microsoft.com/l/meetup-join/p4-test',
+    instructor_id: gvAId,
+  }), 201);
+  const sesOnlId = sesOnl.created_ids?.[0] || sesOnl.sessions?.[0]?.id || sesOnl.id;
+
+  const dashAfter = expectStatus(await api('GET', '/dashboard', gvA), 200);
+  assert.equal(dashAfter.delivery_mode_distribution.ONLINE, onlineBefore + 1, 'Tăng 1 lớp ONLINE thực tế trong Donut chart');
+  assert.ok(
+    dashAfter.calendar_sessions.some((s) => s.id === sesOnlId && s.delivery_mode === 'ONLINE'),
+    'Buổi ONLINE mới tạo phải xuất hiện ngay trong lịch công tác'
+  );
+  assert.ok(
+    dashAfter.course_student_distribution.some((item) => item.class_id === clsOnline.id && item.total_sessions >= 1),
+    'Lớp mới tạo phải xuất hiện trong biểu đồ quy mô'
+  );
+});
+
+await db.close();
+fs.rmSync(process.env.LMSPLUS_DB_PATH, { force: true });
+fs.rmSync(process.env.LMSPLUS_UPLOADS_DIR, { recursive: true, force: true });
+
+console.log('----------------------------------------------------------------------');
+console.log(`TOTAL: ${passed + failed} | PASSED: ${passed} | FAILED: ${failed}`);
+if (failed > 0) process.exit(1);

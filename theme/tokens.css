@@ -89,43 +89,49 @@
    * TIER 2: SEMANTIC TOKENS — DEFAULT: AIRBNB DAYLIGHT (`airbnb-light`)
    * -------------------------------------------------------------------------- */
   --bg-canvas:         var(--primitive-white);
-  --bg-shell-canvas:   #F7F7F8;
+  --bg-shell-canvas:   #F5F7FB;
   --bg-surface:        var(--primitive-white);
-  --bg-surface-subtle: var(--primitive-surface-50);
-  --bg-surface-hover:  var(--primitive-surface-100);
+  --bg-surface-subtle: #F8FAFC;
+  --bg-surface-hover:  #F1F5F9;
   --bg-glass-header:   rgba(255, 255, 255, 0.96);
 
-  --text-primary:      #222222;
-  --text-secondary:    #595959;
-  --text-muted:        #686868;
+  --text-primary:      #1E293B;
+  --text-secondary:    #475569;
+  --text-muted:        #64748B;
   --text-on-brand:     var(--primitive-white);
 
-  --border-subtle:     #EBEBEB;
-  --border-strong:     #DDDDDD;
-  --border-focus:      #222222;
+  --border-subtle:     #E6EAF0;
+  --border-strong:     #CBD5E1;
+  --border-focus:      #0277BD;
 
-  --brand-primary:       #D71946;
-  --brand-primary-hover: #B81239;
-  --brand-tint:          var(--primitive-rausch-50);
+  /* Reference Azure Academic Palette (Light Mode) */
+  --brand-primary:       #026AA7;
+  --brand-primary-hover: #015486;
+  --brand-tint:          #EBF5FF;
+  --brand-ink:           #026AA7;
+  --accent-azure:        #0EA5E9;
+  --accent-azure-hover:  #0284C7;
 
-  --accent-learning:     var(--primitive-babu-500);
-  --accent-learning-tint:var(--primitive-babu-50);
-  --accent-streak:       var(--primitive-arches-500);
-  --accent-streak-tint:  var(--primitive-arches-50);
+  --accent-learning:     #0D9488;
+  --accent-learning-tint:#CCFBF1;
+  --accent-streak:       #D97706;
+  --accent-streak-tint:  #FEF3C7;
 
-  --status-success: #046C4E;
+  --status-success: #047857;
   --status-warning: #B45309;
-  --status-danger:  #B91C1C;
+  --status-danger:  #DC2626;
 
   /* EduDigital subtle surface & glassmorphism tokens */
-  --edu-glass-bg:      rgba(255, 255, 255, 0.88);
-  --edu-glass-border:  rgba(255, 255, 255, 0.68);
-  --edu-tint-primary:  rgba(215, 25, 70, 0.09);
-  --edu-tint-info:     rgba(2, 132, 199, 0.10);
-  --edu-tint-success:  rgba(4, 108, 78, 0.10);
-  --edu-tint-warning:  rgba(217, 119, 6, 0.14);
-  --edu-tint-danger:   rgba(185, 28, 28, 0.10);
-  --edu-tint-accent:   rgba(0, 110, 114, 0.10);
+  --edu-glass-bg:      rgba(255, 255, 255, 0.90);
+  --edu-glass-border:  rgba(255, 255, 255, 0.72);
+  --edu-tint-primary:  rgba(2, 119, 189, 0.10);
+  --edu-tint-info:     rgba(14, 165, 233, 0.12);
+  --edu-tint-success:  rgba(16, 185, 129, 0.12);
+  --edu-tint-warning:  rgba(245, 158, 11, 0.14);
+  --edu-tint-danger:   rgba(220, 38, 38, 0.10);
+  --edu-tint-accent:   rgba(13, 148, 136, 0.12);
+  --hero-surface-bg:   linear-gradient(135deg, #EFF7FF 0%, #F5FAFF 60%, #FFFFFF 100%);
+  --hero-surface-border: #DCEBF9;
 
   /* Airbnb Multi-Layer Ambient Shadows */
   --shadow-card:       0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.05);
@@ -151,40 +157,42 @@
   --bg-surface:        var(--primitive-obsidian-900);
   --bg-surface-subtle: var(--primitive-obsidian-800);
   --bg-surface-hover:  var(--primitive-obsidian-700);
-  --bg-glass-header:   rgba(18, 18, 20, 0.90);
+  --bg-glass-header:   rgba(18, 18, 20, 0.92);
 
   --text-primary:      var(--primitive-alabaster-50);
   --text-secondary:    #C8CAD0;
   --text-muted:        #A1A1AA;
-  --status-success:    #34D399;
-  --status-warning:    #FBBF24;
-  --status-danger:     #F87171;
-  --edu-glass-bg:      rgba(26, 26, 30, 0.88);
-  --edu-glass-border:  rgba(255, 255, 255, 0.12);
-  --edu-tint-primary:  rgba(255, 56, 92, 0.16);
+  --edu-glass-bg:      rgba(26, 26, 30, 0.90);
+  --edu-glass-border:  rgba(255, 255, 255, 0.10);
+  --edu-tint-primary:  rgba(56, 189, 248, 0.16);
   --edu-tint-info:     rgba(56, 189, 248, 0.16);
   --edu-tint-success:  rgba(52, 211, 153, 0.16);
   --edu-tint-warning:  rgba(251, 191, 36, 0.16);
   --edu-tint-danger:   rgba(248, 113, 113, 0.16);
   --edu-tint-accent:   rgba(45, 212, 191, 0.16);
+  --hero-surface-bg:   linear-gradient(135deg, rgba(14, 165, 233, 0.12) 0%, #1A1A1E 70%, #1A1A1E 100%);
+  --hero-surface-border: rgba(56, 189, 248, 0.22);
   --text-on-brand:     var(--primitive-white);
 
   --border-subtle:     rgba(255, 255, 255, 0.08);
   --border-strong:     rgba(255, 255, 255, 0.16);
-  --border-focus:      var(--primitive-alabaster-50);
+  --border-focus:      #38BDF8;
 
-  --brand-primary:       #FF385C;
-  --brand-primary-hover: #FF5A5F;
-  --brand-tint:          rgba(255, 56, 92, 0.14);
+  --brand-primary:       #0277BD;
+  --brand-primary-hover: #0369A1;
+  --brand-tint:          rgba(56, 189, 248, 0.16);
+  --brand-ink:           #7DD3FC;
+  --accent-azure:        #38BDF8;
+  --accent-azure-hover:  #0EA5E9;
 
-  --accent-learning:      var(--primitive-babu-400);
-  --accent-learning-tint: rgba(0, 194, 179, 0.14);
-  --accent-streak:        var(--primitive-arches-400);
-  --accent-streak-tint:   rgba(255, 126, 71, 0.14);
+  --accent-learning:      #38BDF8;
+  --accent-learning-tint: rgba(56, 189, 248, 0.14);
+  --accent-streak:        #FBBF24;
+  --accent-streak-tint:   rgba(251, 191, 36, 0.14);
 
-  --status-success: #2ECC71;
-  --status-warning: #F39C12;
-  --status-danger:  #FF5A5F;
+  --status-success: #34D399;
+  --status-warning: #FBBF24;
+  --status-danger:  #F87171;
 
   --shadow-card:       0 2px 8px rgba(0, 0, 0, 0.45);
   --shadow-card-hover: 0 8px 24px rgba(0, 0, 0, 0.60);
@@ -211,7 +219,10 @@
   --border-focus:        #182625;
   --edu-tint-primary:    rgba(0, 110, 114, 0.10);
   --brand-tint:          var(--primitive-babu-50);
-  --accent-learning:     var(--primitive-rausch-500);
+  --brand-ink:           #00575A;
+  --hero-surface-bg:     linear-gradient(135deg, #EAF7F6 0%, #F4F9F9 60%, #FFFFFF 100%);
+  --hero-surface-border: #C8E2DF;
+  --accent-learning:     #0284C7;
 }
 
 /* ----------------------------------------------------------------------------

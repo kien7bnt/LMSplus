@@ -1011,7 +1011,7 @@ export const ThemeSwitcher: React.FC<{
   onChange: (next: ThemeMode) => void;
 }> = ({ theme, onChange }) => {
   const options: Array<{ id: ThemeMode; label: string; icon: React.ReactNode }> = [
-    { id: 'airbnb-light', label: 'Daylight', icon: <IconSun size={14} /> },
+    { id: 'airbnb-light', label: 'Azure Light', icon: <IconSun size={14} /> },
     { id: 'cinema-dark', label: 'Cinema Dark', icon: <IconMoon size={14} /> },
     { id: 'babu-academy', label: 'Babu Teal', icon: <IconGraduation size={14} /> },
   ];

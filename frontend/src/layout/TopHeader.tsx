@@ -45,6 +45,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   onLogout,
 }) => {
   void (user.roles as UserRole[]);
+  const hourNow = new Date().getHours();
+  const timeGreeting = hourNow < 12 ? 'Chào buổi sáng' : hourNow < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
 
   return (
     <header ref={headerRef} className="saas-header">
@@ -65,8 +67,12 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             aria-label="Về trang chủ LMSPLUS"
             className="app-header__brand"
           >
-            <BrandLogo size={36} wordmarkSize={19} />
+            <BrandLogo size={34} wordmarkSize={18} />
           </Link>
+
+          <span className="saas-header-greeting">
+            {timeGreeting}, {user.full_name}
+          </span>
         </div>
 
         <div className="saas-header__center">

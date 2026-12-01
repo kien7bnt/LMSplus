@@ -1168,6 +1168,132 @@ export function registerClassRoutes(route) {
         .prepare(`SELECT COUNT(*) n FROM leave_requests WHERE subject_class_id IN (${inList}) AND status = 'PENDING'`)
         .get(...classIds)).n;
     }
+    const modeCounts = { OFFLINE: 0, ONLINE: 0, HYBRID: 0 };
+    let courseStudentDist = [];
+    let calendarSessions = [];
+    const periodMonth = today.slice(0, 7);
+    let hoursSummary = { period_month: periodMonth, total_sessions: 0, confirmed_sessions: 0, planned_periods: 0, actual_hours: 0 };
+
+    if (classIds.length) {
+      const modeRows = await db
+        .prepare(`SELECT COALESCE(NULLIF(TRIM(delivery_mode), ''), 'OFFLINE') AS mode, COUNT(*) AS cnt FROM subject_classes WHERE id IN (${inList}) GROUP BY COALESCE(NULLIF(TRIM(delivery_mode), ''), 'OFFLINE')`)
+        .all(...classIds);
+      for (const r of modeRows) {
+        const key = String(r.mode || 'OFFLINE').toUpperCase();
+        modeCounts[key] = (modeCounts[key] || 0) + Number(r.cnt || 0);
+      }
+
+      const distRows = await db
+        .prepare(
+          `SELECT sc.id AS class_id, sc.code AS class_code, sc.title AS class_title,
+                  c.id AS course_id, c.code AS course_code, c.title AS course_title,
+                  COALESCE(c.subject, sc.subject, '') AS subject,
+                  COUNT(DISTINCT CASE WHEN ce.status = 'ACTIVE' THEN ce.student_id END) AS active_students,
+                  COUNT(DISTINCT CASE WHEN s.session_status <> 'CANCELLED' THEN s.session_id END) AS total_sessions,
+                  COUNT(DISTINCT CASE WHEN s.confirmation_status IN ('CONFIRMED','CONFIRMED_LATE') THEN s.session_id END) AS confirmed_sessions
+           FROM subject_classes sc
+           LEFT JOIN courses c ON c.id = sc.course_id
+           LEFT JOIN class_enrollments ce ON ce.subject_class_id = sc.id
+           LEFT JOIN sessions s ON s.subject_class_id = sc.id
+           WHERE sc.id IN (${inList})
+           GROUP BY sc.id, sc.code, sc.title, c.id, c.code, c.title, c.subject, sc.subject
+           ORDER BY active_students DESC, total_sessions DESC, sc.code ASC
+           LIMIT 6`
+        )
+        .all(...classIds);
+      courseStudentDist = distRows.map((r) => ({
+        class_id: r.class_id,
+        class_code: r.class_code,
+        class_title: r.class_title,
+        course_id: r.course_id,
+        course_code: r.course_code || r.class_code,
+        course_title: r.course_title || r.class_title,
+        subject: r.subject || '',
+        active_students: Number(r.active_students || 0),
+        total_sessions: Number(r.total_sessions || 0),
+        confirmed_sessions: Number(r.confirmed_sessions || 0),
+      }));
+
+      const calFrom = `${vnDate(new Date(Date.now() - 21 * 86400000))}T00:00:00`;
+      const calTo = `${vnDate(new Date(Date.now() + 30 * 86400000))}T23:59:59`;
+      const calRows = await db
+        .prepare(
+          `SELECT s.session_id, s.subject_class_id, s.session_title, s.scheduled_start_at, s.scheduled_end_at,
+                  s.delivery_mode, s.room_or_link, s.session_status, s.confirmation_status,
+                  sc.code AS class_code, sc.title AS class_title, c.title AS course_title,
+                  COALESCE(NULLIF(s.actual_instructor_name, ''), s.scheduled_instructor_name, '') AS instructor_name
+           FROM sessions s
+           JOIN subject_classes sc ON sc.id = s.subject_class_id
+           LEFT JOIN courses c ON c.id = sc.course_id
+           WHERE s.subject_class_id IN (${inList})
+             AND s.session_status <> 'CANCELLED'
+             AND COALESCE(s.schedule_state, 'PUBLISHED') <> 'UNSCHEDULED'
+             AND s.scheduled_start_at >= ? AND s.scheduled_start_at <= ?
+           ORDER BY s.scheduled_start_at ASC
+           LIMIT 200`
+        )
+        .all(...classIds, calFrom, calTo);
+      calendarSessions = calRows.map((s) => ({
+        id: s.session_id,
+        class_id: s.subject_class_id,
+        class_code: s.class_code,
+        class_title: s.class_title,
+        course_title: s.course_title || s.class_title,
+        title: s.session_title,
+        session_date: String(s.scheduled_start_at || '').slice(0, 10),
+        start_at: s.scheduled_start_at,
+        end_at: s.scheduled_end_at,
+        delivery_mode: s.delivery_mode || 'OFFLINE',
+        room_or_link: s.room_or_link || '',
+        session_status: s.session_status,
+        confirmation_status: s.confirmation_status,
+        instructor_name: s.instructor_name || '',
+      }));
+
+      const monthRows = await db
+        .prepare(
+          `SELECT s.planned_periods, s.actual_periods, s.scheduled_start_at, s.scheduled_end_at,
+                  s.actual_start_at, s.actual_end_at, s.confirmation_status, c.minutes_per_period
+           FROM sessions s
+           JOIN subject_classes sc ON sc.id = s.subject_class_id
+           LEFT JOIN courses c ON c.id = sc.course_id
+           WHERE s.subject_class_id IN (${inList})
+             AND s.session_status <> 'CANCELLED'
+             AND substr(s.scheduled_start_at, 1, 7) = ?`
+        )
+        .all(...classIds, periodMonth);
+      let confirmedCount = 0;
+      let totalMinutes = 0;
+      let confirmedMinutes = 0;
+      let totalPeriods = 0;
+      for (const mr of monthRows) {
+        const minPerPeriod = Math.max(15, Number(mr.minutes_per_period || 45));
+        const stIso = mr.actual_start_at || mr.scheduled_start_at;
+        const enIso = mr.actual_end_at || mr.scheduled_end_at;
+        const diffMs = stIso && enIso ? Date.parse(enIso) - Date.parse(stIso) : NaN;
+        const mins = Number.isFinite(diffMs) && diffMs > 0
+          ? diffMs / 60000
+          : Number(mr.actual_periods || mr.planned_periods || 2) * minPerPeriod;
+        const periods = Number(mr.actual_periods || 0) > 0
+          ? Number(mr.actual_periods)
+          : Math.round((mins / minPerPeriod) * 100) / 100;
+        totalMinutes += mins;
+        totalPeriods += periods;
+        if (mr.confirmation_status === 'CONFIRMED' || mr.confirmation_status === 'CONFIRMED_LATE') {
+          confirmedCount += 1;
+          confirmedMinutes += mins;
+        }
+      }
+      const baseMins = confirmedMinutes > 0 ? confirmedMinutes : totalMinutes;
+      hoursSummary = {
+        period_month: periodMonth,
+        total_sessions: monthRows.length,
+        confirmed_sessions: confirmedCount,
+        planned_periods: Math.round(totalPeriods * 10) / 10,
+        actual_hours: Math.round((baseMins / 60) * 10) / 10,
+      };
+    }
+
     return {
       counts: { courses, classes: classIds.length, students, sessions_today: todaySessions.length },
       today_sessions: todaySessions,
@@ -1178,6 +1304,10 @@ export function registerClassRoutes(route) {
       assignments_to_grade: assignmentsToGrade,
       leave_requests_pending: leaveRequestsPending,
       attendance_policy: policy,
+      delivery_mode_distribution: modeCounts,
+      course_student_distribution: courseStudentDist,
+      calendar_sessions: calendarSessions,
+      teaching_hours_summary: hoursSummary,
     };
   });
 }

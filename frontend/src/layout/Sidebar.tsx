@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ROLE_DISPLAY_LABELS } from '../components/elearning/AuthPage';
-import { IconX } from '../teaching/components/Icons';
+import { IconSearch, IconX } from '../teaching/components/Icons';
 import { UserRole } from '../types/elearning';
 import { getVisibleNavGroups, isNavItemActive } from './navigationConfig';
 import { SidebarGroup } from './SidebarGroup';
@@ -39,6 +39,36 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
 }) => {
   const groups = useMemo(() => getVisibleNavGroups(roles), [roles]);
+  const [menuQuery, setMenuQuery] = useState('');
+
+  const visibleGroups = useMemo(() => {
+    const q = menuQuery.trim().toLowerCase();
+    if (!q) return groups;
+    return groups
+      .map((g) => {
+        const items = g.items
+          .map((item) => {
+            const itemMatch =
+              item.label.toLowerCase().includes(q) ||
+              (item.keywords || []).some((k) => k.toLowerCase().includes(q));
+            if (itemMatch) return item;
+            if (item.children?.length) {
+              const matchedChildren = item.children.filter(
+                (c) =>
+                  c.label.toLowerCase().includes(q) ||
+                  (c.keywords || []).some((k) => k.toLowerCase().includes(q))
+              );
+              if (matchedChildren.length > 0) {
+                return { ...item, children: matchedChildren };
+              }
+            }
+            return null;
+          })
+          .filter((x): x is NonNullable<typeof x> => x !== null);
+        return items.length > 0 ? { ...g, items } : null;
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+  }, [groups, menuQuery]);
 
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
     const saved = readBoolMap(GROUP_STATE_STORAGE_KEY);
@@ -127,14 +157,38 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
 
         <div className="saas-sidebar-scroll">
-          {groups.map((group) => (
+          <div className="saas-sidebar-search">
+            <span className="saas-sidebar-search__icon" aria-hidden="true">
+              <IconSearch size={16} />
+            </span>
+            <input
+              type="search"
+              className="saas-sidebar-search__input"
+              placeholder="Tìm menu..."
+              aria-label="Tìm nhanh menu điều hướng"
+              value={menuQuery}
+              onChange={(e) => setMenuQuery(e.target.value)}
+            />
+            {menuQuery && (
+              <button
+                type="button"
+                className="saas-sidebar-search__clear"
+                aria-label="Xóa từ khóa tìm menu"
+                onClick={() => setMenuQuery('')}
+              >
+                <IconX size={14} />
+              </button>
+            )}
+          </div>
+
+          {visibleGroups.map((group) => (
             <SidebarGroup
               key={group.id}
               group={group}
               pathname={pathname}
               search={search}
               isRail={isRail}
-              groupOpen={openGroups[group.id] ?? true}
+              groupOpen={menuQuery.trim() ? true : openGroups[group.id] ?? true}
               openSubmenus={openSubmenus}
               onToggleGroup={toggleGroup}
               onToggleSubmenu={toggleSubmenu}

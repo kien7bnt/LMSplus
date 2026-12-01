@@ -3,6 +3,13 @@ import { Link } from 'react-router-dom';
 import { SessionSummary, masterApi, teachingApi } from '../api';
 import { Badge, Card, EmptyState, ErrorState, Loading, fmtDate, fmtDateTime, fmtPct, fmtTime, useAsync } from '../ui';
 import { SessionRow, attendanceLink } from '../components/SessionRow';
+import {
+  AzureWelcomeHero,
+  AzureKpiStrip,
+  DeliveryDonutCard,
+  CourseBarCard,
+  WorkCalendarRail,
+} from '../components/AzureDashboardWidgets';
 
 type DashView = 'overview' | 'pending' | 'alerts';
 type FeedTab = 'today' | 'attendance' | 'logs' | 'upcoming';
@@ -143,103 +150,34 @@ export const TeachingDashboard: React.FC = () => {
       {error && <ErrorState error={error} onRetry={reload} />}
 
       {data && view === 'overview' && (
-        <>
-          <div className="bento-top-grid">
-            <section className="bento-card" aria-label="Tóm tắt lịch dạy hôm nay">
-              <div className="bento-card__head">
-                <span className="bento-card__label">Lịch dạy hôm nay</span>
-                <span className="edu-code tabular-nums">{data.counts.classes} lớp học</span>
-              </div>
-              <div>
-                <div className="bento-hero__num">{data.counts.sessions_today} buổi</div>
-                <p className="bento-muted" style={{ margin: '6px 0 0' }}>
-                  Phụ trách <strong style={{ color: 'var(--text-primary)' }}>{data.counts.students}</strong> học viên · {data.counts.courses} giáo trình
-                </p>
-              </div>
-              <div className="bento-pill-actions">
-                <Link className="bento-pill-action" to="/teaching/schedule">Lịch dạy</Link>
-                <Link className="bento-pill-action" to="/teaching/banks">Học liệu</Link>
-                <Link className="bento-pill-action" to="/teaching/leave-requests">
-                  Đơn nghỉ ({pendingLeavesCount})
-                </Link>
-              </div>
-            </section>
+        <div className="azure-dash-grid">
+          <div className="azure-dash-main">
+            <AzureWelcomeHero
+              greetingName={me.data?.user?.full_name || roleHeaderLabel}
+              headline={
+                todayTotal > 0
+                  ? `Hôm nay có ${todayTotal} buổi học đang vận hành (${todayDone}/${todayTotal} đã điểm danh)`
+                  : `Đang quản lý ${data.counts.classes} lớp học và ${data.counts.students} học viên`
+              }
+              departmentLabel={
+                deptSummary.data?.department?.name ||
+                (isAdmin ? 'Toàn hệ thống đào tạo' : 'Không gian giảng dạy')
+              }
+              periodLabel={`Tháng ${String(new Date().getMonth() + 1).padStart(2, '0')}/${new Date().getFullYear()}`}
+              hoursLabel={`${data.teaching_hours_summary?.actual_hours ?? 0} giờ giảng (${logPct}% sổ đầu bài hoàn tất)`}
+            />
 
-            <div className="bento-kpi-trio">
-              <Link className="bento-kpi-trigger" to="/teaching/classes">
-                <div className="bento-card bento-kpi-card">
-                  <div className="bento-card__head">
-                    <div className="bento-kpi-title">
-                      <span className="bento-icon-circle bento-icon-circle--learning" aria-hidden="true">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
-                        </svg>
-                      </span>
-                      <span className="bento-muted">Lớp học</span>
-                    </div>
-                    <span className="bento-muted" aria-hidden="true">↗</span>
-                  </div>
-                  <div>
-                    <div className="bento-kpi__num">{data.counts.classes}</div>
-                    <div className="bento-muted" style={{ marginTop: 4 }}>{data.counts.courses} giáo trình gốc</div>
-                  </div>
-                </div>
-              </Link>
+            <AzureKpiStrip
+              data={data}
+              pendingLeavesCount={pendingLeavesCount}
+              studentAlertPct={studentAlertPct}
+              onOpenPending={() => setView('pending')}
+            />
 
-              <button
-                type="button"
-                className="bento-kpi-trigger"
-                onClick={() => setFeedTab('attendance')}
-              >
-                <div className="bento-card bento-kpi-card">
-                  <div className="bento-card__head">
-                    <div className="bento-kpi-title">
-                      <span className="bento-icon-circle bento-icon-circle--streak" aria-hidden="true">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                          <circle cx="12" cy="12" r="9" />
-                          <path d="m9 12 2 2 4-4" />
-                        </svg>
-                      </span>
-                      <span className="bento-muted">Chờ điểm danh</span>
-                    </div>
-                  </div>
-                  <div>
-                    <div className="bento-kpi__num" style={{ color: data.sessions_need_attendance.length ? 'var(--status-warning)' : undefined }}>
-                      {data.sessions_need_attendance.length}
-                    </div>
-                    <div className="bento-muted" style={{ marginTop: 4 }}>Trong 30 ngày gần nhất</div>
-                  </div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                className="bento-kpi-trigger"
-                onClick={() => setFeedTab('logs')}
-              >
-                <div className="bento-card bento-kpi-card">
-                  <div className="bento-card__head">
-                    <div className="bento-kpi-title">
-                      <span className="bento-icon-circle bento-icon-circle--brand" aria-hidden="true">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                          <circle cx="12" cy="12" r="9" />
-                          <path d="M12 8v4" />
-                          <path d="M12 16h.01" />
-                        </svg>
-                      </span>
-                      <span className="bento-muted">Chờ xác nhận</span>
-                    </div>
-                  </div>
-                  <div>
-                    <div className="bento-kpi__num" style={{ color: data.logs_unconfirmed.length ? 'var(--brand-primary)' : undefined }}>
-                      {data.logs_unconfirmed.length}
-                    </div>
-                    <div className="bento-muted" style={{ marginTop: 4 }}>Bài cần chấm: {data.assignments_to_grade ?? 0}</div>
-                  </div>
-                </div>
-              </button>
+            <div className="azure-analytics-grid">
+              <DeliveryDonutCard data={data} />
+              <CourseBarCard data={data} />
             </div>
-          </div>
 
           <div className="bento-split">
             <section className="bento-card" aria-label="Hoạt động giảng dạy gần nhất">
@@ -421,7 +359,13 @@ export const TeachingDashboard: React.FC = () => {
               )}
             </section>
           )}
-        </>
+          </div>
+
+          <WorkCalendarRail
+            calendarSessions={data.calendar_sessions || []}
+            fallbackTodaySessions={data.today_sessions}
+          />
+        </div>
       )}
 
       {data && view === 'pending' && (

@@ -163,7 +163,14 @@ export const StudentHomePage: React.FC = () => {
       {ov && view === 'overview' && (
         <>
           <div className="bento-top-grid">
-            <section className="bento-card" aria-label="Tiến độ học tập tổng thể">
+            <section
+              className="bento-card"
+              aria-label="Tiến độ học tập tổng thể"
+              style={{
+                background: 'var(--hero-surface-bg, var(--bg-surface))',
+                borderColor: 'var(--hero-surface-border, var(--border-subtle))',
+              }}
+            >
               <div className="bento-card__head">
                 <span className="bento-card__label">Tiến độ học tập</span>
                 <span className="edu-code tabular-nums">{ov.completed_lessons}/{ov.total_lessons} bài</span>

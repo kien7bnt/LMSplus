@@ -5647,16 +5647,17 @@ textarea.t-input {
 
 /* Profile & Help */
 .saas-avatar {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border-radius: var(--radius-pill);
-  background: var(--accent-learning);
-  color: var(--text-on-brand);
+  background: var(--brand-tint);
+  color: var(--brand-ink, var(--brand-primary));
+  border: 1px solid var(--hero-surface-border, var(--border-subtle));
   display: inline-flex;
   align-items: center;
   justify-content: center;
   font-weight: 700;
-  font-size: 13px;
+  font-size: 14px;
   flex-shrink: 0;
 }
 
@@ -5842,7 +5843,7 @@ textarea.t-input {
 
 .saas-sidebar-item.active {
   background: var(--brand-tint);
-  color: var(--brand-primary);
+  color: var(--brand-ink, var(--brand-primary));
   font-weight: 600;
 }
 
@@ -5932,7 +5933,7 @@ textarea.t-input {
 
 .saas-sidebar-subitem.active {
   background: var(--brand-tint);
-  color: var(--brand-primary);
+  color: var(--brand-ink, var(--brand-primary));
   font-weight: 600;
 }
 
@@ -6474,4 +6475,700 @@ button:hover .bento-card {
   .t-two-col {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+/* ============================================================================
+ * PHASE 4 — AZURE ACADEMIC SHELL, EXECUTIVE DASHBOARD & CALENDAR WORKSPACE
+ * ============================================================================ */
+
+.saas-sidebar-search {
+  position: relative;
+  margin-bottom: 12px;
+}
+
+.saas-sidebar.is-rail .saas-sidebar-search {
+  display: none;
+}
+
+.saas-sidebar-search__icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+}
+
+.saas-sidebar-search__input {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 36px 8px 36px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-subtle);
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 500;
+  transition: border-color var(--duration-fast) var(--ease-standard),
+              background-color var(--duration-fast) var(--ease-standard);
+}
+
+.saas-sidebar-search__input::placeholder {
+  color: var(--text-muted);
+}
+
+.saas-sidebar-search__input:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+  background: var(--bg-surface);
+}
+
+.saas-sidebar-search__clear {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-sm);
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.saas-sidebar-search__clear:hover {
+  color: var(--text-primary);
+  background: var(--bg-surface-hover);
+}
+
+.saas-header-greeting {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 760px) {
+  .saas-header-greeting {
+    display: none;
+  }
+}
+
+.edu-symbol--sky {
+  background: var(--brand-tint);
+  color: var(--brand-ink, var(--brand-primary));
+}
+
+.azure-dash-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 20px;
+  align-items: start;
+}
+
+.azure-dash-main {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+.azure-dash-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+
+@media (max-width: 1180px) {
+  .azure-dash-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.azure-hero-banner {
+  background: var(--hero-surface-bg, linear-gradient(135deg, #EFF7FF 0%, #F5FAFF 60%, #FFFFFF 100%));
+  border: 1px solid var(--hero-surface-border, var(--border-subtle));
+  border-radius: var(--radius-lg);
+  padding: 24px 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  box-shadow: var(--shadow-card);
+}
+
+.azure-hero-banner__copy {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.azure-hero-banner__eyebrow {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.azure-hero-banner__headline {
+  margin: 0;
+  font-size: clamp(19px, 2.2vw, 22px);
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.azure-hero-banner__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin-top: 4px;
+}
+
+.azure-hero-banner__meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--brand-ink, var(--brand-primary));
+}
+
+.azure-hero-banner__art {
+  flex-shrink: 0;
+  width: 120px;
+  height: 92px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (max-width: 680px) {
+  .azure-hero-banner {
+    padding: 20px;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .azure-hero-banner__art {
+    display: none;
+  }
+}
+
+.azure-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 960px) {
+  .azure-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .azure-kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.azure-kpi-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card);
+  text-decoration: none;
+  color: inherit;
+  min-width: 0;
+  transition: transform var(--duration-fast) var(--ease-standard),
+              box-shadow var(--duration-fast) var(--ease-standard),
+              border-color var(--duration-fast) var(--ease-standard);
+}
+
+.azure-kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-card-hover);
+  border-color: var(--border-strong);
+}
+
+.azure-kpi-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.azure-kpi-card__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: var(--radius-pill);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.azure-kpi-card__pill--success {
+  background: var(--edu-tint-success);
+  color: var(--status-success);
+}
+
+.azure-kpi-card__pill--warning {
+  background: var(--edu-tint-warning);
+  color: var(--status-warning);
+}
+
+.azure-kpi-card__pill--danger {
+  background: var(--edu-tint-danger);
+  color: var(--status-danger);
+}
+
+.azure-kpi-card__pill--info {
+  background: var(--brand-tint);
+  color: var(--brand-ink, var(--brand-primary));
+}
+
+.azure-kpi-card__label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.azure-kpi-card__value {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+  margin-top: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.azure-analytics-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 20px;
+}
+
+@media (max-width: 920px) {
+  .azure-analytics-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.azure-panel {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 20px;
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.azure-panel__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: nowrap;
+}
+
+.azure-panel__head > .bento-pill-action,
+.azure-panel__head > .bento-segmented,
+.azure-panel__head > .azure-kpi-card__pill {
+  flex-shrink: 0;
+}
+
+.azure-dash-main .bento-split {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.azure-dash-main .bento-segmented {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.azure-dash-main .bento-segmented::-webkit-scrollbar {
+  display: none;
+}
+
+@media (max-width: 480px) {
+  .azure-panel__head {
+    flex-wrap: wrap;
+  }
+}
+
+.azure-panel__title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.azure-panel__sub {
+  margin: 4px 0 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.azure-donut-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+}
+
+.azure-donut-svg-box {
+  position: relative;
+  width: 172px;
+  height: 172px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.azure-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  pointer-events: none;
+}
+
+.azure-donut-center__label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.azure-donut-center__num {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.azure-legend-list {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.azure-legend-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13.5px;
+}
+
+.azure-legend-row__left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+}
+
+.azure-legend-row__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-pill);
+  flex-shrink: 0;
+}
+
+.azure-legend-row__right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.azure-legend-row__val {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.azure-legend-row__pct {
+  color: var(--text-muted);
+  min-width: 36px;
+  text-align: right;
+}
+
+.azure-bars-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.azure-bar-row {
+  display: grid;
+  grid-template-columns: minmax(110px, 148px) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  text-decoration: none;
+  color: inherit;
+}
+
+.azure-bar-row__label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.azure-bar-row:hover .azure-bar-row__label {
+  color: var(--brand-ink, var(--brand-primary));
+}
+
+.azure-bar-row__track {
+  position: relative;
+  height: 30px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-surface-subtle);
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+}
+
+.azure-bar-row__fill {
+  height: 100%;
+  border-radius: var(--radius-xs);
+  background: var(--accent-azure, #0EA5E9);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #FFFFFF;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  transition: width var(--duration-base) var(--ease-standard);
+  min-width: 4px;
+}
+
+.azure-bar-row__ext-val {
+  margin-left: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 520px) {
+  .azure-bar-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .azure-bar-row__label {
+    text-align: left;
+  }
+}
+
+.azure-cal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.azure-cal-monthbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.azure-cal-monthbar__label {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.azure-cal-navbtn {
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-subtle);
+  color: var(--text-primary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.azure-cal-navbtn:hover {
+  background: var(--bg-surface-hover);
+}
+
+.azure-cal-todaybtn {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-subtle);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.azure-cal-todaybtn:hover {
+  background: var(--brand-tint);
+  color: var(--brand-ink, var(--brand-primary));
+  border-color: var(--hero-surface-border, var(--border-strong));
+}
+
+.azure-cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.azure-cal-weekday {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  padding: 4px 0;
+}
+
+.azure-cal-day {
+  min-height: 44px;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 2px;
+  transition: background-color var(--duration-fast) var(--ease-standard),
+              border-color var(--duration-fast) var(--ease-standard);
+}
+
+.azure-cal-day:hover {
+  background: var(--bg-surface-hover);
+}
+
+.azure-cal-day.is-muted {
+  color: var(--text-muted);
+  opacity: 0.55;
+}
+
+.azure-cal-day.is-selected {
+  border-color: var(--brand-primary);
+  background: var(--brand-tint);
+  color: var(--brand-ink, var(--brand-primary));
+  font-weight: 700;
+}
+
+.azure-cal-day.is-today:not(.is-selected) {
+  border-color: var(--border-strong);
+  font-weight: 700;
+}
+
+.azure-cal-day__dot {
+  width: 5px;
+  height: 5px;
+  border-radius: var(--radius-pill);
+  background: var(--accent-azure, #0EA5E9);
+}
+
+.azure-agenda-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.azure-agenda-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-subtle);
+  text-decoration: none;
+  color: inherit;
+  transition: border-color var(--duration-fast) var(--ease-standard),
+              background-color var(--duration-fast) var(--ease-standard);
+}
+
+.azure-agenda-card:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-surface);
+}
+
+.azure-agenda-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.azure-agenda-card__dept {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.azure-agenda-card__time {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.azure-agenda-card__title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.35;
+}
+
+.azure-agenda-card__foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
 }

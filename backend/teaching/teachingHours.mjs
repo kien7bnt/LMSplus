@@ -8,7 +8,17 @@
 import crypto from 'node:crypto';
 import { fail, nowIso, nowVn, oneOf, text, tx , mapAsync} from './http.mjs';
 import { vnDate } from './schema.mjs';
-import { isAdmin, isInstructor, isStaff, isHeadOfDepartment, canApproveDepartmentAcademic, assertDepartmentScope } from './scope.mjs';
+import { isAdmin, isInstructor, isStaff, isHeadOfDepartment, canApproveDepartmentAcademic, assertDepartmentScope, sameDept, userDepartmentIds } from './scope.mjs';
+
+function appendDeptScopeFilter(clauses, params, column, user) {
+  const depts = userDepartmentIds(user);
+  if (!depts.length) {
+    clauses.push('1 = 0');
+  } else {
+    clauses.push(`${column} IN (${depts.map(() => '?').join(',')})`);
+    params.push(...depts);
+  }
+}
 
 const PERIOD_MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -114,7 +124,7 @@ export function registerTeachingHoursRoutes(route) {
 
     const cls = await db.prepare('SELECT * FROM subject_classes WHERE id = ?').get(ses.subject_class_id);
     const isOwnSession = ses.scheduled_instructor_id === user.id || ses.actual_instructor_id === user.id;
-    const isDeptStaff = isStaff(user) && (!user.department_id || !cls?.department_id || user.department_id === cls.department_id);
+    const isDeptStaff = isStaff(user) && sameDept(user, cls?.department_id);
     if (!isAdmin(user) && !isDeptStaff && !(isInstructor(user) && isOwnSession)) {
       fail(403, 'FORBIDDEN', 'Bạn không có quyền cập nhật giờ dạy thực tế của buổi học này.');
     }
@@ -207,11 +217,12 @@ export function registerTeachingHoursRoutes(route) {
       instrSql += ' AND u.id = ?';
       params.push(user.id);
     } else if (!isAdmin(user)) {
-      if (!user.department_id) {
+      const depts = userDepartmentIds(user);
+      if (!depts.length) {
         instrSql += ' AND 1 = 0';
       } else {
-        instrSql += ' AND u.department_id = ?';
-        params.push(user.department_id);
+        instrSql += ` AND u.department_id IN (${depts.map(() => '?').join(',')})`;
+        params.push(...depts);
       }
     }
     instrSql += ' ORDER BY u.full_name';
@@ -294,12 +305,7 @@ export function registerTeachingHoursRoutes(route) {
       params.push(nowVn());
     }
     if ((isStaff(user) || isHeadOfDepartment(user)) && !isAdmin(user)) {
-      if (!user.department_id) {
-        where.push('1 = 0');
-      } else {
-        where.push('sc.department_id = ?');
-        params.push(user.department_id);
-      }
+      appendDeptScopeFilter(where, params, 'sc.department_id', user);
     }
     if (courseId) { where.push('sc.course_id = ?'); params.push(courseId); }
     if (classId) { where.push('s.subject_class_id = ?'); params.push(classId); }
@@ -536,12 +542,7 @@ export function registerTeachingHoursRoutes(route) {
       where.push('instructor_id = ?');
       params.push(user.id);
     } else if (!isAdmin(user)) {
-      if (!user.department_id) {
-        where.push('1 = 0');
-      } else {
-        where.push('department_id = ?');
-        params.push(user.department_id);
-      }
+      appendDeptScopeFilter(where, params, 'department_id', user);
     }
 
     const items = await db
@@ -562,12 +563,7 @@ export function registerTeachingHoursRoutes(route) {
     const params = [periodMonth];
     if (onlyLocked) where.push("status IN ('LOCKED','APPROVED')");
     if ((isStaff(user) || isHeadOfDepartment(user)) && !isAdmin(user)) {
-      if (!user.department_id) {
-        where.push('1 = 0');
-      } else {
-        where.push('department_id = ?');
-        params.push(user.department_id);
-      }
+      appendDeptScopeFilter(where, params, 'department_id', user);
     }
 
     const sheets = await db
@@ -649,6 +645,9 @@ export function registerTeachingHoursRoutes(route) {
     const sheet = await db.prepare('SELECT * FROM teaching_timesheets WHERE id = ?').get(params.id);
     if (!sheet) fail(404, 'TIMESHEET_NOT_FOUND', 'Không tìm thấy bảng tổng hợp giờ giảng.');
     assertAnalyticsAccess(user, sheet.instructor_id);
+    if (isStaff(user) && !isAdmin(user) && sheet.instructor_id !== user.id) {
+      assertDepartmentScope(user, sheet.department_id, 'Bạn không có quyền xem bảng giờ giảng ngoài đơn vị phụ trách.');
+    }
     const items = await db.prepare('SELECT * FROM teaching_timesheet_items WHERE timesheet_id = ? ORDER BY start_at').all(sheet.id);
     return { ...sheet, items };
   });
@@ -676,12 +675,7 @@ export function registerTeachingHoursRoutes(route) {
       params.push(targetInstructorId, targetInstructorId);
     }
     if (isStaff(user) && !isAdmin(user)) {
-      if (!user.department_id) {
-        where.push('1 = 0');
-      } else {
-        where.push('sc.department_id = ?');
-        params.push(user.department_id);
-      }
+      appendDeptScopeFilter(where, params, 'sc.department_id', user);
     }
 
     const sessions = await db

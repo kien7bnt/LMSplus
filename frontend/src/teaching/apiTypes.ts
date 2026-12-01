@@ -990,6 +990,36 @@ export interface QrState {
   checked_in_count?: number;
 }
 
+export interface DashboardCalendarSession {
+  id: string;
+  class_id: string;
+  class_code: string;
+  class_title: string;
+  course_title: string;
+  title: string;
+  session_date: string;
+  start_at: string;
+  end_at: string;
+  delivery_mode: string;
+  room_or_link: string;
+  session_status: string;
+  confirmation_status: string;
+  instructor_name: string;
+}
+
+export interface DashboardCourseStudentDist {
+  class_id: string;
+  class_code: string;
+  class_title: string;
+  course_id: string;
+  course_code: string;
+  course_title: string;
+  subject: string;
+  active_students: number;
+  total_sessions: number;
+  confirmed_sessions: number;
+}
+
 export interface Dashboard {
   counts: { courses: number; classes: number; students: number; sessions_today: number };
   today_sessions: SessionSummary[];
@@ -1000,6 +1030,16 @@ export interface Dashboard {
   assignments_to_grade: number | null;
   leave_requests_pending?: number;
   attendance_policy: AttendancePolicy;
+  delivery_mode_distribution?: Record<string, number>;
+  course_student_distribution?: DashboardCourseStudentDist[];
+  calendar_sessions?: DashboardCalendarSession[];
+  teaching_hours_summary?: {
+    period_month: string;
+    total_sessions: number;
+    confirmed_sessions: number;
+    planned_periods: number;
+    actual_hours: number;
+  };
 }
 
 export interface LearnClass {
