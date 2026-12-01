@@ -495,13 +495,12 @@ const TOP_DIRECT_IDS = [
   'teaching-schedule',
   'teaching-courses',
   'teaching-classes',
-  'teaching-banks',
-  'teaching-hours',
 ] as const;
 
-const TOP_PROGRAM_IDS = ['teaching-curricula', 'teaching-cohorts'] as const;
+const TOP_ACADEMIC_IDS = ['teaching-curricula', 'teaching-cohorts', 'teaching-banks'] as const;
 const TOP_OPERATIONS_IDS = [
   'teaching-timetable',
+  'teaching-hours',
   'teaching-leave',
   'admin-departments',
   'admin-accounts',
@@ -521,10 +520,13 @@ function pushGroupOrSingleLink(
   }
 }
 
-/** Chuyển cấu hình điều hướng theo RBAC sang thanh menu ngang gọn trên desktop (không trùng lặp). */
+/** Chuyển cấu hình điều hướng theo RBAC sang thanh menu ngang gọn trên 1 hàng header. */
 export function getTopNavEntries(roles: UserRole[]): TopNavEntry[] {
   const hasStudent = roles.includes('STUDENT');
   const isStudentOnly = hasStudent && roles.every((r) => r === 'STUDENT');
+  const isGovernance = roles.some((r) =>
+    ['ADMIN', 'SUPER_ADMIN', 'ACADEMIC_STAFF', 'HEAD_OF_DEPARTMENT'].includes(r)
+  );
   const visibleGroups = getVisibleNavGroups(roles);
 
   if (isStudentOnly) {
@@ -548,11 +550,17 @@ export function getTopNavEntries(roles: UserRole[]): TopNavEntry[] {
     if (item) entries.push({ type: 'link', id: item.id, item });
   }
 
-  const programItems = TOP_PROGRAM_IDS.map((id) => byId.get(id)).filter((x): x is NavItemConfig => Boolean(x));
-  pushGroupOrSingleLink(entries, 'top-menu-programs', 'Chương trình', 'curricula', programItems);
+  const academicItems = TOP_ACADEMIC_IDS.map((id) => byId.get(id)).filter((x): x is NavItemConfig => Boolean(x));
+  pushGroupOrSingleLink(entries, 'top-menu-academic', 'Đào tạo', 'curricula', academicItems);
 
   const opsItems = TOP_OPERATIONS_IDS.map((id) => byId.get(id)).filter((x): x is NavItemConfig => Boolean(x));
-  pushGroupOrSingleLink(entries, 'top-menu-operations', 'Tổ chức & Vận hành', 'departments', opsItems);
+  pushGroupOrSingleLink(
+    entries,
+    'top-menu-operations',
+    isGovernance ? 'Vận hành & Tổ chức' : 'Vận hành',
+    isGovernance ? 'departments' : 'hours',
+    opsItems
+  );
 
   const studentPortal = visibleGroups.find((g) => g.id === 'learn-portal');
   if (studentPortal && studentPortal.items.length > 0) {

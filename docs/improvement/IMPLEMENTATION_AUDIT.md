@@ -404,11 +404,11 @@ Tạo `database/migrations/015_curriculum_snapshot_and_version_pinning_up.sql` &
 
 ### D. Kiểm thử (Kết quả đo thực tế)
 - `node scripts/backup-restore-pg.mjs backup` + `verify` + `restore --dry-run` trên PostgreSQL 18 live: **PASS** (**97 bảng, 985 bản ghi**, SHA-256 `5ff8e48b942f...`).
-- `npm --prefix frontend run build`: **PASS** (`✓ built in 3.90s`, 104 modules, entry `49.07 kB`, 0 cảnh báo > 500 kB, 0 lỗi TS/Vite).
+- `npm --prefix frontend run build`: **PASS** (`✓ built in 4.31s`, 104 modules, entry `48.41 kB`, 0 cảnh báo > 500 kB, 0 lỗi TS/Vite).
 - `npm run audit:ui`: **PASS** (`Scanned 65 file(s) | Total Issues: 0 (P0 Critical: 0, P1 High: 0)`).
 - `node .agents/skills/ui-ux-standard/scripts/verify_system_and_sql.mjs`: **PASS** (`ALL CHECKS PASSED (0 errors)`).
 - `npm test`: **16/16 suites — 184/184 test cases PASSED (0 FAILED)**.
-- Trình duyệt trực tiếp (`http://127.0.0.1:5173`): Admin Desktop `1440x900` (Azure Light & Cinema Dark), Laptop `1280x800`, Mobile `390x844` (drawer 3 nhóm + touch target `>= 44px`), Student `1440x900` (5 link trực tiếp) — tất cả hiển thị trên 1 hàng (`height=44px`), không bọc dòng, không tràn ngang (`scrollWidth <= innerWidth`), `0` console error, `0` HTTP error.
+- Trình duyệt trực tiếp (`http://127.0.0.1:5173`): Xác nhận header 1 hàng **`60px`** (bỏ ô tìm kiếm khỏi header, giữ `Ctrl+K`, đưa thanh menu ngang vào trực tiếp giữa logo và cụm tài khoản: 6 mục cho Admin/GV và 5 mục phẳng cho Học viên), kiểm thử trên Desktop `1440×900` (Azure Light & Cinema Dark), Laptop `1280×800`, Mobile `390×844` (drawer 3 nhóm + touch target `>= 44px`), Student `1440×900` — không bọc dòng, không chồng lấn, không tràn ngang (`scrollWidth <= innerWidth`), `0` console error, `0` HTTP error.
 
 ### E. Ảnh hưởng dữ liệu & Rollback
 - Không xóa/sửa bảng hay mất dữ liệu cũ; kiểm thử backup & dry-run restore chỉ đọc/kiểm chứng trên snapshot JSON tạm.

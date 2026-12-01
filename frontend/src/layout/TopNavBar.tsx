@@ -11,7 +11,7 @@ interface TopNavBarProps {
   hidden?: boolean;
 }
 
-/** Thanh menu ngang gắn dưới TopHeader trên desktop (> 1024px) theo RBAC thực tế. */
+/** Thanh menu ngang nằm gọn trên cùng 1 hàng TopHeader trên desktop (> 1024px) theo RBAC thực tế. */
 export const TopNavBar: React.FC<TopNavBarProps> = ({ roles, pathname, search, hidden = false }) => {
   const navRef = useRef<HTMLElement>(null);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
@@ -67,7 +67,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({ roles, pathname, search, h
 
           const isOpen = openMenuId === entry.id;
           const hasActiveChild = entry.items.some((item) => isNavItemActive(item, pathname, search));
-          const alignRight = idx === lastMenuIndex && idx >= 4;
+          const alignRight = idx === lastMenuIndex && idx >= 3;
 
           return (
             <div key={entry.id} className="saas-topnav__menu">

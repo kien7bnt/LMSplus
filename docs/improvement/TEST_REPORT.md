@@ -14,7 +14,7 @@
 | **PG18 Live Schema & `/health`** | `GET http://127.0.0.1:8000/health` | PostgreSQL 18 (`DATABASE_URL`) | **200 OK**, `engine: postgres`, `32` users, migration `018` đã áp dụng | **PASS** |
 | **PG18 Live Backup / Verify / Dry-Run** | `node scripts/backup-restore-pg.mjs` | PostgreSQL 18 (`DATABASE_URL`) | **97 bảng / 985 bản ghi**, SHA-256 hợp lệ, `--dry-run` sẵn sàng | **PASS** |
 | **PG18 Integration & Load Test (Phase 5 gốc)** | `scratch/run_pg_tests.mjs` & `scratch/load_test_pg18.mjs` | PostgreSQL 18.7 Docker | **146/146 PASSED** & **1,750/1,750 requests `2xx` (0 lỗi)** | **PASS** |
-| **Frontend Build & Typecheck** | `npm --prefix frontend run build` | TypeScript + Vite 5.4.21 | **104 modules**, `✓ built in 3.90s`, entry `49.07 kB`, `0` cảnh báo >500 kB | **PASS** |
+| **Frontend Build & Typecheck** | `npm --prefix frontend run build` | TypeScript + Vite 5.4.21 | **104 modules**, `✓ built in 4.31s`, entry `48.41 kB`, `0` cảnh báo >500 kB | **PASS** |
 | **UI/UX Impeccable Audit** | `npm run audit:ui` | **65** tệp Frontend | **0 lỗi** (`P0 Critical: 0`, `P1 High: 0`) | **PASS** |
 | **SQL & Migration Compatibility** | `node .agents/skills/ui-ux-standard/scripts/verify_system_and_sql.mjs` | SQLite + PG18 schemas | **ALL CHECKS PASSED (0 errors)** | **PASS** |
 | **Live Browser Top-Nav & Multi-Role UI** | `http://127.0.0.1:5173` (Playwright Webview) | Light (`1440`, `1280`), Cinema Dark, Mobile (`390`), Admin & Student | Menu ngang 1 hàng (`height=44px`), 0 wrap, 0 tràn ngang, **0 console/HTTP errors** | **PASS** |

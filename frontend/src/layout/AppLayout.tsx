@@ -94,7 +94,6 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
           flushHidden={isFlushWorkspace}
           mobileDrawerOpen={mobileOpen}
           onToggleDrawer={() => setMobileOpen((v) => !v)}
-          onOpenSearch={() => setSearchOpen(true)}
           onOpenHelp={() => setHelpOpen(true)}
           notifications={notifications}
           unreadCount={unreadCount}

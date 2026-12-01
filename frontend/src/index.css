@@ -5344,8 +5344,7 @@ textarea.t-input {
   position: sticky;
   top: 0;
   z-index: 45;
-  height: auto;
-  min-height: 60px;
+  height: 60px;
   background-color: var(--bg-glass-header);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border-subtle);
@@ -5356,11 +5355,11 @@ textarea.t-input {
   width: 100%;
   height: 60px;
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 20px;
   display: grid;
-  grid-template-columns: minmax(max-content, 1fr) minmax(180px, 440px) minmax(max-content, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
 }
 
 .saas-icon-btn.saas-menu-toggle {
@@ -5381,8 +5380,9 @@ textarea.t-input {
 .saas-header__center {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   min-width: 0;
+  overflow: visible;
 }
 
 .saas-header__right {
@@ -5711,18 +5711,19 @@ textarea.t-input {
   background: var(--bg-surface-subtle);
 }
 
-/* Horizontal Top Navigation Bar (Desktop > 1024px) */
+/* Horizontal Top Navigation Bar (Inline Header > 1024px) */
 .saas-topnav {
-  border-top: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
+  display: flex;
+  align-items: center;
+  min-width: 0;
 }
 
 .saas-topnav__inner {
-  max-width: 1440px;
-  width: 100%;
-  margin: 0 auto;
-  padding: 0 20px;
-  min-height: 48px;
+  width: auto;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  min-height: 44px;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -5732,7 +5733,7 @@ textarea.t-input {
 .saas-topnav__trigger {
   position: relative;
   min-height: 44px;
-  padding: 0 12px;
+  padding: 0 10px;
   border: none;
   border-radius: var(--radius-md);
   background: transparent;
@@ -5744,7 +5745,7 @@ textarea.t-input {
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   cursor: pointer;
   transition: background-color 150ms var(--ease-standard), color 150ms var(--ease-standard);
 }
@@ -5836,14 +5837,21 @@ textarea.t-input {
   font-weight: 600;
 }
 
-@media (max-width: 1220px) {
+@media (max-width: 1200px) {
+  .saas-user-meta {
+    display: none;
+  }
+  .user-menu-trigger {
+    padding: 4px 10px 4px 4px;
+    gap: 6px;
+  }
   .saas-topnav__inner {
-    padding: 0 16px;
+    padding: 0;
     gap: 2px;
   }
   .saas-topnav__link,
   .saas-topnav__trigger {
-    padding: 0 9px;
+    padding: 0 8px;
     font-size: 13px;
     gap: 5px;
   }

@@ -5,7 +5,6 @@ import { BrandLogo } from '../components/BrandLogo';
 import { NotificationItem } from '../teaching/api';
 import { IconHelpCircle, IconMenu } from '../teaching/components/Icons';
 import { ThemeMode, UserRole } from '../types/elearning';
-import { GlobalSearchTrigger } from './GlobalSearch';
 import { NotificationDropdown } from './NotificationDropdown';
 import { TopNavBar } from './TopNavBar';
 import { UserProfileMenu } from './UserProfileMenu';
@@ -20,7 +19,6 @@ interface TopHeaderProps {
   flushHidden: boolean;
   mobileDrawerOpen: boolean;
   onToggleDrawer: () => void;
-  onOpenSearch: () => void;
   onOpenHelp: () => void;
   notifications: NotificationItem[];
   unreadCount: number;
@@ -41,7 +39,6 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   flushHidden,
   mobileDrawerOpen,
   onToggleDrawer,
-  onOpenSearch,
   onOpenHelp,
   notifications,
   unreadCount,
@@ -52,8 +49,6 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   onLogout,
 }) => {
   const roles = user.roles as UserRole[];
-  const hourNow = new Date().getHours();
-  const timeGreeting = hourNow < 12 ? 'Chào buổi sáng' : hourNow < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
 
   return (
     <header ref={headerRef} className="saas-header">
@@ -74,16 +69,12 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             aria-label="Về trang chủ LMSPLUS"
             className="app-header__brand"
           >
-            <BrandLogo size={34} wordmarkSize={18} />
+            <BrandLogo size={32} wordmarkSize={18} />
           </Link>
-
-          <span className="saas-header-greeting">
-            {timeGreeting}, {user.full_name}
-          </span>
         </div>
 
         <div className="saas-header__center">
-          <GlobalSearchTrigger onOpen={onOpenSearch} />
+          <TopNavBar roles={roles} pathname={pathname} search={search} hidden={flushHidden} />
         </div>
 
         <div className="saas-header__right">
@@ -112,8 +103,6 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
           />
         </div>
       </div>
-
-      <TopNavBar roles={roles} pathname={pathname} search={search} hidden={flushHidden} />
     </header>
   );
 };
