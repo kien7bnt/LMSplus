@@ -19,6 +19,7 @@ process.env.LMSPLUS_UPLOADS_DIR = path.join(TMP_DIR, `uploads-p4-${process.pid}`
 process.env.LMSPLUS_DISABLE_OEMBED = '1';
 
 const { initSchemaAndSeed, invokeApi, invokeApiAsync, db } = await import('../backend/server_fallback.mjs');
+const { appCache } = await import('../backend/common/cache.mjs');
 await initSchemaAndSeed(true);
 
 let passed = 0;
@@ -355,6 +356,52 @@ await t('P4-04-DEPT-STAFF-EXCLUDE-STUDENTS', 'Nhân sự Khoa/Bộ môn loại t
   expectStatus(await api('DELETE', `/users/${gvCreated.id}`, ADMIN), 200);
   const afterGvDelete = expectStatus(await api('GET', '/departments', ADMIN), 200);
   assert.equal(afterGvDelete.items.find((d) => d.id === deptAId)?.members_count, countBefore, 'Vô hiệu hóa INSTRUCTOR giảm members_count ngay lập tức');
+
+  // Edge cases: roles_json dạng khoảng trắng / rỗng / vai trò ngoài cán bộ & giáo viên (ví dụ GUEST) KHÔNG được tính là nhân sự
+  const edgeUsers = [
+    { id: 'usr_edge_ws_student', code: 'EDGE-STU', email: 'edge.stu@lmsplus.edu.vn', roles: '[ "STUDENT" ]' },
+    { id: 'usr_edge_empty', code: 'EDGE-EMPTY', email: 'edge.empty@lmsplus.edu.vn', roles: '[]' },
+    { id: 'usr_edge_guest', code: 'EDGE-GUEST', email: 'edge.guest@lmsplus.edu.vn', roles: '["GUEST"]' },
+  ];
+  for (const eu of edgeUsers) {
+    await db
+      .prepare(
+        `INSERT INTO users (id, code, email, full_name, password_hash, roles_json, department_id, is_active, token_version)
+         VALUES (?, ?, ?, ?, 'hash', ?, ?, 1, 1)`
+      )
+      .run(eu.id, eu.code, eu.email, eu.code, eu.roles, deptAId);
+    await db
+      .prepare(
+        `INSERT INTO department_memberships (id, user_id, department_id, membership_type, position_title, effective_from, is_active, created_at, updated_at)
+         VALUES (?, ?, ?, 'PRIMARY', '', '2026-09-01', 1, '2026-12-01T00:00:00Z', '2026-12-01T00:00:00Z')`
+      )
+      .run(`dm_${eu.id}`, eu.id, deptAId);
+  }
+  appCache.invalidatePrefix(db, 'departments');
+
+  const afterEdgeList = expectStatus(await api('GET', '/departments', ADMIN), 200);
+  assert.equal(
+    afterEdgeList.items.find((d) => d.id === deptAId)?.members_count,
+    countBefore,
+    'roles_json khoảng trắng [ "STUDENT" ], rỗng [] hoặc GUEST không làm tăng members_count'
+  );
+  const edgeSummary = expectStatus(await api('GET', `/departments/${deptAId}/summary`, ADMIN), 200);
+  const edgeMemberships = expectStatus(await api('GET', `/departments/${deptAId}/memberships`, ADMIN), 200);
+  for (const eu of edgeUsers) {
+    assert.equal(edgeSummary.members.some((m) => m.id === eu.id), false, `${eu.id} không xuất hiện trong /summary`);
+    assert.equal(edgeMemberships.items.some((m) => m.user_id === eu.id), false, `${eu.id} không xuất hiện trong /memberships`);
+  }
+
+  // Kiểm tra migration 018 & 016 cho PostgreSQL 18 hợp lệ và idempotent
+  const mig018Path = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'database', 'migrations', '018_department_personnel_only_up.sql');
+  const mig016Path = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'database', 'migrations', '016_phase2_org_academic_plo_clo_up.sql');
+  const mig018Sql = fs.readFileSync(mig018Path, 'utf8');
+  const mig016Sql = fs.readFileSync(mig016Path, 'utf8');
+  assert.match(mig018Sql, /\bBEGIN;/);
+  assert.match(mig018Sql, /UPDATE\s+department_memberships[\s\S]*SET\s+is_active\s*=\s*0/i);
+  assert.match(mig018Sql, /ON CONFLICT\s*\(id\)\s*DO NOTHING/i);
+  assert.match(mig018Sql, /\bCOMMIT;/);
+  assert.match(mig016Sql, /"ACADEMIC_STAFF"%'[\s\S]*"INSTRUCTOR"%'/);
 });
 
 await db.close();

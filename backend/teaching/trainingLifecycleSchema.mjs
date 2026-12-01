@@ -5,6 +5,8 @@
  * Nguyên tắc: 100% Additive (CREATE TABLE IF NOT EXISTS / ADD COLUMN), bảo toàn toàn bộ dữ liệu cũ.
  */
 
+import { sqlPersonnelRolesPredicate } from './scope.mjs';
+
 export const TRAINING_LIFECYCLE_SEED_MARKER = 'training_lifecycle_seed_v1';
 
 async function columnNames(db, table) {
@@ -13,6 +15,16 @@ async function columnNames(db, table) {
 
 async function addColumn(db, table, column, definition) {
   await db.addColumn(table, column, definition);
+}
+
+async function hasTable(db, tableName) {
+  if (db.isPg) {
+    const row = await db.prepare('SELECT to_regclass(?) AS tbl').get(`public.${tableName}`);
+    return Boolean(row?.tbl);
+  }
+  return Boolean(
+    await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(tableName)
+  );
 }
 
 export async function ensureTrainingLifecycleSchema(db) {
@@ -646,8 +658,9 @@ export async function ensureTrainingLifecycleSchema(db) {
   await backfillAssetCoreFromLegacy(db);
 
   // Safe idempotent backfill for pre-existing local SQLite databases
-  const hasDepts = await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='departments'").get();
+  const hasDepts = await hasTable(db, 'departments');
   if (hasDepts) {
+    const personnelPredicate = sqlPersonnelRolesPredicate('u');
     await db.prepare(
       `INSERT INTO department_memberships (
          id, user_id, department_id, membership_type, position_title, effective_from, is_active, created_at, updated_at
@@ -661,6 +674,7 @@ export async function ensureTrainingLifecycleSchema(db) {
            WHEN u.roles_json LIKE '%HEAD_OF_DEPARTMENT%' THEN 'Trưởng bộ môn'
            WHEN u.roles_json LIKE '%ACADEMIC_STAFF%' THEN 'Giáo vụ đơn vị'
            WHEN u.roles_json LIKE '%INSTRUCTOR%' THEN 'Giảng viên'
+           WHEN u.roles_json LIKE '%TEACHING_ASSISTANT%' OR u.roles_json LIKE '%ASSISTANT%' THEN 'Trợ giảng'
            ELSE ''
          END,
          '2026-09-01',
@@ -670,7 +684,7 @@ export async function ensureTrainingLifecycleSchema(db) {
        FROM users u
        JOIN departments d ON d.id = u.department_id
        WHERE u.department_id IS NOT NULL AND u.department_id <> ''
-         AND REPLACE(COALESCE(u.roles_json, '[]'), ' ', '') NOT IN ('["STUDENT"]', '[]')
+         AND ${personnelPredicate}
          AND NOT EXISTS (
            SELECT 1 FROM department_memberships dm WHERE dm.user_id = u.id AND dm.department_id = u.department_id AND dm.is_active = 1
          )
@@ -680,14 +694,14 @@ export async function ensureTrainingLifecycleSchema(db) {
        ON CONFLICT DO NOTHING`
     ).run();
 
-    // Không xóa dữ liệu, chỉ tắt cờ hiệu lực cho bản ghi nhân sự đơn vị trước đây bị backfill nhầm từ học viên thuần túy
+    // Không xóa dữ liệu, chỉ tắt cờ hiệu lực cho bản ghi nhân sự đơn vị trước đây bị backfill nhầm từ học viên/vai trò ngoài cán bộ & giáo viên
     await db.prepare(
       `UPDATE department_memberships
        SET is_active = 0, updated_at = ?
        WHERE is_active = 1
          AND user_id IN (
-           SELECT id FROM users
-           WHERE REPLACE(COALESCE(roles_json, '[]'), ' ', '') IN ('["STUDENT"]', '[]')
+           SELECT u.id FROM users u
+           WHERE NOT ${personnelPredicate}
          )`
     ).run(new Date().toISOString());
 
@@ -793,7 +807,7 @@ export async function seedDefaultWorkflowConfigs(db) {
 }
 
 export async function backfillAssetCoreFromLegacy(db) {
-  const hasQb = await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='question_bank_items'").get();
+  const hasQb = await hasTable(db, 'question_bank_items');
   if (hasQb) {
     await db.prepare(
       `INSERT INTO resource_assets (
@@ -840,7 +854,7 @@ export async function backfillAssetCoreFromLegacy(db) {
     ).run();
   }
 
-  const hasAb = await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assignment_bank_items'").get();
+  const hasAb = await hasTable(db, 'assignment_bank_items');
   if (hasAb) {
     await db.prepare(
       `INSERT INTO resource_assets (
@@ -884,7 +898,7 @@ export async function backfillAssetCoreFromLegacy(db) {
     ).run();
   }
 
-  const hasLr = await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='learning_resources'").get();
+  const hasLr = await hasTable(db, 'learning_resources');
   if (hasLr) {
     await db.prepare(
       `INSERT INTO resource_assets (

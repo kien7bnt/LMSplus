@@ -12,6 +12,7 @@ import { fail, nowIso, text, tx } from '../teaching/http.mjs';
 import {
   isAdmin,
   isHeadOfDepartment,
+  isPersonnelRoles,
   isStaff,
   isSuperAdmin,
   safeJson,
@@ -28,8 +29,6 @@ const VALID_ROLES = [
   'ADMIN',
   'SUPER_ADMIN',
 ];
-
-const isPersonnelRoles = (roles) => Array.isArray(roles) && roles.some((r) => r && r !== 'STUDENT');
 
 function formatUserDto(row) {
   return {

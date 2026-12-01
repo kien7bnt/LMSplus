@@ -357,3 +357,22 @@ Tạo `database/migrations/015_curriculum_snapshot_and_version_pinning_up.sql` &
   - `npm run audit:ui`: Quét `64` file — `0` vấn đề (`P0: 0, P1: 0`).
   - `npm test`: **15/15 suite — 181/181 case PASSED (0 FAILED)** (bao gồm `[P4-04-DEPT-STAFF-EXCLUDE-STUDENTS]`).
   - Trình duyệt (`http://localhost:5179`): Đã xác minh `Tổ Toán – Khối 5` hiển thị **4 nhân sự** (thay vì 31), `Lớp đang hoạt động = 3`, dropdown phân công chỉ liệt kê nhân sự, menu phẳng 3 nhóm rõ ràng trên desktop `1440x900` và mobile `390x844` với 0 console error, 0 request lỗi, 0 tràn ngang.
+
+### 9.2. Chuẩn hóa Allowlist Cán bộ & Giáo viên trên PostgreSQL 18 Live & Khởi động lại Backend
+- **Nguyên nhân hiển thị 31 trên môi trường đang chạy:**
+  1. Tiến trình backend cục bộ trên cổng `8000` đang chạy phiên bản cũ từ trước đợt sửa `64cd777` (trong khi Vite `:5173` proxy API về `:8000`).
+  2. Môi trường thực tế sử dụng **PostgreSQL 18 (`DATABASE_URL`)** nên nhánh SQLite-only trong `trainingLifecycleSchema.mjs` không tự chạy trên PostgreSQL; đồng thời migration `016` trước đó backfill cả tài khoản `STUDENT` vào `department_memberships`.
+  3. `backfillAssetCoreFromLegacy` (`backend/teaching/trainingLifecycleSchema.mjs`) còn truy vấn `sqlite_master` khi khởi tạo dữ liệu nền trên PostgreSQL 18.
+- **Thay đổi đã áp dụng:**
+  - `backend/teaching/scope.mjs`: Bổ sung `PERSONNEL_ROLES`, `isPersonnelRoles()` và `sqlPersonnelRolesPredicate()` theo danh sách vai trò cho phép (chỉ **Cán bộ & Giáo viên**: `SUPER_ADMIN`, `ADMIN`, `ACADEMIC_STAFF`, `HEAD_OF_DEPARTMENT`, `INSTRUCTOR`, `TEACHING_ASSISTANT`, `ASSISTANT`, `CONTENT_ADMIN`, `FINANCE`, `AUDITOR`).
+  - `backend/organization/departments.mjs` & `backend/users/usersService.mjs`: Áp dụng allowlist dùng chung; `GET /departments` lọc kép cả SQL lẫn JS (`isPersonnelRoles(r.roles_json)`) chống sai lệch định dạng JSON và đếm duy nhất bằng `Set`; `DELETE /departments/:id` đồng bộ đếm nhân sự theo allowlist cả bảng chính lẫn kiêm nhiệm.
+  - `backend/teaching/trainingLifecycleSchema.mjs`: Bổ sung `hasTable(db, name)` tương thích cả PostgreSQL (`to_regclass`) lẫn SQLite (`sqlite_master`) cho backfill & `backfillAssetCoreFromLegacy`, đồng thời dùng `sqlPersonnelRolesPredicate('u')` cho `department_memberships`.
+  - `database/migrations/016_phase2_org_academic_plo_clo_up.sql` & `018_department_personnel_only_up.sql` / `_down.sql`: Ràng buộc backfill `016` chỉ lấy Cán bộ & Giáo viên và tạo migration bổ sung `018` tắt mềm (`is_active = 0`) các bản ghi `department_memberships` không thuộc Cán bộ & Giáo viên trên PostgreSQL 18.
+  - `frontend/src/teaching/pages/DepartmentsPage.tsx`: Áp dụng allowlist `PERSONNEL_ROLES` và chuẩn hóa nhãn `Cán bộ & Giáo viên` / `Cán bộ & GV`.
+  - `tests/phase4_delivery_hours_azure_test_suite.mjs`: Mở rộng `[P4-04-DEPT-STAFF-EXCLUDE-STUDENTS]` kiểm tra edge-case `[ "STUDENT" ]`, `[]`, `["GUEST"]` và tính hợp lệ migration `016` / `018`.
+- **Xác minh thực tế sau chỉnh sửa cuối:**
+  - Khởi động lại backend trên `http://127.0.0.1:8000` (PostgreSQL 18): `/health` HTTP `200`, migration `018_department_personnel_only` đã áp dụng, `GET /api/v1/teaching/departments` trả `khoi_5.members_count = 4` (`summary.total_unique_staff = 4`), `GET /departments/khoi_5/summary` trả 4 cán bộ & giáo viên (`GV5001`, `GVU001`, `TG5001`, `GV5002`).
+  - Trình duyệt trực tiếp trên `http://127.0.0.1:5173/admin/departments`: Top StatCard `Cán bộ & Giáo viên = 4`, cột `Cán bộ & GV` hàng `KHOI5 = 4`, chi tiết nhân sự chỉ có 4 cán bộ & giáo viên, dropdown phân công loại trừ hoàn toàn `STUDENT`, 0 lỗi console/HTTP.
+  - `npm --prefix frontend run build`: **PASS** (`3.99s`, 0 lỗi).
+  - `npm run audit:ui`: **PASS** (`Scanned 64 file(s) | Total Issues: 0`).
+  - `npm test`: **15/15 suite — 181/181 case PASSED (0 FAILED)**.

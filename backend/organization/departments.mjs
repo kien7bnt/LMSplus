@@ -12,19 +12,16 @@ import {
   canViewCourse,
   isAdmin,
   isHeadOfDepartment,
+  isPersonnelRoles,
   isStaff,
   safeJson,
   sameDept,
+  sqlPersonnelRolesPredicate,
   userDepartmentIds,
 } from '../teaching/scope.mjs';
 
 const VALID_ORG_TYPES = ['ORGANIZATION', 'FACULTY', 'DEPARTMENT', 'CENTER'];
-const SQL_NON_STUDENT_USER = "REPLACE(COALESCE(u.roles_json, '[]'), ' ', '') NOT IN ('[\"STUDENT\"]', '[]')";
-
-function isPersonnelRoles(roles) {
-  const list = Array.isArray(roles) ? roles : safeJson(roles, []);
-  return list.some((r) => r && r !== 'STUDENT');
-}
+const SQL_PERSONNEL_USER = sqlPersonnelRolesPredicate('u');
 
 async function validateDepartmentHierarchy(db, orgType, parentId, existingId = null) {
   if (!parentId) {
@@ -102,18 +99,18 @@ export function registerDepartmentRoutes(route) {
           .all(),
         db
           .prepare(
-            `SELECT dept_id AS department_id, usr_id FROM (
-               SELECT u.department_id AS dept_id, u.id AS usr_id
+            `SELECT dept_id AS department_id, usr_id, roles_json FROM (
+               SELECT u.department_id AS dept_id, u.id AS usr_id, u.roles_json AS roles_json
                FROM users u
                WHERE COALESCE(u.is_active, 1) = 1
                  AND u.department_id IS NOT NULL AND u.department_id <> ''
-                 AND ${SQL_NON_STUDENT_USER}
+                 AND ${SQL_PERSONNEL_USER}
                UNION
-               SELECT dm.department_id AS dept_id, dm.user_id AS usr_id
+               SELECT dm.department_id AS dept_id, dm.user_id AS usr_id, u.roles_json AS roles_json
                FROM department_memberships dm
                JOIN users u ON u.id = dm.user_id
                WHERE dm.is_active = 1 AND COALESCE(u.is_active, 1) = 1
-                 AND ${SQL_NON_STUDENT_USER}
+                 AND ${SQL_PERSONNEL_USER}
              ) sub`
           )
           .all(),
@@ -131,12 +128,15 @@ export function registerDepartmentRoutes(route) {
       ]);
 
       const cMap = new Map(courseCounts.map((r) => [r.department_id, Number(r.cnt || 0)]));
-      const staffIdsByDept = {};
+      const staffIdSetsByDept = {};
       for (const r of userRows) {
-        if (!r.department_id || !r.usr_id) continue;
-        if (!staffIdsByDept[r.department_id]) staffIdsByDept[r.department_id] = [];
-        staffIdsByDept[r.department_id].push(r.usr_id);
+        if (!r.department_id || !r.usr_id || !isPersonnelRoles(r.roles_json)) continue;
+        if (!staffIdSetsByDept[r.department_id]) staffIdSetsByDept[r.department_id] = new Set();
+        staffIdSetsByDept[r.department_id].add(r.usr_id);
       }
+      const staffIdsByDept = Object.fromEntries(
+        Object.entries(staffIdSetsByDept).map(([deptId, idSet]) => [deptId, [...idSet]])
+      );
       const scMap = new Map(classCounts.map((r) => [r.department_id, Number(r.cnt || 0)]));
 
       let items = rows.map((d) => ({
@@ -432,7 +432,20 @@ export function registerDepartmentRoutes(route) {
     }
 
     const childCnt = Number((await db.prepare('SELECT COUNT(*) AS n FROM departments WHERE parent_id = ? AND is_active = 1').get(existing.id))?.n || 0);
-    const userCnt = Number((await db.prepare(`SELECT COUNT(*) AS n FROM users u WHERE u.department_id = ? AND COALESCE(u.is_active, 1) = 1 AND ${SQL_NON_STUDENT_USER}`).get(existing.id))?.n || 0);
+    const deptUserRows = await db
+      .prepare(
+        `SELECT u.id, u.roles_json
+         FROM users u
+         WHERE u.department_id = ? AND COALESCE(u.is_active, 1) = 1
+         UNION
+         SELECT u.id, u.roles_json
+         FROM department_memberships dm
+         JOIN users u ON u.id = dm.user_id
+         WHERE dm.department_id = ? AND dm.is_active = 1 AND COALESCE(u.is_active, 1) = 1`
+      )
+      .all(existing.id, existing.id);
+    const personnelUserIds = new Set(deptUserRows.filter((u) => isPersonnelRoles(u.roles_json)).map((u) => u.id));
+    const userCnt = personnelUserIds.size;
     const courseCnt = Number((await db.prepare('SELECT COUNT(*) AS n FROM courses WHERE department_id = ?').get(existing.id))?.n || 0);
     if (childCnt > 0 || userCnt > 0 || courseCnt > 0) {
       fail(

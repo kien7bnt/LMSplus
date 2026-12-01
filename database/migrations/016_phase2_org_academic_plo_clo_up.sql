@@ -137,7 +137,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS uq_plo_clo_draft
 CREATE UNIQUE INDEX IF NOT EXISTS uq_plo_clo_ver
   ON plo_clo_mappings(curriculum_version_id, plo_id, clo_id) WHERE curriculum_version_id IS NOT NULL;
 
--- Backfill an toàn tương thích ngược từ dữ liệu hiện hữu
+-- Backfill an toàn tương thích ngược từ dữ liệu hiện hữu (chỉ cán bộ & giáo viên, loại trừ học viên)
 INSERT INTO department_memberships (
   id, user_id, department_id, membership_type, position_title, effective_from, is_active, created_at, updated_at
 )
@@ -150,6 +150,7 @@ SELECT
     WHEN u.roles_json LIKE '%HEAD_OF_DEPARTMENT%' THEN 'Trưởng bộ môn'
     WHEN u.roles_json LIKE '%ACADEMIC_STAFF%' THEN 'Giáo vụ đơn vị'
     WHEN u.roles_json LIKE '%INSTRUCTOR%' THEN 'Giảng viên'
+    WHEN u.roles_json LIKE '%TEACHING_ASSISTANT%' OR u.roles_json LIKE '%ASSISTANT%' THEN 'Trợ giảng'
     ELSE ''
   END,
   '2026-09-01',
@@ -159,6 +160,24 @@ SELECT
 FROM users u
 JOIN departments d ON d.id = u.department_id
 WHERE u.department_id IS NOT NULL AND u.department_id <> ''
+  AND (
+    COALESCE(u.roles_json, '') LIKE '%"SUPER_ADMIN"%' OR
+    COALESCE(u.roles_json, '') LIKE '%"ADMIN"%' OR
+    COALESCE(u.roles_json, '') LIKE '%"ACADEMIC_STAFF"%' OR
+    COALESCE(u.roles_json, '') LIKE '%"HEAD_OF_DEPARTMENT"%' OR
+    COALESCE(u.roles_json, '') LIKE '%"INSTRUCTOR"%' OR
+    COALESCE(u.roles_json, '') LIKE '%"TEACHING_ASSISTANT"%' OR
+    COALESCE(u.roles_json, '') LIKE '%"ASSISTANT"%' OR
+    COALESCE(u.roles_json, '') LIKE '%"CONTENT_ADMIN"%' OR
+    COALESCE(u.roles_json, '') LIKE '%"FINANCE"%' OR
+    COALESCE(u.roles_json, '') LIKE '%"AUDITOR"%'
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM department_memberships dm WHERE dm.user_id = u.id AND dm.department_id = u.department_id AND dm.is_active = 1
+  )
+  AND NOT EXISTS (
+    SELECT 1 FROM department_memberships dm2 WHERE dm2.user_id = u.id AND dm2.membership_type = 'PRIMARY' AND dm2.is_active = 1
+  )
 ON CONFLICT DO NOTHING;
 
 INSERT INTO course_department_relations (

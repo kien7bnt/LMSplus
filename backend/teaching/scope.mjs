@@ -26,6 +26,37 @@ export const isInstructor = (user) => has(user, 'INSTRUCTOR');
 export const isTA = (user) => has(user, 'TEACHING_ASSISTANT');
 export const isStudent = (user) => has(user, 'STUDENT');
 
+/** Danh sách vai trò thuộc nhóm Cán bộ & Giáo viên (loại trừ Học viên / Khách). */
+export const PERSONNEL_ROLES = Object.freeze([
+  'SUPER_ADMIN',
+  'ADMIN',
+  'ACADEMIC_STAFF',
+  'HEAD_OF_DEPARTMENT',
+  'INSTRUCTOR',
+  'TEACHING_ASSISTANT',
+  'ASSISTANT',
+  'CONTENT_ADMIN',
+  'FINANCE',
+  'AUDITOR',
+]);
+const PERSONNEL_ROLE_SET = new Set(PERSONNEL_ROLES);
+
+/** Trả về true nếu người dùng có ít nhất một vai trò Cán bộ hoặc Giáo viên. */
+export function isPersonnelRoles(roles) {
+  const list = Array.isArray(roles) ? roles : safeJson(roles, []);
+  if (!Array.isArray(list)) return false;
+  return list.some((r) => {
+    const normalized = String(r || '').trim().toUpperCase();
+    return normalized !== '' && PERSONNEL_ROLE_SET.has(normalized);
+  });
+}
+
+/** Tạo mệnh đề SQL (tương thích SQLite & PostgreSQL) lọc tài khoản Cán bộ & Giáo viên. */
+export function sqlPersonnelRolesPredicate(alias = 'u') {
+  const col = alias ? `COALESCE(${alias}.roles_json, '')` : "COALESCE(roles_json, '')";
+  return `(${PERSONNEL_ROLES.map((r) => `${col} LIKE '%"${r}"%'`).join(' OR ')})`;
+}
+
 export function userDepartmentIds(user) {
   const out = new Set();
   if (user?.department_id) out.add(String(user.department_id));

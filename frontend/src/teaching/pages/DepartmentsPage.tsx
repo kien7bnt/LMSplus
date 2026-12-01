@@ -38,6 +38,19 @@ const RELATION_LABELS: Record<'OWNER' | 'CO_TEACHING' | 'CONSUMER', string> = {
   CONSUMER: 'Đơn vị sử dụng',
 };
 
+const PERSONNEL_ROLES = new Set([
+  'SUPER_ADMIN',
+  'ADMIN',
+  'ACADEMIC_STAFF',
+  'HEAD_OF_DEPARTMENT',
+  'INSTRUCTOR',
+  'TEACHING_ASSISTANT',
+  'ASSISTANT',
+  'CONTENT_ADMIN',
+  'FINANCE',
+  'AUDITOR',
+]);
+
 const ROLE_LABELS: Record<string, string> = {
   SUPER_ADMIN: 'Quản trị tối cao',
   ADMIN: 'Quản trị hệ thống',
@@ -119,7 +132,8 @@ export const DepartmentsPage: React.FC = () => {
     );
   }, [departments, q]);
 
-  const isPersonnel = (u: { roles?: string[] }) => (u.roles || []).some((r) => r && r !== 'STUDENT');
+  const isPersonnel = (u: { roles?: string[] }) =>
+    (u.roles || []).some((r) => PERSONNEL_ROLES.has(String(r || '').trim().toUpperCase()));
 
   const staffCandidates = useMemo(
     () => (dataReq.data?.users || []).filter(isPersonnel),
@@ -287,7 +301,7 @@ export const DepartmentsPage: React.FC = () => {
           value={departments.reduce((sum, d) => sum + Number(d.courses_count || 0), 0)}
         />
         <StatCard
-          label="Nhân sự thuộc đơn vị"
+          label="Cán bộ & Giáo viên"
           value={
             dataReq.data?.summary?.total_unique_staff ??
             departments.reduce((sum, d) => sum + Number(d.members_count || 0), 0)
@@ -316,7 +330,7 @@ export const DepartmentsPage: React.FC = () => {
                   <th>Loại hình</th>
                   <th>Trưởng đơn vị</th>
                   <th className="num">Môn học</th>
-                  <th className="num">Nhân sự</th>
+                  <th className="num">Cán bộ &amp; GV</th>
                   <th>Trạng thái</th>
                   <th className="actions">Thao tác</th>
                 </tr>
@@ -396,7 +410,7 @@ export const DepartmentsPage: React.FC = () => {
               <div className="t-stats">
                 <StatCard label="Tổng môn học" value={summaryReq.data.courses.length} />
                 <StatCard label="Lớp đang hoạt động" value={summaryReq.data.department.active_classes_count ?? 0} />
-                <StatCard label="Nhân sự đơn vị" value={summaryReq.data.members.length} />
+                <StatCard label="Cán bộ & Giáo viên" value={summaryReq.data.members.length} />
                 <StatCard
                   label="Hồ sơ chờ duyệt"
                   value={summaryReq.data.pending_syllabus_courses.length + summaryReq.data.pending_curricula.length}
