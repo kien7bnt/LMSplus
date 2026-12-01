@@ -67,6 +67,10 @@ export interface Course {
   instructor_name: string;
   department_id: string;
   department_name?: string;
+  owner_department_id?: string | null;
+  co_teaching_department_ids?: string[];
+  consumer_department_ids?: string[];
+  department_relations?: CourseDepartmentRelationItem[];
   lifecycle_status?: LifecycleStatus;
   version_code?: string;
   published_version_id?: string | null;
@@ -257,11 +261,13 @@ export interface QuestionSpec {
   wrong_feedback?: string;
 }
 
+export type QuestionDifficulty = 'EASY' | 'MEDIUM' | 'HARD' | 'VERY_HARD';
+
 export interface QuestionBankItem extends QuestionSpec {
   id: string;
   course_id: string | null;
   subject: string;
-  difficulty: 'EASY' | 'MEDIUM' | 'HARD';
+  difficulty: QuestionDifficulty;
   tags: string[];
   updated_at: string;
 }
@@ -388,6 +394,58 @@ export interface QuizSubmitResult {
   }>;
 }
 
+export interface LessonLinkedAssetItem {
+  link_id: string;
+  asset_id: string;
+  asset_code?: string;
+  bank_scope: BankScope;
+  asset_kind: AssetKind;
+  resource_role?: ResourceRole;
+  usage_type?: 'MANDATORY' | 'REFERENCE';
+  title: string;
+  description?: string;
+  workflow_status: AssetWorkflowStatus;
+  version_number?: number;
+  resource_id?: string | null;
+  resource_type?: string | null;
+  url?: string | null;
+  file_name?: string | null;
+  assignment_bank_item_id?: string | null;
+  submission_type?: AssignmentSubmissionType | null;
+  max_score?: number | null;
+  question_id?: string | null;
+  question_type?: QuestionType | null;
+  difficulty?: QuestionDifficulty | null;
+  points?: number | null;
+  paper_set_id?: string | null;
+  paper_set_code?: string | null;
+  total_questions?: number | null;
+  total_points?: number | null;
+  duration_minutes?: number | null;
+}
+
+export interface LessonLinkedAssignmentItem {
+  id: string;
+  title: string;
+  submission_type: AssignmentSubmissionType;
+  max_score: number;
+  due_at: string | null;
+  status: 'DRAFT' | 'PUBLISHED' | 'CLOSED';
+  is_mandatory: boolean;
+}
+
+export interface LessonLinkedExamItem {
+  id: string;
+  title: string;
+  time_limit_minutes: number;
+  max_attempts: number;
+  pass_score_pct: number;
+  open_at: string | null;
+  close_at: string | null;
+  status: 'DRAFT' | 'PUBLISHED' | 'CLOSED';
+  question_count: number;
+}
+
 export interface LessonEditorData {
   id: string;
   title: string;
@@ -406,6 +464,9 @@ export interface LessonEditorData {
   course: { id: string; code: string; title: string; status: CourseStatus; classes_using: number };
   blocks: LessonBlock[];
   video_markers: VideoQuizMarker[];
+  linked_assets?: LessonLinkedAssetItem[];
+  lesson_assignments?: LessonLinkedAssignmentItem[];
+  lesson_exams?: LessonLinkedExamItem[];
   capabilities: { can_edit: boolean; can_publish: boolean };
 }
 
@@ -492,6 +553,9 @@ export interface StudioClassLessonData {
   };
   custom_blocks: LessonBlock[];
   custom_markers: VideoQuizMarker[];
+  linked_assets?: LessonLinkedAssetItem[];
+  lesson_assignments?: LessonLinkedAssignmentItem[];
+  lesson_exams?: LessonLinkedExamItem[];
   capabilities: {
     can_edit: boolean;
     can_publish: boolean;
@@ -848,6 +912,8 @@ export interface ClassCapabilities {
   can_confirm_teaching_log: boolean;
 }
 
+export type ClassOrigin = 'COHORT_LINKED' | 'STANDALONE';
+
 export interface ClassSummary {
   id: string;
   code: string;
@@ -857,6 +923,8 @@ export interface ClassSummary {
   course: { id: string; code: string; title: string; status: CourseStatus } | null;
   cohort_id?: string | null;
   cohort?: { id: string; code: string; title: string; status?: string } | null;
+  class_origin?: ClassOrigin;
+  standalone_reason?: string | null;
   course_version_id?: string | null;
   course_version_number?: number | null;
   course_version?: { id: string; version_number: number; version_label: string; published_at?: string } | null;
@@ -1115,6 +1183,9 @@ export interface LearnLesson {
   quiz_states?: Record<string, QuizBlockState>;
   resources: Record<string, Resource & { available: boolean }>;
   wiki_pages?: WikiPageItem[];
+  linked_assets?: LessonLinkedAssetItem[];
+  lesson_assignments?: LessonLinkedAssignmentItem[];
+  lesson_exams?: LessonLinkedExamItem[];
   progress_status: 'IN_PROGRESS' | 'COMPLETED';
   position: { index: number; total: number };
   prev_lesson: { id: string; title: string } | null;
@@ -1463,6 +1534,11 @@ export interface ClassExamItem {
   id: string;
   class_id: string;
   course_id: string;
+  source_template_id?: string | null;
+  paper_set_id?: string | null;
+  paper_set_code?: string | null;
+  paper_set_title?: string | null;
+  blueprint_id?: string | null;
   scope_type: ExamScopeType;
   topic_id: string | null;
   topic_title: string | null;
@@ -2591,7 +2667,7 @@ export interface ResourceAssetItem {
   clo_id: string | null;
   clo_code?: string;
   bloom_level: BloomLevel | null;
-  difficulty: 'EASY' | 'MEDIUM' | 'HARD' | null;
+  difficulty: QuestionDifficulty | null;
   tags: string[];
   current_version_number: number;
   latest_version_id: string | null;
@@ -2680,7 +2756,7 @@ export interface ExamBlueprintRule {
   clo_id: string | null;
   clo_code?: string;
   bloom_level: BloomLevel | null;
-  difficulty: 'EASY' | 'MEDIUM' | 'HARD' | null;
+  difficulty: QuestionDifficulty | null;
   question_count: number;
   points_per_question: number;
 }
@@ -2715,11 +2791,82 @@ export interface ExamBlueprintPreview {
     id: string;
     prompt: string;
     question_type: QuestionType;
-    difficulty: 'EASY' | 'MEDIUM' | 'HARD';
+    difficulty: QuestionDifficulty;
     bloom_level: BloomLevel | null;
     clo_id: string | null;
     workflow_status: AssetWorkflowStatus;
     points: number;
   }>;
+}
+
+export interface ExamPaperSetItem {
+  id: string;
+  asset_id: string | null;
+  course_id: string;
+  course_code?: string;
+  course_title?: string;
+  bank_scope: BankScope;
+  blueprint_id: string | null;
+  code: string;
+  title: string;
+  description: string;
+  duration_minutes: number;
+  pass_score_pct: number;
+  shuffle_questions: boolean;
+  total_questions: number;
+  total_points: number;
+  workflow_status: AssetWorkflowStatus;
+  created_by?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ExamPaperSetDetail extends ExamPaperSetItem {
+  questions: Array<{
+    id: string;
+    paper_set_id: string;
+    bank_question_id: string;
+    prompt: string;
+    question_type: QuestionType;
+    difficulty: QuestionDifficulty;
+    clo_id: string | null;
+    workflow_status: AssetWorkflowStatus;
+    points: number;
+    sort_order: number;
+    spec?: QuestionSpec;
+  }>;
+}
+
+export interface CourseExamTemplateItem {
+  id: string;
+  course_id: string;
+  scope_type: ExamScopeType;
+  topic_id: string | null;
+  topic_title?: string | null;
+  chapter_id: string | null;
+  chapter_title?: string | null;
+  lesson_id: string | null;
+  lesson_title?: string | null;
+  paper_set_id: string | null;
+  paper_set_code?: string | null;
+  paper_set_title?: string | null;
+  paper_set_status?: AssetWorkflowStatus | null;
+  blueprint_id: string | null;
+  blueprint_code?: string | null;
+  blueprint_title?: string | null;
+  blueprint_status?: AssetWorkflowStatus | null;
+  question_ids: string[];
+  title: string;
+  description: string;
+  time_limit_minutes: number;
+  max_attempts: number;
+  shuffle_questions: boolean;
+  scoring_policy: ScoringPolicy;
+  pass_score_pct: number;
+  is_mandatory: boolean;
+  sort_order: number;
+  status: 'ACTIVE' | 'ARCHIVED';
+  created_at: string;
+  updated_at: string;
 }
 

@@ -228,8 +228,19 @@ await t('1.1-SYLLABUS-LIFECYCLE', 'Đề cương môn học gắn Tài liệu B�
   assert.equal(leafLesson.resources.length, 2);
   assert.equal(leafLesson.assignments.length, 1);
 
-  // Ban hành v2026.1 cho cả PY101 & DB201
+  // Học liệu mới mặc định là DRAFT -> Ban hành môn khi chưa Official phải bị chặn 422 COURSE_HAS_UNOFFICIAL_ASSETS
   expectStatus(await api('POST', `/courses/${py101Id}/lifecycle`, GV1, { action: 'SUBMIT_REVIEW' }), 200);
+  expectStatus(
+    await api('POST', `/courses/${py101Id}/lifecycle`, ADMIN, { action: 'APPROVE_PUBLISH', version_label: 'v2026.1' }),
+    422,
+    'COURSE_HAS_UNOFFICIAL_ASSETS'
+  );
+  // Công bố Chính thức (OFFICIAL) toàn bộ học liệu & bài tập của môn PY101 trước khi ban hành
+  for (const aid of [resMand.asset_id, resRef.asset_id, asg.asset_id].filter(Boolean)) {
+    expectStatus(await api('POST', `/assets/${aid}/workflow`, GV1, { action: 'SUBMIT_REVIEW' }), 200);
+    expectStatus(await api('POST', `/assets/${aid}/workflow`, ADMIN, { action: 'APPROVE_STEP' }), 200);
+    expectStatus(await api('POST', `/assets/${aid}/workflow`, ADMIN, { action: 'PUBLISH_OFFICIAL' }), 200);
+  }
   const pub1 = expectStatus(await api('POST', `/courses/${py101Id}/lifecycle`, ADMIN, { action: 'APPROVE_PUBLISH', version_label: 'v2026.1' }), 200);
   assert.equal(pub1.lifecycle_status, 'PUBLISHED');
 

@@ -160,6 +160,8 @@ console.log('===================================================================
     code: 'LOP-P3-EXAM-01',
     title: 'Lớp Kiểm thử Khảo thí P3',
     course_id: course1Id,
+    class_origin: 'STANDALONE',
+    standalone_reason: 'Kiểm thử Ngân hàng câu hỏi P3',
     instructor_id: gvAId,
     delivery_mode: 'HYBRID',
   }), 201);
@@ -476,6 +478,69 @@ await t('P3-06-SEEDED-EXAM-BLUEPRINT', 'Kiểm tra dữ liệu mẫu Exam Bank (
   assert.equal(gen.total_selected, 2);
   assert.ok(gen.questions.every((q) => q.workflow_status === 'OFFICIAL'), 'Mọi câu hỏi được rút trích từ kho đề thi phải đạt OFFICIAL');
   assert.ok(!gen.questions.some((q) => q.id === 'qb_exam_toan5_3_approved'), 'Câu qb_exam_toan5_3_approved đang ở APPROVED chưa Official không được phép lọt vào đề');
+});
+
+await t('P3-07-SINGLE-DIFFICULTY-SCALE', 'Thang đo câu hỏi thống nhất 4 mức (Dễ, Trung bình, Khó, Rất khó), không dùng Bloom trên câu hỏi/ma trận', async () => {
+  // 1. POST /banks/questions chấp nhận VERY_HARD và bỏ bloom_level về null
+  const qBankVeryHard = expectStatus(await api('POST', '/banks/questions', GV_A, {
+    course_id: course1Id,
+    lesson_id: lesson1Id,
+    bank_scope: 'TEACHING_BANK',
+    question_type: 'TRUE_FALSE',
+    difficulty: 'VERY_HARD',
+    bloom_level: 'CREATE',
+    prompt: 'Câu hỏi rất khó trong Ngân hàng giảng dạy',
+    answer_key: { boolean_answer: true },
+  }), 201);
+  assert.equal(qBankVeryHard.difficulty, 'VERY_HARD');
+  assert.equal(qBankVeryHard.bloom_level, null);
+
+  // 2. Từ chối độ khó không hợp lệ (HTTP 422)
+  expectStatus(await api('POST', '/banks/questions', GV_A, {
+    course_id: course1Id,
+    lesson_id: lesson1Id,
+    bank_scope: 'TEACHING_BANK',
+    question_type: 'TRUE_FALSE',
+    difficulty: 'EXTREME',
+    prompt: 'Câu hỏi độ khó sai',
+    answer_key: { boolean_answer: true },
+  }), 422);
+
+  // 3. POST /assets + Ma trận đề thi + preview-generate với VERY_HARD (không cần Bloom)
+  const vhAsset = expectStatus(await api('POST', '/assets', GV_A, {
+    bank_scope: 'EXAM_BANK',
+    asset_kind: 'EXAM_QUESTION',
+    course_id: course1Id,
+    clo_id: clo1Id,
+    difficulty: 'VERY_HARD',
+    bloom_level: 'EVALUATE',
+    question_type: 'TRUE_FALSE',
+    prompt: 'Câu hỏi thi Rất khó kiểm thử thang 4 mức',
+    answer_key: { boolean_answer: false },
+    points: 3,
+  }), 201);
+  assert.equal(vhAsset.difficulty, 'VERY_HARD');
+  assert.equal(vhAsset.bloom_level, null);
+
+  expectStatus(await api('POST', `/assets/${vhAsset.id}/workflow`, GV_A, { action: 'SUBMIT_REVIEW' }), 200);
+  expectStatus(await api('POST', `/assets/${vhAsset.id}/workflow`, HOD_A, { action: 'APPROVE_STEP', comment: 'Đạt chuẩn chuyên môn' }), 200);
+  expectStatus(await api('POST', `/assets/${vhAsset.id}/workflow`, STAFF, { action: 'APPROVE_STEP', comment: 'Phòng khảo thí duyệt' }), 200);
+  expectStatus(await api('POST', `/assets/${vhAsset.id}/workflow`, STAFF, { action: 'PUBLISH_OFFICIAL', comment: 'Công bố chính thức' }), 200);
+
+  const vhBp = expectStatus(await api('POST', '/exam-bank/blueprints', GV_A, {
+    course_id: course1Id,
+    code: 'MT-P3-VH',
+    title: 'Ma trận 4 mức độ khó (Rất khó)',
+    duration_minutes: 20,
+    rules: [{ clo_id: clo1Id, difficulty: 'VERY_HARD', question_count: 1, points_per_question: 3 }],
+  }), 201);
+  assert.equal(vhBp.rules[0].bloom_level, null);
+  assert.equal(vhBp.rules[0].difficulty, 'VERY_HARD');
+
+  const vhGen = expectStatus(await api('POST', `/exam-bank/blueprints/${vhBp.id}/preview-generate`, GV_A, {}), 200);
+  assert.equal(vhGen.total_selected, 1);
+  assert.equal(vhGen.questions[0].difficulty, 'VERY_HARD');
+  assert.equal(vhGen.questions[0].bloom_level, null);
 });
 
 await db.close();

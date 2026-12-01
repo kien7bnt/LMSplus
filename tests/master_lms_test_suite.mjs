@@ -246,6 +246,8 @@ await t('SNAPSHOT', 'Lớp ghim Snapshot v1 không bị ảnh hưởng khi môn 
       code: `CLS_V1_${Date.now()}`,
       title: 'Lớp chạy Snapshot v1',
       course_id: crs.id,
+      class_origin: 'STANDALONE',
+      standalone_reason: 'Kiểm thử Snapshot v1',
       course_version_id: v1.id,
       instructor_id: (await db.prepare("SELECT id FROM users WHERE email = 'thuha.gv@lmsplus.edu.vn'").get()).id,
     }),
@@ -477,6 +479,8 @@ await t('STRICT-VIDEO', 'Interval Union [0,30]+[20,50]=50, tua lùi giữ nguyê
       code: `CLS_VID_${Date.now()}`,
       title: 'Lớp kiểm thử STRICT Video',
       course_id: crs.id,
+      class_origin: 'STANDALONE',
+      standalone_reason: 'Kiểm thử STRICT Video',
       instructor_id: (await db.prepare("SELECT id FROM users WHERE email = 'thuha.gv@lmsplus.edu.vn'").get()).id,
     }),
     201
@@ -890,6 +894,8 @@ await t('COHORT-SHARED-LIVE', 'Lớp môn học tự động dùng chung danh s�
       code: `SH-LIVE-${Date.now().toString().slice(-6)}`,
       title: 'Lớp kiểm thử dùng chung quân số khóa',
       course_id: sampleCls.course?.id,
+      class_origin: 'STANDALONE',
+      standalone_reason: 'Kiểm thử gắn Lớp khóa qua PATCH',
       instructor_id: primaryInstr.id,
       status: 'ACTIVE',
       delivery_mode: 'HYBRID',
@@ -959,7 +965,7 @@ await t('COHORT-SHARED-LIVE', 'Lớp môn học tự động dùng chung danh s�
   assert.equal(expectStatus(await api('GET', `/classes/${freshCls.id}`, STAFF), 200).student_count, 0);
 
   // 4. Gỡ liên kết cohort_id khỏi lớp đầu -> chỉ giữ MAKEUP, sau đó rút MAKEUP -> về 0
-  const detached = expectStatus(await api('PATCH', `/classes/${createdCls.id}`, STAFF, { cohort_id: null }), 200);
+  const detached = expectStatus(await api('PATCH', `/classes/${createdCls.id}`, STAFF, { cohort_id: null, class_origin: 'STANDALONE', standalone_reason: 'Tách về lớp độc lập' }), 200);
   assert.equal(detached.cohort_id, null);
   assert.equal(detached.student_count, 1, 'detaching cohort must drop COHORT_SYNCED students and keep MAKEUP');
 

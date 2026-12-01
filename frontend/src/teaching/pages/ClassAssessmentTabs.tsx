@@ -34,6 +34,9 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
   const [maxAttempts, setMaxAttempts] = useState(2);
   const [passPct, setPassPct] = useState(60);
   const [publishNow, setPublishNow] = useState(true);
+  const [examSource, setExamSource] = useState<'MANUAL_BANK' | 'PAPER_SET' | 'BLUEPRINT'>('MANUAL_BANK');
+  const [selectedPaperSetId, setSelectedPaperSetId] = useState('');
+  const [selectedBlueprintId, setSelectedBlueprintId] = useState('');
   const [selectedBankIds, setSelectedBankIds] = useState<string[]>([]);
   const [customPrompt, setCustomPrompt] = useState('');
   const [customType, setCustomType] = useState<'SHORT_ANSWER' | 'SINGLE_CHOICE' | 'TRUE_FALSE' | 'FILL_BLANK'>('SINGLE_CHOICE');
@@ -46,6 +49,24 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
   const [activeExamOptIdx, setActiveExamOptIdx] = useState(0);
   const examOptRefs = useRef<Array<HTMLInputElement | null>>([]);
   const [saving, setSaving] = useState(false);
+  const [syncingTemplates, setSyncingTemplates] = useState(false);
+  const [scheduleExamTarget, setScheduleExamTarget] = useState<ClassExamItem | null>(null);
+  const [schedOpenAt, setSchedOpenAt] = useState('');
+  const [schedCloseAt, setSchedCloseAt] = useState('');
+  const [schedTimeLimit, setSchedTimeLimit] = useState(30);
+  const [schedMaxAttempts, setSchedMaxAttempts] = useState(1);
+  const [schedBusy, setSchedBusy] = useState(false);
+
+  const paperSetsReq = useAsync(
+    () => (createOpen && cls.course?.id ? masterApi.listPaperSets({ course_id: cls.course.id, only_official: 1 }) : Promise.resolve(null)),
+    [createOpen, cls.course?.id]
+  );
+  const blueprintsReq = useAsync(
+    () => (createOpen && cls.course?.id ? masterApi.listExamBlueprints(cls.course.id) : Promise.resolve(null)),
+    [createOpen, cls.course?.id]
+  );
+  const officialPaperSets = paperSetsReq.data?.items || [];
+  const officialBlueprints = (blueprintsReq.data?.items || []).filter((b) => b.workflow_status === 'OFFICIAL');
 
   const bankReq = useAsync(
     async () => {
@@ -75,58 +96,124 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
 
   const canManage = cls.capabilities.can_manage_class;
 
+  const handleSyncTemplates = async () => {
+    setSyncingTemplates(true);
+    try {
+      const r = await masterApi.syncClassTemplates(cls.id);
+      toast({
+        tone: 'success',
+        title: 'Đã đồng bộ mẫu từ môn học',
+        detail: `Kế thừa mới: ${r.exams_inherited} bài kiểm tra, ${r.assignments_inherited} bài tập (trạng thái Bản nháp).`,
+      });
+      req.reload();
+    } catch (ex) {
+      toast({ tone: 'error', title: 'Không đồng bộ được mẫu', detail: errMsg(ex) });
+    } finally {
+      setSyncingTemplates(false);
+    }
+  };
+
+  const openScheduleModal = (ex: ClassExamItem) => {
+    setScheduleExamTarget(ex);
+    setSchedOpenAt(ex.open_at ? ex.open_at.slice(0, 16) : '');
+    setSchedCloseAt(ex.close_at ? ex.close_at.slice(0, 16) : '');
+    setSchedTimeLimit(ex.time_limit_minutes || 30);
+    setSchedMaxAttempts(ex.max_attempts || 1);
+  };
+
+  const saveScheduleAndPublish = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!scheduleExamTarget) return;
+    setSchedBusy(true);
+    try {
+      await masterApi.updateExam(scheduleExamTarget.id, {
+        open_at: schedOpenAt ? new Date(schedOpenAt).toISOString() : null,
+        close_at: schedCloseAt ? new Date(schedCloseAt).toISOString() : null,
+        time_limit_minutes: Number(schedTimeLimit) || scheduleExamTarget.time_limit_minutes,
+        max_attempts: Number(schedMaxAttempts) || scheduleExamTarget.max_attempts,
+        status: 'PUBLISHED',
+      });
+      toast({ tone: 'success', title: 'Đã lưu lịch thi và mở bài kiểm tra cho học viên' });
+      setScheduleExamTarget(null);
+      req.reload();
+    } catch (ex) {
+      toast({ tone: 'error', title: 'Không mở được bài kiểm tra', detail: errMsg(ex) });
+    } finally {
+      setSchedBusy(false);
+    }
+  };
+
   const createExam = async (e: React.FormEvent) => {
     e.preventDefault();
-    const inlineQuestions: Array<Record<string, unknown>> = [];
-    if (customPrompt.trim()) {
-      if (customType === 'SHORT_ANSWER') {
-        inlineQuestions.push({ question_type: 'SHORT_ANSWER', prompt: customPrompt.trim(), points: customPoints });
-      } else if (customType === 'TRUE_FALSE') {
-        inlineQuestions.push({
-          question_type: 'TRUE_FALSE',
-          prompt: customPrompt.trim(),
-          points: customPoints,
-          answer_key: { boolean_answer: tfCorrect === 'true' },
-        });
-      } else if (customType === 'FILL_BLANK') {
-        inlineQuestions.push({
-          question_type: 'FILL_BLANK',
-          prompt: customPrompt.trim(),
-          points: customPoints,
-          accepted_text: blankAccepted.trim() || 'Đáp án đúng',
-        });
-      } else {
-        inlineQuestions.push({
-          question_type: 'SINGLE_CHOICE',
-          prompt: customPrompt.trim(),
-          points: customPoints,
-          options: [
-            { id: 'A', text: optA.trim() || 'Đáp án A', is_correct: correctOpt === 'A' },
-            { id: 'B', text: optB.trim() || 'Đáp án B', is_correct: correctOpt === 'B' },
-          ],
-        });
+    const bodyPayload: Record<string, unknown> = {
+      title: title.trim(),
+      description: description.trim(),
+      time_limit_minutes: timeLimit,
+      max_attempts: maxAttempts,
+      pass_score_pct: passPct,
+      status: publishNow ? 'PUBLISHED' : 'DRAFT',
+    };
+
+    if (examSource === 'PAPER_SET') {
+      if (!selectedPaperSetId) {
+        toast({ tone: 'error', title: 'Vui lòng chọn Bộ đề kiểm tra Chính thức' });
+        return;
       }
+      bodyPayload.paper_set_id = selectedPaperSetId;
+    } else if (examSource === 'BLUEPRINT') {
+      if (!selectedBlueprintId) {
+        toast({ tone: 'error', title: 'Vui lòng chọn Ma trận đề thi Chính thức' });
+        return;
+      }
+      bodyPayload.blueprint_id = selectedBlueprintId;
+    } else {
+      const inlineQuestions: Array<Record<string, unknown>> = [];
+      if (customPrompt.trim()) {
+        if (customType === 'SHORT_ANSWER') {
+          inlineQuestions.push({ question_type: 'SHORT_ANSWER', prompt: customPrompt.trim(), points: customPoints });
+        } else if (customType === 'TRUE_FALSE') {
+          inlineQuestions.push({
+            question_type: 'TRUE_FALSE',
+            prompt: customPrompt.trim(),
+            points: customPoints,
+            answer_key: { boolean_answer: tfCorrect === 'true' },
+          });
+        } else if (customType === 'FILL_BLANK') {
+          inlineQuestions.push({
+            question_type: 'FILL_BLANK',
+            prompt: customPrompt.trim(),
+            points: customPoints,
+            accepted_text: blankAccepted.trim() || 'Đáp án đúng',
+          });
+        } else {
+          inlineQuestions.push({
+            question_type: 'SINGLE_CHOICE',
+            prompt: customPrompt.trim(),
+            points: customPoints,
+            options: [
+              { id: 'A', text: optA.trim() || 'Đáp án A', is_correct: correctOpt === 'A' },
+              { id: 'B', text: optB.trim() || 'Đáp án B', is_correct: correctOpt === 'B' },
+            ],
+          });
+        }
+      }
+      if (selectedBankIds.length === 0 && inlineQuestions.length === 0) {
+        toast({ tone: 'error', title: 'Cần chọn ít nhất 1 câu hỏi từ ngân hàng hoặc tự nhập' });
+        return;
+      }
+      bodyPayload.bank_question_ids = selectedBankIds;
+      bodyPayload.questions = inlineQuestions;
     }
-    if (selectedBankIds.length === 0 && inlineQuestions.length === 0) {
-      toast({ tone: 'error', title: 'Cần chọn ít nhất 1 câu hỏi từ ngân hàng hoặc tự nhập' });
-      return;
-    }
+
     setSaving(true);
     try {
-      await masterApi.createClassExam(cls.id, {
-        title: title.trim(),
-        description: description.trim(),
-        time_limit_minutes: timeLimit,
-        max_attempts: maxAttempts,
-        pass_score_pct: passPct,
-        status: publishNow ? 'PUBLISHED' : 'DRAFT',
-        bank_question_ids: selectedBankIds,
-        questions: inlineQuestions,
-      });
+      await masterApi.createClassExam(cls.id, bodyPayload);
       toast({ tone: 'success', title: 'Đã tạo bài kiểm tra cho lớp' });
       setCreateOpen(false);
       setTitle('');
       setDescription('');
+      setSelectedPaperSetId('');
+      setSelectedBlueprintId('');
       setSelectedBankIds([]);
       setCustomPrompt('');
       req.reload();
@@ -180,9 +267,16 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
         title="Danh sách bài kiểm tra của lớp"
         actions={
           canManage && (
-            <Btn variant="primary" small onClick={() => setCreateOpen(true)}>
-              + Tạo bài kiểm tra
-            </Btn>
+            <div className="t-actions">
+              {cls.course?.id && (
+                <Btn variant="secondary" small loading={syncingTemplates} onClick={handleSyncTemplates}>
+                  Đồng bộ mẫu từ môn học
+                </Btn>
+              )}
+              <Btn variant="primary" small onClick={() => setCreateOpen(true)}>
+                + Tạo bài kiểm tra
+              </Btn>
+            </div>
           )
         }
       >
@@ -205,7 +299,11 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                 {req.data.items.map((ex: ClassExamItem) => (
                   <tr key={ex.id}>
                     <td>
-                      <strong>{ex.title}</strong>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <strong>{ex.title}</strong>
+                        {ex.source_template_id && <Tone tone="info">Kế thừa từ môn học</Tone>}
+                        {ex.paper_set_code && <span className="edu-code tabular-nums">{ex.paper_set_code}</span>}
+                      </div>
                       {ex.description && <span className="t-sub"><MathText text={ex.description} /></span>}
                     </td>
                     <td className="num tabular-nums">{ex.question_count} câu · {ex.total_points}đ</td>
@@ -216,20 +314,8 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                       <div className="t-actions">
                         <Btn small onClick={() => setAttemptsExamId(ex.id)}>Bài làm ({ex.attempt_count})</Btn>
                         {canManage && ex.status === 'DRAFT' && (
-                          <Btn
-                            small
-                            variant="primary"
-                            onClick={async () => {
-                              try {
-                                await masterApi.updateExam(ex.id, { status: 'PUBLISHED' });
-                                toast({ tone: 'success', title: 'Đã mở bài kiểm tra cho học viên' });
-                                req.reload();
-                              } catch (e) {
-                                toast({ tone: 'error', title: 'Không mở được bài kiểm tra', detail: errMsg(e) });
-                              }
-                            }}
-                          >
-                            Mở thi
+                          <Btn small variant="primary" onClick={() => openScheduleModal(ex)}>
+                            Cấu hình lịch &amp; Mở thi
                           </Btn>
                         )}
                         {canManage && (
@@ -289,6 +375,82 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
               </label>
             </div>
             {cls.course?.id && (
+              <div className="t-field t-field--wide">
+                <span className="t-field__label">Nguồn đề kiểm tra</span>
+                <div className="bento-segmented" role="tablist">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={examSource === 'PAPER_SET'}
+                    className={`bento-seg-btn ${examSource === 'PAPER_SET' ? 'is-active' : ''}`}
+                    style={{ minHeight: 44 }}
+                    onClick={() => setExamSource('PAPER_SET')}
+                  >
+                    Bộ đề Chính thức
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={examSource === 'BLUEPRINT'}
+                    className={`bento-seg-btn ${examSource === 'BLUEPRINT' ? 'is-active' : ''}`}
+                    style={{ minHeight: 44 }}
+                    onClick={() => setExamSource('BLUEPRINT')}
+                  >
+                    Sinh từ Ma trận đề
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={examSource === 'MANUAL_BANK'}
+                    className={`bento-seg-btn ${examSource === 'MANUAL_BANK' ? 'is-active' : ''}`}
+                    style={{ minHeight: 44 }}
+                    onClick={() => setExamSource('MANUAL_BANK')}
+                  >
+                    Chọn câu hỏi / Tự nhập
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {cls.course?.id && examSource === 'PAPER_SET' && (
+              <Field label="Chọn Bộ đề kiểm tra Chính thức (Kho Đề thi)" required wide>
+                {paperSetsReq.loading ? (
+                  <Loading rows={2} />
+                ) : officialPaperSets.length === 0 ? (
+                  <span className="t-sub">Môn học chưa có Bộ đề đạt trạng thái Chính thức trong Kho Đề thi.</span>
+                ) : (
+                  <select className="t-input" value={selectedPaperSetId} onChange={(e) => setSelectedPaperSetId(e.target.value)} required>
+                    <option value="">— Chọn Bộ đề Chính thức —</option>
+                    {officialPaperSets.map((ps) => (
+                      <option key={ps.id} value={ps.id}>
+                        {ps.code} — {ps.title} ({ps.total_questions} câu · {ps.total_points} điểm)
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+            )}
+
+            {cls.course?.id && examSource === 'BLUEPRINT' && (
+              <Field label="Chọn Ma trận đề thi Chính thức" required wide>
+                {blueprintsReq.loading ? (
+                  <Loading rows={2} />
+                ) : officialBlueprints.length === 0 ? (
+                  <span className="t-sub">Môn học chưa có Ma trận đề đạt trạng thái Chính thức trong Kho Đề thi.</span>
+                ) : (
+                  <select className="t-input" value={selectedBlueprintId} onChange={(e) => setSelectedBlueprintId(e.target.value)} required>
+                    <option value="">— Chọn Ma trận đề Chính thức —</option>
+                    {officialBlueprints.map((bp) => (
+                      <option key={bp.id} value={bp.id}>
+                        {bp.code} — {bp.title} ({bp.total_questions} câu · {bp.total_points} điểm)
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+            )}
+
+            {cls.course?.id && examSource === 'MANUAL_BANK' && (
               <Field label={`Chọn câu hỏi từ Ngân hàng môn học (${selectedBankIds.length} đã chọn)`} wide>
                 {bankReq.loading ? (
                   <Loading rows={2} />
@@ -321,6 +483,7 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                 )}
               </Field>
             )}
+            {examSource === 'MANUAL_BANK' && (
             <Field label="Hoặc thêm 1 câu hỏi trực tiếp vào đề (tùy chọn)" wide asDiv>
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 12, borderRadius: 'var(--radius-md)', backgroundColor: 'var(--bg-surface-subtle)', border: '1px solid var(--border-subtle)' }}>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -409,6 +572,7 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                 )}
               </div>
             </Field>
+            )}
           </form>
         </Modal>
       )}
@@ -538,6 +702,36 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
           }}
         />
       )}
+      {scheduleExamTarget && (
+        <Modal
+          title={`Cấu hình lịch & Mở thi · ${scheduleExamTarget.title}`}
+          onClose={() => setScheduleExamTarget(null)}
+          width={560}
+          footer={
+            <>
+              <Btn variant="ghost" onClick={() => setScheduleExamTarget(null)} disabled={schedBusy}>Hủy</Btn>
+              <Btn variant="primary" type="submit" form="schedule-exam-form" loading={schedBusy}>
+                Lưu lịch &amp; Mở thi ngay
+              </Btn>
+            </>
+          }
+        >
+          <form id="schedule-exam-form" className="t-form-grid" onSubmit={saveScheduleAndPublish}>
+            <Field label="Thời điểm mở thi (tùy chọn)">
+              <input type="datetime-local" className="t-input tabular-nums" value={schedOpenAt} onChange={(e) => setSchedOpenAt(e.target.value)} />
+            </Field>
+            <Field label="Thời điểm đóng thi (tùy chọn)">
+              <input type="datetime-local" className="t-input tabular-nums" value={schedCloseAt} onChange={(e) => setSchedCloseAt(e.target.value)} />
+            </Field>
+            <Field label="Thời lượng (phút)">
+              <input type="number" className="t-input tabular-nums" min={1} max={300} value={schedTimeLimit} onChange={(e) => setSchedTimeLimit(Number(e.target.value) || 30)} />
+            </Field>
+            <Field label="Số lượt thi tối đa">
+              <input type="number" className="t-input tabular-nums" min={1} max={20} value={schedMaxAttempts} onChange={(e) => setSchedMaxAttempts(Number(e.target.value) || 1)} />
+            </Field>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 };
@@ -646,6 +840,51 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
   const [publishNow, setPublishNow] = useState(true);
   const [rubric, setRubric] = useState<RubricItem[]>([]);
   const [saving, setSaving] = useState(false);
+  const [syncingTemplates, setSyncingTemplates] = useState(false);
+  const [publishAssignTarget, setPublishAssignTarget] = useState<ClassAssignmentItem | null>(null);
+  const [assignDueAt, setAssignDueAt] = useState('');
+  const [assignBusy, setAssignBusy] = useState(false);
+
+  const handleSyncAssignments = async () => {
+    setSyncingTemplates(true);
+    try {
+      const r = await masterApi.syncClassTemplates(cls.id);
+      toast({
+        tone: 'success',
+        title: 'Đã đồng bộ mẫu từ môn học',
+        detail: `Kế thừa mới: ${r.assignments_inherited} bài tập, ${r.exams_inherited} bài kiểm tra (trạng thái Bản nháp).`,
+      });
+      req.reload();
+    } catch (ex) {
+      toast({ tone: 'error', title: 'Không đồng bộ được mẫu', detail: errMsg(ex) });
+    } finally {
+      setSyncingTemplates(false);
+    }
+  };
+
+  const openPublishAssignModal = (a: ClassAssignmentItem) => {
+    setPublishAssignTarget(a);
+    setAssignDueAt(a.due_at ? a.due_at.slice(0, 16) : '');
+  };
+
+  const saveAndPublishAssignment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!publishAssignTarget) return;
+    setAssignBusy(true);
+    try {
+      await masterApi.updateClassAssignment(publishAssignTarget.id, {
+        due_at: assignDueAt ? new Date(assignDueAt).toISOString() : null,
+        status: 'PUBLISHED',
+      });
+      toast({ tone: 'success', title: 'Đã đặt hạn nộp và giao bài tập cho học viên' });
+      setPublishAssignTarget(null);
+      req.reload();
+    } catch (ex) {
+      toast({ tone: 'error', title: 'Không xuất bản được bài tập', detail: errMsg(ex) });
+    } finally {
+      setAssignBusy(false);
+    }
+  };
 
   const bankReq = useAsync(
     () => (createOpen && cls.course?.id ? masterApi.listAssignmentBank({ course_id: cls.course.id, page_size: 100 }) : Promise.resolve(null)),
@@ -784,9 +1023,16 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
         title="Bài tập thực hành của lớp"
         actions={
           canManage && (
-            <Btn variant="primary" small onClick={openCreateModal}>
-              + Giao bài tập lớp
-            </Btn>
+            <div className="t-actions">
+              {cls.course?.id && (
+                <Btn variant="secondary" small loading={syncingTemplates} onClick={handleSyncAssignments}>
+                  Đồng bộ mẫu từ môn học
+                </Btn>
+              )}
+              <Btn variant="primary" small onClick={openCreateModal}>
+                + Giao bài tập lớp
+              </Btn>
+            </div>
           )
         }
       >
@@ -835,17 +1081,9 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                             <Btn
                               small
                               variant="primary"
-                              onClick={async () => {
-                                try {
-                                  await masterApi.updateClassAssignment(a.id, { status: 'PUBLISHED' });
-                                  toast({ tone: 'success', title: 'Đã xuất bản bài tập' });
-                                  req.reload();
-                                } catch (e) {
-                                  toast({ tone: 'error', title: 'Không xuất bản được bài tập', detail: errMsg(e) });
-                                }
-                              }}
+                              onClick={() => openPublishAssignModal(a)}
                             >
-                              Xuất bản
+                              Đặt hạn nộp &amp; Giao bài
                             </Btn>
                           )}
                           {canManage && (
@@ -1426,6 +1664,27 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
             }
           }}
         />
+      )}
+      {publishAssignTarget && (
+        <Modal
+          title={`Đặt hạn nộp & Giao bài · ${publishAssignTarget.title}`}
+          onClose={() => setPublishAssignTarget(null)}
+          width={520}
+          footer={
+            <>
+              <Btn variant="ghost" onClick={() => setPublishAssignTarget(null)} disabled={assignBusy}>Hủy</Btn>
+              <Btn variant="primary" type="submit" form="publish-assign-form" loading={assignBusy}>
+                Lưu hạn nộp &amp; Giao bài
+              </Btn>
+            </>
+          }
+        >
+          <form id="publish-assign-form" className="t-form-grid" onSubmit={saveAndPublishAssignment}>
+            <Field label="Hạn nộp bài (tùy chọn)" wide>
+              <input type="datetime-local" className="t-input tabular-nums" value={assignDueAt} onChange={(e) => setAssignDueAt(e.target.value)} />
+            </Field>
+          </form>
+        </Modal>
       )}
     </div>
   );

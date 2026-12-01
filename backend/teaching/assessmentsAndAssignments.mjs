@@ -11,8 +11,12 @@ import path from 'node:path';
 import { fail, nowIso, text, intField, oneOf, tx, compareVietnameseName , mapAsync} from './http.mjs';
 import { sanitizeExternalHttpUrl, validateUploadMagicBytes } from '../common/security.mjs';
 import { createStorageAdapter } from '../storage/adapter.mjs';
-import { isAdmin, isStaff, isHeadOfDepartment, sameDept, canApproveDepartmentAcademic, safeJson } from './scope.mjs';
-import { assertOfficialExamQuestionIfRequired } from './resourceCoreService.mjs';
+import { isAdmin, isStaff, isHeadOfDepartment, sameDept, canApproveDepartmentAcademic, canEditCourseDraft, canManageCourse, canViewCourse, safeJson } from './scope.mjs';
+import {
+  assertOfficialExamAssetIfRequired,
+  assertOfficialExamQuestionIfRequired,
+  selectOfficialQuestionsForBlueprint,
+} from './resourceCoreService.mjs';
 
 const STUDENT_UPLOAD_MIME_MAP = {
   pdf: 'application/pdf',
@@ -441,10 +445,17 @@ async function resolveExamQuestionsInput(db, courseId, body) {
       const spec = mapBankRowToSpec(row, raw.points !== undefined ? Number(raw.points) : undefined);
       out.push({ bank_question_id: row.id, spec, points: Number(spec.points || 1) });
     } else {
+      const refBankId = raw.bank_question_id || raw.question_id || null;
+      if (refBankId) {
+        const refRow = await db
+          .prepare('SELECT * FROM question_bank_items WHERE id = ? AND deleted_at IS NULL')
+          .get(String(refBankId));
+        if (refRow) await assertOfficialExamQuestionIfRequired(db, refRow);
+      }
       try {
         const spec = normalizeQuestionSpec(raw, `Câu hỏi #${i + 1}`);
         out.push({
-          bank_question_id: raw.bank_question_id || raw.question_id || null,
+          bank_question_id: refBankId,
           spec,
           points: Number(spec.points || 1),
         });
@@ -474,11 +485,22 @@ async function hydrateExamDto(db, exam) {
   const topic = exam.topic_id ? await db.prepare('SELECT id, title FROM course_topics WHERE id = ?').get(exam.topic_id) : null;
   const chapter = exam.chapter_id ? await db.prepare('SELECT id, title FROM chapters WHERE id = ?').get(exam.chapter_id) : null;
   const lesson = exam.lesson_id ? await db.prepare('SELECT id, title FROM lessons WHERE id = ?').get(exam.lesson_id) : null;
+  let paperSet = null;
+  if (exam.paper_set_id) {
+    try {
+      paperSet = await db.prepare('SELECT id, code, title, workflow_status FROM exam_paper_sets WHERE id = ?').get(exam.paper_set_id);
+    } catch { paperSet = null; }
+  }
 
   return {
     id: exam.id,
     class_id: exam.subject_class_id,
     course_id: exam.course_id,
+    source_template_id: exam.source_template_id || null,
+    paper_set_id: exam.paper_set_id || null,
+    paper_set_code: paperSet?.code || null,
+    paper_set_title: paperSet?.title || null,
+    blueprint_id: exam.blueprint_id || null,
     scope_type: exam.scope_type,
     topic_id: exam.topic_id || null,
     topic_title: topic?.title || null,
@@ -763,20 +785,79 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
     const description = text(body, 'description', { max: 2000, label: 'mô tả' });
     const scopeType = oneOf(body, 'scope_type', ['COURSE', 'TOPIC', 'CHAPTER', 'LESSON'], { fallback: 'CHAPTER', label: 'phạm vi' });
     const scopeLinks = await validateScopeLinks(db, cls.course_id, scopeType, body);
+    const paperSetId = body?.paper_set_id ? text(body, 'paper_set_id', { max: 80, label: 'bộ đề kiểm tra' }) : null;
+    const blueprintId = !paperSetId && body?.blueprint_id ? text(body, 'blueprint_id', { max: 80, label: 'ma trận đề' }) : null;
+    let psRow = null;
+    let bpRow = null;
+    let resolvedQuestions = [];
+    if (paperSetId) {
+      psRow = await db.prepare('SELECT * FROM exam_paper_sets WHERE id = ? AND deleted_at IS NULL').get(paperSetId);
+      if (!psRow) fail(404, 'PAPER_SET_NOT_FOUND', 'Không tìm thấy Bộ đề kiểm tra.');
+      if (psRow.course_id !== cls.course_id) fail(400, 'PAPER_SET_WRONG_COURSE', 'Bộ đề kiểm tra không thuộc môn học của lớp này.');
+      const crs = await db.prepare('SELECT department_id FROM courses WHERE id = ?').get(cls.course_id);
+      const psAsset = psRow.asset_id ? await db.prepare('SELECT workflow_status FROM resource_assets WHERE id = ?').get(psRow.asset_id) : null;
+      await assertOfficialExamAssetIfRequired(db, {
+        bankScope: psRow.bank_scope || 'EXAM_BANK',
+        assetKind: 'EXAM_PAPER_SET',
+        workflowStatus: psAsset?.workflow_status || psRow.workflow_status || 'DRAFT',
+        departmentId: crs?.department_id || null,
+        label: `Bộ đề "${psRow.title}"`,
+      });
+      const psQs = await db
+        .prepare(
+          `SELECT qb.*, psq.bank_question_id, psq.points AS set_points, psq.sort_order AS set_sort_order
+           FROM exam_paper_set_questions psq
+           JOIN question_bank_items qb ON qb.id = psq.bank_question_id
+           WHERE psq.paper_set_id = ? AND qb.deleted_at IS NULL
+           ORDER BY psq.sort_order, psq.id`
+        )
+        .all(psRow.id);
+      for (const qRow of psQs) {
+        await assertOfficialExamQuestionIfRequired(db, qRow);
+        const setPts = Number(qRow.set_points ?? qRow.points ?? 1);
+        const spec = mapBankRowToSpec(qRow, setPts);
+        resolvedQuestions.push({ bank_question_id: qRow.bank_question_id, spec, points: setPts });
+      }
+    } else if (blueprintId) {
+      bpRow = await db.prepare('SELECT * FROM exam_blueprints WHERE id = ? AND deleted_at IS NULL').get(blueprintId);
+      if (!bpRow) fail(404, 'BLUEPRINT_NOT_FOUND', 'Không tìm thấy Ma trận đề thi.');
+      if (bpRow.course_id !== cls.course_id) fail(400, 'BLUEPRINT_WRONG_COURSE', 'Ma trận đề thi không thuộc môn học của lớp này.');
+      const crs = await db.prepare('SELECT * FROM courses WHERE id = ?').get(cls.course_id);
+      const bpAsset = bpRow.asset_id ? await db.prepare('SELECT workflow_status FROM resource_assets WHERE id = ?').get(bpRow.asset_id) : null;
+      await assertOfficialExamAssetIfRequired(db, {
+        bankScope: 'EXAM_BANK',
+        assetKind: 'EXAM_MATRIX',
+        workflowStatus: bpAsset?.workflow_status || bpRow.workflow_status || 'DRAFT',
+        departmentId: crs?.department_id || null,
+        label: `Ma trận đề "${bpRow.title}"`,
+      });
+      const gen = await selectOfficialQuestionsForBlueprint(db, bpRow, crs);
+      resolvedQuestions = gen.questions.map((g) => ({
+        bank_question_id: g.id,
+        spec: mapBankRowToSpec(g.row, g.points),
+        points: g.points,
+      }));
+    } else {
+      resolvedQuestions = await resolveExamQuestionsInput(db, cls.course_id, body);
+    }
 
-    const timeLimitMinutes = intField(body, 'time_limit_minutes', { min: 1, max: 300, fallback: 20, label: 'thời gian làm bài (phút)' });
+    const timeLimitMinutes = intField(body, 'time_limit_minutes', {
+      min: 1,
+      max: 300,
+      fallback: Number(psRow?.duration_minutes || bpRow?.duration_minutes || 20),
+      label: 'thời gian làm bài (phút)',
+    });
     const maxAttempts = intField(body, 'max_attempts', { min: 1, max: 20, fallback: 1, label: 'số lượt làm tối đa' });
-    const shuffleQuestions = body?.shuffle_questions === undefined ? 1 : body.shuffle_questions ? 1 : 0;
+    const shuffleQuestions = body?.shuffle_questions === undefined ? (psRow ? Number(psRow.shuffle_questions ?? 1) : 1) : body.shuffle_questions ? 1 : 0;
     const scoringPolicy = oneOf(body, 'scoring_policy', ['HIGHEST', 'LATEST', 'AVERAGE'], { fallback: 'HIGHEST', label: 'cách tính điểm' });
-    const passScorePct = body?.pass_score_pct !== undefined ? Math.min(100, Math.max(0, Number(body.pass_score_pct))) : 50;
+    const passScorePct = body?.pass_score_pct !== undefined ? Math.min(100, Math.max(0, Number(body.pass_score_pct))) : Number(psRow?.pass_score_pct ?? 50);
     if (Number.isNaN(passScorePct)) fail(400, 'INVALID_PASS_SCORE', 'Điểm đạt (%) không hợp lệ.');
     const status = oneOf(body, 'status', ['DRAFT', 'PUBLISHED', 'CLOSED'], { fallback: 'PUBLISHED', label: 'trạng thái' });
     const openAt = text(body, 'open_at', { max: 40, label: 'thời điểm mở' }) || null;
     const closeAt = text(body, 'close_at', { max: 40, label: 'thời điểm đóng' }) || null;
 
-    const resolvedQuestions = await resolveExamQuestionsInput(db, cls.course_id, body);
     if (status === 'PUBLISHED' && resolvedQuestions.length === 0) {
-      fail(400, 'EXAM_QUESTIONS_REQUIRED', 'Bài kiểm tra phát hành cần ít nhất 1 câu hỏi (chọn từ Ngân hàng hoặc nhập trực tiếp).');
+      fail(400, 'EXAM_QUESTIONS_REQUIRED', 'Bài kiểm tra phát hành cần ít nhất 1 câu hỏi (chọn từ Bộ đề, Ma trận, Ngân hàng hoặc nhập trực tiếp).');
     }
 
     const id = `ex_${crypto.randomBytes(5).toString('hex')}`;
@@ -784,14 +865,16 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
     await tx(db, async () => {
       await db.prepare(
         `INSERT INTO class_exams
-           (id, subject_class_id, course_id, scope_type, topic_id, chapter_id, lesson_id,
+           (id, subject_class_id, course_id, paper_set_id, blueprint_id, scope_type, topic_id, chapter_id, lesson_id,
             title, description, time_limit_minutes, max_attempts, shuffle_questions, scoring_policy,
             pass_score_pct, open_at, close_at, status, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         id,
         cls.id,
         cls.course_id,
+        psRow?.id || null,
+        bpRow?.id || psRow?.blueprint_id || null,
         scopeLinks.scope_type,
         scopeLinks.topic_id,
         scopeLinks.chapter_id,
@@ -902,6 +985,19 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
     const targetQCount = resolvedQuestions ? resolvedQuestions.length : currentQCount;
     if (status === 'PUBLISHED' && targetQCount === 0) {
       fail(400, 'EXAM_QUESTIONS_REQUIRED', 'Bài kiểm tra phát hành cần ít nhất 1 câu hỏi.');
+    }
+    if (status === 'PUBLISHED' && exam.status !== 'PUBLISHED' && exam.paper_set_id) {
+      const psRow = await db.prepare('SELECT * FROM exam_paper_sets WHERE id = ? AND deleted_at IS NULL').get(exam.paper_set_id);
+      if (!psRow) fail(404, 'PAPER_SET_NOT_FOUND', 'Bộ đề kiểm tra gốc không còn tồn tại.');
+      const crs = exam.course_id ? await db.prepare('SELECT department_id FROM courses WHERE id = ?').get(exam.course_id) : null;
+      const psAsset = psRow.asset_id ? await db.prepare('SELECT workflow_status FROM resource_assets WHERE id = ?').get(psRow.asset_id) : null;
+      await assertOfficialExamAssetIfRequired(db, {
+        bankScope: psRow.bank_scope || 'EXAM_BANK',
+        assetKind: 'EXAM_PAPER_SET',
+        workflowStatus: psAsset?.workflow_status || psRow.workflow_status || 'DRAFT',
+        departmentId: crs?.department_id || null,
+        label: `Bộ đề "${psRow.title}"`,
+      });
     }
 
     await tx(db, async () => {
@@ -1336,6 +1432,17 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
       if (!bankItem) fail(404, 'BANK_ASSIGNMENT_NOT_FOUND', 'Không tìm thấy bài tập mẫu trong Ngân hàng.');
       if (bankItem.course_id !== cls.course_id) {
         fail(400, 'BANK_ASSIGNMENT_WRONG_COURSE', 'Bài tập ngân hàng không thuộc môn học của lớp này.');
+      }
+      if ((bankItem.bank_scope || 'TEACHING_BANK') === 'EXAM_BANK') {
+        const abAsset = bankItem.asset_id ? await db.prepare('SELECT workflow_status FROM resource_assets WHERE id = ?').get(bankItem.asset_id) : null;
+        const crs = await db.prepare('SELECT department_id FROM courses WHERE id = ?').get(cls.course_id);
+        await assertOfficialExamAssetIfRequired(db, {
+          bankScope: 'EXAM_BANK',
+          assetKind: 'ASSIGNMENT',
+          workflowStatus: abAsset?.workflow_status || bankItem.workflow_status || 'DRAFT',
+          departmentId: crs?.department_id || null,
+          label: `Bài tập đánh giá "${bankItem.title}"`,
+        });
       }
     }
 
@@ -2377,9 +2484,351 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
       .get(appeal.id);
   });
 
+  // =========================================================================
+  // 5. MẪU BÀI KIỂM TRA CẤP MÔN HỌC (course_exam_templates) & ĐỒNG BỘ VÀO LỚP
+  // =========================================================================
+
+  route('GET', '/courses/:id/exam-templates', async ({ db, user, url, params }) => {
+    const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(params.id);
+    if (!course) fail(404, 'COURSE_NOT_FOUND', 'Không tìm thấy môn học.');
+    if (!await canViewCourse(db, user, course)) fail(403, 'COURSE_ACCESS_DENIED', 'Bạn không có quyền xem mẫu bài kiểm tra của môn học này.');
+    const lessonId = (url.searchParams.get('lesson_id') || '').trim();
+    const where = ["cet.course_id = ?", "cet.status <> 'ARCHIVED'", "cet.deleted_at IS NULL"];
+    const qParams = [course.id];
+    if (lessonId) {
+      where.push('cet.lesson_id = ?');
+      qParams.push(lessonId);
+    }
+    const rows = await db
+      .prepare(
+        `SELECT cet.*, t.title AS topic_title, ch.title AS chapter_title, l.title AS lesson_title,
+                ps.code AS paper_set_code, ps.title AS paper_set_title, COALESCE(ps_ra.workflow_status, ps.workflow_status) AS paper_set_status,
+                bp.code AS blueprint_code, bp.title AS blueprint_title, COALESCE(bp_ra.workflow_status, bp.workflow_status) AS blueprint_status
+         FROM course_exam_templates cet
+         LEFT JOIN course_topics t ON t.id = cet.topic_id
+         LEFT JOIN chapters ch ON ch.id = cet.chapter_id
+         LEFT JOIN lessons l ON l.id = cet.lesson_id
+         LEFT JOIN exam_paper_sets ps ON ps.id = cet.paper_set_id AND ps.deleted_at IS NULL
+         LEFT JOIN resource_assets ps_ra ON ps_ra.id = ps.asset_id
+         LEFT JOIN exam_blueprints bp ON bp.id = cet.blueprint_id AND bp.deleted_at IS NULL
+         LEFT JOIN resource_assets bp_ra ON bp_ra.id = bp.asset_id
+         WHERE ${where.join(' AND ')}
+         ORDER BY cet.sort_order ASC, cet.created_at DESC`
+      )
+      .all(...qParams);
+    return {
+      items: rows.map((r) => ({
+        ...r,
+        shuffle_questions: Boolean(r.shuffle_questions),
+        is_mandatory: Boolean(r.is_mandatory),
+        question_ids: safeJson(r.question_ids_json, []),
+        question_ids_json: undefined,
+      })),
+    };
+  });
+
+  route('POST', '/courses/:id/exam-templates', async ({ db, user, body, params }) => {
+    const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(params.id);
+    if (!course) fail(404, 'COURSE_NOT_FOUND', 'Không tìm thấy môn học.');
+    if (!await canEditCourseDraft(db, user, course)) fail(403, 'CONTENT_EDIT_FORBIDDEN', 'Bạn không có quyền tạo mẫu bài kiểm tra cho môn học này.');
+
+    const title = text(body, 'title', { required: true, min: 3, max: 200, label: 'tên mẫu bài kiểm tra' });
+    const description = text(body, 'description', { max: 2000, label: 'mô tả' }) || '';
+    const scopeType = oneOf(body, 'scope_type', ['COURSE', 'TOPIC', 'CHAPTER', 'LESSON'], { fallback: body?.lesson_id ? 'LESSON' : 'CHAPTER', label: 'phạm vi' });
+    const scopeLinks = await validateScopeLinks(db, course.id, scopeType, body);
+
+    const paperSetId = body?.paper_set_id ? text(body, 'paper_set_id', { max: 80 }) : null;
+    const blueprintId = !paperSetId && body?.blueprint_id ? text(body, 'blueprint_id', { max: 80 }) : null;
+    const questionIds = Array.isArray(body?.question_ids)
+      ? body.question_ids.map(String).filter(Boolean)
+      : Array.isArray(body?.bank_question_ids)
+        ? body.bank_question_ids.map(String).filter(Boolean)
+        : [];
+    if (paperSetId) {
+      const ps = await db.prepare('SELECT id, course_id FROM exam_paper_sets WHERE id = ? AND deleted_at IS NULL').get(paperSetId);
+      if (!ps || ps.course_id !== course.id) fail(404, 'PAPER_SET_NOT_FOUND', 'Bộ đề kiểm tra không tồn tại hoặc không thuộc môn học này.');
+    } else if (blueprintId) {
+      const bp = await db.prepare('SELECT id, course_id FROM exam_blueprints WHERE id = ? AND deleted_at IS NULL').get(blueprintId);
+      if (!bp || bp.course_id !== course.id) fail(404, 'BLUEPRINT_NOT_FOUND', 'Ma trận đề thi không tồn tại hoặc không thuộc môn học này.');
+    } else if (questionIds.length === 0) {
+      fail(422, 'VALIDATION_ERROR', 'Mẫu bài kiểm tra cần gắn Bộ đề kiểm tra, Ma trận đề hoặc tối thiểu 1 câu hỏi ngân hàng.');
+    }
+
+    const timeLimitMinutes = intField(body, 'time_limit_minutes', { min: 1, max: 300, fallback: 30, label: 'thời lượng (phút)' });
+    const maxAttempts = intField(body, 'max_attempts', { min: 1, max: 20, fallback: 1, label: 'số lượt làm tối đa' });
+    const shuffleQuestions = body?.shuffle_questions === undefined ? 1 : body.shuffle_questions ? 1 : 0;
+    const scoringPolicy = oneOf(body, 'scoring_policy', ['HIGHEST', 'LATEST', 'AVERAGE'], { fallback: 'HIGHEST', label: 'cách tính điểm' });
+    const passScorePct = body?.pass_score_pct !== undefined ? Math.min(100, Math.max(0, Number(body.pass_score_pct))) : 50;
+    const isMandatory = body?.is_mandatory === false ? 0 : 1;
+    const sortOrder = intField(body, 'sort_order', { min: 1, max: 1000, fallback: 10 }) ?? 10;
+    const id = `cet_${crypto.randomBytes(5).toString('hex')}`;
+    const now = nowIso();
+
+    await db.prepare(
+      `INSERT INTO course_exam_templates (
+         id, course_id, scope_type, topic_id, chapter_id, lesson_id, paper_set_id, blueprint_id, question_ids_json,
+         title, description, time_limit_minutes, max_attempts, shuffle_questions, scoring_policy, pass_score_pct,
+         is_mandatory, sort_order, status, created_by, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?)`
+    ).run(
+      id, course.id, scopeLinks.scope_type, scopeLinks.topic_id, scopeLinks.chapter_id, scopeLinks.lesson_id,
+      paperSetId, blueprintId, JSON.stringify(questionIds),
+      title, description, timeLimitMinutes, maxAttempts, shuffleQuestions, scoringPolicy, passScorePct,
+      isMandatory, sortOrder, user.id, now, now
+    );
+    const created = await db.prepare('SELECT * FROM course_exam_templates WHERE id = ?').get(id);
+    return [201, { ...created, shuffle_questions: Boolean(created.shuffle_questions), is_mandatory: Boolean(created.is_mandatory), question_ids: safeJson(created.question_ids_json, []), question_ids_json: undefined }];
+  });
+
+  route('PATCH', '/courses/:id/exam-templates/:templateId', async ({ db, user, body, params }) => {
+    const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(params.id);
+    if (!course) fail(404, 'COURSE_NOT_FOUND', 'Không tìm thấy môn học.');
+    if (!await canEditCourseDraft(db, user, course)) fail(403, 'CONTENT_EDIT_FORBIDDEN', 'Bạn không có quyền sửa mẫu bài kiểm tra.');
+    const tpl = await db.prepare('SELECT * FROM course_exam_templates WHERE id = ? AND course_id = ? AND deleted_at IS NULL').get(params.templateId, course.id);
+    if (!tpl) fail(404, 'TEMPLATE_NOT_FOUND', 'Không tìm thấy mẫu bài kiểm tra.');
+
+    const title = body?.title !== undefined ? text(body, 'title', { required: true, min: 3, max: 200 }) : tpl.title;
+    const description = body?.description !== undefined ? text(body, 'description', { max: 2000 }) || '' : tpl.description;
+    const timeLimitMinutes = body?.time_limit_minutes !== undefined ? intField(body, 'time_limit_minutes', { min: 1, max: 300 }) : tpl.time_limit_minutes;
+    const maxAttempts = body?.max_attempts !== undefined ? intField(body, 'max_attempts', { min: 1, max: 20 }) : tpl.max_attempts;
+    const passScorePct = body?.pass_score_pct !== undefined ? Math.min(100, Math.max(0, Number(body.pass_score_pct))) : tpl.pass_score_pct;
+    const isMandatory = body?.is_mandatory !== undefined ? (body.is_mandatory ? 1 : 0) : tpl.is_mandatory;
+    await db.prepare(
+      `UPDATE course_exam_templates
+       SET title = ?, description = ?, time_limit_minutes = ?, max_attempts = ?, pass_score_pct = ?, is_mandatory = ?, updated_at = ?
+       WHERE id = ?`
+    ).run(title, description, timeLimitMinutes, maxAttempts, passScorePct, isMandatory, nowIso(), tpl.id);
+    const updated = await db.prepare('SELECT * FROM course_exam_templates WHERE id = ?').get(tpl.id);
+    return { ...updated, shuffle_questions: Boolean(updated.shuffle_questions), is_mandatory: Boolean(updated.is_mandatory), question_ids: safeJson(updated.question_ids_json, []), question_ids_json: undefined };
+  });
+
+  route('DELETE', '/courses/:id/exam-templates/:templateId', async ({ db, user, params }) => {
+    const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(params.id);
+    if (!course) fail(404, 'COURSE_NOT_FOUND', 'Không tìm thấy môn học.');
+    if (!canManageCourse(db, user, course) && !await canEditCourseDraft(db, user, course)) {
+      fail(403, 'CONTENT_EDIT_FORBIDDEN', 'Bạn không có quyền xóa mẫu bài kiểm tra.');
+    }
+    const tpl = await db.prepare('SELECT * FROM course_exam_templates WHERE id = ? AND course_id = ? AND deleted_at IS NULL').get(params.templateId, course.id);
+    if (!tpl) fail(404, 'TEMPLATE_NOT_FOUND', 'Không tìm thấy mẫu bài kiểm tra.');
+    await db.prepare("UPDATE course_exam_templates SET deleted_at = ?, status = 'ARCHIVED', updated_at = ? WHERE id = ?").run(nowIso(), nowIso(), tpl.id);
+    return { deleted_id: tpl.id };
+  });
+
+  route('POST', '/classes/:id/sync-templates', async ({ db, user, params }) => {
+    const { cls } = await requireStaffManageClass(db, user, params.id);
+    if (!cls.course_id) fail(400, 'CLASS_NO_COURSE', 'Lớp môn học chưa liên kết môn học.');
+    const summary = await inheritCourseTemplatesToClass(db, cls, user);
+    return { class_id: cls.id, ...summary };
+  });
+
   // Kiểm tra quyền Admin khi xóa dữ liệu nếu cần
   void isAdmin;
   void isStaff;
   void isHeadOfDepartment;
   void sameDept;
+}
+
+/** Kế thừa tự động mẫu Bài tập & Bài kiểm tra từ Môn học sang Lớp môn học ở trạng thái DRAFT (lớp chỉ cấu hình lịch mở/đóng & hạn nộp). */
+export async function inheritCourseTemplatesToClass(db, cls, user, { courseSnapshot = null } = {}) {
+  if (!cls?.course_id) return { assignments_inherited: 0, exams_inherited: 0, skipped_templates: 0 };
+  const now = nowIso();
+  let assignmentsInherited = 0;
+  let examsInherited = 0;
+  let skippedTemplates = 0;
+
+  const existingAbIds = new Set(
+    (await db
+      .prepare('SELECT assignment_bank_item_id FROM class_assignments WHERE subject_class_id = ? AND assignment_bank_item_id IS NOT NULL')
+      .all(cls.id))
+      .map((r) => r.assignment_bank_item_id)
+  );
+  const snapAssignments = Array.isArray(courseSnapshot?.assignment_templates) && courseSnapshot.assignment_templates.length > 0
+    ? courseSnapshot.assignment_templates
+    : null;
+  const bankAssignments = snapAssignments || await db
+    .prepare(
+      `SELECT ab.*
+       FROM assignment_bank_items ab
+       LEFT JOIN resource_assets ra ON ra.id = ab.asset_id
+       WHERE ab.course_id = ? AND ab.deleted_at IS NULL
+         AND COALESCE(ra.workflow_status, ab.workflow_status, 'OFFICIAL') = 'OFFICIAL'
+       ORDER BY ab.created_at`
+    )
+    .all(cls.course_id);
+
+  for (const ba of bankAssignments) {
+    if (existingAbIds.has(ba.id)) continue;
+    await db.prepare(
+      `INSERT INTO class_assignments (
+         id, subject_class_id, course_id, assignment_bank_item_id, topic_id, chapter_id, lesson_id,
+         anchor_lesson_id, relative_due_days, is_mandatory,
+         title, instructions, submission_type, max_score, max_attempts, allow_resubmit,
+         due_at, attachments_json, status, created_by, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 'DRAFT', ?, ?, ?)`
+    ).run(
+      `ca_${crypto.randomBytes(5).toString('hex')}`,
+      cls.id,
+      cls.course_id,
+      ba.id,
+      ba.topic_id || null,
+      ba.chapter_id || null,
+      ba.lesson_id || null,
+      ba.lesson_id || null,
+      ba.relative_due_days ?? 7,
+      ba.is_mandatory ?? 1,
+      ba.title,
+      ba.instructions,
+      ba.submission_type || 'MIXED',
+      Number(ba.max_score || 10),
+      Number(ba.max_attempts || 3),
+      ba.allow_resubmit ?? 1,
+      ba.attachments_json || '[]',
+      user?.id || null,
+      now,
+      now
+    );
+    existingAbIds.add(ba.id);
+    assignmentsInherited++;
+  }
+
+  let existingTplIds = new Set();
+  try {
+    existingTplIds = new Set(
+      (await db
+        .prepare('SELECT source_template_id FROM class_exams WHERE subject_class_id = ? AND source_template_id IS NOT NULL')
+        .all(cls.id))
+        .map((r) => r.source_template_id)
+    );
+  } catch { existingTplIds = new Set(); }
+
+  const snapExams = Array.isArray(courseSnapshot?.exam_templates) && courseSnapshot.exam_templates.length > 0
+    ? courseSnapshot.exam_templates
+    : null;
+  let examTemplates = snapExams;
+  if (!examTemplates) {
+    try {
+      examTemplates = await db
+        .prepare("SELECT * FROM course_exam_templates WHERE course_id = ? AND status = 'ACTIVE' AND deleted_at IS NULL ORDER BY sort_order, created_at")
+        .all(cls.course_id);
+    } catch { examTemplates = []; }
+  }
+
+  const course = examTemplates.length > 0 ? await db.prepare('SELECT * FROM courses WHERE id = ?').get(cls.course_id) : null;
+  for (const tpl of examTemplates) {
+    if (existingTplIds.has(tpl.id)) continue;
+    let resolvedQs = [];
+    let resolvedPaperSetId = tpl.paper_set_id || null;
+    let resolvedBlueprintId = tpl.blueprint_id || null;
+
+    try {
+      if (resolvedPaperSetId) {
+        const ps = await db.prepare('SELECT * FROM exam_paper_sets WHERE id = ? AND deleted_at IS NULL').get(resolvedPaperSetId);
+        if (!ps) { skippedTemplates++; continue; }
+        const psAsset = ps.asset_id ? await db.prepare('SELECT workflow_status FROM resource_assets WHERE id = ?').get(ps.asset_id) : null;
+        if ((ps.bank_scope || 'EXAM_BANK') === 'EXAM_BANK' && (psAsset?.workflow_status || ps.workflow_status) !== 'OFFICIAL') {
+          skippedTemplates++;
+          continue;
+        }
+        const psQs = await db
+          .prepare(
+            `SELECT qb.*, psq.bank_question_id, psq.points AS set_points, psq.sort_order AS set_sort_order
+             FROM exam_paper_set_questions psq
+             JOIN question_bank_items qb ON qb.id = psq.bank_question_id
+             WHERE psq.paper_set_id = ? AND qb.deleted_at IS NULL
+             ORDER BY psq.sort_order, psq.id`
+          )
+          .all(ps.id);
+        resolvedQs = psQs.map((qRow) => {
+          const setPts = Number(qRow.set_points ?? qRow.points ?? 1);
+          return {
+            bank_question_id: qRow.bank_question_id,
+            spec: mapBankRowToSpec(qRow, setPts),
+            points: setPts,
+          };
+        });
+      } else if (resolvedBlueprintId && course) {
+        const bp = await db.prepare('SELECT * FROM exam_blueprints WHERE id = ? AND deleted_at IS NULL').get(resolvedBlueprintId);
+        if (!bp) { skippedTemplates++; continue; }
+        const bpAsset = bp.asset_id ? await db.prepare('SELECT workflow_status FROM resource_assets WHERE id = ?').get(bp.asset_id) : null;
+        if ((bpAsset?.workflow_status || bp.workflow_status) !== 'OFFICIAL') {
+          skippedTemplates++;
+          continue;
+        }
+        const gen = await selectOfficialQuestionsForBlueprint(db, bp, course);
+        resolvedQs = gen.questions.map((g) => ({
+          bank_question_id: g.id,
+          spec: mapBankRowToSpec(g.row, g.points),
+          points: g.points,
+        }));
+      } else {
+        const qIds = safeJson(tpl.question_ids_json, []);
+        if (Array.isArray(qIds) && qIds.length > 0) {
+          const ph = qIds.map(() => '?').join(',');
+          const qRows = await db.prepare(`SELECT * FROM question_bank_items WHERE id IN (${ph}) AND deleted_at IS NULL`).all(...qIds);
+          for (const qRow of qRows) {
+            await assertOfficialExamQuestionIfRequired(db, qRow);
+            const spec = mapBankRowToSpec(qRow);
+            resolvedQs.push({ bank_question_id: qRow.id, spec, points: Number(spec.points || 1) });
+          }
+        }
+      }
+    } catch {
+      skippedTemplates++;
+      continue;
+    }
+
+    if (resolvedQs.length === 0) {
+      skippedTemplates++;
+      continue;
+    }
+
+    const exId = `ex_${crypto.randomBytes(5).toString('hex')}`;
+    await db.prepare(
+      `INSERT INTO class_exams
+         (id, subject_class_id, course_id, source_template_id, paper_set_id, blueprint_id,
+          scope_type, topic_id, chapter_id, lesson_id, title, description,
+          time_limit_minutes, max_attempts, shuffle_questions, scoring_policy, pass_score_pct,
+          open_at, close_at, status, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, 'DRAFT', ?, ?, ?)`
+    ).run(
+      exId,
+      cls.id,
+      cls.course_id,
+      tpl.id,
+      resolvedPaperSetId,
+      resolvedBlueprintId,
+      tpl.scope_type || 'LESSON',
+      tpl.topic_id || null,
+      tpl.chapter_id || null,
+      tpl.lesson_id || null,
+      tpl.title,
+      tpl.description || '',
+      Number(tpl.time_limit_minutes || 30),
+      Number(tpl.max_attempts || 1),
+      tpl.shuffle_questions ? 1 : 0,
+      tpl.scoring_policy || 'HIGHEST',
+      Number(tpl.pass_score_pct ?? 50),
+      user?.id || null,
+      now,
+      now
+    );
+
+    for (const [idx, item] of resolvedQs.entries()) {
+      await db.prepare(
+        `INSERT INTO class_exam_questions (id, exam_id, bank_question_id, question_snapshot_json, points, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      ).run(
+        `exq_${crypto.randomBytes(5).toString('hex')}`,
+        exId,
+        item.bank_question_id || null,
+        JSON.stringify(item.spec),
+        item.points,
+        (idx + 1) * 10
+      );
+    }
+    existingTplIds.add(tpl.id);
+    examsInherited++;
+  }
+
+  return { assignments_inherited: assignmentsInherited, exams_inherited: examsInherited, skipped_templates: skippedTemplates };
 }

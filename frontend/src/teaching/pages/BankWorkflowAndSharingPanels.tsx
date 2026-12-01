@@ -7,10 +7,10 @@ import {
   AssetKind,
   AssetPermissionRole,
   BankScope,
-  BloomLevel,
   CourseCloItem,
   DepartmentItem,
   ManagedUserItem,
+  QuestionDifficulty,
   QuestionType,
   ResourceAssetDetail,
   ResourceRole,
@@ -215,6 +215,31 @@ export const AssetDetailAndWorkflowModal: React.FC<{
         </div>
       );
     }
+    if (d.asset_kind === 'EXAM_PAPER_SET') {
+      const qsList = Array.isArray(c.questions) ? (c.questions as Array<{ bank_question_id?: string; prompt?: string; points?: number }>) : [];
+      return (
+        <div className="m-semantic-notice" style={{ padding: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+            <strong>Cấu trúc Bộ đề kiểm tra</strong>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <span className="edu-code tabular-nums">{String(c.total_questions ?? qsList.length)} câu</span>
+              <span className="edu-code tabular-nums">{String(c.total_points ?? 0)} điểm</span>
+              <span className="edu-code tabular-nums">{String(c.duration_minutes ?? 45)} phút</span>
+            </div>
+          </div>
+          {qsList.length > 0 && (
+            <ol style={{ margin: '8px 0 0 0', paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {qsList.slice(0, 20).map((q, idx) => (
+                <li key={q.bank_question_id || idx} className="t-small">
+                  <span className="edu-code tabular-nums" style={{ marginRight: 6 }}>{q.points ?? 1}đ</span>
+                  <MathText text={String(q.prompt || q.bank_question_id || '')} />
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      );
+    }
     const urlStr = typeof c.url === 'string' ? safeHref(c.url) : undefined;
     return (
       <div className="m-semantic-notice" style={{ padding: 16 }}>
@@ -263,7 +288,7 @@ export const AssetDetailAndWorkflowModal: React.FC<{
                 <span className="edu-code tabular-nums">v{detail.current_version_number}</span>
                 <span className="edu-code tabular-nums">{detail.links_count} bài học gắn kết</span>
                 {detail.clo_code && <span className="edu-code">{detail.clo_code}</span>}
-                {detail.bloom_level && <Badge kind="bloomLevel" value={detail.bloom_level} />}
+                {detail.difficulty && <Badge kind="difficulty" value={detail.difficulty} />}
               </div>
               <div className="t-small t-muted" style={{ marginTop: 8 }}>
                 {detail.course_code ? `${detail.course_code} — ${detail.course_title}` : 'Học liệu dùng chung độc lập'}
@@ -1082,8 +1107,7 @@ export const CreateIndependentAssetModal: React.FC<{
   const [correctIdx, setCorrectIdx] = useState(0);
   const [boolAns, setBoolAns] = useState(true);
   const [acceptedTexts, setAcceptedTexts] = useState('');
-  const [difficulty, setDifficulty] = useState<'EASY' | 'MEDIUM' | 'HARD'>('MEDIUM');
-  const [bloomLevel, setBloomLevel] = useState<BloomLevel>('UNDERSTAND');
+  const [difficulty, setDifficulty] = useState<QuestionDifficulty>('MEDIUM');
   const [cloId, setCloId] = useState('');
   const [points, setPoints] = useState(1);
   const [explanation, setExplanation] = useState('');
@@ -1130,7 +1154,6 @@ export const CreateIndependentAssetModal: React.FC<{
         description: description.trim(),
         difficulty,
         clo_id: isQuestion && cloId ? cloId : undefined,
-        bloom_level: isQuestion ? bloomLevel : undefined,
       };
 
       if (isQuestion) {
@@ -1233,7 +1256,10 @@ export const CreateIndependentAssetModal: React.FC<{
         <Field label="Loại học liệu">
           <select className="t-input" value={assetKind} onChange={(e) => setAssetKind(e.target.value as AssetKind)}>
             {bankScope === 'EXAM_BANK' ? (
-              <option value="EXAM_QUESTION">Câu hỏi thi chuẩn hóa</option>
+              <>
+                <option value="EXAM_QUESTION">Câu hỏi thi chuẩn hóa</option>
+                <option value="ASSIGNMENT">Bài tập đánh giá (Kho Thi)</option>
+              </>
             ) : (
               <>
                 <option value="RESOURCE">Tài liệu / Liên kết / Video</option>
@@ -1283,16 +1309,6 @@ export const CreateIndependentAssetModal: React.FC<{
                 <option value="SHORT_ANSWER">Tự luận ngắn</option>
               </select>
             </Field>
-            <Field label="Mức độ Bloom">
-              <select className="t-input" value={bloomLevel} onChange={(e) => setBloomLevel(e.target.value as BloomLevel)}>
-                <option value="REMEMBER">Ghi nhớ (Bậc 1)</option>
-                <option value="UNDERSTAND">Hiểu (Bậc 2)</option>
-                <option value="APPLY">Vận dụng (Bậc 3)</option>
-                <option value="ANALYZE">Phân tích (Bậc 4)</option>
-                <option value="EVALUATE">Đánh giá (Bậc 5)</option>
-                <option value="CREATE">Sáng tạo (Bậc 6)</option>
-              </select>
-            </Field>
             <Field label="Chuẩn đầu ra CLO">
               <select className="t-input" value={cloId} onChange={(e) => setCloId(e.target.value)}>
                 <option value="">Chưa gắn CLO</option>
@@ -1303,10 +1319,11 @@ export const CreateIndependentAssetModal: React.FC<{
             </Field>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
               <Field label="Độ khó">
-                <select className="t-input" value={difficulty} onChange={(e) => setDifficulty(e.target.value as 'EASY' | 'MEDIUM' | 'HARD')}>
+                <select className="t-input" value={difficulty} onChange={(e) => setDifficulty(e.target.value as QuestionDifficulty)}>
                   <option value="EASY">Dễ</option>
                   <option value="MEDIUM">Trung bình</option>
                   <option value="HARD">Khó</option>
+                  <option value="VERY_HARD">Rất khó</option>
                 </select>
               </Field>
               <Field label="Điểm">

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ClassStatus, ClassSummary, CohortSummary, Course, DeliveryMode, masterApi, teachingApi } from '../api';
+import { ClassOrigin, ClassStatus, ClassSummary, CohortSummary, Course, DeliveryMode, masterApi, teachingApi } from '../api';
 import {
   Badge, Btn, Card, EmptyState, ErrorState, Field, Loading, Modal, PageHeader, Pagination, SearchInput, Tone,
   displayClassTitle, errMsg, fmtDate, fmtDateTime, fmtPct, label, useAsync, useDebounced, useToast,
@@ -22,7 +22,11 @@ export const ClassFormModal: React.FC<{
   const [title, setTitle] = useState(initial?.title || '');
   const [subject, setSubject] = useState(initial?.subject || '');
   const [courseId, setCourseId] = useState(initial?.course?.id || defaultCourseId || '');
+  const [classOrigin, setClassOrigin] = useState<ClassOrigin>(
+    initial?.class_origin || (initial ? (initial.cohort_id || initial.cohort?.id ? 'COHORT_LINKED' : 'STANDALONE') : 'COHORT_LINKED')
+  );
   const [cohortId, setCohortId] = useState(initial?.cohort_id || initial?.cohort?.id || '');
+  const [standaloneReason, setStandaloneReason] = useState(initial?.standalone_reason || '');
   const [instructorId, setInstructorId] = useState(
     initial?.staff.find((s) => s.staff_role === 'PRIMARY_INSTRUCTOR')?.id || ''
   );
@@ -39,11 +43,8 @@ export const ClassFormModal: React.FC<{
 
   const coursesReq = useAsync(() => teachingApi.courses({ page_size: 100 }), []);
   const cohortsReq = useAsync(
-    () =>
-      canPickInstructor
-        ? masterApi.listCohorts({ page_size: 100 }).catch(() => ({ items: [] as CohortSummary[] }))
-        : Promise.resolve({ items: [] as CohortSummary[] }),
-    [canPickInstructor]
+    () => masterApi.listCohorts({ page_size: 100 }).catch(() => ({ items: [] as CohortSummary[] })),
+    []
   );
   const instructorsReq = useAsync(
     () => (canPickInstructor ? teachingApi.users('INSTRUCTOR') : Promise.resolve({ items: [] })),
@@ -66,13 +67,20 @@ export const ClassFormModal: React.FC<{
       setError('Vui lòng chọn giảng viên phụ trách lớp.');
       return;
     }
+    if (classOrigin === 'COHORT_LINKED' && !cohortId) {
+      setError('Lớp môn học mặc định phải chọn một Lớp khóa học. Nếu tạo lớp ngắn hạn/chuyên đề mở, vui lòng chuyển sang "Lớp môn độc lập".');
+      return;
+    }
     setBusy(true);
     try {
-      const payload: Record<string, unknown> = {
+      const payload: Record<string, unknown> & { class_origin?: ClassOrigin; standalone_reason?: string } = {
         code: code.trim(),
         title: title.trim(),
         subject: subject.trim(),
         course_id: courseId || null,
+        class_origin: classOrigin,
+        cohort_id: classOrigin === 'COHORT_LINKED' ? cohortId : null,
+        standalone_reason: classOrigin === 'STANDALONE' ? standaloneReason.trim() : '',
         start_date: startDate || null,
         end_date: endDate || null,
         max_students: maxStudents.trim() ? Number(maxStudents) : null,
@@ -84,9 +92,6 @@ export const ClassFormModal: React.FC<{
       };
       if (canPickInstructor && instructorId) {
         payload.instructor_id = instructorId;
-      }
-      if (canPickInstructor) {
-        payload.cohort_id = cohortId || null;
       }
       const saved = initial ? await teachingApi.updateClass(initial.id, payload) : await teachingApi.createClass(payload);
       toast({ tone: 'success', title: initial ? 'Đã cập nhật thông tin lớp học' : 'Đã tạo lớp học mới' });
@@ -141,20 +146,69 @@ export const ClassFormModal: React.FC<{
             ))}
           </select>
         </Field>
-        {canPickInstructor && (
+        <div className="t-field t-field--wide">
+          <span className="t-field__label">Phân loại nguồn lớp môn *</span>
+          <div className="bento-segmented" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={classOrigin === 'COHORT_LINKED'}
+              className={`bento-seg-btn ${classOrigin === 'COHORT_LINKED' ? 'is-active' : ''}`}
+              style={{ minHeight: 44 }}
+              onClick={() => setClassOrigin('COHORT_LINKED')}
+            >
+              Thuộc Lớp khóa (Mặc định)
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={classOrigin === 'STANDALONE'}
+              className={`bento-seg-btn ${classOrigin === 'STANDALONE' ? 'is-active' : ''}`}
+              style={{ minHeight: 44 }}
+              onClick={() => {
+                setClassOrigin('STANDALONE');
+                setCohortId('');
+              }}
+            >
+              Lớp môn độc lập (STANDALONE)
+            </button>
+          </div>
+          <span className="t-field__hint">
+            {classOrigin === 'COHORT_LINKED'
+              ? 'Lớp môn kế thừa mẫu bài tập/kiểm tra từ môn học và đồng bộ danh sách học viên theo Lớp khóa.'
+              : 'Dùng cho khóa ngắn hạn, chuyên đề tự do hoặc lớp mở không thuộc khóa niên chế.'}
+          </span>
+        </div>
+
+        {classOrigin === 'COHORT_LINKED' ? (
           <Field
-            label="Lớp khóa học liên kết (dùng chung danh sách học viên)"
+            label="Lớp khóa học liên kết"
+            required
             wide
-            hint="Khi gắn Lớp khóa học, lớp môn học tự động dùng chung danh sách học viên từ khóa đó."
+            hint="Bắt buộc chọn Lớp khóa học để đồng bộ khung chương trình và học viên."
           >
-            <select className="t-input" value={cohortId} onChange={(e) => setCohortId(e.target.value)}>
-              <option value="">— Mở độc lập (không dùng chung theo Lớp khóa học) —</option>
+            <select className="t-input" value={cohortId} onChange={(e) => setCohortId(e.target.value)} required>
+              <option value="">— Chọn Lớp khóa học —</option>
               {availableCohorts.map((ch) => (
                 <option key={ch.id} value={ch.id}>
                   {ch.code} · {ch.title} ({label('cohort', ch.status)})
                 </option>
               ))}
             </select>
+          </Field>
+        ) : (
+          <Field
+            label="Lý do / Mục đích mở lớp độc lập"
+            wide
+            hint="Ví dụ: Khóa chuyên đề kỹ năng ngắn hạn HK1 2026"
+          >
+            <input
+              className="t-input"
+              value={standaloneReason}
+              maxLength={500}
+              onChange={(e) => setStandaloneReason(e.target.value)}
+              placeholder="Khóa ngắn hạn, chuyên đề hoặc lớp mở…"
+            />
           </Field>
         )}
         {canPickInstructor && (
@@ -225,6 +279,7 @@ export const ClassListPage: React.FC = () => {
   const dq = useDebounced(q);
   const status = sp.get('status') || '';
   const courseId = sp.get('course_id') || '';
+  const classOriginFilter = (sp.get('class_origin') as ClassOrigin | '') || '';
   const focusAssessment = sp.get('focus') === 'assessment';
   const page = Math.max(1, Number(sp.get('page')) || 1);
   const [creating, setCreating] = useState(sp.get('new') === '1');
@@ -233,8 +288,16 @@ export const ClassListPage: React.FC = () => {
   const meReq = useAsync(() => teachingApi.me(), []);
   const coursesReq = useAsync(() => teachingApi.courses({ page_size: 100 }), []);
   const listReq = useAsync(
-    () => teachingApi.classes({ q: dq || undefined, status: status || undefined, course_id: courseId || undefined, page, page_size: 12 }),
-    [dq, status, courseId, page]
+    () =>
+      teachingApi.classes({
+        q: dq || undefined,
+        status: status || undefined,
+        course_id: courseId || undefined,
+        class_origin: classOriginFilter || undefined,
+        page,
+        page_size: 12,
+      }),
+    [dq, status, courseId, classOriginFilter, page]
   );
 
   const updateParam = (key: string, val: string) => {
@@ -290,7 +353,12 @@ export const ClassListPage: React.FC = () => {
               </option>
             ))}
           </select>
-          {(q || status || courseId) && (
+          <select className="t-input" value={classOriginFilter} onChange={(e) => updateParam('class_origin', e.target.value)} aria-label="Lọc theo nguồn lớp môn">
+            <option value="">Mọi loại lớp môn</option>
+            <option value="COHORT_LINKED">Thuộc Lớp khóa</option>
+            <option value="STANDALONE">Lớp môn độc lập</option>
+          </select>
+          {(q || status || courseId || classOriginFilter) && (
             <Btn
               small
               variant="ghost"
@@ -348,9 +416,12 @@ export const ClassListPage: React.FC = () => {
                         return (
                           <tr key={cls.id}>
                             <td>
-                              <Link className="t-row-link" to={`/teaching/classes/${cls.id}`}>
-                                {fullTitle}
-                              </Link>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                <Link className="t-row-link" to={`/teaching/classes/${cls.id}`}>
+                                  {fullTitle}
+                                </Link>
+                                <Badge kind="classOrigin" value={cls.class_origin || (cls.cohort_id ? 'COHORT_LINKED' : 'STANDALONE')} />
+                              </div>
                               {dateRange && <span className="t-sub tabular-nums">{dateRange}</span>}
                               {cls.next_session && (
                                 <span className="t-sub tabular-nums">

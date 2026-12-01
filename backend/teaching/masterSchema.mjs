@@ -301,7 +301,7 @@ export async function ensureMasterLmsSchema(db) {
       course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
       topic_id TEXT NULL,
       chapter_id TEXT NULL,
-      lesson_id TEXT NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+      lesson_id TEXT NULL REFERENCES lessons(id) ON DELETE CASCADE,
       title TEXT NOT NULL,
       description TEXT,
       instructions TEXT NOT NULL,
@@ -648,7 +648,7 @@ async function recreateAssignmentSubmissionCheckIfNeeded(db) {
           course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
           topic_id TEXT NULL,
           chapter_id TEXT NULL,
-          lesson_id TEXT NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+          lesson_id TEXT NULL REFERENCES lessons(id) ON DELETE CASCADE,
           title TEXT NOT NULL,
           description TEXT,
           instructions TEXT NOT NULL,
@@ -927,6 +927,12 @@ export async function buildCourseSnapshotPayload(db, courseId) {
   const assignmentTemplates = await db
     .prepare('SELECT id, topic_id, chapter_id, lesson_id, title, description, instructions, submission_type, max_score, max_attempts, allow_resubmit, relative_due_days, is_mandatory, attachments_json FROM assignment_bank_items WHERE course_id = ? AND deleted_at IS NULL ORDER BY created_at')
     .all(courseId);
+  let examTemplates = [];
+  try {
+    examTemplates = await db
+      .prepare("SELECT id, scope_type, topic_id, chapter_id, lesson_id, paper_set_id, blueprint_id, question_ids_json, title, description, time_limit_minutes, max_attempts, shuffle_questions, scoring_policy, pass_score_pct, is_mandatory, sort_order FROM course_exam_templates WHERE course_id = ? AND status = 'ACTIVE' AND deleted_at IS NULL ORDER BY sort_order, created_at")
+      .all(courseId);
+  } catch { examTemplates = []; }
 
   let closRows = [];
   let deptRelations = [];
@@ -1019,6 +1025,7 @@ export async function buildCourseSnapshotPayload(db, courseId) {
     assessment_components: assessmentComponents,
     session_plan: sessionPlan,
     assignment_templates: assignmentTemplates,
+    exam_templates: examTemplates,
     topics,
     chapters,
     lessons,

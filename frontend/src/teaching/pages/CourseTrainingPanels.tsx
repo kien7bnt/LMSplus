@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ApiHttpError } from '../../api/elearningClient';
 import {
   AssessmentComponentItem,
   AssessmentSourceType,
@@ -1190,7 +1191,16 @@ export const CourseLifecycleAndDiffPanel: React.FC<{ course: CourseDetail; onCha
       cmpReq.reload();
       onChanged();
     } catch (ex) {
-      toast({ tone: 'error', title: 'Không thể chuyển trạng thái', detail: errMsg(ex) });
+      let detail = errMsg(ex);
+      if (ex instanceof ApiHttpError && ex.code === 'COURSE_HAS_UNOFFICIAL_ASSETS') {
+        const items = Array.isArray(ex.detail?.unofficial_assets)
+          ? (ex.detail.unofficial_assets as Array<{ kind?: string; title?: string; workflow_status?: string }>)
+          : [];
+        if (items.length > 0) {
+          detail = `${ex.message} (${items.slice(0, 4).map((x) => `${x.title || x.kind}: ${x.workflow_status || 'DRAFT'}`).join('; ')})`;
+        }
+      }
+      toast({ tone: 'error', title: 'Không thể chuyển trạng thái', detail });
     } finally {
       setBusyAction(false);
     }

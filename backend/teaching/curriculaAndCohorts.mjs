@@ -14,7 +14,7 @@ import {
 } from './http.mjs';
 import {
   isAdmin, isStaff, isHeadOfDepartment, isInstructor, isStudent,
-  assertDepartmentScope, sameDept, safeJson,
+  assertDepartmentScope, sameDept, safeJson, userDepartmentIds,
 } from './scope.mjs';
 import { getAttendancePolicy, rateFromCounts } from './attendance.mjs';
 import {
@@ -235,11 +235,12 @@ export function registerCurriculaAndCohortRoutes(route) {
     const where = ['1 = 1'];
     const params = [];
     if (!isAdmin(user)) {
-      if (!user.department_id) {
+      const depts = userDepartmentIds(user);
+      if (depts.length === 0) {
         where.push('1 = 0');
       } else {
-        where.push('department_id = ?');
-        params.push(user.department_id);
+        where.push(`department_id IN (${depts.map(() => '?').join(',')})`);
+        params.push(...depts);
       }
     }
     const q = (url.searchParams.get('q') || '').trim();

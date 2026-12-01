@@ -17,7 +17,7 @@ import { createStorageAdapter } from '../storage/adapter.mjs';
 import { draftBlocks, getCourse, latestPublishedBlocks, lessonContext, outline } from './courses.mjs';
 import { fail, intField, nowIso, oneOf, safeFilename, text, tx , mapAsync} from './http.mjs';
 import { getClassContentVersionKey } from './masterSchema.mjs';
-import { BANK_SCOPES, BLOOM_LEVELS, syncLegacyToAssetCore } from './resourceCoreService.mjs';
+import { BANK_SCOPES, QUESTION_DIFFICULTIES, loadLessonLinkedBundle, syncLegacyToAssetCore } from './resourceCoreService.mjs';
 import {
   MARKER_BEHAVIORS,
   QUESTION_TYPES,
@@ -965,8 +965,8 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
     const bankScope = oneOf(body, 'bank_scope', BANK_SCOPES, { fallback: 'TEACHING_BANK', label: 'phạm vi ngân hàng' });
     const workflowStatus = bankScope === 'EXAM_BANK' || body?.use_workflow === true ? 'DRAFT' : 'OFFICIAL';
     const cloId = body?.clo_id ? text(body, 'clo_id', { max: 64 }) : null;
-    const bloomLevel = body?.bloom_level ? oneOf(body, 'bloom_level', BLOOM_LEVELS, { required: true }) : null;
-    const difficulty = oneOf(body, 'difficulty', ['EASY', 'MEDIUM', 'HARD'], { fallback: 'MEDIUM', label: 'độ khó' });
+    const bloomLevel = null;
+    const difficulty = oneOf(body, 'difficulty', QUESTION_DIFFICULTIES, { fallback: 'MEDIUM', label: 'độ khó' });
     const tags = Array.isArray(body.tags)
       ? body.tags.map((t) => String(t).trim().slice(0, 40)).filter(Boolean).slice(0, 10)
       : [];
@@ -1047,7 +1047,7 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
       throw err;
     }
     const difficulty = body.difficulty
-      ? oneOf(body, 'difficulty', ['EASY', 'MEDIUM', 'HARD'], { label: 'độ khó' })
+      ? oneOf(body, 'difficulty', QUESTION_DIFFICULTIES, { label: 'độ khó' })
       : row.difficulty;
     const tagsJson =
       'tags' in body
@@ -1228,6 +1228,7 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
       },
       custom_blocks: customBlocks,
       custom_markers: customMarkers,
+      ...(await loadLessonLinkedBundle(db, { courseId: course.id, lessonId: lesson.id, classId: cls.id, onlyOfficial: true })),
       capabilities: {
         can_edit: await canEditClassContent(db, user, cls),
         can_publish: await canPublishClassContent(db, user, cls),
@@ -2178,6 +2179,7 @@ export async function buildStudentLessonPayload(db, { user, cls, lesson, chapter
     quiz_states: quizStates,
     resources: resourcesMap,
     wiki_pages: await loadCourseWikiPages(db, cls.course_id, { includeDraft: false }),
+    ...(await loadLessonLinkedBundle(db, { courseId: cls.course_id, lessonId: lesson.id, classId: cls.id, onlyOfficial: true })),
     progress_status: prog ? prog.status : 'IN_PROGRESS',
     position: { index: idx + 1, total: list.length },
     prev_lesson: idx > 0 ? { id: list[idx - 1].id, title: list[idx - 1].title } : null,

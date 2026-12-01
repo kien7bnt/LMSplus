@@ -11,6 +11,8 @@ import {
 } from './scope.mjs';
 import { insertClassSession, vnDate, vnDateTime } from './schema.mjs';
 import { buildCourseSnapshotPayload } from './masterSchema.mjs';
+import { assertCourseAssetsOfficialForPublish } from './resourceCoreService.mjs';
+import { inheritCourseTemplatesToClass } from './assessmentsAndAssignments.mjs';
 
 export const LIFECYCLE_STATES = ['DRAFT', 'PENDING_APPROVAL', 'PUBLISHED', 'DEPRECATED'];
 const ROOM_TYPES = ['THEORY_ROOM', 'COMPUTER_LAB', 'ONLINE'];
@@ -1080,12 +1082,12 @@ export async function initializeOrGenerateCohortClasses(db, user, options) {
 
         await db.prepare(
           `INSERT INTO subject_classes (
-             id, course_id, cohort_id, course_version_id, course_version_number,
+             id, course_id, cohort_id, class_origin, course_version_id, course_version_number,
              curriculum_version_id, version_pin_status, required_room_type, assessment_components_json, planned_periods,
              code, title, subject, description, instructor_name, ta_names_json,
              schedule_text, room, student_count, start_date, end_date, max_students, delivery_mode, status,
              department_id, created_by, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, 'PINNED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?)`
+           ) VALUES (?, ?, ?, 'COHORT_LINKED', ?, ?, ?, 'PINNED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?)`
         ).run(
           clsId,
           crs.id,
@@ -1127,45 +1129,22 @@ export async function initializeOrGenerateCohortClasses(db, user, options) {
           ).run(crypto.randomUUID(), clsId, ta.id, user.id, now, now);
         }
 
+        const inheritedRes = await inheritCourseTemplatesToClass(
+          db,
+          {
+            id: clsId,
+            course_id: crs.id,
+            cohort_id: cohortId,
+            course_version_id: resolvedCv.id,
+            start_date: cohortStart,
+            end_date: cohortEnd,
+          },
+          user,
+          { courseSnapshot: courseSnapObj }
+        );
+        totalDraftAssignments += Number(inheritedRes?.assignments_inherited || 0);
+
         if (isWizardRichMode) {
-          const snapTemplates = Array.isArray(courseSnapObj.assignment_templates) && courseSnapObj.assignment_templates.length > 0
-            ? courseSnapObj.assignment_templates
-            : null;
-          const bankAssignments = snapTemplates || await db
-            .prepare('SELECT * FROM assignment_bank_items WHERE course_id = ? AND deleted_at IS NULL')
-            .all(crs.id);
-          for (const ba of bankAssignments) {
-            await db.prepare(
-              `INSERT INTO class_assignments (
-                 id, subject_class_id, course_id, assignment_bank_item_id, topic_id, chapter_id, lesson_id,
-                 anchor_lesson_id, relative_due_days, is_mandatory,
-                 title, instructions, submission_type, max_score, max_attempts, allow_resubmit,
-                 due_at, attachments_json, status, created_by, created_at, updated_at
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 'DRAFT', ?, ?, ?)`
-            ).run(
-              `ca_${crypto.randomBytes(5).toString('hex')}`,
-              clsId,
-              crs.id,
-              ba.id,
-              ba.topic_id || null,
-              ba.chapter_id || null,
-              ba.lesson_id,
-              ba.lesson_id,
-              ba.relative_due_days ?? 7,
-              ba.is_mandatory ?? 1,
-              ba.title,
-              ba.instructions,
-              ba.submission_type || 'MIXED',
-              Number(ba.max_score || 10),
-              Number(ba.max_attempts || 3),
-              ba.allow_resubmit ?? 1,
-              ba.attachments_json || '[]',
-              user.id,
-              now,
-              now
-            );
-            totalDraftAssignments++;
-          }
 
           let plans = Array.isArray(s.session_plans) && s.session_plans.length
             ? s.session_plans
@@ -1591,6 +1570,7 @@ export async function publishCourseVersionSnapshot(db, course, user, {
   if (getEffectiveCourseLifecycle(course) === 'DEPRECATED') {
     fail(409, 'COURSE_DEPRECATED', 'Không thể phát hành phiên bản vì Môn học đã ngừng áp dụng.');
   }
+  await assertCourseAssetsOfficialForPublish(db, course.id);
   const comps = await db.prepare('SELECT weight_pct FROM course_assessment_components WHERE course_id = ?').all(course.id);
   if (comps.length > 0) {
     const sum = comps.reduce((s, c) => s + Number(c.weight_pct || 0), 0);

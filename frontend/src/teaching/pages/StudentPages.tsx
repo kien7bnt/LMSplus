@@ -1185,6 +1185,117 @@ export const StudentLessonPage: React.FC = () => {
               </div>
             )}
 
+          {((lesson.linked_assets?.length || 0) > 0 ||
+            (lesson.lesson_assignments?.length || 0) > 0 ||
+            (lesson.lesson_exams?.length || 0) > 0) && (
+            <div style={{ marginTop: 24 }}>
+            <Card title="Tài liệu bổ trợ, Bài tập & Kiểm tra của bài học">
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {(lesson.linked_assets || []).length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div className="t-small" style={{ fontWeight: 600 }}>Tài liệu bổ trợ gắn bài học</div>
+                    {(lesson.linked_assets || []).map((a) => (
+                      <div
+                        key={a.link_id}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '8px 12px',
+                          borderRadius: 'var(--radius-sm)',
+                          border: '1px solid var(--border-subtle)',
+                          background: 'var(--bg-surface)',
+                        }}
+                      >
+                        <div>
+                          <strong>{a.title}</strong>
+                          {a.description && <div className="t-small t-muted">{a.description}</div>}
+                        </div>
+                        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                          {a.usage_type && <Badge kind="resourceUsage" value={a.usage_type} />}
+                          {a.url && (
+                            <a className="t-btn t-btn--small" href={a.url} target="_blank" rel="noopener noreferrer">
+                              Mở tài liệu
+                            </a>
+                          )}
+                          {a.resource_id && !a.url && (
+                            <Btn small onClick={() => teachingApi.downloadResource(a.resource_id!).then(saveBlob)}>
+                              Tải xuống
+                            </Btn>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {(lesson.lesson_assignments || []).length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div className="t-small" style={{ fontWeight: 600 }}>Bài tập thực hành của bài học</div>
+                    {(lesson.lesson_assignments || []).map((asg) => (
+                      <div
+                        key={asg.id}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '8px 12px',
+                          borderRadius: 'var(--radius-sm)',
+                          border: '1px solid var(--border-subtle)',
+                          background: 'var(--bg-surface)',
+                        }}
+                      >
+                        <div>
+                          <strong>{asg.title}</strong>
+                          <div className="t-small t-muted tabular-nums">
+                            {asg.max_score} điểm · {asg.due_at ? `Hạn nộp: ${fmtDateTime(asg.due_at)}` : 'Không giới hạn hạn nộp'}
+                          </div>
+                        </div>
+                        <Link className="t-btn t-btn--small t-btn--primary" to={`/learn/assignments?class_id=${classId}`}>
+                          Làm bài tập
+                        </Link>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {(lesson.lesson_exams || []).length > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div className="t-small" style={{ fontWeight: 600 }}>Bài kiểm tra của bài học</div>
+                    {(lesson.lesson_exams || []).map((ex) => (
+                      <div
+                        key={ex.id}
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: 8,
+                          padding: '8px 12px',
+                          borderRadius: 'var(--radius-sm)',
+                          border: '1px solid var(--border-subtle)',
+                          background: 'var(--bg-surface)',
+                        }}
+                      >
+                        <div>
+                          <strong>{ex.title}</strong>
+                          <div className="t-small t-muted tabular-nums">
+                            {ex.question_count} câu · {ex.time_limit_minutes} phút · Đạt ≥ {ex.pass_score_pct}%
+                          </div>
+                        </div>
+                        <Link className="t-btn t-btn--small t-btn--primary" to={`/learn/exams?class_id=${classId}`}>
+                          Vào thi / Làm bài
+                        </Link>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </Card>
+            </div>
+          )}
+
           <div className="t-lesson-nav" style={{ marginTop: 32 }}>
             <div>
               {lesson.prev_lesson && (

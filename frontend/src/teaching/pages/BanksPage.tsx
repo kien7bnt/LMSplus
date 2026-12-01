@@ -1,17 +1,19 @@
 /**
  * Hệ thống Ngân hàng Học liệu & Kho Đề thi LMSPLUS:
  * - Ngân hàng Giảng dạy: đồng bộ từ Cây nội dung Môn học -> Chủ đề -> Chương -> Bài học + Kho dùng chung độc lập.
- * - Kho Đề thi & Khảo thí: Câu hỏi thi chuẩn hóa (CLO/Bloom) + Ma trận đề thi + Quy trình duyệt đa cấp.
+ * - Kho Đề thi & Khảo thí: Câu hỏi thi chuẩn hóa (CLO / 4 mức độ khó) + Ma trận đề thi + Quy trình duyệt đa cấp.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   AssignmentBankItem,
   AssignmentSubmissionType,
+  AssetWorkflowStatus,
   BankQuestionRow,
   BankResourceItem,
   BankScope,
   BankTreeCourse,
+  QuestionDifficulty,
   QuestionType,
   ResourceAssetItem,
   masterApi,
@@ -115,6 +117,8 @@ export const BanksPage: React.FC = () => {
   const [examReloadNonce, setExamReloadNonce] = useState(0);
   const [q, setQ] = useState('');
   const dq = useDebounced(q);
+  const [difficultyFilter, setDifficultyFilter] = useState<QuestionDifficulty | ''>('');
+  const [workflowFilter, setWorkflowFilter] = useState<AssetWorkflowStatus | ''>('');
   const [page, setPage] = useState(1);
 
   const [createQuestionOpen, setCreateQuestionOpen] = useState(false);
@@ -158,12 +162,14 @@ export const BanksPage: React.FC = () => {
 
   const filterParams = useMemo(() => {
     const base: Record<string, string | number | undefined> = { q: dq, page, page_size: 20 };
+    if (bankTab === 'questions' && difficultyFilter) base.difficulty = difficultyFilter;
+    if (workflowFilter && bankTab !== 'assets') base.workflow_status = workflowFilter;
     if (selected.level === 'COURSE') base.course_id = selected.courseId;
     if (selected.level === 'TOPIC') { base.course_id = selected.courseId; base.topic_id = selected.topicId; }
     if (selected.level === 'CHAPTER') { base.course_id = selected.courseId; base.chapter_id = selected.chapterId; }
     if (selected.level === 'LESSON') { base.course_id = selected.courseId; base.lesson_id = selected.lessonId; }
     return base;
-  }, [selected, dq, page]);
+  }, [selected, dq, page, bankTab, difficultyFilter, workflowFilter]);
 
   const questionsRes = useAsync(
     () => (bankScope === 'TEACHING_BANK' && bankTab === 'questions' ? masterApi.listQuestionBank(filterParams) : Promise.resolve(null)),
@@ -184,12 +190,13 @@ export const BanksPage: React.FC = () => {
             bank_scope: 'TEACHING_BANK',
             course_id: selected.level !== 'ALL' ? (selected as { courseId?: string }).courseId : undefined,
             lesson_id: selected.level === 'LESSON' ? selected.lessonId : undefined,
+            workflow_status: workflowFilter || undefined,
             q: dq || undefined,
             page,
             page_size: 20,
           })
         : Promise.resolve(null),
-    [bankScope, bankTab, selected, dq, page]
+    [bankScope, bankTab, selected, workflowFilter, dq, page]
   );
 
   const courseOptions = useMemo<SimpleCourseOption[]>(
@@ -431,8 +438,37 @@ export const BanksPage: React.FC = () => {
           />
 
           <Card>
+            <div className="m-semantic-notice" data-tone="info" style={{ padding: 12, marginBottom: 12 }}>
+              Học liệu mới trong <strong>Ngân hàng Giảng dạy</strong> mặc định ở trạng thái <strong>Bản nháp</strong> — có thể gắn tạm vào bài học đang soạn; khi ban hành môn học, toàn bộ học liệu gắn kèm phải đạt trạng thái <strong>Chính thức</strong>.
+            </div>
             <div className="t-toolbar" style={{ marginBottom: 12 }}>
               <SearchInput value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Tìm nội dung, tiêu đề, thẻ…" />
+              {bankTab === 'questions' && (
+                <select
+                  className="t-input"
+                  aria-label="Lọc theo độ khó"
+                  value={difficultyFilter}
+                  onChange={(e) => { setDifficultyFilter(e.target.value as QuestionDifficulty | ''); setPage(1); }}
+                >
+                  <option value="">Mọi độ khó</option>
+                  <option value="EASY">Dễ</option>
+                  <option value="MEDIUM">Trung bình</option>
+                  <option value="HARD">Khó</option>
+                  <option value="VERY_HARD">Rất khó</option>
+                </select>
+              )}
+              <select
+                className="t-input"
+                aria-label="Lọc theo trạng thái quy trình"
+                value={workflowFilter}
+                onChange={(e) => { setWorkflowFilter(e.target.value as AssetWorkflowStatus | ''); setPage(1); }}
+              >
+                <option value="">Mọi trạng thái duyệt</option>
+                <option value="DRAFT">Bản nháp</option>
+                <option value="REVIEW">Chờ thẩm định</option>
+                <option value="APPROVED">Đã duyệt (chờ công bố)</option>
+                <option value="OFFICIAL">Chính thức</option>
+              </select>
               <div className="t-actions">
                 {bankTab === 'questions' && (
                   <>
@@ -1134,7 +1170,7 @@ const CreateBankQuestionModal: React.FC<{
     const arr = existing?.answer_key?.accepted_texts || existing?.answer_key?.keywords || [];
     return Array.isArray(arr) ? arr.join(', ') : '';
   });
-  const [difficulty, setDifficulty] = useState<'EASY' | 'MEDIUM' | 'HARD'>(existing?.difficulty || 'MEDIUM');
+  const [difficulty, setDifficulty] = useState<QuestionDifficulty>(existing?.difficulty || 'MEDIUM');
   const [points, setPoints] = useState(Number(existing?.points ?? 1));
   const [explanation, setExplanation] = useState(existing?.explanation || '');
   const [activeOptIdx, setActiveOptIdx] = useState(0);
@@ -1222,10 +1258,11 @@ const CreateBankQuestionModal: React.FC<{
             </select>
           </Field>
           <Field label="Độ khó">
-            <select className="t-input" value={difficulty} onChange={(e) => setDifficulty(e.target.value as 'EASY' | 'MEDIUM' | 'HARD')}>
+            <select className="t-input" value={difficulty} onChange={(e) => setDifficulty(e.target.value as QuestionDifficulty)}>
               <option value="EASY">Dễ</option>
               <option value="MEDIUM">Trung bình</option>
               <option value="HARD">Khó</option>
+              <option value="VERY_HARD">Rất khó</option>
             </select>
           </Field>
           <Field label="Điểm">

@@ -1,7 +1,17 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useBreadcrumbTrail } from '../../layout/BreadcrumbContext';
-import { CourseDetail, CourseStatus, OutlineChapter, masterApi, saveBlob, teachingApi } from '../api';
+import { ApiHttpError } from '../../api/elearningClient';
+import {
+  CourseDetail,
+  CourseStatus,
+  ExamScopeType,
+  OutlineChapter,
+  ScoringPolicy,
+  masterApi,
+  saveBlob,
+  teachingApi,
+} from '../api';
 import { Badge, Btn, Card, ConfirmDialog, EmptyState, ErrorState, Field, Loading, Modal, PageHeader, ProgressMeter, SmartImage, Tone, errMsg, fmtBytes, fmtDate, fmtDateTime, useAsync, useToast } from '../ui';
 import { IconTrash, IconVideo } from '../components/Icons';
 import { CourseFormModal } from './CourseFormModal';
@@ -950,6 +960,253 @@ const VersionsSection: React.FC<{ course: CourseDetail; onCourseChanged: () => v
   );
 };
 
+function formatUnofficialCoursePublishError(ex: unknown): string {
+  if (ex instanceof ApiHttpError && ex.code === 'COURSE_HAS_UNOFFICIAL_ASSETS') {
+    const items = Array.isArray(ex.detail?.unofficial_assets)
+      ? (ex.detail.unofficial_assets as Array<{ kind?: string; title?: string; workflow_status?: string }>)
+      : [];
+    if (items.length > 0) {
+      const sample = items.slice(0, 4).map((x) => `${x.title || x.kind} (${x.workflow_status || 'DRAFT'})`).join(', ');
+      return `${ex.message} Học liệu chưa chính thức: ${sample}${items.length > 4 ? ` và ${items.length - 4} mục khác` : ''}.`;
+    }
+  }
+  return errMsg(ex);
+}
+
+const CourseExamTemplatesCard: React.FC<{ course: CourseDetail; canManage: boolean }> = ({ course, canManage }) => {
+  const toast = useToast();
+  const tplReq = useAsync(() => masterApi.listCourseExamTemplates(course.id), [course.id]);
+  const psReq = useAsync(() => masterApi.listPaperSets({ course_id: course.id }), [course.id]);
+  const bpReq = useAsync(() => masterApi.listExamBlueprints(course.id), [course.id]);
+
+  const [openCreate, setOpenCreate] = useState(false);
+  const [title, setTitle] = useState('');
+  const [scopeType, setScopeType] = useState<ExamScopeType>('COURSE');
+  const [chapterId, setChapterId] = useState('');
+  const [lessonId, setLessonId] = useState('');
+  const [paperSetId, setPaperSetId] = useState('');
+  const [blueprintId, setBlueprintId] = useState('');
+  const [timeLimitMinutes, setTimeLimitMinutes] = useState(45);
+  const [maxAttempts, setMaxAttempts] = useState(1);
+  const [passScorePct, setPassScorePct] = useState(50);
+  const [scoringPolicy, setScoringPolicy] = useState<ScoringPolicy>('HIGHEST');
+  const [busy, setBusy] = useState(false);
+
+  const chapters = course.outline || [];
+  const lessons = chapters.flatMap((ch) => ch.lessons.map((l) => ({ ...l, chapterTitle: ch.title })));
+
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim() || (!paperSetId && !blueprintId)) {
+      toast({ tone: 'error', title: 'Thiếu thông tin', detail: 'Vui lòng nhập tên mẫu và chọn Bộ đề kiểm tra hoặc Ma trận đề.' });
+      return;
+    }
+    setBusy(true);
+    try {
+      await masterApi.createCourseExamTemplate(course.id, {
+        title: title.trim(),
+        scope_type: scopeType,
+        chapter_id: scopeType === 'CHAPTER' ? chapterId || null : null,
+        lesson_id: scopeType === 'LESSON' ? lessonId || null : null,
+        paper_set_id: paperSetId || null,
+        blueprint_id: !paperSetId ? blueprintId || null : null,
+        time_limit_minutes: Number(timeLimitMinutes) || 45,
+        max_attempts: Number(maxAttempts) || 1,
+        pass_score_pct: Number(passScorePct) || 50,
+        scoring_policy: scoringPolicy,
+      });
+      toast({ tone: 'success', title: 'Đã thêm mẫu bài kiểm tra chuẩn vào môn học' });
+      setOpenCreate(false);
+      setTitle('');
+      setPaperSetId('');
+      setBlueprintId('');
+      tplReq.reload();
+    } catch (ex) {
+      toast({ tone: 'error', title: 'Không tạo được mẫu kiểm tra', detail: errMsg(ex) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card
+      title="Mẫu bài kiểm tra & Bộ đề chuẩn cấp Môn học (Kế thừa tự động sang Lớp môn)"
+      actions={
+        canManage && (
+          <Btn small variant="primary" onClick={() => setOpenCreate(true)}>
+            + Thêm mẫu bài kiểm tra
+          </Btn>
+        )
+      }
+    >
+      {tplReq.loading && <Loading rows={3} />}
+      {tplReq.error && <ErrorState error={tplReq.error} onRetry={tplReq.reload} />}
+      {tplReq.data && tplReq.data.items.length === 0 && (
+        <EmptyState
+          title="Chưa có mẫu bài kiểm tra chuẩn cho môn học"
+          text="Gắn Bộ đề kiểm tra hoặc Ma trận đề chuẩn vào môn học để khi mở Lớp môn mới hệ thống tự động kế thừa ở trạng thái Bản nháp."
+        />
+      )}
+      {tplReq.data && tplReq.data.items.length > 0 && (
+        <div className="t-table-wrap">
+          <table className="t-table">
+            <thead>
+              <tr>
+                <th>Mẫu bài kiểm tra</th>
+                <th>Phạm vi</th>
+                <th>Bộ đề / Ma trận nguồn</th>
+                <th className="num">Cấu hình</th>
+                <th className="actions">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {tplReq.data.items.map((tpl) => (
+                <tr key={tpl.id}>
+                  <td>
+                    <strong>{tpl.title}</strong>
+                    {tpl.lesson_title && <div className="t-small t-muted">Bài: {tpl.lesson_title}</div>}
+                    {!tpl.lesson_title && tpl.chapter_title && <div className="t-small t-muted">Chương: {tpl.chapter_title}</div>}
+                  </td>
+                  <td><Tone tone="info">{tpl.scope_type}</Tone></td>
+                  <td>
+                    {tpl.paper_set_id ? (
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <span>Bộ đề: <strong>{tpl.paper_set_title || tpl.paper_set_code}</strong></span>
+                        {tpl.paper_set_status && <Badge kind="assetWorkflow" value={tpl.paper_set_status} />}
+                      </div>
+                    ) : tpl.blueprint_id ? (
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <span>Ma trận: <strong>{tpl.blueprint_title || tpl.blueprint_code}</strong></span>
+                        {tpl.blueprint_status && <Badge kind="assetWorkflow" value={tpl.blueprint_status} />}
+                      </div>
+                    ) : (
+                      <span className="t-small tabular-nums">{tpl.question_ids?.length || 0} câu hỏi chọn tay</span>
+                    )}
+                  </td>
+                  <td className="num tabular-nums t-nowrap">
+                    {tpl.time_limit_minutes} phút · {tpl.max_attempts} lượt · Đạt ≥ {tpl.pass_score_pct}%
+                  </td>
+                  <td className="actions">
+                    {canManage && (
+                      <Btn
+                        small
+                        variant="ghost"
+                        onClick={async () => {
+                          try {
+                            await masterApi.deleteCourseExamTemplate(course.id, tpl.id);
+                            toast({ tone: 'info', title: 'Đã xóa mẫu bài kiểm tra' });
+                            tplReq.reload();
+                          } catch (ex) {
+                            toast({ tone: 'error', title: 'Không xóa được mẫu', detail: errMsg(ex) });
+                          }
+                        }}
+                      >
+                        Xóa
+                      </Btn>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {openCreate && (
+        <Modal
+          title="Thêm mẫu bài kiểm tra chuẩn cho môn học"
+          onClose={() => setOpenCreate(false)}
+          width={680}
+          footer={
+            <>
+              <Btn variant="ghost" onClick={() => setOpenCreate(false)} disabled={busy}>Hủy</Btn>
+              <Btn variant="primary" type="submit" form="course-exam-tpl-form" loading={busy}>Lưu mẫu kiểm tra</Btn>
+            </>
+          }
+        >
+          <form id="course-exam-tpl-form" className="t-form-grid" onSubmit={handleCreate}>
+            <Field label="Tên mẫu bài kiểm tra" required wide>
+              <input className="t-input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="VD: Kiểm tra Giữa kỳ chuẩn" required />
+            </Field>
+            <Field label="Phạm vi áp dụng">
+              <select className="t-input" value={scopeType} onChange={(e) => setScopeType(e.target.value as ExamScopeType)}>
+                <option value="COURSE">Toàn môn học</option>
+                <option value="CHAPTER">Theo chương</option>
+                <option value="LESSON">Theo bài học</option>
+              </select>
+            </Field>
+            <Field label="Cách tính điểm">
+              <select className="t-input" value={scoringPolicy} onChange={(e) => setScoringPolicy(e.target.value as ScoringPolicy)}>
+                <option value="HIGHEST">Điểm cao nhất</option>
+                <option value="LATEST">Lần làm gần nhất</option>
+                <option value="AVERAGE">Điểm trung bình</option>
+              </select>
+            </Field>
+            {scopeType === 'CHAPTER' && (
+              <Field label="Chọn chương" wide>
+                <select className="t-input" value={chapterId} onChange={(e) => setChapterId(e.target.value)}>
+                  <option value="">— Chọn chương —</option>
+                  {chapters.map((ch) => (
+                    <option key={ch.id} value={ch.id}>{ch.title}</option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            {scopeType === 'LESSON' && (
+              <Field label="Chọn bài học" wide>
+                <select className="t-input" value={lessonId} onChange={(e) => setLessonId(e.target.value)}>
+                  <option value="">— Chọn bài học —</option>
+                  {lessons.map((l) => (
+                    <option key={l.id} value={l.id}>{l.chapterTitle} › {l.title}</option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            <Field label="Gắn Bộ đề kiểm tra (Kho Đề thi)" wide hint="Lưu ý: khi ban hành môn học, Bộ đề gắn kèm phải ở trạng thái Chính thức.">
+              <select
+                className="t-input"
+                value={paperSetId}
+                onChange={(e) => {
+                  setPaperSetId(e.target.value);
+                  if (e.target.value) setBlueprintId('');
+                }}
+              >
+                <option value="">— Không dùng Bộ đề (chọn Ma trận bên dưới) —</option>
+                {(psReq.data?.items || []).map((ps) => (
+                  <option key={ps.id} value={ps.id}>
+                    [{ps.workflow_status}] {ps.code} — {ps.title} ({ps.total_questions} câu)
+                  </option>
+                ))}
+              </select>
+            </Field>
+            {!paperSetId && (
+              <Field label="Hoặc gắn Ma trận đề thi" wide>
+                <select className="t-input" value={blueprintId} onChange={(e) => setBlueprintId(e.target.value)}>
+                  <option value="">— Chọn Ma trận đề —</option>
+                  {(bpReq.data?.items || []).map((bp) => (
+                    <option key={bp.id} value={bp.id}>
+                      [{bp.workflow_status}] {bp.code} — {bp.title} ({bp.total_questions} câu)
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            <Field label="Thời lượng (phút)">
+              <input type="number" className="t-input tabular-nums" min={1} max={300} value={timeLimitMinutes} onChange={(e) => setTimeLimitMinutes(Number(e.target.value) || 45)} />
+            </Field>
+            <Field label="Số lượt tối đa / Điểm đạt (%)">
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input type="number" className="t-input tabular-nums" min={1} max={20} value={maxAttempts} onChange={(e) => setMaxAttempts(Number(e.target.value) || 1)} />
+                <input type="number" className="t-input tabular-nums" min={0} max={100} value={passScorePct} onChange={(e) => setPassScorePct(Number(e.target.value) || 50)} />
+              </div>
+            </Field>
+          </form>
+        </Modal>
+      )}
+    </Card>
+  );
+};
+
 // ------------------------------------------------------------------ Page
 
 export const CourseDetailPage: React.FC = () => {
@@ -1010,7 +1267,13 @@ export const CourseDetailPage: React.FC = () => {
             {c.version_code && <span className="edu-code tabular-nums">{c.version_code}</span>}
             <span>{c.code}</span>
             {c.subject && <span>· {c.subject}</span>}
-            {c.department_name && <span>· ĐV chủ quản: {c.department_name}</span>}
+            {c.department_name && <span>· Khoa chủ quản: {c.department_name}</span>}
+            {Array.isArray(c.department_relations) &&
+              c.department_relations.filter((r) => r.relation_type === 'CO_TEACHING').length > 0 && (
+                <Tone tone="info">
+                  Phối hợp: {c.department_relations.filter((r) => r.relation_type === 'CO_TEACHING').map((r) => r.department_name || r.department_code).join(', ')}
+                </Tone>
+              )}
             <span>· Phụ trách: {c.instructor_name}</span>
           </span>
         }
@@ -1109,7 +1372,12 @@ export const CourseDetailPage: React.FC = () => {
             </>
           )}
 
-          {section === 'training' && <CourseTrainingProfileSection courseId={c.id} onChanged={reload} />}
+          {section === 'training' && (
+            <>
+              <CourseTrainingProfileSection courseId={c.id} onChanged={reload} />
+              <CourseExamTemplatesCard course={c} canManage={canManage} />
+            </>
+          )}
           {section === 'syllabus' && <CourseSyllabusAndSessionPlanSection courseId={c.id} canManage={isDraftEditable} />}
           {section === 'content' && <OutlineEditor course={c} onChanged={reload} setOutline={(o) => setData({ ...c, outline: o })} />}
           {section === 'versions' && <VersionsSection course={c} onCourseChanged={reload} />}
@@ -1195,10 +1463,15 @@ export const CourseDetailPage: React.FC = () => {
           danger={statusConfirm === 'ARCHIVED' || statusConfirm === 'INACTIVE'}
           onCancel={() => setStatusConfirm(null)}
           onConfirm={async () => {
-            await teachingApi.setCourseStatus(c.id, statusConfirm);
-            setStatusConfirm(null);
-            toast({ tone: 'success', title: 'Đã cập nhật trạng thái khóa học' });
-            reload();
+            try {
+              await teachingApi.setCourseStatus(c.id, statusConfirm);
+              setStatusConfirm(null);
+              toast({ tone: 'success', title: 'Đã cập nhật trạng thái khóa học' });
+              reload();
+            } catch (ex) {
+              setStatusConfirm(null);
+              toast({ tone: 'error', title: 'Không thể đổi trạng thái khóa học', detail: formatUnofficialCoursePublishError(ex) });
+            }
           }}
         />
       )}

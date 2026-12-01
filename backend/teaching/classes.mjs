@@ -7,6 +7,7 @@ import { CLASS_STATUSES, DELIVERY_MODES, insertClassSession, vnIso, vnDate, vnDa
 import {
   canCreateClass, classCapabilities, classScopeSql, canViewCourse, courseScopeSql,
   isAdmin, isStaff, isInstructor, isStudent, INSTRUCTOR_CAN_MANAGE_ROSTER, staffAssignments, safeJson,
+  userDepartmentIds,
 } from './scope.mjs';
 import {
   fail, pageParams, nowIso, nowVn, text, intField, oneOf, dateField, timeField, tx, publicUser,
@@ -15,6 +16,7 @@ import {
 } from './http.mjs';
 import { getClassContentVersionKey } from './masterSchema.mjs';
 import { ensureClassCohortRosterShared, syncCohortRosterToClasses } from './curriculaAndCohorts.mjs';
+import { inheritCourseTemplatesToClass } from './assessmentsAndAssignments.mjs';
 import { getAttendancePolicy, rateFromCounts } from './attendance.mjs';
 import { virtualRoomSummaryDto } from './virtualClassroom.mjs';
 import {
@@ -31,6 +33,39 @@ import {
 } from './virtualProviders.mjs';
 
 const CLASS_CODE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
+const CLASS_ORIGINS = ['COHORT_LINKED', 'STANDALONE'];
+
+async function resolveClassInstructor(db, user, instructorId, courseId = null) {
+  const instructor = await db.prepare('SELECT * FROM users WHERE id = ?').get(instructorId);
+  if (!instructor || !safeJson(instructor.roles_json, []).includes('INSTRUCTOR')) {
+    fail(422, 'VALIDATION_ERROR', 'Giảng viên phụ trách không hợp lệ.', { field: 'instructor_id' });
+  }
+  if (!isAdmin(user)) {
+    const allowedDepts = new Set(userDepartmentIds(user));
+    if (courseId) {
+      const courseRow = await db.prepare('SELECT department_id FROM courses WHERE id = ?').get(courseId);
+      if (courseRow?.department_id) allowedDepts.add(courseRow.department_id);
+      const relRows = await db
+        .prepare('SELECT department_id FROM course_department_relations WHERE course_id = ? AND is_active = 1')
+        .all(courseId);
+      for (const rel of relRows) {
+        if (rel?.department_id) allowedDepts.add(rel.department_id);
+      }
+    }
+    const instDepts = new Set([instructor.department_id].filter(Boolean));
+    const memRows = await db
+      .prepare('SELECT department_id FROM department_memberships WHERE user_id = ? AND is_active = 1')
+      .all(instructor.id);
+    for (const m of memRows) {
+      if (m?.department_id) instDepts.add(m.department_id);
+    }
+    const hasOverlap = allowedDepts.size === 0 || [...instDepts].some((d) => allowedDepts.has(d));
+    if (!hasOverlap) {
+      fail(403, 'OUT_OF_SCOPE', 'Giảng viên không thuộc đơn vị hoặc khoa phối hợp giảng dạy.');
+    }
+  }
+  return instructor;
+}
 
 export async function getClass(db, id) {
   return await db.prepare('SELECT * FROM subject_classes WHERE id = ?').get(id) || null;
@@ -139,6 +174,8 @@ export async function classDto(db, cls, user = null) {
     end_date: cls.end_date,
     max_students: cls.max_students,
     delivery_mode: cls.delivery_mode,
+    class_origin: cls.class_origin || (cls.cohort_id ? 'COHORT_LINKED' : 'STANDALONE'),
+    standalone_reason: cls.standalone_reason || null,
     status: cls.status,
     room: cls.room || '',
     schedule_text: cls.schedule_text || '',
@@ -368,6 +405,11 @@ export function registerClassRoutes(route) {
       where.push('sc.course_id = ?');
       params.push(courseId);
     }
+    const classOrigin = url.searchParams.get('class_origin');
+    if (classOrigin && CLASS_ORIGINS.includes(classOrigin)) {
+      where.push("COALESCE(sc.class_origin, CASE WHEN sc.cohort_id IS NOT NULL THEN 'COHORT_LINKED' ELSE 'STANDALONE' END) = ?");
+      params.push(classOrigin);
+    }
     const whereSql = where.join(' AND ');
     const total = (await db.prepare(`SELECT COUNT(*) n FROM subject_classes sc WHERE ${whereSql}`).get(...params)).n;
     const rows = await db
@@ -391,11 +433,7 @@ export function registerClassRoutes(route) {
     // Giảng viên phụ trách
     let instructor;
     if ((isAdmin(user) || isStaff(user)) && body.instructor_id) {
-      instructor = await db.prepare('SELECT * FROM users WHERE id = ?').get(body.instructor_id);
-      if (!instructor || !JSON.parse(instructor.roles_json).includes('INSTRUCTOR')) {
-        fail(422, 'VALIDATION_ERROR', 'Giảng viên phụ trách không hợp lệ.', { field: 'instructor_id' });
-      }
-      if (!isAdmin(user) && instructor.department_id !== user.department_id) fail(403, 'OUT_OF_SCOPE', 'Giảng viên không thuộc đơn vị bạn quản lý.');
+      instructor = await resolveClassInstructor(db, user, body.instructor_id, f.course_id);
     } else if (isInstructor(user)) {
       instructor = await db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
     } else {
@@ -407,12 +445,32 @@ export function registerClassRoutes(route) {
     const now = nowIso();
     const course = f.course_id ? await db.prepare('SELECT * FROM courses WHERE id = ?').get(f.course_id) : null;
 
-    let cohortId = text(body, 'cohort_id', { max: 80, label: 'lớp khóa học' }) || null;
+    const classOrigin = oneOf(body || {}, 'class_origin', CLASS_ORIGINS, {
+      fallback: 'COHORT_LINKED',
+      label: 'nguồn lớp môn',
+    });
+    let cohortId = classOrigin === 'STANDALONE'
+      ? null
+      : (text(body, 'cohort_id', { max: 80, label: 'lớp khóa học' }) || null);
+    const standaloneReason = classOrigin === 'STANDALONE'
+      ? (text(body, 'standalone_reason', { max: 500, label: 'lý do mở lớp độc lập' }) || '')
+      : '';
+
+    if (classOrigin === 'COHORT_LINKED' && !cohortId) {
+      fail(
+        422,
+        'COHORT_REQUIRED_FOR_LINKED_CLASS',
+        'Lớp môn học mặc định phải gắn với một Lớp khóa học. Nếu tạo lớp ngắn hạn hoặc chuyên đề mở, vui lòng chọn chế độ Lớp môn độc lập (STANDALONE).',
+        { field: 'cohort_id' }
+      );
+    }
+
     let cohortRow = null;
     if (cohortId) {
       cohortRow = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(cohortId);
       if (!cohortRow) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy lớp khóa học liên kết.');
-      if (!isAdmin(user) && cohortRow.department_id && user.department_id && cohortRow.department_id !== user.department_id) {
+      const userDepts = userDepartmentIds(user);
+      if (!isAdmin(user) && cohortRow.department_id && userDepts.length > 0 && !userDepts.includes(cohortRow.department_id)) {
         fail(403, 'OUT_OF_SCOPE', 'Lớp khóa học không thuộc đơn vị của bạn.');
       }
     }
@@ -438,11 +496,11 @@ export function registerClassRoutes(route) {
 
     await tx(db, async () => {
       await db.prepare(
-        `INSERT INTO subject_classes (id, course_id, cohort_id, course_version_id, course_version_number, curriculum_version_id, version_pin_status, code, title, subject, description, instructor_name, ta_names_json,
+        `INSERT INTO subject_classes (id, course_id, cohort_id, class_origin, standalone_reason, course_version_id, course_version_number, curriculum_version_id, version_pin_status, code, title, subject, description, instructor_name, ta_names_json,
            schedule_text, room, student_count, start_date, end_date, max_students, delivery_mode, status, department_id,
            created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(id, f.course_id || null, cohortId, courseVersionId, courseVersionNumber, cohortRow?.curriculum_version_id || null, versionPinStatus, f.code, f.title, f.subject || (course ? course.subject : null), f.description,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(id, f.course_id || null, cohortId, classOrigin, standaloneReason, courseVersionId, courseVersionNumber, cohortRow?.curriculum_version_id || null, versionPinStatus, f.code, f.title, f.subject || (course ? course.subject : null), f.description,
         instructor.full_name, f.schedule_text, f.room, f.start_date, f.end_date, f.max_students, f.delivery_mode,
         status, instructor.department_id || user.department_id || (course ? course.department_id : null), user.id, now, now);
       await db.prepare(
@@ -451,6 +509,10 @@ export function registerClassRoutes(route) {
       ).run(crypto.randomUUID(), id, instructor.id, '{"can_manage_materials":true,"can_take_attendance":true}', user.id, now, now);
       if (cohortId) {
         await syncCohortRosterToClasses(db, cohortId, user, [id]);
+      }
+      if (f.course_id && body?.skip_template_inheritance !== true) {
+        const createdCls = await getClass(db, id);
+        await inheritCourseTemplatesToClass(db, createdCls, user);
       }
     });
     log('INFO', `[teaching] class created ${f.code} by ${user.id}`);
@@ -501,15 +563,43 @@ export function registerClassRoutes(route) {
 
     let cohortChanged = false;
     let nextCohortId = cls.cohort_id || null;
-    if (body && 'cohort_id' in body) {
-      nextCohortId = body.cohort_id ? text(body, 'cohort_id', { max: 80, label: 'lớp khóa học' }) : null;
+    const currentOrigin = cls.class_origin || (cls.cohort_id ? 'COHORT_LINKED' : 'STANDALONE');
+    const nextOrigin = (body && 'class_origin' in body)
+      ? oneOf(body, 'class_origin', CLASS_ORIGINS, { required: true, label: 'nguồn lớp môn' })
+      : (body && 'cohort_id' in body && body.cohort_id ? 'COHORT_LINKED' : currentOrigin);
+
+    if (body && ('cohort_id' in body || 'class_origin' in body || 'standalone_reason' in body)) {
+      if (nextOrigin === 'STANDALONE') {
+        nextCohortId = null;
+        if ('standalone_reason' in body) {
+          f.standalone_reason = text(body, 'standalone_reason', { max: 500, label: 'lý do mở lớp độc lập' }) || '';
+        }
+      } else {
+        if ('cohort_id' in body) {
+          nextCohortId = body.cohort_id ? text(body, 'cohort_id', { max: 80, label: 'lớp khóa học' }) : null;
+        }
+        if (!nextCohortId) {
+          fail(
+            422,
+            'COHORT_REQUIRED_FOR_LINKED_CLASS',
+            'Lớp môn học gắn với Lớp khóa học phải chọn cohort_id.',
+            { field: 'cohort_id' }
+          );
+        }
+        f.standalone_reason = '';
+      }
+
       let cohortRow = null;
       if (nextCohortId) {
         cohortRow = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(nextCohortId);
         if (!cohortRow) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy lớp khóa học liên kết.');
-        if (!isAdmin(user) && cohortRow.department_id && user.department_id && cohortRow.department_id !== user.department_id) {
+        const userDepts = userDepartmentIds(user);
+        if (!isAdmin(user) && cohortRow.department_id && userDepts.length > 0 && !userDepts.includes(cohortRow.department_id)) {
           fail(403, 'OUT_OF_SCOPE', 'Lớp khóa học không thuộc đơn vị của bạn.');
         }
+      }
+      if (nextOrigin !== cls.class_origin) {
+        f.class_origin = nextOrigin;
       }
       if (nextCohortId !== (cls.cohort_id || null)) {
         f.cohort_id = nextCohortId;
@@ -520,13 +610,7 @@ export function registerClassRoutes(route) {
 
     let nextPrimary = null;
     if ((isAdmin(user) || isStaff(user)) && body && typeof body.instructor_id === 'string' && body.instructor_id.trim()) {
-      const cand = await db.prepare('SELECT * FROM users WHERE id = ?').get(body.instructor_id.trim());
-      if (!cand || !JSON.parse(cand.roles_json || '[]').includes('INSTRUCTOR')) {
-        fail(422, 'VALIDATION_ERROR', 'Giảng viên phụ trách không hợp lệ.', { field: 'instructor_id' });
-      }
-      if (!isAdmin(user) && cand.department_id !== user.department_id) {
-        fail(403, 'OUT_OF_SCOPE', 'Giảng viên không thuộc đơn vị bạn quản lý.');
-      }
+      const cand = await resolveClassInstructor(db, user, body.instructor_id.trim(), f.course_id ?? cls.course_id);
       nextPrimary = cand;
       f.instructor_name = cand.full_name;
     }

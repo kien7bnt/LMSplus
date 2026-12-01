@@ -307,8 +307,9 @@ const LABELS: Record<string, Record<string, [string, string]>> = {
   },
   difficulty: {
     EASY: ['Dễ', 'success'],
-    MEDIUM: ['Trung bình', 'warning'],
-    HARD: ['Khó', 'danger'],
+    MEDIUM: ['Trung bình', 'info'],
+    HARD: ['Khó', 'warning'],
+    VERY_HARD: ['Rất khó', 'danger'],
   },
   submissionType: {
     ONLINE_DIRECT: ['Làm trực tiếp trên phần mềm', 'success'],
@@ -467,6 +468,10 @@ const LABELS: Record<string, Record<string, [string, string]>> = {
     OFFICIAL: ['Chính thức', 'success'],
     REJECTED: ['Trả sửa', 'danger'],
     ARCHIVED: ['Đã lưu trữ', 'muted'],
+  },
+  classOrigin: {
+    COHORT_LINKED: ['Thuộc Lớp khóa', 'info'],
+    STANDALONE: ['Lớp môn độc lập', 'warning'],
   },
   bankScope: {
     TEACHING_BANK: ['Ngân hàng Giảng dạy', 'info'],

@@ -39,7 +39,7 @@ import { canEditCourseDraft, canViewCourse, courseScopeSql, safeJson } from './s
 import { resolveLessonTreeIds } from './masterSchema.mjs';
 import { buildCourseTree } from './contentTreeAndSnapshots.mjs';
 import { normalizeQuestionSpec, QuizValidationError } from './quizEngine.mjs';
-import { BANK_SCOPES, BLOOM_LEVELS, syncLegacyToAssetCore } from './resourceCoreService.mjs';
+import { BANK_SCOPES, QUESTION_DIFFICULTIES, syncLegacyToAssetCore } from './resourceCoreService.mjs';
 
 async function assertLeafLessonTarget(db, user, body, expectedCourseId = null, { allowIndependent = false } = {}) {
   const isIndependent = allowIndependent && (body?.is_independent === true || body?.bank_scope === 'EXAM_BANK') && !body?.lesson_id;
@@ -82,6 +82,21 @@ async function assertLeafLessonTarget(db, user, body, expectedCourseId = null, {
     fail(403, 'BANK_EDIT_FORBIDDEN', 'Bạn không có quyền biên tập ngân hàng cho môn học này.');
   }
   return resolved;
+}
+
+async function assertLegacyItemEditable(db, row) {
+  let wfStatus = row?.workflow_status || 'DRAFT';
+  if (row?.asset_id) {
+    const asset = await db.prepare('SELECT workflow_status FROM resource_assets WHERE id = ? AND deleted_at IS NULL').get(row.asset_id);
+    if (asset?.workflow_status) wfStatus = asset.workflow_status;
+  }
+  if (['REVIEW', 'APPROVED', 'OFFICIAL'].includes(wfStatus)) {
+    fail(
+      409,
+      'ASSET_LOCKED_CREATE_NEW_VERSION',
+      `Học liệu đang ở trạng thái "${wfStatus}", không thể sửa trực tiếp. Hãy mở phiên bản nháp mới trong Quy trình học liệu.`
+    );
+  }
 }
 
 async function resolveCourseFilterScope(db, user, url) {
@@ -177,8 +192,6 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
     }
     const cloFilter = (url.searchParams.get('clo_id') || '').trim();
     if (cloFilter) { where.push('qb.clo_id = ?'); params.push(cloFilter); }
-    const bloomFilter = (url.searchParams.get('bloom_level') || '').trim();
-    if (bloomFilter) { where.push('qb.bloom_level = ?'); params.push(bloomFilter); }
     const qType = url.searchParams.get('question_type');
     if (qType) { where.push('qb.question_type = ?'); params.push(qType); }
     const diff = url.searchParams.get('difficulty');
@@ -262,14 +275,14 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
       if (err instanceof QuizValidationError) fail(422, 'INVALID_QUIZ_SPEC', err.message);
       throw err;
     }
-    const difficulty = oneOf(body, 'difficulty', ['EASY', 'MEDIUM', 'HARD'], { fallback: 'MEDIUM', label: 'độ khó' });
+    const difficulty = oneOf(body, 'difficulty', QUESTION_DIFFICULTIES, { fallback: 'MEDIUM', label: 'độ khó' });
     const cloId = body?.clo_id ? text(body, 'clo_id', { max: 64, label: 'CLO' }) : null;
     if (cloId) {
       const clo = await db.prepare('SELECT id FROM course_clos WHERE id = ? AND course_id = ?').get(cloId, course.id);
       if (!clo) fail(422, 'INVALID_CLO_REFERENCE', 'Chuẩn đầu ra CLO không thuộc môn học này.');
     }
-    const bloomLevel = body?.bloom_level ? oneOf(body, 'bloom_level', BLOOM_LEVELS, { required: true, label: 'cấp độ Bloom' }) : null;
-    const workflowStatus = bankScope === 'EXAM_BANK' || body?.use_workflow === true ? 'DRAFT' : 'OFFICIAL';
+    const bloomLevel = null;
+    const workflowStatus = 'DRAFT';
     const tags = Array.isArray(body.tags) ? body.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12) : [];
     const id = `qb_${crypto.randomBytes(5).toString('hex')}`;
     const now = nowIso();
@@ -319,6 +332,7 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
     if (!row) fail(404, 'QUESTION_NOT_FOUND', 'Không tìm thấy câu hỏi.');
     const crs = await db.prepare('SELECT * FROM courses WHERE id = ?').get(row.course_id);
     if (!await canEditCourseDraft(db, user, crs)) fail(403, 'BANK_EDIT_FORBIDDEN', 'Bạn không có quyền sửa câu hỏi này.');
+    await assertLegacyItemEditable(db, row);
 
     let lessonId = row.lesson_id;
     let chapterId = row.chapter_id;
@@ -348,9 +362,9 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
       if (err instanceof QuizValidationError) fail(422, 'INVALID_QUIZ_SPEC', err.message);
       throw err;
     }
-    const difficulty = 'difficulty' in body ? oneOf(body, 'difficulty', ['EASY', 'MEDIUM', 'HARD'], { required: true }) : row.difficulty;
+    const difficulty = 'difficulty' in body ? oneOf(body, 'difficulty', QUESTION_DIFFICULTIES, { required: true }) : row.difficulty;
     const cloId = 'clo_id' in body ? (body.clo_id ? String(body.clo_id).trim() : null) : row.clo_id;
-    const bloomLevel = 'bloom_level' in body ? (body.bloom_level ? oneOf(body, 'bloom_level', BLOOM_LEVELS, { required: true }) : null) : row.bloom_level;
+    const bloomLevel = null;
     const tags = Array.isArray(body.tags) ? body.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12) : safeJson(row.tags_json, []);
     const now = nowIso();
     await tx(db, async () => {
@@ -394,7 +408,7 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
     });
     const items = Array.isArray(body.items) ? body.items : [];
     if (!items.length || items.length > 200) fail(422, 'VALIDATION_ERROR', 'Cần gửi từ 1 đến 200 câu hỏi để import.');
-    const workflowStatus = bankScope === 'EXAM_BANK' || body?.use_workflow === true ? 'DRAFT' : 'OFFICIAL';
+    const workflowStatus = 'DRAFT';
     const now = nowIso();
     const createdIds = [];
     await tx(db, async () => {
@@ -407,9 +421,9 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
           throw err;
         }
         const id = `qb_${crypto.randomBytes(5).toString('hex')}`;
-        const diff = ['EASY', 'MEDIUM', 'HARD'].includes(raw.difficulty) ? raw.difficulty : 'MEDIUM';
+        const diff = QUESTION_DIFFICULTIES.includes(raw.difficulty) ? raw.difficulty : 'MEDIUM';
         const cloId = raw.clo_id ? String(raw.clo_id).trim() : null;
-        const bloom = raw.bloom_level && BLOOM_LEVELS.includes(raw.bloom_level) ? raw.bloom_level : null;
+        const bloom = null;
         const tags = Array.isArray(raw.tags) ? raw.tags.slice(0, 12) : [];
         await db.prepare(
           `INSERT INTO question_bank_items (
@@ -491,6 +505,18 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
     const { allowedCourses } = await resolveCourseFilterScope(db, user, url);
     const { page, size, offset } = pageParams(url, 30, 200);
     const { where, params } = buildBankScopeWhere('ab', url, allowedCourses.map((c) => c.id));
+    const bankScope = (url.searchParams.get('bank_scope') || 'ALL').trim();
+    if (bankScope !== 'ALL' && BANK_SCOPES.includes(bankScope)) {
+      where.push("COALESCE(ab.bank_scope, 'TEACHING_BANK') = ?");
+      params.push(bankScope);
+    }
+    const wfStatus = (url.searchParams.get('workflow_status') || '').trim();
+    if (wfStatus) {
+      where.push("COALESCE(ra.workflow_status, ab.workflow_status, 'OFFICIAL') = ?");
+      params.push(wfStatus);
+    } else if (['1', 'true'].includes((url.searchParams.get('only_official') || '').toLowerCase())) {
+      where.push("COALESCE(ra.workflow_status, ab.workflow_status, 'OFFICIAL') = 'OFFICIAL'");
+    }
     const q = (url.searchParams.get('q') || '').trim();
     if (q) { where.push("(LOWER(ab.title) LIKE LOWER(?) OR LOWER(ab.description) LIKE LOWER(?))"); params.push(`%${q}%`, `%${q}%`); }
 
@@ -539,7 +565,10 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
   });
 
   route('POST', '/banks/assignments', async ({ db, user, body }) => {
-    const { lesson, chapter, topic, course } = await assertLeafLessonTarget(db, user, body, body.course_id || null);
+    const bankScope = oneOf(body, 'bank_scope', BANK_SCOPES, { fallback: 'TEACHING_BANK', label: 'phạm vi ngân hàng' });
+    const { lesson, chapter, topic, course } = await assertLeafLessonTarget(db, user, body, body.course_id || null, {
+      allowIndependent: true,
+    });
     const title = text(body, 'title', { required: true, min: 3, max: 200, label: 'tên bài tập' });
     const description = text(body, 'description', { max: 2000, label: 'mô tả' }) || '';
     const instructions = text(body, 'instructions', { required: true, max: 10000, label: 'hướng dẫn làm bài' });
@@ -551,7 +580,7 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
       ? null
       : Math.max(0, Math.min(90, Math.round(Number(body.relative_due_days))));
     const isMandatory = body.is_mandatory === false ? 0 : 1;
-    const workflowStatus = body?.use_workflow === true ? 'DRAFT' : 'OFFICIAL';
+    const workflowStatus = 'DRAFT';
     const rubric = Array.isArray(body.rubric) ? body.rubric.slice(0, 20) : [];
     const attachments = Array.isArray(body.attachments) ? body.attachments.slice(0, 20) : [];
     const tags = Array.isArray(body.tags) ? body.tags.slice(0, 12) : [];
@@ -565,17 +594,17 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
            submission_type, max_score, max_attempts, allow_resubmit, relative_due_days, is_mandatory,
            rubric_json, attachments_json, tags_json, status, bank_scope, workflow_status, current_version,
            created_by, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 'TEACHING_BANK', ?, 1, ?, ?, ?)`
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, 1, ?, ?, ?)`
       ).run(
-        id, course.id, topic?.id || null, chapter.id, lesson.id, title, description, instructions,
+        id, course.id, topic?.id || null, chapter?.id || null, lesson?.id || null, title, description, instructions,
         submissionType, maxScore, maxAttempts, allowResubmit, relDays, isMandatory,
-        JSON.stringify(rubric), JSON.stringify(attachments), JSON.stringify(tags), workflowStatus,
+        JSON.stringify(rubric), JSON.stringify(attachments), JSON.stringify(tags), bankScope, workflowStatus,
         user.id, now, now
       );
       await syncLegacyToAssetCore(db, user, {
         legacyTable: 'assignment_bank_items',
         legacyId: id,
-        bankScope: 'TEACHING_BANK',
+        bankScope,
         assetKind: 'ASSIGNMENT',
         courseId: course.id,
         departmentId: course.department_id,
@@ -584,7 +613,7 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
         tags,
         contentSnapshot: { title, description, instructions, submission_type: submissionType, max_score: maxScore, rubric },
         workflowStatus,
-        lessonId: lesson.id,
+        lessonId: lesson?.id || null,
         resourceRole: 'ASSIGNMENT',
         usageType: isMandatory ? 'MANDATORY' : 'REFERENCE',
       });
@@ -593,34 +622,60 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
   });
 
   route('POST', '/banks/assignments/import', async ({ db, user, body }) => {
-    const { lesson, chapter, topic, course } = await assertLeafLessonTarget(db, user, body, body.course_id || null);
+    const bankScope = oneOf(body, 'bank_scope', BANK_SCOPES, { fallback: 'TEACHING_BANK', label: 'phạm vi ngân hàng' });
+    const { lesson, chapter, topic, course } = await assertLeafLessonTarget(db, user, body, body.course_id || null, {
+      allowIndependent: true,
+    });
     const items = Array.isArray(body.items) ? body.items : [];
     if (!items.length || items.length > 100) fail(422, 'VALIDATION_ERROR', 'Cần gửi từ 1 đến 100 bài tập.');
+    const workflowStatus = 'DRAFT';
     const now = nowIso();
     const createdIds = [];
     await tx(db, async () => {
       for (const raw of items) {
         const title = text(raw, 'title', { required: true, min: 3, max: 200, label: 'tên bài tập' });
+        const description = String(raw.description || '').slice(0, 2000);
         const instructions = text(raw, 'instructions', { required: true, max: 10000, label: 'hướng dẫn' });
+        const submissionType = ['ONLINE_DIRECT', 'TEXT', 'FILE', 'LINK', 'MIXED'].includes(raw.submission_type) ? raw.submission_type : 'MIXED';
+        const maxScore = Number(raw.max_score || 10);
+        const rubric = Array.isArray(raw.rubric) ? raw.rubric : [];
+        const tags = Array.isArray(raw.tags) ? raw.tags : [];
         const id = `ab_${crypto.randomBytes(5).toString('hex')}`;
         await db.prepare(
           `INSERT INTO assignment_bank_items (
              id, course_id, topic_id, chapter_id, lesson_id, title, description, instructions,
              submission_type, max_score, max_attempts, allow_resubmit, rubric_json, attachments_json, tags_json, status,
-             created_by, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, 'ACTIVE', ?, ?, ?)`
+             bank_scope, workflow_status, current_version, created_by, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, 'ACTIVE', ?, ?, 1, ?, ?, ?)`
         ).run(
-          id, course.id, topic?.id || null, chapter.id, lesson.id, title,
-          String(raw.description || '').slice(0, 2000), instructions,
-          ['ONLINE_DIRECT', 'TEXT', 'FILE', 'LINK', 'MIXED'].includes(raw.submission_type) ? raw.submission_type : 'MIXED',
-          Number(raw.max_score || 10), Number(raw.max_attempts || 3), raw.allow_resubmit === false ? 0 : 1,
-          JSON.stringify(Array.isArray(raw.rubric) ? raw.rubric : []), JSON.stringify(Array.isArray(raw.tags) ? raw.tags : []),
+          id, course.id, topic?.id || null, chapter?.id || null, lesson?.id || null, title,
+          description, instructions,
+          submissionType,
+          maxScore, Number(raw.max_attempts || 3), raw.allow_resubmit === false ? 0 : 1,
+          JSON.stringify(rubric), JSON.stringify(tags),
+          bankScope, workflowStatus,
           user.id, now, now
         );
+        await syncLegacyToAssetCore(db, user, {
+          legacyTable: 'assignment_bank_items',
+          legacyId: id,
+          bankScope,
+          assetKind: 'ASSIGNMENT',
+          courseId: course.id,
+          departmentId: course.department_id,
+          title,
+          description,
+          tags,
+          contentSnapshot: { title, description, instructions, submission_type: submissionType, max_score: maxScore, rubric },
+          workflowStatus,
+          lessonId: lesson?.id || null,
+          resourceRole: 'ASSIGNMENT',
+          usageType: 'MANDATORY',
+        });
         createdIds.push(id);
       }
     });
-    return [201, { imported_count: createdIds.length, lesson_id: lesson.id, ids: createdIds }];
+    return [201, { imported_count: createdIds.length, lesson_id: lesson?.id || null, bank_scope: bankScope, ids: createdIds }];
   });
 
   route('PATCH', '/banks/assignments/:id', async ({ db, user, body, params }) => {
@@ -628,6 +683,7 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
     if (!row) fail(404, 'ASSIGNMENT_NOT_FOUND', 'Không tìm thấy bài tập mẫu.');
     const crs = await db.prepare('SELECT * FROM courses WHERE id = ?').get(row.course_id);
     if (!await canEditCourseDraft(db, user, crs)) fail(403, 'BANK_EDIT_FORBIDDEN', 'Bạn không có quyền sửa bài tập này.');
+    await assertLegacyItemEditable(db, row);
 
     let lessonId = row.lesson_id;
     let chapterId = row.chapter_id;
@@ -657,7 +713,26 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
     const keys = Object.keys(f);
     await db.prepare(`UPDATE assignment_bank_items SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`)
       .run(...keys.map((k) => f[k]), nowIso(), row.id);
-    return await db.prepare('SELECT * FROM assignment_bank_items WHERE id = ?').get(row.id);
+    const updatedAb = await db.prepare('SELECT * FROM assignment_bank_items WHERE id = ?').get(row.id);
+    await syncLegacyToAssetCore(db, user, {
+      legacyTable: 'assignment_bank_items',
+      legacyId: row.id,
+      bankScope: row.bank_scope || 'TEACHING_BANK',
+      assetKind: 'ASSIGNMENT',
+      courseId: row.course_id,
+      title: updatedAb.title,
+      description: updatedAb.description || '',
+      tags: safeJson(updatedAb.tags_json, []),
+      contentSnapshot: {
+        title: updatedAb.title,
+        description: updatedAb.description || '',
+        instructions: updatedAb.instructions,
+        submission_type: updatedAb.submission_type,
+        max_score: updatedAb.max_score,
+        rubric: safeJson(updatedAb.rubric_json, []),
+      },
+    });
+    return updatedAb;
   });
 
   route('DELETE', '/banks/assignments/:id', async ({ db, user, params }) => {
@@ -784,7 +859,7 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
     const description = text(body, 'description', { max: 2000, label: 'mô tả' }) || '';
     const visibility = oneOf(body, 'visibility', ['ENROLLED', 'INSTRUCTOR_ONLY'], { fallback: 'ENROLLED', label: 'quyền xem' });
     const usageType = oneOf(body, 'usage_type', ['MANDATORY', 'REFERENCE'], { fallback: 'MANDATORY', label: 'phân loại tài liệu' });
-    const workflowStatus = body?.use_workflow === true ? 'DRAFT' : 'OFFICIAL';
+    const workflowStatus = 'DRAFT';
     const tags = Array.isArray(body?.tags) ? body.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12) : [];
     const hasFile = typeof body?.data_base64 === 'string' && body.data_base64.trim().length > 0;
     const id = `res_${crypto.randomBytes(6).toString('hex')}`;
@@ -906,6 +981,7 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
     if (!row) fail(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy tài nguyên.');
     const crs = await db.prepare('SELECT * FROM courses WHERE id = ?').get(row.course_id);
     if (!await canEditCourseDraft(db, user, crs)) fail(403, 'BANK_EDIT_FORBIDDEN', 'Bạn không có quyền sửa tài nguyên này.');
+    await assertLegacyItemEditable(db, row);
     let lessonId = row.lesson_id;
     let chapterId = row.chapter_id;
     let topicId = row.topic_id;
@@ -938,6 +1014,23 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
     const keys = Object.keys(f);
     await db.prepare(`UPDATE learning_resources SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`)
       .run(...keys.map((k) => f[k]), nowIso(), row.id);
+    const updatedRes = await db.prepare('SELECT * FROM learning_resources WHERE id = ?').get(row.id);
+    await syncLegacyToAssetCore(db, user, {
+      legacyTable: 'learning_resources',
+      legacyId: row.id,
+      bankScope: row.bank_scope || 'TEACHING_BANK',
+      assetKind: updatedRes.resource_type,
+      courseId: row.course_id,
+      title: updatedRes.title,
+      description: updatedRes.description || '',
+      tags: safeJson(updatedRes.tags_json, []),
+      contentSnapshot: {
+        resource_type: updatedRes.resource_type,
+        url: updatedRes.storage_provider === 'EXTERNAL_URL' ? updatedRes.storage_key : null,
+        file_name: updatedRes.file_name || null,
+        usage_type: updatedRes.usage_type,
+      },
+    });
     return { id: row.id, ...f };
   });
 

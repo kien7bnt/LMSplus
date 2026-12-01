@@ -32,6 +32,7 @@ import { LatexInputControl } from '../components/LatexSupport';
 import {
   Badge,
   Btn,
+  Card,
   ConfirmDialog,
   EmptyState,
   ErrorState,
@@ -43,6 +44,7 @@ import {
   errMsg,
   fmtBytes,
   fmtDateTime,
+  label,
   useToast,
   useUnsavedWarning,
 } from '../ui';
@@ -3429,6 +3431,132 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                   )}
                 </div>
               )}
+
+              {(() => {
+                const activeLinkedAssets = (studioMode === 'COURSE' ? courseLesson?.linked_assets : classLesson?.linked_assets) || [];
+                const activeLessonAssignments = (studioMode === 'COURSE' ? courseLesson?.lesson_assignments : classLesson?.lesson_assignments) || [];
+                const activeLessonExams = (studioMode === 'COURSE' ? courseLesson?.lesson_exams : classLesson?.lesson_exams) || [];
+                const hasLinked = activeLinkedAssets.length > 0 || activeLessonAssignments.length > 0 || activeLessonExams.length > 0;
+                const courseRefId = studioMode === 'COURSE' ? courseLesson?.course?.id : classLesson?.course?.id;
+                const lessonRefId = studioMode === 'COURSE' ? courseLesson?.id : classLesson?.lesson?.id;
+                return (
+                  <Card
+                    title="Học liệu, Bài tập & Kiểm tra gắn bài học"
+                    actions={
+                      courseRefId && lessonRefId ? (
+                        <Link
+                          className="t-btn t-btn--small t-btn--secondary"
+                          to={`/teaching/banks?course_id=${courseRefId}&lesson_id=${lessonRefId}`}
+                        >
+                          Mở Ngân hàng học liệu
+                        </Link>
+                      ) : undefined
+                    }
+                  >
+                    {!hasLinked ? (
+                      <p className="t-sub" style={{ margin: 0 }}>
+                        Chưa có học liệu ngân hàng, bài tập hoặc bài kiểm tra nào gắn với bài học này.
+                      </p>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                        {activeLinkedAssets.length > 0 && (
+                          <div>
+                            <div className="t-small" style={{ fontWeight: 600, marginBottom: 6 }}>
+                              Học liệu từ Ngân hàng ({activeLinkedAssets.length})
+                            </div>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                              {activeLinkedAssets.map((a) => (
+                                <div
+                                  key={a.link_id}
+                                  style={{
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    gap: 8,
+                                    padding: '8px 12px',
+                                    borderRadius: 'var(--radius-sm)',
+                                    border: '1px solid var(--border-subtle)',
+                                    background: 'var(--bg-surface)',
+                                  }}
+                                >
+                                  <div style={{ minWidth: 0 }}>
+                                    <strong>{a.title}</strong>
+                                    <div className="t-small t-muted">
+                                      {a.asset_kind} · {a.bank_scope === 'EXAM_BANK' ? 'Kho Đề thi' : 'Ngân hàng Giảng dạy'}
+                                    </div>
+                                  </div>
+                                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                                    <Badge kind="assetWorkflow" value={a.workflow_status} />
+                                    {a.usage_type && <Badge kind="resourceUsage" value={a.usage_type} />}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {activeLessonAssignments.length > 0 && (
+                          <div>
+                            <div className="t-small" style={{ fontWeight: 600, marginBottom: 6 }}>
+                              Bài tập của lớp ({activeLessonAssignments.length})
+                            </div>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                              {activeLessonAssignments.map((asg) => (
+                                <div
+                                  key={asg.id}
+                                  style={{
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    gap: 8,
+                                    padding: '8px 12px',
+                                    borderRadius: 'var(--radius-sm)',
+                                    border: '1px solid var(--border-subtle)',
+                                    background: 'var(--bg-surface)',
+                                  }}
+                                >
+                                  <span><strong>{asg.title}</strong></span>
+                                  <span className="t-small tabular-nums">
+                                    {asg.max_score}đ · {label('submissionType', asg.submission_type)}
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {activeLessonExams.length > 0 && (
+                          <div>
+                            <div className="t-small" style={{ fontWeight: 600, marginBottom: 6 }}>
+                              Bài kiểm tra gắn bài học ({activeLessonExams.length})
+                            </div>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                              {activeLessonExams.map((ex) => (
+                                <div
+                                  key={ex.id}
+                                  style={{
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    gap: 8,
+                                    padding: '8px 12px',
+                                    borderRadius: 'var(--radius-sm)',
+                                    border: '1px solid var(--border-subtle)',
+                                    background: 'var(--bg-surface)',
+                                  }}
+                                >
+                                  <span><strong>{ex.title}</strong></span>
+                                  <span className="t-small tabular-nums">
+                                    {ex.question_count} câu · {ex.time_limit_minutes} phút
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </Card>
+                );
+              })()}
             </div>
           )}
         </section>

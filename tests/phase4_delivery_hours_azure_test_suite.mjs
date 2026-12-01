@@ -120,12 +120,14 @@ console.log('===================================================================
 
   const clsA = expectStatus(await api('POST', '/classes', ADMIN, {
     code: 'LOP-P4-A', title: 'Lớp Phần mềm A', course_id: courseAId, instructor_id: gvAId,
+    class_origin: 'STANDALONE', standalone_reason: 'Kiểm thử Phase 4',
     delivery_mode: 'OFFLINE', start_date: todayYmd, end_date: '2027-03-30',
   }), 201);
   classAId = clsA.id;
 
   const clsB = expectStatus(await api('POST', '/classes', ADMIN, {
     code: 'LOP-P4-B', title: 'Lớp Mạng B', course_id: courseBId, instructor_id: gvBId,
+    class_origin: 'STANDALONE', standalone_reason: 'Kiểm thử Phase 4',
     delivery_mode: 'OFFLINE', start_date: todayYmd, end_date: '2027-03-30',
   }), 201);
   classBId = clsB.id;
@@ -266,6 +268,7 @@ await t('P4-03-DASHBOARD-REAL-ANALYTICS', 'GET /dashboard trả về số liệu
   // Mở thêm 1 lớp ONLINE và 1 buổi học trong kỳ -> Dashboard phải phản ánh ngay lập tức
   const clsOnline = expectStatus(await api('POST', '/classes', ADMIN, {
     code: 'LOP-P4-ONL', title: 'Lớp Online Azure P4', course_id: courseAId, instructor_id: gvAId,
+    class_origin: 'STANDALONE', standalone_reason: 'Lớp trực tuyến độc lập P4',
     delivery_mode: 'ONLINE', start_date: todayYmd, end_date: '2027-03-30',
   }), 201);
   const sesOnl = expectStatus(await api('POST', `/classes/${clsOnline.id}/sessions`, ADMIN, {

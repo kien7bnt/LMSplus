@@ -93,6 +93,7 @@ export const ClassDetailPage: React.FC = () => {
         subtitle={
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
             <Badge kind="class" value={cls.status} />
+            <Badge kind="classOrigin" value={cls.class_origin || (cls.cohort_id ? 'COHORT_LINKED' : 'STANDALONE')} />
             <span>· {label('delivery', cls.delivery_mode)}</span>
             {cls.room ? <span>· {cls.room}</span> : null}
             {cls.schedule_text ? <span>· {cls.schedule_text}</span> : null}
@@ -177,7 +178,10 @@ export const ClassDetailPage: React.FC = () => {
                     {cls.cohort.code} — {cls.cohort.title}
                   </Link>
                 ) : (
-                  'Mở độc lập (Không thuộc khóa niên chế)'
+                  <span>
+                    Mở độc lập (STANDALONE)
+                    {cls.standalone_reason ? ` — ${cls.standalone_reason}` : ''}
+                  </span>
                 )}
               </dd>
               <dt>Môn / Chuyên đề</dt>

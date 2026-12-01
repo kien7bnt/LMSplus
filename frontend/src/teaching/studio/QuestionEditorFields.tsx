@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import {
   QuestionBankItem,
+  QuestionDifficulty,
   QuestionOptionSpec,
   QuestionSpec,
   QuestionType,
@@ -36,10 +37,11 @@ export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   SHORT_ANSWER: 'Tự luận ngắn',
 };
 
-export const DIFFICULTY_LABELS: Record<'EASY' | 'MEDIUM' | 'HARD', string> = {
-  EASY: 'Cơ bản',
-  MEDIUM: 'Vận dụng',
-  HARD: 'Nâng cao',
+export const DIFFICULTY_LABELS: Record<QuestionDifficulty, string> = {
+  EASY: 'Dễ',
+  MEDIUM: 'Trung bình',
+  HARD: 'Khó',
+  VERY_HARD: 'Rất khó',
 };
 
 export function createDefaultQuestionSpec(questionType: QuestionType = 'SINGLE_CHOICE'): QuestionSpec {
@@ -524,20 +526,21 @@ export const QuestionBankModal: React.FC<{
       {editingItem ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div className="t-form-grid">
-            <Field label="Mức độ nhận thức">
+            <Field label="Độ khó">
               <select
                 className="t-input"
                 value={editingItem.difficulty || 'MEDIUM'}
                 onChange={(e) =>
                   setEditingItem({
                     ...editingItem,
-                    difficulty: e.target.value as 'EASY' | 'MEDIUM' | 'HARD',
+                    difficulty: e.target.value as QuestionDifficulty,
                   })
                 }
               >
-                <option value="EASY">Cơ bản</option>
-                <option value="MEDIUM">Vận dụng</option>
-                <option value="HARD">Nâng cao</option>
+                <option value="EASY">Dễ</option>
+                <option value="MEDIUM">Trung bình</option>
+                <option value="HARD">Khó</option>
+                <option value="VERY_HARD">Rất khó</option>
               </select>
             </Field>
             <Field label="Nhãn chủ đề (cách nhau bởi dấu phẩy)">
@@ -616,14 +619,16 @@ export const QuestionBankModal: React.FC<{
                         <Tone tone="info">{QUESTION_TYPE_LABELS[item.question_type] || item.question_type}</Tone>
                         <Tone
                           tone={
-                            item.difficulty === 'HARD'
+                            item.difficulty === 'VERY_HARD'
+                              ? 'danger'
+                              : item.difficulty === 'HARD'
                               ? 'warning'
                               : item.difficulty === 'EASY'
                               ? 'success'
-                              : 'neutral'
+                              : 'info'
                           }
                         >
-                          {DIFFICULTY_LABELS[item.difficulty] || 'Vận dụng'}
+                          {DIFFICULTY_LABELS[item.difficulty] || 'Trung bình'}
                         </Tone>
                         <span className="t-sub tabular-nums">{item.points || 1} điểm</span>
                       </div>

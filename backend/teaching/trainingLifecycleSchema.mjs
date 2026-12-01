@@ -521,7 +521,7 @@ export async function ensureTrainingLifecycleSchema(db) {
       description TEXT NOT NULL DEFAULT '',
       clo_id TEXT NULL,
       bloom_level TEXT NULL CHECK (bloom_level IS NULL OR bloom_level IN ('REMEMBER', 'UNDERSTAND', 'APPLY', 'ANALYZE', 'EVALUATE', 'CREATE')),
-      difficulty TEXT NULL CHECK (difficulty IS NULL OR difficulty IN ('EASY', 'MEDIUM', 'HARD')),
+      difficulty TEXT NULL CHECK (difficulty IS NULL OR difficulty IN ('EASY', 'MEDIUM', 'HARD', 'VERY_HARD')),
       tags_json TEXT NOT NULL DEFAULT '[]',
       current_version_number INTEGER NOT NULL DEFAULT 1,
       latest_version_id TEXT NULL,
@@ -545,6 +545,38 @@ export async function ensureTrainingLifecycleSchema(db) {
     CREATE INDEX IF NOT EXISTS idx_resource_assets_course ON resource_assets(course_id, bank_scope, deleted_at);
     CREATE UNIQUE INDEX IF NOT EXISTS uq_resource_assets_legacy
       ON resource_assets(legacy_table, legacy_id) WHERE legacy_table IS NOT NULL AND legacy_id IS NOT NULL;
+  `);
+
+  if (db.dialect === 'postgres') {
+    await db.exec(`
+      DO $$
+      DECLARE
+        r RECORD;
+      BEGIN
+        IF to_regclass('public.resource_assets') IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM pg_constraint
+          WHERE conrelid = 'resource_assets'::regclass
+            AND contype = 'c'
+            AND pg_get_constraintdef(oid) LIKE '%VERY_HARD%'
+        ) THEN
+          FOR r IN
+            SELECT conname
+            FROM pg_constraint
+            WHERE conrelid = 'resource_assets'::regclass
+              AND contype = 'c'
+              AND pg_get_constraintdef(oid) LIKE '%difficulty%'
+          LOOP
+            EXECUTE format('ALTER TABLE resource_assets DROP CONSTRAINT %I', r.conname);
+          END LOOP;
+          ALTER TABLE resource_assets
+            ADD CONSTRAINT resource_assets_difficulty_check
+            CHECK (difficulty IS NULL OR difficulty IN ('EASY', 'MEDIUM', 'HARD', 'VERY_HARD'));
+        END IF;
+      END $$;
+    `);
+  }
+
+  await db.exec(`
 
     CREATE TABLE IF NOT EXISTS resource_asset_versions (
       id TEXT PRIMARY KEY,
@@ -634,7 +666,96 @@ export async function ensureTrainingLifecycleSchema(db) {
       deleted_at TEXT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_exam_blueprints_course ON exam_blueprints(course_id, workflow_status, deleted_at);
+
+    CREATE TABLE IF NOT EXISTS exam_paper_sets (
+      id TEXT PRIMARY KEY,
+      asset_id TEXT NULL REFERENCES resource_assets(id) ON DELETE SET NULL,
+      course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+      bank_scope TEXT NOT NULL DEFAULT 'EXAM_BANK' CHECK (bank_scope IN ('TEACHING_BANK', 'EXAM_BANK')),
+      blueprint_id TEXT NULL REFERENCES exam_blueprints(id) ON DELETE SET NULL,
+      code TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      duration_minutes INTEGER NOT NULL DEFAULT 45,
+      pass_score_pct REAL NOT NULL DEFAULT 50,
+      shuffle_questions INTEGER NOT NULL DEFAULT 1,
+      total_questions INTEGER NOT NULL DEFAULT 0,
+      total_points REAL NOT NULL DEFAULT 0,
+      workflow_status TEXT NOT NULL DEFAULT 'DRAFT'
+        CHECK (workflow_status IN ('DRAFT', 'REVIEW', 'APPROVED', 'OFFICIAL', 'REJECTED', 'ARCHIVED')),
+      created_by TEXT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_exam_paper_sets_course ON exam_paper_sets(course_id, bank_scope, workflow_status, deleted_at);
+
+    CREATE TABLE IF NOT EXISTS exam_paper_set_questions (
+      id TEXT PRIMARY KEY,
+      paper_set_id TEXT NOT NULL REFERENCES exam_paper_sets(id) ON DELETE CASCADE,
+      bank_question_id TEXT NOT NULL REFERENCES question_bank_items(id) ON DELETE RESTRICT,
+      question_snapshot_json TEXT NOT NULL DEFAULT '{}',
+      points REAL NOT NULL DEFAULT 1,
+      sort_order INTEGER NOT NULL DEFAULT 10,
+      CONSTRAINT uq_paper_set_question UNIQUE (paper_set_id, bank_question_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_paper_set_questions_set ON exam_paper_set_questions(paper_set_id, sort_order);
+
+    CREATE TABLE IF NOT EXISTS course_exam_templates (
+      id TEXT PRIMARY KEY,
+      course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+      scope_type TEXT NOT NULL DEFAULT 'LESSON' CHECK (scope_type IN ('COURSE', 'TOPIC', 'CHAPTER', 'LESSON')),
+      topic_id TEXT NULL,
+      chapter_id TEXT NULL,
+      lesson_id TEXT NULL,
+      paper_set_id TEXT NULL REFERENCES exam_paper_sets(id) ON DELETE SET NULL,
+      blueprint_id TEXT NULL REFERENCES exam_blueprints(id) ON DELETE SET NULL,
+      question_ids_json TEXT NOT NULL DEFAULT '[]',
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      time_limit_minutes INTEGER NOT NULL DEFAULT 30,
+      max_attempts INTEGER NOT NULL DEFAULT 1,
+      shuffle_questions INTEGER NOT NULL DEFAULT 1,
+      scoring_policy TEXT NOT NULL DEFAULT 'HIGHEST' CHECK (scoring_policy IN ('HIGHEST', 'LATEST', 'AVERAGE')),
+      pass_score_pct REAL NOT NULL DEFAULT 50,
+      is_mandatory INTEGER NOT NULL DEFAULT 1,
+      sort_order INTEGER NOT NULL DEFAULT 10,
+      status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'ARCHIVED')),
+      created_by TEXT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_course_exam_templates_course ON course_exam_templates(course_id, lesson_id, status, deleted_at);
   `);
+
+  await addColumn(db, 'class_exams', 'source_template_id', 'TEXT NULL');
+  await addColumn(db, 'class_exams', 'paper_set_id', 'TEXT NULL');
+  await addColumn(db, 'class_exams', 'blueprint_id', 'TEXT NULL');
+  await db.exec('CREATE INDEX IF NOT EXISTS idx_class_exams_source_tpl ON class_exams(subject_class_id, source_template_id)');
+
+  await addColumn(db, 'subject_classes', 'class_origin', "TEXT NOT NULL DEFAULT 'COHORT_LINKED'");
+  await addColumn(db, 'subject_classes', 'standalone_reason', "TEXT NOT NULL DEFAULT ''");
+  await db.prepare(
+    `UPDATE subject_classes
+     SET class_origin = CASE WHEN cohort_id IS NOT NULL AND TRIM(cohort_id) <> '' THEN 'COHORT_LINKED' ELSE 'STANDALONE' END
+     WHERE class_origin = 'COHORT_LINKED' AND (cohort_id IS NULL OR TRIM(cohort_id) = '')`
+  ).run();
+
+  if (db.dialect === 'postgres') {
+    await db.exec(`
+      DO $$
+      BEGIN
+        IF EXISTS (
+          SELECT 1 FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'assignment_bank_items'
+            AND column_name = 'lesson_id' AND is_nullable = 'NO'
+        ) THEN
+          ALTER TABLE assignment_bank_items ALTER COLUMN lesson_id DROP NOT NULL;
+        END IF;
+      END $$;
+    `);
+  }
 
   await addColumn(db, 'question_bank_items', 'bank_scope', "TEXT NOT NULL DEFAULT 'TEACHING_BANK'");
   await addColumn(db, 'question_bank_items', 'asset_id', 'TEXT NULL');
@@ -830,7 +951,7 @@ export async function backfillAssetCoreFromLegacy(db) {
          COALESCE(qb.explanation, ''),
          qb.clo_id,
          qb.bloom_level,
-         CASE WHEN qb.difficulty IN ('EASY', 'MEDIUM', 'HARD') THEN qb.difficulty ELSE 'MEDIUM' END,
+         CASE WHEN qb.difficulty IN ('EASY', 'MEDIUM', 'HARD', 'VERY_HARD') THEN qb.difficulty ELSE 'MEDIUM' END,
          COALESCE(qb.tags_json, '[]'),
          COALESCE(qb.current_version, 1),
          COALESCE(qb.workflow_status, 'OFFICIAL'),
@@ -1027,6 +1148,9 @@ export async function backfillAssetCoreFromLegacy(db) {
 
 export async function clearTrainingLifecycleData(db) {
   await db.exec(`
+    DELETE FROM course_exam_templates;
+    DELETE FROM exam_paper_set_questions;
+    DELETE FROM exam_paper_sets;
     DELETE FROM exam_blueprints;
     DELETE FROM resource_workflow_logs;
     DELETE FROM resource_permissions;
@@ -1444,7 +1568,7 @@ export async function seedTrainingLifecycleStarterData(db) {
         {
           id: 'qb_exam_toan5_1',
           clo_id: cloByCode.CLO1 || null,
-          bloom_level: 'APPLY',
+          bloom_level: null,
           difficulty: 'EASY',
           workflow_status: 'OFFICIAL',
           prompt: '[Đề thi chuẩn] Kết quả của phép tính 3/4 + 5/8 viết dưới dạng phân số tối giản là bao nhiêu?',
@@ -1457,7 +1581,7 @@ export async function seedTrainingLifecycleStarterData(db) {
         {
           id: 'qb_exam_toan5_2',
           clo_id: cloByCode.CLO2 || null,
-          bloom_level: 'ANALYZE',
+          bloom_level: null,
           difficulty: 'MEDIUM',
           workflow_status: 'OFFICIAL',
           prompt: '[Đề thi chuẩn] Một xe máy đi với vận tốc 42 km/giờ trong 2 giờ 30 phút. Quãng đường đi được là bao nhiêu km?',
@@ -1470,7 +1594,7 @@ export async function seedTrainingLifecycleStarterData(db) {
         {
           id: 'qb_exam_toan5_3_approved',
           clo_id: cloByCode.CLO3 || null,
-          bloom_level: 'APPLY',
+          bloom_level: null,
           difficulty: 'HARD',
           workflow_status: 'APPROVED',
           prompt: '[Chờ niêm phong] Tính diện tích xung quanh hình hộp chữ nhật dài 8 cm, rộng 5 cm, cao 4 cm.',
@@ -1522,8 +1646,8 @@ export async function seedTrainingLifecycleStarterData(db) {
         bpAssetId,
         toan.id,
         JSON.stringify([
-          { clo_id: cloByCode.CLO1 || null, bloom_level: 'APPLY', difficulty: 'EASY', question_count: 1, points_per_question: 2 },
-          { clo_id: cloByCode.CLO2 || null, bloom_level: 'ANALYZE', difficulty: 'MEDIUM', question_count: 1, points_per_question: 2 },
+          { clo_id: cloByCode.CLO1 || null, bloom_level: null, difficulty: 'EASY', question_count: 1, points_per_question: 2 },
+          { clo_id: cloByCode.CLO2 || null, bloom_level: null, difficulty: 'MEDIUM', question_count: 1, points_per_question: 2 },
         ]),
         gvToanId,
         now,

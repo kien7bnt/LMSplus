@@ -430,12 +430,13 @@ await t('QUESTION BANK', 'CRUD Ngân hàng câu hỏi với đủ 5 loại câu 
     201
   );
 
-  // Cập nhật và xóa mềm 1 câu
+  // Cập nhật (thử mức Rất khó) và xóa mềm 1 câu
   const patched = expectStatus(
-    await api('PATCH', `/question-bank/${tfId}`, GV, { points: 1.5, difficulty: 'HARD' }),
+    await api('PATCH', `/question-bank/${tfId}`, GV, { points: 1.5, difficulty: 'VERY_HARD' }),
     200
   );
   assert.equal(patched.points, 1.5);
+  assert.equal(patched.difficulty, 'VERY_HARD');
   expectStatus(await api('DELETE', `/question-bank/${tfId}`, GV), 200);
 
   const list = expectStatus(await api('GET', `/courses/${studioCourseId}/question-bank`, GV), 200);
@@ -649,6 +650,8 @@ await t('VIDEO QUIZ LEARNER', 'Ẩn tuyệt đối đáp án phía học viên, 
       code: 'STUDIO-5A1',
       title: 'Lớp Thực nghiệm Video Quiz 5A1',
       course_id: studioCourseId,
+      class_origin: 'STANDALONE',
+      standalone_reason: 'Lớp thực nghiệm Lesson Studio',
       status: 'ACTIVE',
     }),
     201

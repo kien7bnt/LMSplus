@@ -225,6 +225,7 @@ let classId;
 await t('CLASS', 'Giảng viên tạo lớp liên kết khóa học, trùng mã lớp bị từ chối', async () => {
   const d = expectStatus(await api('POST', '/classes', GV, {
     code: '5a1-nc', title: 'Bồi dưỡng Toán 5A1', course_id: courseId, start_date: '2026-11-01', end_date: '2027-01-31',
+    class_origin: 'STANDALONE', standalone_reason: 'Lớp bồi dưỡng chuyên đề 5A1',
     max_students: 30, delivery_mode: 'HYBRID', status: 'ACTIVE',
   }), 201);
   classId = d.id;
