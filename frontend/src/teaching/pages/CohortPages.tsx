@@ -532,7 +532,7 @@ export const CohortDetailPage: React.FC = () => {
                         <div className="t-muted t-small">{sc.course_code} · GV: {sc.instructor_name}</div>
                       </td>
                       <td>
-                        <span className="t-badge t-badge--info">{sc.pinned_version_label}</span>
+                        <span className="edu-code">{sc.pinned_version_label}</span>
                         {sc.has_newer_version && <div className="t-small t-muted">Đã có bản v{sc.latest_version_number}.0 mới hơn</div>}
                       </td>
                       <td className="tabular-nums">{sc.synced_students_count}</td>

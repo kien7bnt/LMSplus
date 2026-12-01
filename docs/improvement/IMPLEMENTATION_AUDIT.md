@@ -181,3 +181,38 @@ Tạo `database/migrations/015_curriculum_snapshot_and_version_pinning_up.sql` &
    - `EmptyState` hỗ trợ icon lớn dịu mắt + 1 tiêu đề/1 câu mô tả + 1 nút CTA chính.
    - `StatCard` hỗ trợ `icon` & `tone` kiểu `edu-symbol` (ô icon nền màu ngữ nghĩa nhẹ + số đậm `tabular-nums` + nhãn gọn 1 dòng).
    - Đồng bộ toàn bộ khóa giao diện UI cho Khung chương trình: ẩn/vô hiệu hóa sửa khi `PENDING_APPROVAL`/`PUBLISHED` với banner thông báo rõ ràng + nút **"+ Tạo phiên bản nháp mới"**, gỡ bỏ `<select status>` tự do trong `EditCurriculumModal`, chỉ cho phép mở Khóa học từ Khung `PUBLISHED` (kèm chọn/hiển thị phiên bản đóng gói), sửa contract mismatch (`PLANNING`, `reason` vs `note`), và giữ `npm run audit:ui` = **0 lỗi**.
+
+
+---
+
+## 6. Kết quả Thực thi Phase 1 & Tinh chỉnh Giao diện `edudigital-fe`
+
+### 6.1. Các thay đổi đã triển khai & xác minh trên nhánh `feat/phase1-versioning-and-edudigital-ui`
+- **Commit `91d5fb7`** (`feat(phase1): harden curriculum lifecycle, immutable snapshot and unified cohort init`):
+  - Migration `015_curriculum_snapshot_and_version_pinning_up.sql` & `_down.sql` + đồng bộ schema SQLite (`trainingLifecycleSchema.mjs`, `masterSchema.mjs`), giữ nguyên 80 bảng / 43 index của migration `010`.
+  - Domain service tập trung `backend/teaching/curriculumLifecycleService.mjs`: khóa vòng đời `DRAFT -> PENDING_APPROVAL -> PUBLISHED -> DEPRECATED` (`assertCurriculumEditable`), đóng gói `curriculum_versions.snapshot_json` bất biến kèm `course_version_id` / `course_version_number` / `course_version_label` / học liệu / đầu điểm / điều kiện tiên quyết / chia buổi / tiêu chí tốt nghiệp, hàm khởi tạo thống nhất `initializeOrGenerateCohortClasses` dùng chung cho 3 luồng tạo khóa/lớp trong `tx(...)` (xóa hoàn toàn việc tự INSERT `'PUBLISHED'` `course_versions`), và `GET /curricula/legacy-audit` + `POST /curricula/legacy-backfill`.
+  - Sửa bug `tests/postgres_adapter_test.mjs:99-115`, sửa regex migration `backend/server_fallback.mjs:147-155`, chuẩn hóa khóa UI vòng đời ở `CurriculumPages.tsx` / `CurriculumBlueprintPanels.tsx`, đồng bộ contract ở `CohortPages.tsx`.
+  - Bổ sung bộ test chuyên biệt `tests/phase1_version_snapshot_test_suite.mjs` (`6/6 PASS`).
+- **Tinh chỉnh UI `edudigital-fe` & sửa ổn định React (`tokens.css`, `index.css`, `ui.tsx`, pages):**
+  - Chuẩn hóa tương phản WCAG AA trên cả 3 theme (`airbnb-light`, `cinema-dark`, `babu-academy`), bỏ bóng nghỉ trên `.t-card`/`.t-stat`/`.bento-card`, áp dụng liquid-glass cho `.t-modal`, sửa `--app-header-h: 64px` & `.m-notif-popover` shadow, đổi `.t-badge--warning` sang chữ mực đậm `--text-primary` trên nền hổ phách dịu, tách `.edu-code` (mã định danh/tags) khỏi `.t-badge` (trạng thái), bổ sung `.edu-symbol`, `.edu-sticky-aside`, `.edu-option`, `[data-tone]` cho `.m-semantic-notice`, icon minh họa mặc định ở `EmptyState`, và gỡ bỏ `.bento-card--dark` ở `StudentPages.tsx`.
+  - Sửa lỗi thứ tự React Hooks (`useState` sau early `return`) ở `CurriculumDetailPage` (`frontend/src/teaching/pages/CurriculumPages.tsx`) và căn gọn khoảng cách top-bar di động ở `<= 768px` (`frontend/src/index.css`).
+
+### 6.2. Kết quả kiểm định cuối sau tất cả chỉnh sửa
+- **`npm --prefix frontend run build`** (`tsc && vite build`): **PASS** (`✓ built in 4.24s`, 0 lỗi).
+- **`npm run audit:ui`**: **PASS** (`Scanned 59 file(s) | Total Issues: 0 (P0 Critical: 0, P1 High: 0)`).
+- **`npm test`** (**12/12 bộ test, 165/165 cases PASS, 0 FAILED**):
+  - `postgres_adapter_test.mjs`: 5/5 PASS
+  - `security_audit_test_suite.mjs`: 12/12 PASS
+  - `phase1_version_snapshot_test_suite.mjs`: 6/6 PASS
+  - `phase2_architecture_test_suite.mjs`: 4/4 PASS
+  - `phase4_business_test_suite.mjs`: 6/6 PASS
+  - `phase5_performance_test_suite.mjs`: 5/5 PASS
+  - `elearning_full_test_suite.mjs`: 30/30 PASS
+  - `teaching_test_suite.mjs`: 48/48 PASS
+  - `lesson_studio_test_suite.mjs`: 12/12 PASS
+  - `master_lms_test_suite.mjs`: 11/11 PASS
+  - `training_lifecycle_test_suite.mjs`: 7/7 PASS
+  - `virtual_classroom_test_suite.mjs`: 19/19 PASS
+- **Kiểm tra trình duyệt thực tế (`http://127.0.0.1:5173`):**
+  - Desktop Light (`1440x900`), Desktop Cinema Dark (`data-theme="cinema-dark"`), Student Dashboard (`/learn`) và Mobile Responsive (`390x844`): 0 console errors, 0 horizontal overflow, avatar mobile không bị cắt mép.
+  - Xác nhận trực tiếp vòng đời `CT-TIEUHOC-K5` trên UI (`DRAFT -> PENDING_APPROVAL -> PUBLISHED`): khóa toàn bộ nút/input sửa khi `PENDING_APPROVAL` và `PUBLISHED`, hiển thị banner bất biến, hiển thị `+ Mở phiên bản nháp mới`, và chọn được khung đã ban hành trong modal Tạo lớp khóa học (`liquid glass`).

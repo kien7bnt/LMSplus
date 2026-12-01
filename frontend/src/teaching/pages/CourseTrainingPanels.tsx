@@ -256,7 +256,7 @@ export const CourseTrainingProfileSection: React.FC<{ courseId: string; onChange
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
                 {outcomes.map((o, idx) => (
                   <div key={idx} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                    <span className="t-badge t-badge--info tabular-nums">{o.code || `CLO${idx + 1}`}</span>
+                    <span className="edu-code tabular-nums">{o.code || `CLO${idx + 1}`}</span>
                     <input
                       className="t-input"
                       style={{ flex: 1 }}
@@ -712,7 +712,7 @@ export const CourseSyllabusAndSessionPlanSection: React.FC<{ courseId: string; c
                                   <span>• {r.title}</span>
                                   <Badge kind="resourceUsage" value={r.usage_type} />
                                   {r.tags?.map((tg) => (
-                                    <span key={tg} className="t-badge t-badge--neutral">{tg}</span>
+                                    <span key={tg} className="edu-code">{tg}</span>
                                   ))}
                                   {canManage && (
                                     <button

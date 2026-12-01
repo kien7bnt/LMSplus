@@ -542,12 +542,12 @@ export const BanksPage: React.FC = () => {
                                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
                                   <Badge kind="resourceUsage" value={r.usage_type || 'MANDATORY'} />
                                   {(r.tags || []).map((tg) => (
-                                    <span key={tg} className="t-badge t-badge--neutral">{tg}</span>
+                                    <span key={tg} className="edu-code">{tg}</span>
                                   ))}
                                 </div>
                                 {r.description && <div className="t-small t-muted">{r.description}</div>}
                               </td>
-                              <td><Badge kind="course" value={r.resource_type === 'VIDEO' ? 'PUBLISHED' : 'DRAFT'}>{r.resource_type}</Badge></td>
+                              <td><span className="edu-code">{({ VIDEO: 'Video', DOCUMENT: 'Tài liệu', SLIDE: 'Slide bài giảng', LINK: 'Liên kết', AUDIO: 'Âm thanh', IMAGE: 'Hình ảnh' } as Record<string, string>)[r.resource_type] ?? r.resource_type}</span></td>
                               <td className="t-small">{r.course_code} › {r.lesson_title || r.chapter_title}</td>
                               <td>
                                 {r.url ? (

@@ -168,14 +168,22 @@ export const Card: React.FC<{ title?: React.ReactNode; actions?: React.ReactNode
   </section>
 );
 
-export const StatCard: React.FC<{ label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: 'default' | 'warning' | 'danger' | 'success' }> = ({
+export const StatCard: React.FC<{ label: string; value: React.ReactNode; hint?: React.ReactNode; tone?: 'default' | 'warning' | 'danger' | 'success'; icon?: React.ReactNode }> = ({
   label,
   value,
   hint,
   tone = 'default',
+  icon,
 }) => (
   <div className={`t-stat t-stat--${tone}`}>
-    <span className="t-stat__label">{label}</span>
+    <div className="t-stat__head">
+      <span className="t-stat__label">{label}</span>
+      {icon && (
+        <span className={`edu-symbol edu-symbol--${tone === 'default' ? 'primary' : tone}`} aria-hidden="true">
+          {icon}
+        </span>
+      )}
+    </div>
     <strong className="t-stat__value tabular-nums">{value}</strong>
     {hint && <span className="t-stat__hint">{hint}</span>}
   </div>
@@ -201,8 +209,16 @@ export const ErrorState: React.FC<{ error: unknown; onRetry?: () => void }> = ({
   );
 };
 
-export const EmptyState: React.FC<{ title: string; text?: string; action?: React.ReactNode }> = ({ title, text, action }) => (
+export const EmptyState: React.FC<{ title: string; text?: string; action?: React.ReactNode; icon?: React.ReactNode }> = ({ title, text, action, icon }) => (
   <div className="t-state">
+    <span className="edu-symbol edu-symbol--primary t-state__icon" aria-hidden="true">
+      {icon ?? (
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3" y="4" width="18" height="16" rx="3" />
+          <path d="M8 10h8M8 14h5" />
+        </svg>
+      )}
+    </span>
     <strong>{title}</strong>
     {text && <p>{text}</p>}
     {action}

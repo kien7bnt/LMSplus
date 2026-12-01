@@ -272,6 +272,7 @@ export const CurriculumDetailPage: React.FC = () => {
   const [addingSubject, setAddingSubject] = useState(false);
   const [openingWizard, setOpeningWizard] = useState(false);
   const [removingItem, setRemovingItem] = useState<{ id: string; title: string } | null>(null);
+  const [creatingDraft, setCreatingDraft] = useState(false);
 
   if (detail.loading) return <div className="t-page"><Loading rows={6} /></div>;
   if (detail.error) return <div className="t-page"><ErrorState error={detail.error} onRetry={detail.reload} /></div>;
@@ -279,7 +280,6 @@ export const CurriculumDetailPage: React.FC = () => {
   const effLifecycle = c.lifecycle_status || (c.status === 'ACTIVE' ? 'PUBLISHED' : c.status === 'ARCHIVED' ? 'DEPRECATED' : 'DRAFT');
   const isEditable = effLifecycle === 'DRAFT';
   const canEdit = c.capabilities.can_manage && isEditable;
-  const [creatingDraft, setCreatingDraft] = useState(false);
 
   const handleStartNewDraft = async () => {
     setCreatingDraft(true);

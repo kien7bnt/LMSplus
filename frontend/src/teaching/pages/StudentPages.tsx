@@ -165,8 +165,8 @@ export const StudentHomePage: React.FC = () => {
           <div className="bento-top-grid">
             <section className="bento-card" aria-label="Tiến độ học tập tổng thể">
               <div className="bento-card__head">
-                <span className="bento-card__label">TIẾN ĐỘ HỌC TẬP</span>
-                <span className="t-badge tabular-nums">{ov.completed_lessons}/{ov.total_lessons} bài</span>
+                <span className="bento-card__label">Tiến độ học tập</span>
+                <span className="edu-code tabular-nums">{ov.completed_lessons}/{ov.total_lessons} bài</span>
               </div>
               <div>
                 <div className="bento-hero__num">{fmtPct(ov.overall_progress_pct)}</div>
@@ -376,7 +376,7 @@ export const StudentHomePage: React.FC = () => {
               )}
             </section>
 
-            <section className="bento-card bento-card--dark" aria-label="Mục tiêu học kỳ">
+            <section className="bento-card" aria-label="Mục tiêu học kỳ">
               <div className="bento-card__head">
                 <h2>Mục tiêu học kỳ</h2>
                 <button

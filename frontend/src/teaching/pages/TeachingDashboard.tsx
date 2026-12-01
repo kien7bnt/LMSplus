@@ -147,8 +147,8 @@ export const TeachingDashboard: React.FC = () => {
           <div className="bento-top-grid">
             <section className="bento-card" aria-label="Tóm tắt lịch dạy hôm nay">
               <div className="bento-card__head">
-                <span className="bento-card__label">LỊCH DẠY HÔM NAY</span>
-                <span className="t-badge tabular-nums">{data.counts.classes} lớp học</span>
+                <span className="bento-card__label">Lịch dạy hôm nay</span>
+                <span className="edu-code tabular-nums">{data.counts.classes} lớp học</span>
               </div>
               <div>
                 <div className="bento-hero__num">{data.counts.sessions_today} buổi</div>
