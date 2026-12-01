@@ -633,8 +633,8 @@ export async function ensureMasterLmsSchema(db) {
   await recreateLeaveRequestsIfNeeded(db);
   await recreateVideoWatchProgressIfNeeded(db);
   await recreateLessonProgressIfNeeded(db);
-  await ensureTrainingLifecycleSchema(db);
   await recreateAssignmentSubmissionCheckIfNeeded(db);
+  await ensureTrainingLifecycleSchema(db);
 }
 
 async function recreateAssignmentSubmissionCheckIfNeeded(db) {

@@ -17,6 +17,7 @@ import { createStorageAdapter } from '../storage/adapter.mjs';
 import { draftBlocks, getCourse, latestPublishedBlocks, lessonContext, outline } from './courses.mjs';
 import { fail, intField, nowIso, oneOf, safeFilename, text, tx , mapAsync} from './http.mjs';
 import { getClassContentVersionKey } from './masterSchema.mjs';
+import { BANK_SCOPES, BLOOM_LEVELS, syncLegacyToAssetCore } from './resourceCoreService.mjs';
 import {
   MARKER_BEHAVIORS,
   QUESTION_TYPES,
@@ -486,6 +487,12 @@ function questionBankDto(r) {
     wrong_feedback: r.wrong_feedback || '',
     difficulty: r.difficulty || 'MEDIUM',
     tags: safeJson(r.tags_json, []),
+    bank_scope: r.bank_scope || 'TEACHING_BANK',
+    asset_id: r.asset_id || null,
+    workflow_status: r.workflow_status || 'OFFICIAL',
+    clo_id: r.clo_id || null,
+    bloom_level: r.bloom_level || null,
+    current_version: Number(r.current_version || 1),
     updated_at: r.updated_at,
   };
 }
@@ -955,34 +962,61 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
       throw err;
     }
     const id = `qb_${crypto.randomBytes(5).toString('hex')}`;
+    const bankScope = oneOf(body, 'bank_scope', BANK_SCOPES, { fallback: 'TEACHING_BANK', label: 'phạm vi ngân hàng' });
+    const workflowStatus = bankScope === 'EXAM_BANK' || body?.use_workflow === true ? 'DRAFT' : 'OFFICIAL';
+    const cloId = body?.clo_id ? text(body, 'clo_id', { max: 64 }) : null;
+    const bloomLevel = body?.bloom_level ? oneOf(body, 'bloom_level', BLOOM_LEVELS, { required: true }) : null;
     const difficulty = oneOf(body, 'difficulty', ['EASY', 'MEDIUM', 'HARD'], { fallback: 'MEDIUM', label: 'độ khó' });
     const tags = Array.isArray(body.tags)
       ? body.tags.map((t) => String(t).trim().slice(0, 40)).filter(Boolean).slice(0, 10)
       : [];
     const now = nowIso();
-    await db.prepare(
-      `INSERT INTO question_bank_items (
-         id, course_id, subject, question_type, prompt, options_json, answer_key_json,
-         points, explanation, correct_feedback, wrong_feedback, difficulty, tags_json, created_by, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      id,
-      course.id,
-      course.subject || '',
-      spec.question_type,
-      spec.prompt,
-      JSON.stringify(spec.options || []),
-      JSON.stringify(spec.answer_key || {}),
-      spec.points,
-      spec.explanation || '',
-      spec.correct_feedback || '',
-      spec.wrong_feedback || '',
-      difficulty,
-      JSON.stringify(tags),
-      user.id,
-      now,
-      now
-    );
+    await tx(db, async () => {
+      await db.prepare(
+        `INSERT INTO question_bank_items (
+           id, course_id, subject, question_type, prompt, options_json, answer_key_json,
+           points, explanation, correct_feedback, wrong_feedback, difficulty, tags_json,
+           bank_scope, workflow_status, clo_id, bloom_level, current_version, created_by, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
+      ).run(
+        id,
+        course.id,
+        course.subject || '',
+        spec.question_type,
+        spec.prompt,
+        JSON.stringify(spec.options || []),
+        JSON.stringify(spec.answer_key || {}),
+        spec.points,
+        spec.explanation || '',
+        spec.correct_feedback || '',
+        spec.wrong_feedback || '',
+        difficulty,
+        JSON.stringify(tags),
+        bankScope,
+        workflowStatus,
+        cloId,
+        bloomLevel,
+        user.id,
+        now,
+        now
+      );
+      await syncLegacyToAssetCore(db, user, {
+        legacyTable: 'question_bank_items',
+        legacyId: id,
+        bankScope,
+        assetKind: bankScope === 'EXAM_BANK' ? 'EXAM_QUESTION' : 'PRACTICE_QUESTION',
+        courseId: course.id,
+        departmentId: course.department_id,
+        title: spec.prompt.slice(0, 180),
+        description: spec.explanation || '',
+        cloId,
+        bloomLevel,
+        difficulty,
+        tags,
+        contentSnapshot: { ...spec, difficulty, clo_id: cloId, bloom_level: bloomLevel, tags },
+        workflowStatus,
+      });
+    });
     return [201, questionBankDto(await db.prepare('SELECT * FROM question_bank_items WHERE id = ?').get(id))];
   });
 

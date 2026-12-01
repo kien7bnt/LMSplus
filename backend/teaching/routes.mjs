@@ -24,6 +24,7 @@ import { registerTrainingPrepRoutes } from './trainingPrep.mjs';
 import { registerTimetableRoutes } from './timetableEngine.mjs';
 import { registerTeachingHoursRoutes } from './teachingHours.mjs';
 import { registerOutcomesAndMatrixRoutes } from './outcomesService.mjs';
+import { registerResourceCoreAndWorkflowRoutes } from './resourceCoreService.mjs';
 
 export const TEACHING_PREFIX = '/api/v1/teaching';
 
@@ -58,6 +59,7 @@ export function createTeachingRouter({
   registerTimetableRoutes(route);
   registerTeachingHoursRoutes(route);
   registerOutcomesAndMatrixRoutes(route);
+  registerResourceCoreAndWorkflowRoutes(route, { uploadsDir: store.baseDir, storage: store });
 
   /**
    * @returns {Promise<void>}

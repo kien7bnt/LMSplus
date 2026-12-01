@@ -12,6 +12,7 @@ import { fail, nowIso, text, intField, oneOf, tx, compareVietnameseName , mapAsy
 import { sanitizeExternalHttpUrl, validateUploadMagicBytes } from '../common/security.mjs';
 import { createStorageAdapter } from '../storage/adapter.mjs';
 import { isAdmin, isStaff, isHeadOfDepartment, sameDept, canApproveDepartmentAcademic, safeJson } from './scope.mjs';
+import { assertOfficialExamQuestionIfRequired } from './resourceCoreService.mjs';
 
 const STUDENT_UPLOAD_MIME_MAP = {
   pdf: 'application/pdf',
@@ -414,6 +415,7 @@ async function resolveExamQuestionsInput(db, courseId, body) {
     if (row.course_id && courseId && row.course_id !== courseId) {
       fail(400, 'BANK_QUESTION_WRONG_COURSE', 'Câu hỏi ngân hàng không thuộc môn học của lớp này.');
     }
+    await assertOfficialExamQuestionIfRequired(db, row);
     try {
       const spec = mapBankRowToSpec(row);
       out.push({ bank_question_id: row.id, spec, points: Number(spec.points || 1) });
@@ -435,6 +437,7 @@ async function resolveExamQuestionsInput(db, courseId, body) {
       if (row.course_id && courseId && row.course_id !== courseId) {
         fail(400, 'BANK_QUESTION_WRONG_COURSE', 'Câu hỏi ngân hàng không thuộc môn học của lớp này.');
       }
+      await assertOfficialExamQuestionIfRequired(db, row);
       const spec = mapBankRowToSpec(row, raw.points !== undefined ? Number(raw.points) : undefined);
       out.push({ bank_question_id: row.id, spec, points: Number(spec.points || 1) });
     } else {

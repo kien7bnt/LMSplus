@@ -39,8 +39,23 @@ import { canEditCourseDraft, canViewCourse, courseScopeSql, safeJson } from './s
 import { resolveLessonTreeIds } from './masterSchema.mjs';
 import { buildCourseTree } from './contentTreeAndSnapshots.mjs';
 import { normalizeQuestionSpec, QuizValidationError } from './quizEngine.mjs';
+import { BANK_SCOPES, BLOOM_LEVELS, syncLegacyToAssetCore } from './resourceCoreService.mjs';
 
-async function assertLeafLessonTarget(db, user, body, expectedCourseId = null) {
+async function assertLeafLessonTarget(db, user, body, expectedCourseId = null, { allowIndependent = false } = {}) {
+  const isIndependent = allowIndependent && (body?.is_independent === true || body?.bank_scope === 'EXAM_BANK') && !body?.lesson_id;
+  if (isIndependent) {
+    if (body?.node_level && body.node_level !== 'COURSE' && body.node_level !== 'LESSON') {
+      // independent creation attaches at course level
+    }
+    const courseId = typeof body?.course_id === 'string' ? body.course_id.trim() : expectedCourseId || '';
+    if (!courseId) fail(400, 'COURSE_REQUIRED', 'Vui lòng chọn Môn học cho học liệu / câu hỏi thi.');
+    const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(courseId);
+    if (!course) fail(404, 'COURSE_NOT_FOUND', 'Không tìm thấy môn học.');
+    if (!await canEditCourseDraft(db, user, course)) {
+      fail(403, 'BANK_EDIT_FORBIDDEN', 'Bạn không có quyền biên tập ngân hàng cho môn học này.');
+    }
+    return { course, topic: null, chapter: null, lesson: null };
+  }
   if (body?.node_level && body.node_level !== 'LESSON') {
     fail(
       400,
@@ -142,11 +157,28 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
     return { courses: tree };
   });
 
-  // ---------- 2. NGÂN HÀNG CÂU HỎI (QUESTION BANK)
+  // ---------- 2. NGÂN HÀNG CÂU HỎI (TEACHING BANK / EXAM BANK)
   route('GET', '/banks/questions', async ({ db, user, url }) => {
     const { allowedCourses } = await resolveCourseFilterScope(db, user, url);
     const { page, size, offset } = pageParams(url, 30, 200);
     const { where, params } = buildBankScopeWhere('qb', url, allowedCourses.map((c) => c.id));
+    const bankScope = (url.searchParams.get('bank_scope') || 'TEACHING_BANK').trim();
+    if (bankScope !== 'ALL') {
+      const validScope = BANK_SCOPES.includes(bankScope) ? bankScope : 'TEACHING_BANK';
+      where.push("COALESCE(qb.bank_scope, 'TEACHING_BANK') = ?");
+      params.push(validScope);
+    }
+    const wfStatus = (url.searchParams.get('workflow_status') || '').trim();
+    if (wfStatus) {
+      where.push("COALESCE(qb.workflow_status, 'OFFICIAL') = ?");
+      params.push(wfStatus);
+    } else if (['1', 'true'].includes((url.searchParams.get('only_official') || '').toLowerCase())) {
+      where.push("COALESCE(qb.workflow_status, 'OFFICIAL') = 'OFFICIAL'");
+    }
+    const cloFilter = (url.searchParams.get('clo_id') || '').trim();
+    if (cloFilter) { where.push('qb.clo_id = ?'); params.push(cloFilter); }
+    const bloomFilter = (url.searchParams.get('bloom_level') || '').trim();
+    if (bloomFilter) { where.push('qb.bloom_level = ?'); params.push(bloomFilter); }
     const qType = url.searchParams.get('question_type');
     if (qType) { where.push('qb.question_type = ?'); params.push(qType); }
     const diff = url.searchParams.get('difficulty');
@@ -160,6 +192,8 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
       LEFT JOIN lessons l ON l.id = qb.lesson_id
       LEFT JOIN chapters ch ON ch.id = COALESCE(l.chapter_id, qb.chapter_id)
       LEFT JOIN course_topics t ON t.id = COALESCE(ch.topic_id, qb.topic_id)
+      LEFT JOIN course_clos clo ON clo.id = qb.clo_id
+      LEFT JOIN resource_assets ra ON ra.id = qb.asset_id
     `;
     const whereSql = where.join(' AND ');
     const total = (await db.prepare(`SELECT COUNT(*) n ${joins} WHERE ${whereSql}`).get(...params)).n;
@@ -168,7 +202,11 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
         `SELECT qb.*, c.code AS course_code, c.title AS course_title,
                 t.id AS resolved_topic_id, t.title AS topic_title,
                 ch.id AS resolved_chapter_id, ch.title AS chapter_title,
-                l.title AS lesson_title
+                l.title AS lesson_title,
+                clo.code AS clo_code,
+                ra.workflow_status AS asset_workflow_status,
+                ra.current_version_number AS asset_version_number,
+                (SELECT COUNT(*) FROM lesson_resource_links lrl WHERE lrl.asset_id = qb.asset_id AND lrl.is_active = 1) AS links_count
          ${joins} WHERE ${whereSql} ORDER BY qb.updated_at DESC LIMIT ? OFFSET ?`
       )
       .all(...params, size, offset);
@@ -196,6 +234,14 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
         wrong_feedback: r.wrong_feedback || '',
         difficulty: r.difficulty || 'MEDIUM',
         tags: safeJson(r.tags_json, []),
+        bank_scope: r.bank_scope || 'TEACHING_BANK',
+        asset_id: r.asset_id || null,
+        workflow_status: r.asset_workflow_status || r.workflow_status || 'OFFICIAL',
+        clo_id: r.clo_id || null,
+        clo_code: r.clo_code || '',
+        bloom_level: r.bloom_level || null,
+        current_version: Number(r.asset_version_number || r.current_version || 1),
+        links_count: Number(r.links_count || (r.lesson_id ? 1 : 0)),
         updated_at: r.updated_at,
       })),
       page,
@@ -205,7 +251,10 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
   });
 
   route('POST', '/banks/questions', async ({ db, user, body }) => {
-    const { lesson, chapter, topic, course } = await assertLeafLessonTarget(db, user, body, body.course_id || null);
+    const bankScope = oneOf(body, 'bank_scope', BANK_SCOPES, { fallback: 'TEACHING_BANK', label: 'phạm vi ngân hàng' });
+    const { lesson, chapter, topic, course } = await assertLeafLessonTarget(db, user, body, body.course_id || null, {
+      allowIndependent: true,
+    });
     let spec;
     try {
       spec = normalizeQuestionSpec(body, 'Câu hỏi ngân hàng');
@@ -214,24 +263,54 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
       throw err;
     }
     const difficulty = oneOf(body, 'difficulty', ['EASY', 'MEDIUM', 'HARD'], { fallback: 'MEDIUM', label: 'độ khó' });
+    const cloId = body?.clo_id ? text(body, 'clo_id', { max: 64, label: 'CLO' }) : null;
+    if (cloId) {
+      const clo = await db.prepare('SELECT id FROM course_clos WHERE id = ? AND course_id = ?').get(cloId, course.id);
+      if (!clo) fail(422, 'INVALID_CLO_REFERENCE', 'Chuẩn đầu ra CLO không thuộc môn học này.');
+    }
+    const bloomLevel = body?.bloom_level ? oneOf(body, 'bloom_level', BLOOM_LEVELS, { required: true, label: 'cấp độ Bloom' }) : null;
+    const workflowStatus = bankScope === 'EXAM_BANK' || body?.use_workflow === true ? 'DRAFT' : 'OFFICIAL';
     const tags = Array.isArray(body.tags) ? body.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12) : [];
     const id = `qb_${crypto.randomBytes(5).toString('hex')}`;
     const now = nowIso();
 
-    await db.prepare(
-      `INSERT INTO question_bank_items (
-         id, course_id, topic_id, chapter_id, lesson_id, subject, question_type, prompt, options_json, answer_key_json,
-         points, explanation, correct_feedback, wrong_feedback, difficulty, tags_json, created_by, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      id, course.id, topic?.id || null, chapter.id, lesson.id, course.subject || '',
-      spec.question_type, spec.prompt, JSON.stringify(spec.options || []), JSON.stringify(spec.answer_key || {}),
-      spec.points, spec.explanation || '', spec.correct_feedback || '', spec.wrong_feedback || '',
-      difficulty, JSON.stringify(tags), user.id, now, now
-    );
+    let assetId = null;
+    await tx(db, async () => {
+      await db.prepare(
+        `INSERT INTO question_bank_items (
+           id, course_id, topic_id, chapter_id, lesson_id, subject, question_type, prompt, options_json, answer_key_json,
+           points, explanation, correct_feedback, wrong_feedback, difficulty, tags_json,
+           bank_scope, workflow_status, clo_id, bloom_level, current_version, created_by, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
+      ).run(
+        id, course.id, topic?.id || null, chapter?.id || null, lesson?.id || null, course.subject || '',
+        spec.question_type, spec.prompt, JSON.stringify(spec.options || []), JSON.stringify(spec.answer_key || {}),
+        spec.points, spec.explanation || '', spec.correct_feedback || '', spec.wrong_feedback || '',
+        difficulty, JSON.stringify(tags), bankScope, workflowStatus, cloId, bloomLevel, user.id, now, now
+      );
+      assetId = await syncLegacyToAssetCore(db, user, {
+        legacyTable: 'question_bank_items',
+        legacyId: id,
+        bankScope,
+        assetKind: bankScope === 'EXAM_BANK' ? 'EXAM_QUESTION' : 'PRACTICE_QUESTION',
+        courseId: course.id,
+        departmentId: course.department_id,
+        title: spec.prompt.slice(0, 180),
+        description: spec.explanation || '',
+        cloId,
+        bloomLevel,
+        difficulty,
+        tags,
+        contentSnapshot: { ...spec, difficulty, clo_id: cloId, bloom_level: bloomLevel, tags },
+        workflowStatus,
+        lessonId: lesson?.id || null,
+        resourceRole: bankScope === 'EXAM_BANK' ? 'ASSESSMENT' : 'PRACTICE',
+      });
+    });
     return [201, {
-      id, course_id: course.id, topic_id: topic?.id || null, chapter_id: chapter.id, lesson_id: lesson.id,
-      ...spec, difficulty, tags, updated_at: now,
+      ...spec, id, course_id: course.id, topic_id: topic?.id || null, chapter_id: chapter?.id || null, lesson_id: lesson?.id || null,
+      difficulty, tags, bank_scope: bankScope, asset_id: assetId, workflow_status: workflowStatus,
+      clo_id: cloId, bloom_level: bloomLevel, current_version: 1, updated_at: now,
     }];
   });
 
@@ -244,7 +323,7 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
     let lessonId = row.lesson_id;
     let chapterId = row.chapter_id;
     let topicId = row.topic_id;
-    if ('lesson_id' in body && body.lesson_id !== row.lesson_id) {
+    if ('lesson_id' in body && body.lesson_id !== row.lesson_id && body.lesson_id) {
       const target = await assertLeafLessonTarget(db, user, { lesson_id: body.lesson_id, node_level: body.node_level }, crs.id);
       lessonId = target.lesson.id;
       chapterId = target.chapter.id;
@@ -270,25 +349,52 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
       throw err;
     }
     const difficulty = 'difficulty' in body ? oneOf(body, 'difficulty', ['EASY', 'MEDIUM', 'HARD'], { required: true }) : row.difficulty;
+    const cloId = 'clo_id' in body ? (body.clo_id ? String(body.clo_id).trim() : null) : row.clo_id;
+    const bloomLevel = 'bloom_level' in body ? (body.bloom_level ? oneOf(body, 'bloom_level', BLOOM_LEVELS, { required: true }) : null) : row.bloom_level;
     const tags = Array.isArray(body.tags) ? body.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12) : safeJson(row.tags_json, []);
     const now = nowIso();
-    await db.prepare(
-      `UPDATE question_bank_items SET topic_id = ?, chapter_id = ?, lesson_id = ?, question_type = ?, prompt = ?,
-         options_json = ?, answer_key_json = ?, points = ?, explanation = ?, correct_feedback = ?, wrong_feedback = ?,
-         difficulty = ?, tags_json = ?, updated_at = ? WHERE id = ?`
-    ).run(
-      topicId, chapterId, lessonId, spec.question_type, spec.prompt,
-      JSON.stringify(spec.options || []), JSON.stringify(spec.answer_key || {}), spec.points,
-      spec.explanation || '', spec.correct_feedback || '', spec.wrong_feedback || '',
-      difficulty, JSON.stringify(tags), now, row.id
-    );
-    return { id: row.id, lesson_id: lessonId, chapter_id: chapterId, topic_id: topicId, ...spec, difficulty, tags, updated_at: now };
+    await tx(db, async () => {
+      await db.prepare(
+        `UPDATE question_bank_items SET topic_id = ?, chapter_id = ?, lesson_id = ?, question_type = ?, prompt = ?,
+           options_json = ?, answer_key_json = ?, points = ?, explanation = ?, correct_feedback = ?, wrong_feedback = ?,
+           difficulty = ?, clo_id = ?, bloom_level = ?, tags_json = ?, updated_at = ? WHERE id = ?`
+      ).run(
+        topicId, chapterId, lessonId, spec.question_type, spec.prompt,
+        JSON.stringify(spec.options || []), JSON.stringify(spec.answer_key || {}), spec.points,
+        spec.explanation || '', spec.correct_feedback || '', spec.wrong_feedback || '',
+        difficulty, cloId, bloomLevel, JSON.stringify(tags), now, row.id
+      );
+      await syncLegacyToAssetCore(db, user, {
+        legacyTable: 'question_bank_items',
+        legacyId: row.id,
+        bankScope: row.bank_scope || 'TEACHING_BANK',
+        assetKind: row.bank_scope === 'EXAM_BANK' ? 'EXAM_QUESTION' : 'PRACTICE_QUESTION',
+        courseId: row.course_id,
+        title: spec.prompt.slice(0, 180),
+        description: spec.explanation || '',
+        cloId,
+        bloomLevel,
+        difficulty,
+        tags,
+        contentSnapshot: { ...spec, difficulty, clo_id: cloId, bloom_level: bloomLevel, tags },
+      });
+    });
+    return {
+      ...spec, id: row.id, lesson_id: lessonId, chapter_id: chapterId, topic_id: topicId,
+      difficulty, clo_id: cloId, bloom_level: bloomLevel, tags,
+      bank_scope: row.bank_scope || 'TEACHING_BANK', asset_id: row.asset_id || null,
+      workflow_status: row.workflow_status || 'OFFICIAL', updated_at: now,
+    };
   });
 
   route('POST', '/banks/questions/import', async ({ db, user, body }) => {
-    const { lesson, chapter, topic, course } = await assertLeafLessonTarget(db, user, body, body.course_id || null);
+    const bankScope = oneOf(body, 'bank_scope', BANK_SCOPES, { fallback: 'TEACHING_BANK', label: 'phạm vi ngân hàng' });
+    const { lesson, chapter, topic, course } = await assertLeafLessonTarget(db, user, body, body.course_id || null, {
+      allowIndependent: true,
+    });
     const items = Array.isArray(body.items) ? body.items : [];
     if (!items.length || items.length > 200) fail(422, 'VALIDATION_ERROR', 'Cần gửi từ 1 đến 200 câu hỏi để import.');
+    const workflowStatus = bankScope === 'EXAM_BANK' || body?.use_workflow === true ? 'DRAFT' : 'OFFICIAL';
     const now = nowIso();
     const createdIds = [];
     await tx(db, async () => {
@@ -302,22 +408,43 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
         }
         const id = `qb_${crypto.randomBytes(5).toString('hex')}`;
         const diff = ['EASY', 'MEDIUM', 'HARD'].includes(raw.difficulty) ? raw.difficulty : 'MEDIUM';
+        const cloId = raw.clo_id ? String(raw.clo_id).trim() : null;
+        const bloom = raw.bloom_level && BLOOM_LEVELS.includes(raw.bloom_level) ? raw.bloom_level : null;
         const tags = Array.isArray(raw.tags) ? raw.tags.slice(0, 12) : [];
         await db.prepare(
           `INSERT INTO question_bank_items (
              id, course_id, topic_id, chapter_id, lesson_id, subject, question_type, prompt, options_json, answer_key_json,
-             points, explanation, correct_feedback, wrong_feedback, difficulty, tags_json, created_by, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+             points, explanation, correct_feedback, wrong_feedback, difficulty, tags_json,
+             bank_scope, workflow_status, clo_id, bloom_level, current_version, created_by, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
         ).run(
-          id, course.id, topic?.id || null, chapter.id, lesson.id, course.subject || '',
+          id, course.id, topic?.id || null, chapter?.id || null, lesson?.id || null, course.subject || '',
           spec.question_type, spec.prompt, JSON.stringify(spec.options || []), JSON.stringify(spec.answer_key || {}),
           spec.points, spec.explanation || '', spec.correct_feedback || '', spec.wrong_feedback || '',
-          diff, JSON.stringify(tags), user.id, now, now
+          diff, JSON.stringify(tags), bankScope, workflowStatus, cloId, bloom, user.id, now, now
         );
+        await syncLegacyToAssetCore(db, user, {
+          legacyTable: 'question_bank_items',
+          legacyId: id,
+          bankScope,
+          assetKind: bankScope === 'EXAM_BANK' ? 'EXAM_QUESTION' : 'PRACTICE_QUESTION',
+          courseId: course.id,
+          departmentId: course.department_id,
+          title: spec.prompt.slice(0, 180),
+          description: spec.explanation || '',
+          cloId,
+          bloomLevel: bloom,
+          difficulty: diff,
+          tags,
+          contentSnapshot: { ...spec, difficulty: diff, clo_id: cloId, bloom_level: bloom, tags },
+          workflowStatus,
+          lessonId: lesson?.id || null,
+          resourceRole: bankScope === 'EXAM_BANK' ? 'ASSESSMENT' : 'PRACTICE',
+        });
         createdIds.push(id);
       }
     });
-    return [201, { imported_count: createdIds.length, lesson_id: lesson.id, ids: createdIds }];
+    return [201, { imported_count: createdIds.length, lesson_id: lesson?.id || null, bank_scope: bankScope, ids: createdIds }];
   });
 
   route('GET', '/banks/questions/export', async ({ db, user, url }) => {
@@ -348,7 +475,14 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
     if (!row) fail(404, 'QUESTION_NOT_FOUND', 'Không tìm thấy câu hỏi.');
     const crs = await db.prepare('SELECT * FROM courses WHERE id = ?').get(row.course_id);
     if (!await canEditCourseDraft(db, user, crs)) fail(403, 'BANK_EDIT_FORBIDDEN', 'Bạn không có quyền xóa câu hỏi này.');
-    await db.prepare('UPDATE question_bank_items SET deleted_at = ?, updated_at = ? WHERE id = ?').run(nowIso(), nowIso(), row.id);
+    const now = nowIso();
+    await tx(db, async () => {
+      await db.prepare('UPDATE question_bank_items SET deleted_at = ?, updated_at = ? WHERE id = ?').run(now, now, row.id);
+      if (row.asset_id) {
+        await db.prepare('UPDATE resource_assets SET deleted_at = ?, updated_at = ? WHERE id = ?').run(now, now, row.asset_id);
+        await db.prepare('UPDATE lesson_resource_links SET is_active = 0 WHERE asset_id = ?').run(row.asset_id);
+      }
+    });
     return { deleted_id: row.id };
   });
 
@@ -366,6 +500,7 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
       LEFT JOIN lessons l ON l.id = ab.lesson_id
       LEFT JOIN chapters ch ON ch.id = COALESCE(l.chapter_id, ab.chapter_id)
       LEFT JOIN course_topics t ON t.id = COALESCE(ch.topic_id, ab.topic_id)
+      LEFT JOIN resource_assets ra ON ra.id = ab.asset_id
     `;
     const whereSql = where.join(' AND ');
     const total = (await db.prepare(`SELECT COUNT(*) n ${joins} WHERE ${whereSql}`).get(...params)).n;
@@ -374,7 +509,10 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
         `SELECT ab.*, c.code AS course_code, c.title AS course_title,
                 t.id AS resolved_topic_id, t.title AS topic_title,
                 ch.id AS resolved_chapter_id, ch.title AS chapter_title,
-                l.title AS lesson_title
+                l.title AS lesson_title,
+                ra.workflow_status AS asset_workflow_status,
+                ra.current_version_number AS asset_version_number,
+                (SELECT COUNT(*) FROM lesson_resource_links lrl WHERE lrl.asset_id = ab.asset_id AND lrl.is_active = 1) AS links_count
          ${joins} WHERE ${whereSql} ORDER BY ab.updated_at DESC LIMIT ? OFFSET ?`
       )
       .all(...params, size, offset);
@@ -388,6 +526,11 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
         rubric: safeJson(r.rubric_json, []),
         attachments: safeJson(r.attachments_json, []),
         tags: safeJson(r.tags_json, []),
+        bank_scope: r.bank_scope || 'TEACHING_BANK',
+        asset_id: r.asset_id || null,
+        workflow_status: r.asset_workflow_status || r.workflow_status || 'OFFICIAL',
+        current_version: Number(r.asset_version_number || r.current_version || 1),
+        links_count: Number(r.links_count || 1),
       })),
       page,
       page_size: size,
@@ -408,25 +551,44 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
       ? null
       : Math.max(0, Math.min(90, Math.round(Number(body.relative_due_days))));
     const isMandatory = body.is_mandatory === false ? 0 : 1;
+    const workflowStatus = body?.use_workflow === true ? 'DRAFT' : 'OFFICIAL';
     const rubric = Array.isArray(body.rubric) ? body.rubric.slice(0, 20) : [];
     const attachments = Array.isArray(body.attachments) ? body.attachments.slice(0, 20) : [];
     const tags = Array.isArray(body.tags) ? body.tags.slice(0, 12) : [];
     const id = `ab_${crypto.randomBytes(5).toString('hex')}`;
     const now = nowIso();
 
-    await db.prepare(
-      `INSERT INTO assignment_bank_items (
-         id, course_id, topic_id, chapter_id, lesson_id, title, description, instructions,
-         submission_type, max_score, max_attempts, allow_resubmit, relative_due_days, is_mandatory,
-         rubric_json, attachments_json, tags_json, status,
-         created_by, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?)`
-    ).run(
-      id, course.id, topic?.id || null, chapter.id, lesson.id, title, description, instructions,
-      submissionType, maxScore, maxAttempts, allowResubmit, relDays, isMandatory,
-      JSON.stringify(rubric), JSON.stringify(attachments), JSON.stringify(tags),
-      user.id, now, now
-    );
+    await tx(db, async () => {
+      await db.prepare(
+        `INSERT INTO assignment_bank_items (
+           id, course_id, topic_id, chapter_id, lesson_id, title, description, instructions,
+           submission_type, max_score, max_attempts, allow_resubmit, relative_due_days, is_mandatory,
+           rubric_json, attachments_json, tags_json, status, bank_scope, workflow_status, current_version,
+           created_by, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 'TEACHING_BANK', ?, 1, ?, ?, ?)`
+      ).run(
+        id, course.id, topic?.id || null, chapter.id, lesson.id, title, description, instructions,
+        submissionType, maxScore, maxAttempts, allowResubmit, relDays, isMandatory,
+        JSON.stringify(rubric), JSON.stringify(attachments), JSON.stringify(tags), workflowStatus,
+        user.id, now, now
+      );
+      await syncLegacyToAssetCore(db, user, {
+        legacyTable: 'assignment_bank_items',
+        legacyId: id,
+        bankScope: 'TEACHING_BANK',
+        assetKind: 'ASSIGNMENT',
+        courseId: course.id,
+        departmentId: course.department_id,
+        title,
+        description,
+        tags,
+        contentSnapshot: { title, description, instructions, submission_type: submissionType, max_score: maxScore, rubric },
+        workflowStatus,
+        lessonId: lesson.id,
+        resourceRole: 'ASSIGNMENT',
+        usageType: isMandatory ? 'MANDATORY' : 'REFERENCE',
+      });
+    });
     return [201, await db.prepare('SELECT * FROM assignment_bank_items WHERE id = ?').get(id)];
   });
 
@@ -503,18 +665,54 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
     if (!row) fail(404, 'ASSIGNMENT_NOT_FOUND', 'Không tìm thấy bài tập mẫu.');
     const crs = await db.prepare('SELECT * FROM courses WHERE id = ?').get(row.course_id);
     if (!await canEditCourseDraft(db, user, crs)) fail(403, 'BANK_EDIT_FORBIDDEN', 'Bạn không có quyền xóa bài tập này.');
-    await db.prepare('UPDATE assignment_bank_items SET deleted_at = ?, updated_at = ? WHERE id = ?').run(nowIso(), nowIso(), row.id);
+    const now = nowIso();
+    await tx(db, async () => {
+      await db.prepare('UPDATE assignment_bank_items SET deleted_at = ?, updated_at = ? WHERE id = ?').run(now, now, row.id);
+      if (row.asset_id) {
+        await db.prepare('UPDATE resource_assets SET deleted_at = ?, updated_at = ? WHERE id = ?').run(now, now, row.asset_id);
+        await db.prepare('UPDATE lesson_resource_links SET is_active = 0 WHERE asset_id = ?').run(row.asset_id);
+      }
+    });
     return { deleted_id: row.id };
   });
 
-  // ---------- 4. NGÂN HÀNG TÀI NGUYÊN (LEARNING RESOURCES)
+  // ---------- 4. NGÂN HÀNG TÀI NGUYÊN (LEARNING RESOURCES & MULTI-LESSON LINKS)
   route('GET', '/banks/resources', async ({ db, user, url }) => {
     const { allowedCourses } = await resolveCourseFilterScope(db, user, url);
+    const allowedIds = allowedCourses.map((c) => c.id);
     const { page, size, offset } = pageParams(url, 30, 200);
-    const { where, params } = buildBankScopeWhere('r', url, allowedCourses.map((c) => c.id));
-    where.push('r.class_id IS NULL');
+    const courseId = url.searchParams.get('course_id');
+    const topicId = url.searchParams.get('topic_id');
+    const chapterId = url.searchParams.get('chapter_id');
+    const lessonId = url.searchParams.get('lesson_id');
+
+    const where = ['r.deleted_at IS NULL', 'r.class_id IS NULL'];
+    const params = [];
+
+    if (lessonId) {
+      where.push(`(r.lesson_id = ? OR EXISTS (SELECT 1 FROM lesson_resource_links lrl WHERE lrl.asset_id = r.asset_id AND lrl.lesson_id = ? AND lrl.is_active = 1))`);
+      params.push(lessonId, lessonId);
+    } else if (chapterId) {
+      where.push(`(ch.id = ? OR r.chapter_id = ? OR EXISTS (SELECT 1 FROM lesson_resource_links lrl JOIN lessons ll ON ll.id = lrl.lesson_id WHERE lrl.asset_id = r.asset_id AND lrl.is_active = 1 AND ll.chapter_id = ?))`);
+      params.push(chapterId, chapterId, chapterId);
+    } else if (topicId) {
+      where.push(`(ch.topic_id = ? OR r.topic_id = ? OR EXISTS (SELECT 1 FROM lesson_resource_links lrl JOIN lessons ll ON ll.id = lrl.lesson_id JOIN chapters lc ON lc.id = ll.chapter_id WHERE lrl.asset_id = r.asset_id AND lrl.is_active = 1 AND lc.topic_id = ?))`);
+      params.push(topicId, topicId, topicId);
+    } else if (courseId) {
+      where.push(`(r.course_id = ? OR EXISTS (SELECT 1 FROM lesson_resource_links lrl WHERE lrl.asset_id = r.asset_id AND lrl.course_id = ? AND lrl.is_active = 1))`);
+      params.push(courseId, courseId);
+    } else if (allowedIds.length) {
+      const ph = allowedIds.map(() => '?').join(',');
+      where.push(`(r.course_id IN (${ph}) OR EXISTS (SELECT 1 FROM lesson_resource_links lrl WHERE lrl.asset_id = r.asset_id AND lrl.course_id IN (${ph}) AND lrl.is_active = 1))`);
+      params.push(...allowedIds, ...allowedIds);
+    } else {
+      where.push('1 = 0');
+    }
+
     const rType = url.searchParams.get('resource_type');
     if (rType) { where.push('r.resource_type = ?'); params.push(rType); }
+    const wfStatus = (url.searchParams.get('workflow_status') || '').trim();
+    if (wfStatus) { where.push("COALESCE(r.workflow_status, 'OFFICIAL') = ?"); params.push(wfStatus); }
     const q = (url.searchParams.get('q') || '').trim();
     if (q) { where.push("(LOWER(r.title) LIKE LOWER(?) OR LOWER(r.description) LIKE LOWER(?))"); params.push(`%${q}%`, `%${q}%`); }
 
@@ -524,6 +722,7 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
       LEFT JOIN lessons l ON l.id = r.lesson_id
       LEFT JOIN chapters ch ON ch.id = COALESCE(l.chapter_id, r.chapter_id)
       LEFT JOIN course_topics t ON t.id = COALESCE(ch.topic_id, r.topic_id)
+      LEFT JOIN resource_assets ra ON ra.id = r.asset_id
     `;
     const whereSql = where.join(' AND ');
     const total = (await db.prepare(`SELECT COUNT(*) n ${joins} WHERE ${whereSql}`).get(...params)).n;
@@ -532,7 +731,10 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
         `SELECT r.*, c.code AS course_code, c.title AS course_title,
                 t.id AS resolved_topic_id, t.title AS topic_title,
                 ch.id AS resolved_chapter_id, ch.title AS chapter_title,
-                l.title AS lesson_title
+                l.title AS lesson_title,
+                ra.workflow_status AS asset_workflow_status,
+                ra.current_version_number AS asset_version_number,
+                (SELECT COUNT(*) FROM lesson_resource_links lrl WHERE lrl.asset_id = r.asset_id AND lrl.is_active = 1) AS links_count
          ${joins} WHERE ${whereSql} ORDER BY r.updated_at DESC LIMIT ? OFFSET ?`
       )
       .all(...params, size, offset);
@@ -561,6 +763,11 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
         visibility: r.visibility || 'ENROLLED',
         usage_type: r.usage_type || 'MANDATORY',
         tags: safeJson(r.tags_json, []),
+        bank_scope: r.bank_scope || 'TEACHING_BANK',
+        asset_id: r.asset_id || null,
+        workflow_status: r.asset_workflow_status || r.workflow_status || 'OFFICIAL',
+        current_version: Number(r.asset_version_number || r.current_version || 1),
+        links_count: Number(r.links_count || (r.lesson_id ? 1 : 0)),
         updated_at: r.updated_at,
       })),
       page,
@@ -570,11 +777,14 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
   });
 
   route('POST', '/banks/resources', async ({ db, user, body }) => {
-    const { lesson, chapter, topic, course } = await assertLeafLessonTarget(db, user, body, body.course_id || null);
+    const { lesson, chapter, topic, course } = await assertLeafLessonTarget(db, user, body, body.course_id || null, {
+      allowIndependent: true,
+    });
     const title = text(body, 'title', { required: true, min: 2, max: 200, label: 'tên tài nguyên' });
     const description = text(body, 'description', { max: 2000, label: 'mô tả' }) || '';
     const visibility = oneOf(body, 'visibility', ['ENROLLED', 'INSTRUCTOR_ONLY'], { fallback: 'ENROLLED', label: 'quyền xem' });
     const usageType = oneOf(body, 'usage_type', ['MANDATORY', 'REFERENCE'], { fallback: 'MANDATORY', label: 'phân loại tài liệu' });
+    const workflowStatus = body?.use_workflow === true ? 'DRAFT' : 'OFFICIAL';
     const tags = Array.isArray(body?.tags) ? body.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12) : [];
     const hasFile = typeof body?.data_base64 === 'string' && body.data_base64.trim().length > 0;
     const id = `res_${crypto.randomBytes(6).toString('hex')}`;
@@ -601,22 +811,41 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
       const stored = await store.putBuffer(storageKey, buf, BANK_ALLOWED_EXT[ext]);
       const safeName = fileName.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_');
 
-      await db.prepare(
-        `INSERT INTO learning_resources (
-           id, course_id, topic_id, chapter_id, lesson_id, title, description, visibility, usage_type, tags_json,
-           resource_type, storage_provider, storage_key, file_name, mime_type, file_size_bytes,
-           checksum_sha256, status, processing_status, created_by, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'READY', 'READY', ?, ?, ?)`
-      ).run(
-        id, course.id, topic?.id || null, chapter.id, lesson.id, title, description, visibility, usageType, JSON.stringify(tags),
-        resourceType, stored.storageProvider, stored.storageKey, safeName, BANK_ALLOWED_EXT[ext], stored.sizeBytes, stored.checksumSha256, user.id, now, now
-      );
+      let assetId = null;
+      await tx(db, async () => {
+        await db.prepare(
+          `INSERT INTO learning_resources (
+             id, course_id, topic_id, chapter_id, lesson_id, title, description, visibility, usage_type, tags_json,
+             resource_type, storage_provider, storage_key, file_name, mime_type, file_size_bytes,
+             checksum_sha256, status, processing_status, bank_scope, workflow_status, current_version, created_by, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'READY', 'READY', 'TEACHING_BANK', ?, 1, ?, ?, ?)`
+        ).run(
+          id, course.id, topic?.id || null, chapter?.id || null, lesson?.id || null, title, description, visibility, usageType, JSON.stringify(tags),
+          resourceType, stored.storageProvider, stored.storageKey, safeName, BANK_ALLOWED_EXT[ext], stored.sizeBytes, stored.checksumSha256, workflowStatus, user.id, now, now
+        );
+        assetId = await syncLegacyToAssetCore(db, user, {
+          legacyTable: 'learning_resources',
+          legacyId: id,
+          bankScope: 'TEACHING_BANK',
+          assetKind: resourceType,
+          courseId: course.id,
+          departmentId: course.department_id,
+          title,
+          description,
+          tags,
+          contentSnapshot: { resource_type: resourceType, file_name: safeName, file_size_bytes: stored.sizeBytes, usage_type: usageType },
+          workflowStatus,
+          lessonId: lesson?.id || null,
+          resourceRole: 'LEARNING_MATERIAL',
+          usageType,
+        });
+      });
       return [201, {
         id,
         course_id: course.id,
         topic_id: topic?.id || null,
-        chapter_id: chapter.id,
-        lesson_id: lesson.id,
+        chapter_id: chapter?.id || null,
+        lesson_id: lesson?.id || null,
         title,
         resource_type: resourceType,
         usage_type: usageType,
@@ -625,6 +854,8 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
         file_name: safeName,
         file_size_bytes: stored.sizeBytes,
         url: null,
+        asset_id: assetId,
+        workflow_status: workflowStatus,
       }];
     }
 
@@ -637,13 +868,37 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
       fail(422, 'VALIDATION_ERROR', 'Đường dẫn tài nguyên không hợp lệ.');
     }
     if (!['http:', 'https:'].includes(u.protocol)) fail(422, 'VALIDATION_ERROR', 'Chỉ hỗ trợ đường dẫn http/https.');
-    await db.prepare(
-      `INSERT INTO learning_resources (
-         id, course_id, topic_id, chapter_id, lesson_id, title, description, visibility, usage_type, tags_json,
-         resource_type, storage_provider, storage_key, status, processing_status, created_by, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'EXTERNAL_URL', ?, 'READY', 'READY', ?, ?, ?)`
-    ).run(id, course.id, topic?.id || null, chapter.id, lesson.id, title, description, visibility, usageType, JSON.stringify(tags), resourceType, u.toString(), user.id, now, now);
-    return [201, { id, course_id: course.id, topic_id: topic?.id || null, chapter_id: chapter.id, lesson_id: lesson.id, title, resource_type: resourceType, usage_type: usageType, tags, storage_provider: 'EXTERNAL_URL', url: u.toString() }];
+    let assetId = null;
+    await tx(db, async () => {
+      await db.prepare(
+        `INSERT INTO learning_resources (
+           id, course_id, topic_id, chapter_id, lesson_id, title, description, visibility, usage_type, tags_json,
+           resource_type, storage_provider, storage_key, status, processing_status,
+           bank_scope, workflow_status, current_version, created_by, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'EXTERNAL_URL', ?, 'READY', 'READY', 'TEACHING_BANK', ?, 1, ?, ?, ?)`
+      ).run(id, course.id, topic?.id || null, chapter?.id || null, lesson?.id || null, title, description, visibility, usageType, JSON.stringify(tags), resourceType, u.toString(), workflowStatus, user.id, now, now);
+      assetId = await syncLegacyToAssetCore(db, user, {
+        legacyTable: 'learning_resources',
+        legacyId: id,
+        bankScope: 'TEACHING_BANK',
+        assetKind: resourceType,
+        courseId: course.id,
+        departmentId: course.department_id,
+        title,
+        description,
+        tags,
+        contentSnapshot: { resource_type: resourceType, url: u.toString(), usage_type: usageType },
+        workflowStatus,
+        lessonId: lesson?.id || null,
+        resourceRole: 'LEARNING_MATERIAL',
+        usageType,
+      });
+    });
+    return [201, {
+      id, course_id: course.id, topic_id: topic?.id || null, chapter_id: chapter?.id || null, lesson_id: lesson?.id || null,
+      title, resource_type: resourceType, usage_type: usageType, tags, storage_provider: 'EXTERNAL_URL', url: u.toString(),
+      asset_id: assetId, workflow_status: workflowStatus,
+    }];
   });
 
   route('PATCH', '/banks/resources/:id', async ({ db, user, body, params }) => {
@@ -691,7 +946,14 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
     if (!row) fail(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy tài nguyên.');
     const crs = await db.prepare('SELECT * FROM courses WHERE id = ?').get(row.course_id);
     if (!await canEditCourseDraft(db, user, crs)) fail(403, 'BANK_EDIT_FORBIDDEN', 'Bạn không có quyền xóa tài nguyên.');
-    await db.prepare('UPDATE learning_resources SET deleted_at = ?, updated_at = ? WHERE id = ?').run(nowIso(), nowIso(), row.id);
+    const now = nowIso();
+    await tx(db, async () => {
+      await db.prepare('UPDATE learning_resources SET deleted_at = ?, updated_at = ? WHERE id = ?').run(now, now, row.id);
+      if (row.asset_id) {
+        await db.prepare('UPDATE resource_assets SET deleted_at = ?, updated_at = ? WHERE id = ?').run(now, now, row.asset_id);
+        await db.prepare('UPDATE lesson_resource_links SET is_active = 0 WHERE asset_id = ?').run(row.asset_id);
+      }
+    });
     return { deleted_id: row.id };
   });
 }

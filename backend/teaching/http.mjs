@@ -44,11 +44,11 @@ export function text(body, field, { required = false, max = 255, min = 0, label 
   return t;
 }
 
-export function intField(body, field, { min, max, label = field, required = false } = {}) {
+export function intField(body, field, { min, max, label = field, required = false, fallback = null } = {}) {
   const v = body[field];
   if (v === undefined || v === null || v === '') {
     if (required) fail(422, 'VALIDATION_ERROR', `Vui lòng nhập ${label}.`, { field });
-    return null;
+    return fallback;
   }
   const n = Number(v);
   if (!Number.isInteger(n) || (min !== undefined && n < min) || (max !== undefined && n > max)) {

@@ -468,7 +468,182 @@ export async function ensureTrainingLifecycleSchema(db) {
       ON plo_clo_mappings(curriculum_id, plo_id, clo_id) WHERE curriculum_version_id IS NULL;
     CREATE UNIQUE INDEX IF NOT EXISTS uq_plo_clo_ver
       ON plo_clo_mappings(curriculum_version_id, plo_id, clo_id) WHERE curriculum_version_id IS NOT NULL;
+
+    -- 8. Phase 3: Teaching Bank vs Exam Bank, Asset Core Độc Lập, Liên kết N:N & Workflow Engine
+    CREATE TABLE IF NOT EXISTS workflow_configs (
+      id TEXT PRIMARY KEY,
+      code TEXT NOT NULL UNIQUE,
+      name TEXT NOT NULL,
+      bank_scope TEXT NOT NULL CHECK (bank_scope IN ('TEACHING_BANK', 'EXAM_BANK')),
+      asset_kind TEXT NOT NULL DEFAULT 'ALL',
+      department_id TEXT NULL REFERENCES departments(id) ON DELETE SET NULL,
+      required_levels INTEGER NOT NULL DEFAULT 1 CHECK (required_levels IN (1, 2, 3)),
+      level_roles_json TEXT NOT NULL DEFAULT '[]',
+      require_official_release INTEGER NOT NULL DEFAULT 1,
+      enforce_official_for_exam INTEGER NOT NULL DEFAULT 1,
+      allow_self_approve INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      updated_by TEXT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_wf_configs_scope ON workflow_configs(bank_scope, asset_kind, is_active);
+
+    CREATE TABLE IF NOT EXISTS resource_assets (
+      id TEXT PRIMARY KEY,
+      asset_code TEXT NOT NULL,
+      bank_scope TEXT NOT NULL DEFAULT 'TEACHING_BANK' CHECK (bank_scope IN ('TEACHING_BANK', 'EXAM_BANK')),
+      asset_kind TEXT NOT NULL CHECK (asset_kind IN (
+        'RESOURCE', 'VIDEO', 'PDF', 'FILE', 'LINK',
+        'PRACTICE_QUESTION', 'EXAM_QUESTION', 'ASSIGNMENT', 'QUIZ',
+        'EXAM_MATRIX', 'EXAM_PAPER_SET'
+      )),
+      course_id TEXT NULL REFERENCES courses(id) ON DELETE SET NULL,
+      department_id TEXT NULL REFERENCES departments(id) ON DELETE SET NULL,
+      owner_user_id TEXT NULL REFERENCES users(id) ON DELETE SET NULL,
+      legacy_table TEXT NULL,
+      legacy_id TEXT NULL,
+      source_asset_id TEXT NULL,
+      source_version_id TEXT NULL,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      clo_id TEXT NULL,
+      bloom_level TEXT NULL CHECK (bloom_level IS NULL OR bloom_level IN ('REMEMBER', 'UNDERSTAND', 'APPLY', 'ANALYZE', 'EVALUATE', 'CREATE')),
+      difficulty TEXT NULL CHECK (difficulty IS NULL OR difficulty IN ('EASY', 'MEDIUM', 'HARD')),
+      tags_json TEXT NOT NULL DEFAULT '[]',
+      current_version_number INTEGER NOT NULL DEFAULT 1,
+      latest_version_id TEXT NULL,
+      official_version_id TEXT NULL,
+      workflow_status TEXT NOT NULL DEFAULT 'DRAFT'
+        CHECK (workflow_status IN ('DRAFT', 'REVIEW', 'APPROVED', 'OFFICIAL', 'REJECTED', 'ARCHIVED')),
+      workflow_config_id TEXT NULL REFERENCES workflow_configs(id) ON DELETE SET NULL,
+      current_approval_level INTEGER NOT NULL DEFAULT 0,
+      required_approval_levels INTEGER NOT NULL DEFAULT 1,
+      created_by TEXT NULL,
+      approved_by TEXT NULL,
+      official_published_by TEXT NULL,
+      submitted_at TEXT NULL,
+      approved_at TEXT NULL,
+      official_published_at TEXT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_resource_assets_scope ON resource_assets(bank_scope, asset_kind, workflow_status, deleted_at);
+    CREATE INDEX IF NOT EXISTS idx_resource_assets_course ON resource_assets(course_id, bank_scope, deleted_at);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_resource_assets_legacy
+      ON resource_assets(legacy_table, legacy_id) WHERE legacy_table IS NOT NULL AND legacy_id IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS resource_asset_versions (
+      id TEXT PRIMARY KEY,
+      asset_id TEXT NOT NULL REFERENCES resource_assets(id) ON DELETE CASCADE,
+      version_number INTEGER NOT NULL,
+      version_label TEXT NOT NULL,
+      content_snapshot_json TEXT NOT NULL DEFAULT '{}',
+      change_note TEXT NOT NULL DEFAULT '',
+      workflow_status TEXT NOT NULL DEFAULT 'DRAFT',
+      created_by TEXT NULL,
+      created_by_name TEXT NULL,
+      created_at TEXT NOT NULL,
+      CONSTRAINT uq_resource_asset_ver UNIQUE (asset_id, version_number)
+    );
+    CREATE INDEX IF NOT EXISTS idx_asset_versions_asset ON resource_asset_versions(asset_id, version_number);
+
+    CREATE TABLE IF NOT EXISTS lesson_resource_links (
+      id TEXT PRIMARY KEY,
+      asset_id TEXT NOT NULL REFERENCES resource_assets(id) ON DELETE CASCADE,
+      asset_version_id TEXT NULL REFERENCES resource_asset_versions(id) ON DELETE SET NULL,
+      course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+      lesson_id TEXT NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,
+      share_mode TEXT NOT NULL DEFAULT 'LINK_USE' CHECK (share_mode IN ('LINK_USE', 'INDEPENDENT_COPY', 'CO_AUTHOR')),
+      resource_role TEXT NOT NULL DEFAULT 'LEARNING_MATERIAL'
+        CHECK (resource_role IN ('PRIMARY', 'LEARNING_MATERIAL', 'REFERENCE', 'PRACTICE', 'ASSIGNMENT', 'ASSESSMENT')),
+      usage_type TEXT NOT NULL DEFAULT 'MANDATORY' CHECK (usage_type IN ('MANDATORY', 'REFERENCE')),
+      sort_order INTEGER NOT NULL DEFAULT 10,
+      linked_by TEXT NULL,
+      linked_by_name TEXT NULL,
+      linked_at TEXT NOT NULL,
+      is_active INTEGER NOT NULL DEFAULT 1
+    );
+    CREATE INDEX IF NOT EXISTS idx_lesson_res_links_lesson ON lesson_resource_links(lesson_id, is_active, sort_order);
+    CREATE INDEX IF NOT EXISTS idx_lesson_res_links_asset ON lesson_resource_links(asset_id, is_active);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_lesson_asset_active
+      ON lesson_resource_links(lesson_id, asset_id) WHERE is_active = 1;
+
+    CREATE TABLE IF NOT EXISTS resource_permissions (
+      id TEXT PRIMARY KEY,
+      asset_id TEXT NOT NULL REFERENCES resource_assets(id) ON DELETE CASCADE,
+      subject_type TEXT NOT NULL CHECK (subject_type IN ('USER', 'DEPARTMENT')),
+      subject_id TEXT NOT NULL,
+      permission_role TEXT NOT NULL CHECK (permission_role IN ('OWNER', 'CO_AUTHOR', 'CONTRIBUTOR', 'CONSUMER', 'APPROVER')),
+      share_mode TEXT NOT NULL DEFAULT 'LINK_USE' CHECK (share_mode IN ('LINK_USE', 'INDEPENDENT_COPY', 'CO_AUTHOR')),
+      granted_by TEXT NULL,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_res_perms_asset ON resource_permissions(asset_id, is_active);
+    CREATE INDEX IF NOT EXISTS idx_res_perms_subject ON resource_permissions(subject_type, subject_id, is_active);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_res_perm_active
+      ON resource_permissions(asset_id, subject_type, subject_id, permission_role) WHERE is_active = 1;
+
+    CREATE TABLE IF NOT EXISTS resource_workflow_logs (
+      id TEXT PRIMARY KEY,
+      asset_id TEXT NOT NULL REFERENCES resource_assets(id) ON DELETE CASCADE,
+      asset_version_number INTEGER NOT NULL DEFAULT 1,
+      from_status TEXT NOT NULL,
+      to_status TEXT NOT NULL,
+      action TEXT NOT NULL,
+      approval_level INTEGER NOT NULL DEFAULT 0,
+      comment TEXT NOT NULL DEFAULT '',
+      actor_id TEXT NOT NULL,
+      actor_name TEXT NOT NULL DEFAULT '',
+      actor_roles_json TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_res_wf_logs_asset ON resource_workflow_logs(asset_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS exam_blueprints (
+      id TEXT PRIMARY KEY,
+      asset_id TEXT NULL REFERENCES resource_assets(id) ON DELETE CASCADE,
+      course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+      code TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      duration_minutes INTEGER NOT NULL DEFAULT 45,
+      total_questions INTEGER NOT NULL DEFAULT 0,
+      total_points REAL NOT NULL DEFAULT 10,
+      rules_json TEXT NOT NULL DEFAULT '[]',
+      workflow_status TEXT NOT NULL DEFAULT 'DRAFT'
+        CHECK (workflow_status IN ('DRAFT', 'REVIEW', 'APPROVED', 'OFFICIAL', 'REJECTED', 'ARCHIVED')),
+      created_by TEXT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_exam_blueprints_course ON exam_blueprints(course_id, workflow_status, deleted_at);
   `);
+
+  await addColumn(db, 'question_bank_items', 'bank_scope', "TEXT NOT NULL DEFAULT 'TEACHING_BANK'");
+  await addColumn(db, 'question_bank_items', 'asset_id', 'TEXT NULL');
+  await addColumn(db, 'question_bank_items', 'workflow_status', "TEXT NOT NULL DEFAULT 'OFFICIAL'");
+  await addColumn(db, 'question_bank_items', 'clo_id', 'TEXT NULL');
+  await addColumn(db, 'question_bank_items', 'bloom_level', 'TEXT NULL');
+  await addColumn(db, 'question_bank_items', 'current_version', 'INTEGER NOT NULL DEFAULT 1');
+
+  await addColumn(db, 'assignment_bank_items', 'bank_scope', "TEXT NOT NULL DEFAULT 'TEACHING_BANK'");
+  await addColumn(db, 'assignment_bank_items', 'asset_id', 'TEXT NULL');
+  await addColumn(db, 'assignment_bank_items', 'workflow_status', "TEXT NOT NULL DEFAULT 'OFFICIAL'");
+  await addColumn(db, 'assignment_bank_items', 'clo_id', 'TEXT NULL');
+  await addColumn(db, 'assignment_bank_items', 'current_version', 'INTEGER NOT NULL DEFAULT 1');
+
+  await addColumn(db, 'learning_resources', 'bank_scope', "TEXT NOT NULL DEFAULT 'TEACHING_BANK'");
+  await addColumn(db, 'learning_resources', 'asset_id', 'TEXT NULL');
+  await addColumn(db, 'learning_resources', 'workflow_status', "TEXT NOT NULL DEFAULT 'OFFICIAL'");
+  await addColumn(db, 'learning_resources', 'current_version', 'INTEGER NOT NULL DEFAULT 1');
+
+  await seedDefaultWorkflowConfigs(db);
+  await backfillAssetCoreFromLegacy(db);
 
   // Safe idempotent backfill for pre-existing local SQLite databases
   const hasDepts = await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='departments'").get();
@@ -573,8 +748,266 @@ export async function ensureTrainingLifecycleSchema(db) {
   }
 }
 
+export async function seedDefaultWorkflowConfigs(db) {
+  await db.prepare(
+    `INSERT INTO workflow_configs (
+       id, code, name, bank_scope, asset_kind, department_id, required_levels, level_roles_json,
+       require_official_release, enforce_official_for_exam, allow_self_approve, is_active, created_at, updated_at
+     ) VALUES
+       (
+         'wf_teaching_default',
+         'WF_TEACHING_DEFAULT',
+         'Quy trình Duyệt Học liệu Giảng dạy (1 cấp + Công bố)',
+         'TEACHING_BANK',
+         'ALL',
+         NULL,
+         1,
+         '[{"level":1,"label":"Trưởng bộ môn / Phòng Đào tạo duyệt chuyên môn","roles":["HEAD_OF_DEPARTMENT","ACADEMIC_STAFF","ADMIN","SUPER_ADMIN"]}]',
+         1, 0, 0, 1, '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z'
+       ),
+       (
+         'wf_exam_strict',
+         'WF_EXAM_STRICT',
+         'Quy trình Thẩm định & Niêm phong Kho Đề thi (2 cấp + Công bố Chính thức)',
+         'EXAM_BANK',
+         'ALL',
+         NULL,
+         2,
+         '[{"level":1,"label":"Trưởng bộ môn thẩm định chuyên môn & CLO","roles":["HEAD_OF_DEPARTMENT","ADMIN","SUPER_ADMIN"]},{"level":2,"label":"Phòng Đào tạo / Khảo thí duyệt đưa vào Kho thi","roles":["ACADEMIC_STAFF","ADMIN","SUPER_ADMIN"]}]',
+         1, 1, 0, 1, '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z'
+       )
+     ON CONFLICT DO NOTHING`
+  ).run();
+}
+
+export async function backfillAssetCoreFromLegacy(db) {
+  const hasQb = await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='question_bank_items'").get();
+  if (hasQb) {
+    await db.prepare(
+      `INSERT INTO resource_assets (
+         id, asset_code, bank_scope, asset_kind, course_id, department_id, owner_user_id,
+         legacy_table, legacy_id, title, description, clo_id, bloom_level, difficulty, tags_json,
+         current_version_number, workflow_status, workflow_config_id, current_approval_level, required_approval_levels,
+         created_by, created_at, updated_at, official_published_at
+       )
+       SELECT
+         'ast_qb_' || qb.id,
+         'QB-' || SUBSTR(UPPER(qb.id), 1, 24),
+         COALESCE(qb.bank_scope, 'TEACHING_BANK'),
+         CASE WHEN COALESCE(qb.bank_scope, 'TEACHING_BANK') = 'EXAM_BANK' THEN 'EXAM_QUESTION' ELSE 'PRACTICE_QUESTION' END,
+         c.id,
+         d.id,
+         ou.id,
+         'question_bank_items',
+         qb.id,
+         SUBSTR(COALESCE(qb.prompt, 'Câu hỏi ngân hàng'), 1, 180),
+         COALESCE(qb.explanation, ''),
+         qb.clo_id,
+         qb.bloom_level,
+         CASE WHEN qb.difficulty IN ('EASY', 'MEDIUM', 'HARD') THEN qb.difficulty ELSE 'MEDIUM' END,
+         COALESCE(qb.tags_json, '[]'),
+         COALESCE(qb.current_version, 1),
+         COALESCE(qb.workflow_status, 'OFFICIAL'),
+         CASE WHEN COALESCE(qb.bank_scope, 'TEACHING_BANK') = 'EXAM_BANK' THEN 'wf_exam_strict' ELSE 'wf_teaching_default' END,
+         CASE WHEN COALESCE(qb.workflow_status, 'OFFICIAL') IN ('APPROVED', 'OFFICIAL') THEN (CASE WHEN COALESCE(qb.bank_scope, 'TEACHING_BANK') = 'EXAM_BANK' THEN 2 ELSE 1 END) ELSE 0 END,
+         CASE WHEN COALESCE(qb.bank_scope, 'TEACHING_BANK') = 'EXAM_BANK' THEN 2 ELSE 1 END,
+         qb.created_by,
+         COALESCE(qb.created_at, '2026-09-01T00:00:00Z'),
+         COALESCE(qb.updated_at, '2026-09-01T00:00:00Z'),
+         CASE WHEN COALESCE(qb.workflow_status, 'OFFICIAL') = 'OFFICIAL' THEN COALESCE(qb.updated_at, '2026-09-01T00:00:00Z') ELSE NULL END
+       FROM question_bank_items qb
+       LEFT JOIN courses c ON c.id = qb.course_id
+       LEFT JOIN departments d ON d.id = c.department_id
+       LEFT JOIN users ou ON ou.id = qb.created_by
+       WHERE qb.deleted_at IS NULL
+       ON CONFLICT DO NOTHING`
+    ).run();
+
+    await db.prepare(
+      `UPDATE question_bank_items SET asset_id = 'ast_qb_' || id WHERE asset_id IS NULL AND deleted_at IS NULL`
+    ).run();
+  }
+
+  const hasAb = await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='assignment_bank_items'").get();
+  if (hasAb) {
+    await db.prepare(
+      `INSERT INTO resource_assets (
+         id, asset_code, bank_scope, asset_kind, course_id, department_id, owner_user_id,
+         legacy_table, legacy_id, title, description, clo_id, tags_json,
+         current_version_number, workflow_status, workflow_config_id, current_approval_level, required_approval_levels,
+         created_by, created_at, updated_at, official_published_at
+       )
+       SELECT
+         'ast_ab_' || ab.id,
+         'AB-' || SUBSTR(UPPER(ab.id), 1, 24),
+         COALESCE(ab.bank_scope, 'TEACHING_BANK'),
+         'ASSIGNMENT',
+         c.id,
+         d.id,
+         ou.id,
+         'assignment_bank_items',
+         ab.id,
+         ab.title,
+         COALESCE(ab.description, ''),
+         ab.clo_id,
+         COALESCE(ab.tags_json, '[]'),
+         COALESCE(ab.current_version, 1),
+         COALESCE(ab.workflow_status, 'OFFICIAL'),
+         'wf_teaching_default',
+         1, 1,
+         ab.created_by,
+         COALESCE(ab.created_at, '2026-09-01T00:00:00Z'),
+         COALESCE(ab.updated_at, '2026-09-01T00:00:00Z'),
+         COALESCE(ab.updated_at, '2026-09-01T00:00:00Z')
+       FROM assignment_bank_items ab
+       LEFT JOIN courses c ON c.id = ab.course_id
+       LEFT JOIN departments d ON d.id = c.department_id
+       LEFT JOIN users ou ON ou.id = ab.created_by
+       WHERE ab.deleted_at IS NULL
+       ON CONFLICT DO NOTHING`
+    ).run();
+
+    await db.prepare(
+      `UPDATE assignment_bank_items SET asset_id = 'ast_ab_' || id WHERE asset_id IS NULL AND deleted_at IS NULL`
+    ).run();
+  }
+
+  const hasLr = await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='learning_resources'").get();
+  if (hasLr) {
+    await db.prepare(
+      `INSERT INTO resource_assets (
+         id, asset_code, bank_scope, asset_kind, course_id, department_id, owner_user_id,
+         legacy_table, legacy_id, title, description, tags_json,
+         current_version_number, workflow_status, workflow_config_id, current_approval_level, required_approval_levels,
+         created_by, created_at, updated_at, official_published_at
+       )
+       SELECT
+         'ast_res_' || lr.id,
+         'RES-' || SUBSTR(UPPER(lr.id), 1, 10),
+         COALESCE(lr.bank_scope, 'TEACHING_BANK'),
+         CASE WHEN lr.resource_type IN ('VIDEO','PDF','FILE','LINK') THEN lr.resource_type ELSE 'RESOURCE' END,
+         c.id,
+         d.id,
+         ou.id,
+         'learning_resources',
+         lr.id,
+         lr.title,
+         COALESCE(lr.description, ''),
+         COALESCE(lr.tags_json, '[]'),
+         COALESCE(lr.current_version, 1),
+         COALESCE(lr.workflow_status, 'OFFICIAL'),
+         'wf_teaching_default',
+         1, 1,
+         lr.created_by,
+         COALESCE(lr.created_at, '2026-09-01T00:00:00Z'),
+         COALESCE(lr.updated_at, '2026-09-01T00:00:00Z'),
+         COALESCE(lr.updated_at, '2026-09-01T00:00:00Z')
+       FROM learning_resources lr
+       LEFT JOIN courses c ON c.id = lr.course_id
+       LEFT JOIN departments d ON d.id = c.department_id
+       LEFT JOIN users ou ON ou.id = lr.created_by
+       WHERE lr.class_id IS NULL AND lr.deleted_at IS NULL
+       ON CONFLICT DO NOTHING`
+    ).run();
+
+    await db.prepare(
+      `UPDATE learning_resources SET asset_id = 'ast_res_' || id WHERE asset_id IS NULL AND class_id IS NULL AND deleted_at IS NULL`
+    ).run();
+  }
+
+  // Ensure every resource_asset has at least v1 version BEFORE inserting lesson_resource_links!
+  await db.prepare(
+    `INSERT INTO resource_asset_versions (
+       id, asset_id, version_number, version_label, change_note, workflow_status, created_by, created_at
+     )
+     SELECT 'av_' || ra.id || '_v1', ra.id, 1, 'v1', 'Khởi tạo phiên bản chuẩn từ dữ liệu hiện hữu', ra.workflow_status, ra.created_by, ra.created_at
+     FROM resource_assets ra
+     WHERE 1 = 1
+     ON CONFLICT DO NOTHING`
+  ).run();
+
+  await db.prepare(
+    `UPDATE resource_assets
+     SET latest_version_id = COALESCE(latest_version_id, 'av_' || id || '_v1'),
+         official_version_id = CASE WHEN workflow_status = 'OFFICIAL' THEN COALESCE(official_version_id, 'av_' || id || '_v1') ELSE official_version_id END
+     WHERE latest_version_id IS NULL OR (workflow_status = 'OFFICIAL' AND official_version_id IS NULL)`
+  ).run();
+
+  if (hasQb) {
+    await db.prepare(
+      `INSERT INTO lesson_resource_links (
+         id, asset_id, asset_version_id, course_id, lesson_id, share_mode, resource_role, usage_type, sort_order, linked_by, linked_at, is_active
+       )
+       SELECT 'lrl_qb_' || qb.id, ra.id, av.id, c.id, l.id,
+              'LINK_USE', CASE WHEN COALESCE(qb.bank_scope, 'TEACHING_BANK') = 'EXAM_BANK' THEN 'ASSESSMENT' ELSE 'PRACTICE' END,
+              'MANDATORY', 10, qb.created_by, COALESCE(qb.created_at, '2026-09-01T00:00:00Z'), 1
+       FROM question_bank_items qb
+       JOIN resource_assets ra ON ra.id = 'ast_qb_' || qb.id
+       JOIN resource_asset_versions av ON av.id = 'av_ast_qb_' || qb.id || '_v1'
+       JOIN courses c ON c.id = qb.course_id
+       JOIN lessons l ON l.id = qb.lesson_id
+       WHERE qb.deleted_at IS NULL
+       ON CONFLICT DO NOTHING`
+    ).run();
+  }
+
+  if (hasAb) {
+    await db.prepare(
+      `INSERT INTO lesson_resource_links (
+         id, asset_id, asset_version_id, course_id, lesson_id, share_mode, resource_role, usage_type, sort_order, linked_by, linked_at, is_active
+       )
+       SELECT 'lrl_ab_' || ab.id, ra.id, av.id, c.id, l.id,
+              'LINK_USE', 'ASSIGNMENT', CASE WHEN COALESCE(ab.is_mandatory, 1) = 1 THEN 'MANDATORY' ELSE 'REFERENCE' END,
+              20, ab.created_by, COALESCE(ab.created_at, '2026-09-01T00:00:00Z'), 1
+       FROM assignment_bank_items ab
+       JOIN resource_assets ra ON ra.id = 'ast_ab_' || ab.id
+       JOIN resource_asset_versions av ON av.id = 'av_ast_ab_' || ab.id || '_v1'
+       JOIN courses c ON c.id = ab.course_id
+       JOIN lessons l ON l.id = ab.lesson_id
+       WHERE ab.deleted_at IS NULL
+       ON CONFLICT DO NOTHING`
+    ).run();
+  }
+
+  if (hasLr) {
+    await db.prepare(
+      `INSERT INTO lesson_resource_links (
+         id, asset_id, asset_version_id, course_id, lesson_id, share_mode, resource_role, usage_type, sort_order, linked_by, linked_at, is_active
+       )
+       SELECT 'lrl_res_' || lr.id, ra.id, av.id, c.id, l.id,
+              'LINK_USE', 'LEARNING_MATERIAL', COALESCE(lr.usage_type, 'MANDATORY'),
+              10, lr.created_by, COALESCE(lr.created_at, '2026-09-01T00:00:00Z'), 1
+       FROM learning_resources lr
+       JOIN resource_assets ra ON ra.id = 'ast_res_' || lr.id
+       JOIN resource_asset_versions av ON av.id = 'av_ast_res_' || lr.id || '_v1'
+       JOIN courses c ON c.id = lr.course_id
+       JOIN lessons l ON l.id = lr.lesson_id
+       WHERE lr.class_id IS NULL AND lr.deleted_at IS NULL
+       ON CONFLICT DO NOTHING`
+    ).run();
+  }
+
+  await db.prepare(
+    `INSERT INTO resource_permissions (
+       id, asset_id, subject_type, subject_id, permission_role, share_mode, granted_by, is_active, created_at, updated_at
+     )
+     SELECT 'rp_own_' || ra.id, ra.id, 'USER', ra.owner_user_id, 'OWNER', 'LINK_USE', ra.owner_user_id, 1, ra.created_at, ra.updated_at
+     FROM resource_assets ra
+     JOIN users u ON u.id = ra.owner_user_id
+     WHERE ra.owner_user_id IS NOT NULL AND ra.owner_user_id <> ''
+     ON CONFLICT DO NOTHING`
+  ).run();
+}
+
 export async function clearTrainingLifecycleData(db) {
   await db.exec(`
+    DELETE FROM exam_blueprints;
+    DELETE FROM resource_workflow_logs;
+    DELETE FROM resource_permissions;
+    DELETE FROM lesson_resource_links;
+    DELETE FROM resource_asset_versions;
+    DELETE FROM resource_assets;
+    DELETE FROM workflow_configs;
     DELETE FROM plo_clo_mappings;
     DELETE FROM curriculum_plos;
     DELETE FROM course_clos;
@@ -608,6 +1041,7 @@ export async function seedTrainingLifecycleStarterData(db) {
 
   const now = new Date().toISOString();
   await db.tx(async () => {
+    await seedDefaultWorkflowConfigs(db);
     // 1. Mẫu chứng chỉ / biểu mẫu (1.2.5)
     await db.prepare(
       `INSERT INTO certificate_templates (id, code, title, issuer_name, description, status)
@@ -974,6 +1408,104 @@ export async function seedTrainingLifecycleStarterData(db) {
       ).run(instructors[0].id, now);
     }
 
+    // 6. Phase 3 Starter Data: Exam Bank Questions (OFFICIAL / APPROVED / REVIEW) & Exam Blueprint
+    if (toan) {
+      const toanClos = await db.prepare('SELECT id, code FROM course_clos WHERE course_id = ? AND course_version_id IS NULL').all(toan.id);
+      const cloByCode = Object.fromEntries(toanClos.map((c) => [String(c.code).toUpperCase(), c.id]));
+      const gvToanId = toan.instructor_id || instructors[0]?.id || null;
+
+      const seedExamQuestions = [
+        {
+          id: 'qb_exam_toan5_1',
+          clo_id: cloByCode.CLO1 || null,
+          bloom_level: 'APPLY',
+          difficulty: 'EASY',
+          workflow_status: 'OFFICIAL',
+          prompt: '[Đề thi chuẩn] Kết quả của phép tính 3/4 + 5/8 viết dưới dạng phân số tối giản là bao nhiêu?',
+          options: [
+            { id: 'a', text: '11/8', is_correct: true },
+            { id: 'b', text: '8/12', is_correct: false },
+            { id: 'c', text: '15/32', is_correct: false },
+          ],
+        },
+        {
+          id: 'qb_exam_toan5_2',
+          clo_id: cloByCode.CLO2 || null,
+          bloom_level: 'ANALYZE',
+          difficulty: 'MEDIUM',
+          workflow_status: 'OFFICIAL',
+          prompt: '[Đề thi chuẩn] Một xe máy đi với vận tốc 42 km/giờ trong 2 giờ 30 phút. Quãng đường đi được là bao nhiêu km?',
+          options: [
+            { id: 'a', text: '105 km', is_correct: true },
+            { id: 'b', text: '84 km', is_correct: false },
+            { id: 'c', text: '96.6 km', is_correct: false },
+          ],
+        },
+        {
+          id: 'qb_exam_toan5_3_approved',
+          clo_id: cloByCode.CLO3 || null,
+          bloom_level: 'APPLY',
+          difficulty: 'HARD',
+          workflow_status: 'APPROVED',
+          prompt: '[Chờ niêm phong] Tính diện tích xung quanh hình hộp chữ nhật dài 8 cm, rộng 5 cm, cao 4 cm.',
+          options: [
+            { id: 'a', text: '104 cm²', is_correct: true },
+            { id: 'b', text: '160 cm²', is_correct: false },
+            { id: 'c', text: '52 cm²', is_correct: false },
+          ],
+        },
+      ];
+
+      for (const eq of seedExamQuestions) {
+        await db.prepare(
+          `INSERT INTO question_bank_items (
+             id, course_id, subject, question_type, prompt, options_json, answer_key_json, points,
+             difficulty, tags_json, bank_scope, asset_id, workflow_status, clo_id, bloom_level, current_version,
+             created_by, created_at, updated_at
+           ) VALUES (?, ?, ?, 'SINGLE_CHOICE', ?, ?, '{}', 2, ?, '["Đề thi chuẩn"]', 'EXAM_BANK', ?, ?, ?, ?, 1, ?, ?, ?) ON CONFLICT DO NOTHING`
+        ).run(
+          eq.id, toan.id, toan.subject || 'Toán học', eq.prompt, JSON.stringify(eq.options),
+          eq.difficulty, `ast_qb_${eq.id}`, eq.workflow_status, eq.clo_id, eq.bloom_level,
+          gvToanId, now, now
+        );
+      }
+
+      const bpAssetId = 'ast_bp_toan5_gk';
+      await db.prepare(
+        `INSERT INTO resource_assets (
+           id, asset_code, bank_scope, asset_kind, course_id, department_id, owner_user_id,
+           legacy_table, legacy_id, title, description, tags_json, current_version_number,
+           workflow_status, workflow_config_id, current_approval_level, required_approval_levels,
+           created_by, approved_at, official_published_at, created_at, updated_at
+         ) VALUES (?, 'MT-TOAN5-GK', 'EXAM_BANK', 'EXAM_MATRIX', ?, ?, ?, 'exam_blueprints', 'bp_toan5_gk',
+                   'Ma trận đề Kiểm tra Giữa kỳ Toán 5',
+                   'Phân bổ câu hỏi thi chuẩn theo CLO1 (Nhận diện & Phép tính) và CLO2 (Giải toán Thực tế).',
+                   '["Khảo thí","Giữa kỳ"]', 1, 'OFFICIAL', 'wf_exam_strict', 2, 2, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`
+      ).run(bpAssetId, toan.id, toan.department_id || null, gvToanId, gvToanId, now, now, now, now);
+
+      await db.prepare(
+        `INSERT INTO exam_blueprints (
+           id, asset_id, course_id, code, title, description, duration_minutes, total_questions, total_points, rules_json,
+           workflow_status, created_by, created_at, updated_at
+         ) VALUES (
+           'bp_toan5_gk', ?, ?, 'MT-TOAN5-GK', 'Ma trận đề Kiểm tra Giữa kỳ Toán 5',
+           'Phân bổ câu hỏi thi từ Kho Đề thi (yêu cầu câu hỏi đạt trạng thái OFFICIAL).',
+           45, 2, 4, ?, 'OFFICIAL', ?, ?, ?
+         ) ON CONFLICT DO NOTHING`
+      ).run(
+        bpAssetId,
+        toan.id,
+        JSON.stringify([
+          { clo_id: cloByCode.CLO1 || null, bloom_level: 'APPLY', difficulty: 'EASY', question_count: 1, points_per_question: 2 },
+          { clo_id: cloByCode.CLO2 || null, bloom_level: 'ANALYZE', difficulty: 'MEDIUM', question_count: 1, points_per_question: 2 },
+        ]),
+        gvToanId,
+        now,
+        now
+      );
+    }
+
+    await backfillAssetCoreFromLegacy(db);
     await db.prepare(`INSERT INTO app_meta (key, value) VALUES (?, '1') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`).run(TRAINING_LIFECYCLE_SEED_MARKER);
   });
 }
