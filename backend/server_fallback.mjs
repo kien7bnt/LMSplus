@@ -587,8 +587,40 @@ const storageAdapter = createStorageAdapter({ baseDir: UPLOADS_DIR, log: writeLo
 export const MAX_BODY_BYTES = 24 * 1024 * 1024;
 const handleTeaching = createTeachingRouter({ db, uploadsDir: UPLOADS_DIR, storage: storageAdapter, jwtSecret: JWT_SECRET, log: writeLog });
 
+async function enrichUserMemberships(userObj) {
+  if (!userObj || !userObj.id) return userObj;
+  const deptIds = new Set(userObj.department_id ? [userObj.department_id] : []);
+  let memberships = [];
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    const rows = await db
+      .prepare(
+        `SELECT dm.id, dm.department_id, dm.membership_type, dm.position_title, dm.position_code,
+                dm.effective_from, dm.effective_to, d.code AS department_code, d.name AS department_name, d.org_type
+         FROM department_memberships dm
+         JOIN departments d ON d.id = dm.department_id
+         WHERE dm.user_id = ? AND dm.is_active = 1 AND d.is_active = 1
+         ORDER BY CASE WHEN dm.membership_type = 'PRIMARY' THEN 0 ELSE 1 END, LOWER(d.name) ASC`
+      )
+      .all(userObj.id);
+    memberships = rows.filter((r) => {
+      if (r.effective_from && String(r.effective_from).slice(0, 10) > today) return false;
+      if (r.effective_to && String(r.effective_to).slice(0, 10) < today) return false;
+      return true;
+    });
+    for (const m of memberships) deptIds.add(m.department_id);
+  } catch {
+    memberships = [];
+  }
+  return {
+    ...userObj,
+    department_ids: [...deptIds],
+    memberships,
+  };
+}
+
 async function issueSessionTokensForUser(dbClient, userRow, userAgent = '') {
-  const userObj = sanitizeUserRecord(userRow);
+  const userObj = await enrichUserMemberships(sanitizeUserRecord(userRow));
   const accessToken = createJwtToken({ ...userObj, token_version: userRow.token_version ?? 1 });
   const { rawToken, tokenHash } = generateRefreshTokenPair();
   const expiresAt = new Date(Date.now() + 30 * 86400 * 1000).toISOString();
@@ -618,7 +650,7 @@ async function resolveUser(req, url = null, pathname = '', method = 'GET') {
       .get(claims.sub);
     if (!row || Number(row.is_active ?? 1) !== 1) return null;
     if (Number(claims.tv ?? 1) !== Number(row.token_version ?? 1)) return null;
-    return sanitizeUserRecord(row);
+    return await enrichUserMemberships(sanitizeUserRecord(row));
   }
   // Cho phép thẻ <video> / <object> PDF phát trực tiếp qua token HMAC giới hạn theo đúng resourceId (?st=...)
   if ((method === 'GET' || method === 'HEAD') && url) {
@@ -630,7 +662,7 @@ async function resolveUser(req, url = null, pathname = '', method = 'GET') {
       if (verified && verified.uid) {
         const row = await db.prepare('SELECT id, code, email, full_name, roles_json, department_id, is_active FROM users WHERE id = ?').get(verified.uid);
         if (!row || Number(row.is_active ?? 1) !== 1) return null;
-        return sanitizeUserRecord(row);
+        return await enrichUserMemberships(sanitizeUserRecord(row));
       }
     }
   }

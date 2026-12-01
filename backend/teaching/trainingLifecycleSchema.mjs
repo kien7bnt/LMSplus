@@ -339,10 +339,248 @@ export async function ensureTrainingLifecycleSchema(db) {
     );
   `);
   await addColumn(db, 'curriculum_versions', 'status', "TEXT NOT NULL DEFAULT 'PUBLISHED'");
+  await addColumn(db, 'courses', 'published_version_id', 'TEXT NULL');
+  await addColumn(db, 'courses', 'draft_source_version_id', 'TEXT NULL');
+
+  // Phase 2 — Chuẩn hóa Tổ chức Khoa/Bộ môn, Chủ quản Môn học, CLO/PLO & Ma trận PLO–CLO
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS department_memberships (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      department_id TEXT NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+      membership_type TEXT NOT NULL DEFAULT 'CONCURRENT' CHECK (membership_type IN ('PRIMARY', 'CONCURRENT')),
+      position_title TEXT NOT NULL DEFAULT '',
+      position_code TEXT NULL,
+      effective_from TEXT NULL,
+      effective_to TEXT NULL,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      assigned_by TEXT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_dept_memberships_dept ON department_memberships(department_id, is_active);
+    CREATE INDEX IF NOT EXISTS idx_dept_memberships_user ON department_memberships(user_id, is_active);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_dept_membership_active_pair
+      ON department_memberships(user_id, department_id) WHERE is_active = 1;
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_dept_membership_primary_user
+      ON department_memberships(user_id) WHERE membership_type = 'PRIMARY' AND is_active = 1;
+
+    CREATE TABLE IF NOT EXISTS course_department_relations (
+      id TEXT PRIMARY KEY,
+      course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+      department_id TEXT NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+      relation_type TEXT NOT NULL CHECK (relation_type IN ('OWNER', 'CO_TEACHING', 'CONSUMER')),
+      effective_from TEXT NULL,
+      effective_to TEXT NULL,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      note TEXT NOT NULL DEFAULT '',
+      created_by TEXT NULL,
+      approved_by TEXT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_course_dept_rel_dept
+      ON course_department_relations(department_id, is_active, relation_type);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_course_dept_single_owner
+      ON course_department_relations(course_id) WHERE relation_type = 'OWNER' AND is_active = 1;
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_course_dept_active_pair
+      ON course_department_relations(course_id, department_id, relation_type) WHERE is_active = 1;
+
+    CREATE TABLE IF NOT EXISTS course_ownership_transfers (
+      id TEXT PRIMARY KEY,
+      course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+      from_department_id TEXT NULL REFERENCES departments(id) ON DELETE SET NULL,
+      to_department_id TEXT NOT NULL REFERENCES departments(id) ON DELETE CASCADE,
+      effective_date TEXT NOT NULL,
+      keep_previous_as_co_teaching INTEGER NOT NULL DEFAULT 0,
+      reason TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'COMPLETED' CHECK (status IN ('PENDING', 'APPROVED', 'REJECTED', 'COMPLETED')),
+      requested_by TEXT NULL,
+      requested_by_name TEXT NULL,
+      approved_by TEXT NULL,
+      approved_by_name TEXT NULL,
+      approved_at TEXT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_course_transfers_crs ON course_ownership_transfers(course_id, created_at);
+
+    CREATE TABLE IF NOT EXISTS course_clos (
+      id TEXT PRIMARY KEY,
+      course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+      course_version_id TEXT NULL REFERENCES course_versions(id) ON DELETE CASCADE,
+      source_clo_id TEXT NULL,
+      code TEXT NOT NULL,
+      title TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL,
+      bloom_level TEXT NULL,
+      assessment_level TEXT NOT NULL DEFAULT '',
+      evidence TEXT NOT NULL DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 10,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_course_clos_crs_ver ON course_clos(course_id, course_version_id, sort_order);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_course_clos_draft_code
+      ON course_clos(course_id, UPPER(code)) WHERE course_version_id IS NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_course_clos_ver_code
+      ON course_clos(course_version_id, UPPER(code)) WHERE course_version_id IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS curriculum_plos (
+      id TEXT PRIMARY KEY,
+      curriculum_id TEXT NOT NULL REFERENCES curricula(id) ON DELETE CASCADE,
+      curriculum_version_id TEXT NULL REFERENCES curriculum_versions(id) ON DELETE CASCADE,
+      source_plo_id TEXT NULL,
+      code TEXT NOT NULL,
+      title TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL,
+      assessment_level TEXT NOT NULL DEFAULT '',
+      evidence TEXT NOT NULL DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 10,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_curriculum_plos_curr_ver
+      ON curriculum_plos(curriculum_id, curriculum_version_id, sort_order);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_curriculum_plos_draft_code
+      ON curriculum_plos(curriculum_id, UPPER(code)) WHERE curriculum_version_id IS NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_curriculum_plos_ver_code
+      ON curriculum_plos(curriculum_version_id, UPPER(code)) WHERE curriculum_version_id IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS plo_clo_mappings (
+      id TEXT PRIMARY KEY,
+      curriculum_id TEXT NOT NULL REFERENCES curricula(id) ON DELETE CASCADE,
+      curriculum_version_id TEXT NULL REFERENCES curriculum_versions(id) ON DELETE CASCADE,
+      plo_id TEXT NOT NULL REFERENCES curriculum_plos(id) ON DELETE CASCADE,
+      course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+      course_version_id TEXT NULL REFERENCES course_versions(id) ON DELETE SET NULL,
+      clo_id TEXT NOT NULL REFERENCES course_clos(id) ON DELETE CASCADE,
+      mapping_level TEXT NOT NULL CHECK (mapping_level IN ('I', 'R', 'M')),
+      contribution_weight REAL NULL,
+      evidence TEXT NOT NULL DEFAULT '',
+      assessment_method TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_plo_clo_curr_ver ON plo_clo_mappings(curriculum_id, curriculum_version_id);
+    CREATE INDEX IF NOT EXISTS idx_plo_clo_plo ON plo_clo_mappings(plo_id);
+    CREATE INDEX IF NOT EXISTS idx_plo_clo_clo ON plo_clo_mappings(clo_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_plo_clo_draft
+      ON plo_clo_mappings(curriculum_id, plo_id, clo_id) WHERE curriculum_version_id IS NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_plo_clo_ver
+      ON plo_clo_mappings(curriculum_version_id, plo_id, clo_id) WHERE curriculum_version_id IS NOT NULL;
+  `);
+
+  // Safe idempotent backfill for pre-existing local SQLite databases
+  const hasDepts = await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='departments'").get();
+  if (hasDepts) {
+    await db.prepare(
+      `INSERT INTO department_memberships (
+         id, user_id, department_id, membership_type, position_title, effective_from, is_active, created_at, updated_at
+       )
+       SELECT
+         'dm_' || u.id || '_' || u.department_id,
+         u.id,
+         u.department_id,
+         'PRIMARY',
+         CASE
+           WHEN u.roles_json LIKE '%HEAD_OF_DEPARTMENT%' THEN 'Trưởng bộ môn'
+           WHEN u.roles_json LIKE '%ACADEMIC_STAFF%' THEN 'Giáo vụ đơn vị'
+           WHEN u.roles_json LIKE '%INSTRUCTOR%' THEN 'Giảng viên'
+           ELSE ''
+         END,
+         '2026-09-01',
+         CASE WHEN COALESCE(u.is_active, 1) = 1 THEN 1 ELSE 0 END,
+         '2026-09-01T00:00:00Z',
+         '2026-09-01T00:00:00Z'
+       FROM users u
+       JOIN departments d ON d.id = u.department_id
+       WHERE u.department_id IS NOT NULL AND u.department_id <> ''
+         AND NOT EXISTS (
+           SELECT 1 FROM department_memberships dm WHERE dm.user_id = u.id AND dm.department_id = u.department_id AND dm.is_active = 1
+         )
+         AND NOT EXISTS (
+           SELECT 1 FROM department_memberships dm2 WHERE dm2.user_id = u.id AND dm2.membership_type = 'PRIMARY' AND dm2.is_active = 1
+         )
+       ON CONFLICT DO NOTHING`
+    ).run();
+
+    await db.prepare(
+      `INSERT INTO course_department_relations (
+         id, course_id, department_id, relation_type, effective_from, is_active, note, created_at, updated_at
+       )
+       SELECT
+         'cdr_owner_' || c.id,
+         c.id,
+         c.department_id,
+         'OWNER',
+         COALESCE(c.created_at, '2026-09-01T00:00:00Z'),
+         1,
+         'Đồng bộ chủ quản từ dữ liệu hiện hữu',
+         COALESCE(c.created_at, '2026-09-01T00:00:00Z'),
+         COALESCE(c.updated_at, '2026-09-01T00:00:00Z')
+       FROM courses c
+       JOIN departments d ON d.id = c.department_id
+       WHERE c.department_id IS NOT NULL AND c.department_id <> ''
+         AND NOT EXISTS (
+           SELECT 1 FROM course_department_relations cdr WHERE cdr.course_id = c.id AND cdr.relation_type = 'OWNER' AND cdr.is_active = 1
+         )
+       ON CONFLICT DO NOTHING`
+    ).run();
+  }
+
+  await db.prepare(
+    `UPDATE courses SET published_version_id = (
+       SELECT cv.id FROM course_versions cv
+       WHERE cv.course_id = courses.id AND cv.status = 'PUBLISHED'
+       ORDER BY cv.version_number DESC LIMIT 1
+     ) WHERE published_version_id IS NULL`
+  ).run();
+
+  // Backfill course_clos (draft scope) from outcomes_json where empty
+  const coursesWithOutcomes = await db.prepare("SELECT id, outcomes_json, created_at, updated_at FROM courses WHERE outcomes_json IS NOT NULL AND outcomes_json <> '[]'").all();
+  for (const cRow of coursesWithOutcomes) {
+    const hasClo = await db.prepare('SELECT 1 FROM course_clos WHERE course_id = ? LIMIT 1').get(cRow.id);
+    if (hasClo) continue;
+    let parsed = [];
+    try { parsed = JSON.parse(cRow.outcomes_json || '[]'); } catch { parsed = []; }
+    if (!Array.isArray(parsed) || parsed.length === 0) continue;
+    const seenCodes = new Set();
+    for (let i = 0; i < parsed.length; i++) {
+      const o = parsed[i];
+      const rawCode = String(typeof o === 'string' ? `CLO${i + 1}` : (o?.code || `CLO${i + 1}`)).trim().toUpperCase().slice(0, 32) || `CLO${i + 1}`;
+      if (seenCodes.has(rawCode)) continue;
+      seenCodes.add(rawCode);
+      const desc = String(typeof o === 'string' ? o : (o?.description || o?.text || '')).trim();
+      if (!desc) continue;
+      const nowC = cRow.updated_at || cRow.created_at || '2026-09-01T00:00:00Z';
+      await db.prepare(
+        `INSERT INTO course_clos (id, course_id, course_version_id, source_clo_id, code, title, description, bloom_level, assessment_level, evidence, sort_order, created_at, updated_at)
+         VALUES (?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`
+      ).run(
+        `clo_${cRow.id.slice(0, 12)}_${rawCode.toLowerCase()}`,
+        cRow.id,
+        rawCode,
+        String(typeof o === 'object' && o?.title ? o.title : rawCode).trim().slice(0, 160),
+        desc,
+        typeof o === 'object' && o?.bloom_level ? String(o.bloom_level).slice(0, 40) : null,
+        typeof o === 'object' && o?.assessment_level ? String(o.assessment_level).slice(0, 80) : '',
+        typeof o === 'object' && o?.evidence ? String(o.evidence).slice(0, 500) : '',
+        (i + 1) * 10,
+        nowC,
+        nowC
+      );
+    }
+  }
 }
 
 export async function clearTrainingLifecycleData(db) {
   await db.exec(`
+    DELETE FROM plo_clo_mappings;
+    DELETE FROM curriculum_plos;
+    DELETE FROM course_clos;
+    DELETE FROM course_ownership_transfers;
+    DELETE FROM course_department_relations;
+    DELETE FROM department_memberships;
     DELETE FROM teaching_timesheet_items;
     DELETE FROM teaching_timesheets;
     DELETE FROM instructor_quotas;
@@ -624,6 +862,88 @@ export async function seedTrainingLifecycleStarterData(db) {
         now
       );
       await db.prepare("UPDATE curricula SET published_version_id = 'cver_k5_v1' WHERE id = ? AND published_version_id IS NULL").run(curr.id);
+
+      // 4b. Seed starter CLOs, PLOs & ma trận PLO-CLO cho CT Tiểu học Khối 5
+      if (toan) {
+        await db.prepare(
+          `INSERT INTO course_clos (id, course_id, course_version_id, source_clo_id, code, title, description, bloom_level, assessment_level, evidence, sort_order, created_at, updated_at)
+           VALUES
+           ('clo_toan5_1', ?, NULL, NULL, 'CLO1', 'Số học Phân số & Thập phân', 'Nhận diện, rút gọn và thực hiện thành thạo bốn phép tính với phân số và số thập phân.', 'APPLY', 'Đạt >= 70% bài kiểm tra định kỳ', 'Bài tập tuần 1–4 & Kiểm tra giữa kỳ', 10, ?, ?),
+           ('clo_toan5_2', ?, NULL, NULL, 'CLO2', 'Giải toán Thực tế & Chuyển động', 'Giải quyết các bài toán thực tế về tỉ số phần trăm, chuyển động đều.', 'ANALYZE', 'Đạt >= 70% bài tập tình huống', 'Phiếu bài tập vận dụng & Dự án thực hành', 20, ?, ?),
+           ('clo_toan5_3', ?, NULL, NULL, 'CLO3', 'Hình học Phẳng & Không gian', 'Tính đúng chu vi, diện tích và thể tích các hình học phẳng & không gian cơ bản.', 'APPLY', 'Đạt >= 65% câu hỏi hình học cuối kỳ', 'Bài thi cuối môn', 30, ?, ?)
+           ON CONFLICT DO NOTHING`
+        ).run(toan.id, now, now, toan.id, now, now, toan.id, now, now);
+      }
+      if (tv) {
+        await db.prepare(
+          `INSERT INTO course_clos (id, course_id, course_version_id, source_clo_id, code, title, description, bloom_level, assessment_level, evidence, sort_order, created_at, updated_at)
+           VALUES
+           ('clo_tv5_1', ?, NULL, NULL, 'CLO1', 'Đọc hiểu văn bản', 'Đọc hiểu văn bản nghệ thuật, nghị luận ngắn và mở rộng vốn từ theo chủ điểm.', 'UNDERSTAND', 'Đạt >= 70% câu hỏi đọc hiểu', 'Bài luyện đọc & Kiểm tra giữa kỳ', 10, ?, ?),
+           ('clo_tv5_2', ?, NULL, NULL, 'CLO2', 'Viết đoạn văn miêu tả', 'Sử dụng đúng từ đồng nghĩa, câu ghép và viết đoạn văn miêu tả giàu hình ảnh.', 'CREATE', 'Rubric bài viết >= 6.5/10', 'Bài tập viết đoạn văn', 20, ?, ?)
+           ON CONFLICT DO NOTHING`
+        ).run(tv.id, now, now, tv.id, now, now);
+      }
+
+      await db.prepare(
+        `INSERT INTO curriculum_plos (id, curriculum_id, curriculum_version_id, source_plo_id, code, title, description, assessment_level, evidence, sort_order, created_at, updated_at)
+         VALUES
+         ('plo_k5_1', ?, NULL, NULL, 'PLO1', 'Tư duy Số học & Mô hình hóa', 'Vận dụng thành thạo phép tính phân số, số thập phân và tư duy đại lượng giải quyết bài toán thực tiễn.', 'Mastered', 'Bài kiểm tra tổng hợp Toán 5', 10, ?, ?),
+         ('plo_k5_2', ?, NULL, NULL, 'PLO2', 'Tư duy Không gian & Đo lường', 'Phân tích hình dạng và tính toán chính xác chu vi, diện tích, thể tích hình học cơ bản.', 'Reinforced', 'Bài thực hành đo lường & đề thi cuối môn', 20, ?, ?),
+         ('plo_k5_3', ?, NULL, NULL, 'PLO3', 'Năng lực Đọc hiểu & Diễn đạt Tiếng Việt', 'Đọc hiểu văn bản đa thể loại và tạo lập đoạn văn mạch lạc, giàu biểu cảm.', 'Mastered', 'Rubric bài viết & đánh giá giữa kỳ', 30, ?, ?),
+         ('plo_k5_v1_1', ?, 'cver_k5_v1', 'plo_k5_1', 'PLO1', 'Tư duy Số học & Mô hình hóa', 'Vận dụng thành thạo phép tính phân số, số thập phân và tư duy đại lượng giải quyết bài toán thực tiễn.', 'Mastered', 'Bài kiểm tra tổng hợp Toán 5', 10, ?, ?),
+         ('plo_k5_v1_2', ?, 'cver_k5_v1', 'plo_k5_2', 'PLO2', 'Tư duy Không gian & Đo lường', 'Phân tích hình dạng và tính toán chính xác chu vi, diện tích, thể tích hình học cơ bản.', 'Reinforced', 'Bài thực hành đo lường & đề thi cuối môn', 20, ?, ?),
+         ('plo_k5_v1_3', ?, 'cver_k5_v1', 'plo_k5_3', 'PLO3', 'Năng lực Đọc hiểu & Diễn đạt Tiếng Việt', 'Đọc hiểu văn bản đa thể loại và tạo lập đoạn văn mạch lạc, giàu biểu cảm.', 'Mastered', 'Rubric bài viết & đánh giá giữa kỳ', 30, ?, ?)
+         ON CONFLICT DO NOTHING`
+      ).run(curr.id, now, now, curr.id, now, now, curr.id, now, now, curr.id, now, now, curr.id, now, now, curr.id, now, now);
+
+      if (toan) {
+        const toanCloRows = await db.prepare('SELECT id, code FROM course_clos WHERE course_id = ? AND course_version_id IS NULL').all(toan.id);
+        const byCode = Object.fromEntries(toanCloRows.map((r) => [String(r.code).toUpperCase(), r.id]));
+        const c1 = byCode.CLO1;
+        const c2 = byCode.CLO2;
+        const c3 = byCode.CLO3;
+        if (c1) {
+          await db.prepare(
+            `INSERT INTO plo_clo_mappings (id, curriculum_id, curriculum_version_id, plo_id, course_id, course_version_id, clo_id, mapping_level, contribution_weight, evidence, assessment_method, created_at, updated_at)
+             VALUES ('pcm_k5_1', ?, NULL, 'plo_k5_1', ?, 'cv_toan5_v1', ?, 'I', 50, 'Bài kiểm tra tuần 2', 'Trắc nghiệm & Tự luận', ?, ?),
+                    ('pcm_k5_v1_1', ?, 'cver_k5_v1', 'plo_k5_v1_1', ?, 'cv_toan5_v1', ?, 'I', 50, 'Bài kiểm tra tuần 2', 'Trắc nghiệm & Tự luận', ?, ?) ON CONFLICT DO NOTHING`
+          ).run(curr.id, toan.id, c1, now, now, curr.id, toan.id, c1, now, now);
+        }
+        if (c2) {
+          await db.prepare(
+            `INSERT INTO plo_clo_mappings (id, curriculum_id, curriculum_version_id, plo_id, course_id, course_version_id, clo_id, mapping_level, contribution_weight, evidence, assessment_method, created_at, updated_at)
+             VALUES ('pcm_k5_2', ?, NULL, 'plo_k5_1', ?, 'cv_toan5_v1', ?, 'M', 50, 'Bài tập tình huống tỉ số %', 'Bài tập trực tiếp + Thi giữa kỳ', ?, ?),
+                    ('pcm_k5_v1_2', ?, 'cver_k5_v1', 'plo_k5_v1_1', ?, 'cv_toan5_v1', ?, 'M', 50, 'Bài tập tình huống tỉ số %', 'Bài tập trực tiếp + Thi giữa kỳ', ?, ?) ON CONFLICT DO NOTHING`
+          ).run(curr.id, toan.id, c2, now, now, curr.id, toan.id, c2, now, now);
+        }
+        if (c3) {
+          await db.prepare(
+            `INSERT INTO plo_clo_mappings (id, curriculum_id, curriculum_version_id, plo_id, course_id, course_version_id, clo_id, mapping_level, contribution_weight, evidence, assessment_method, created_at, updated_at)
+             VALUES ('pcm_k5_3', ?, NULL, 'plo_k5_2', ?, 'cv_toan5_v1', ?, 'R', 100, 'Đề thi cuối môn phần Hình học', 'Thi cuối môn', ?, ?),
+                    ('pcm_k5_v1_3', ?, 'cver_k5_v1', 'plo_k5_v1_2', ?, 'cv_toan5_v1', ?, 'R', 100, 'Đề thi cuối môn phần Hình học', 'Thi cuối môn', ?, ?) ON CONFLICT DO NOTHING`
+          ).run(curr.id, toan.id, c3, now, now, curr.id, toan.id, c3, now, now);
+        }
+      }
+      if (tv) {
+        const tvCloRows = await db.prepare('SELECT id, code FROM course_clos WHERE course_id = ? AND course_version_id IS NULL').all(tv.id);
+        const byCode = Object.fromEntries(tvCloRows.map((r) => [String(r.code).toUpperCase(), r.id]));
+        const t1 = byCode.CLO1;
+        const t2 = byCode.CLO2;
+        if (t1) {
+          await db.prepare(
+            `INSERT INTO plo_clo_mappings (id, curriculum_id, curriculum_version_id, plo_id, course_id, course_version_id, clo_id, mapping_level, contribution_weight, evidence, assessment_method, created_at, updated_at)
+             VALUES ('pcm_k5_4', ?, NULL, 'plo_k5_3', ?, NULL, ?, 'R', 50, 'Bài đọc hiểu theo chủ điểm', 'Kiểm tra viết', ?, ?),
+                    ('pcm_k5_v1_4', ?, 'cver_k5_v1', 'plo_k5_v1_3', ?, NULL, ?, 'R', 50, 'Bài đọc hiểu theo chủ điểm', 'Kiểm tra viết', ?, ?) ON CONFLICT DO NOTHING`
+          ).run(curr.id, tv.id, t1, now, now, curr.id, tv.id, t1, now, now);
+        }
+        if (t2) {
+          await db.prepare(
+            `INSERT INTO plo_clo_mappings (id, curriculum_id, curriculum_version_id, plo_id, course_id, course_version_id, clo_id, mapping_level, contribution_weight, evidence, assessment_method, created_at, updated_at)
+             VALUES ('pcm_k5_5', ?, NULL, 'plo_k5_3', ?, NULL, ?, 'M', 50, 'Bài tập viết đoạn miêu tả', 'Rubric đánh giá bài viết', ?, ?),
+                    ('pcm_k5_v1_5', ?, 'cver_k5_v1', 'plo_k5_v1_3', ?, NULL, ?, 'M', 50, 'Bài tập viết đoạn miêu tả', 'Rubric đánh giá bài viết', ?, ?) ON CONFLICT DO NOTHING`
+          ).run(curr.id, tv.id, t2, now, now, curr.id, tv.id, t2, now, now);
+        }
+      }
     }
 
     // 5. Gắn phòng học & giảng viên thực tế cho các buổi học mẫu + Định mức giờ giảng (2.1 & 2.2)

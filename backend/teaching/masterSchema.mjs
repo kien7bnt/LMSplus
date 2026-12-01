@@ -928,21 +928,81 @@ export async function buildCourseSnapshotPayload(db, courseId) {
     .prepare('SELECT id, topic_id, chapter_id, lesson_id, title, description, instructions, submission_type, max_score, max_attempts, allow_resubmit, relative_due_days, is_mandatory, attachments_json FROM assignment_bank_items WHERE course_id = ? AND deleted_at IS NULL ORDER BY created_at')
     .all(courseId);
 
+  let closRows = [];
+  let deptRelations = [];
+  let prerequisites = [];
+  try {
+    closRows = await db
+      .prepare('SELECT id, code, title, description, bloom_level, assessment_level, evidence, sort_order FROM course_clos WHERE course_id = ? AND course_version_id IS NULL ORDER BY sort_order, code')
+      .all(courseId);
+  } catch { closRows = []; }
+  try {
+    deptRelations = await db
+      .prepare(
+        `SELECT cdr.department_id, cdr.relation_type, cdr.effective_from, cdr.effective_to, d.code AS department_code, d.name AS department_name, d.org_type
+         FROM course_department_relations cdr
+         LEFT JOIN departments d ON d.id = cdr.department_id
+         WHERE cdr.course_id = ? AND cdr.is_active = 1
+         ORDER BY CASE WHEN cdr.relation_type = 'OWNER' THEN 0 WHEN cdr.relation_type = 'CO_TEACHING' THEN 1 ELSE 2 END, d.name`
+      )
+      .all(courseId);
+  } catch { deptRelations = []; }
+  try {
+    prerequisites = await db
+      .prepare(
+        `SELECT cp.prerequisite_course_id, cp.note, c.code AS course_code, c.title AS course_title
+         FROM course_prerequisites cp
+         LEFT JOIN courses c ON c.id = cp.prerequisite_course_id
+         WHERE cp.course_id = ?
+         ORDER BY c.code`
+      )
+      .all(courseId);
+  } catch { prerequisites = []; }
+
   let outcomes = [];
   let examConditions = { min_attendance_pct: 70, require_all_mandatory_assignments: true };
   try { outcomes = JSON.parse(course.outcomes_json || '[]'); } catch { /* ignore */ }
   try { examConditions = JSON.parse(course.exam_conditions_json || '{}'); } catch { /* ignore */ }
 
+  const clos = closRows.length > 0
+    ? closRows.map((c) => ({
+        id: c.id,
+        code: c.code,
+        title: c.title || c.code,
+        description: c.description,
+        bloom_level: c.bloom_level || null,
+        assessment_level: c.assessment_level || '',
+        evidence: c.evidence || '',
+        sort_order: Number(c.sort_order || 10),
+      }))
+    : (Array.isArray(outcomes) ? outcomes : []).map((o, idx) => ({
+        id: null,
+        code: String(typeof o === 'object' ? (o?.code || `CLO${idx + 1}`) : `CLO${idx + 1}`),
+        title: String(typeof o === 'object' ? (o?.title || o?.code || `CLO${idx + 1}`) : `CLO${idx + 1}`),
+        description: String(typeof o === 'object' ? (o?.description || o?.text || '') : o),
+        bloom_level: typeof o === 'object' ? (o?.bloom_level || null) : null,
+        assessment_level: typeof o === 'object' ? (o?.assessment_level || '') : '',
+        evidence: typeof o === 'object' ? (o?.evidence || '') : '',
+        sort_order: (idx + 1) * 10,
+      }));
+
+  const normalizedOutcomes = clos.map((c) => ({ code: c.code, text: c.description }));
+
   return {
-    schema_version: '2.0',
+    schema_version: '2.1',
     course: {
       id: course.id,
       code: course.code,
       title: course.title,
       subject: course.subject || '',
+      department_id: course.department_id || null,
+      department_name: course.department_name || '',
+      instructor_id: course.instructor_id || null,
+      instructor_name: course.instructor_name || '',
       description: course.description || '',
       objectives: course.objectives || '',
-      outcomes,
+      outcomes: normalizedOutcomes,
+      clos,
       reference_tuition_fee: Number(course.reference_tuition_fee || 0),
       theory_periods: Number(course.theory_periods || 0),
       practice_periods: Number(course.practice_periods || 0),
@@ -953,6 +1013,9 @@ export async function buildCourseSnapshotPayload(db, courseId) {
       pass_score: Number(course.pass_score || 5),
       exam_conditions: examConditions,
     },
+    clos,
+    department_relations: deptRelations,
+    prerequisites,
     assessment_components: assessmentComponents,
     session_plan: sessionPlan,
     assignment_templates: assignmentTemplates,

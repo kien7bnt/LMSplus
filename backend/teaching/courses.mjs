@@ -8,6 +8,11 @@ import path from 'node:path';
 import { parseYouTubeUrl } from '../../shared/youtube.mjs';
 import { COURSE_STATUSES } from './schema.mjs';
 import { ensureCourseTopicsBackfill } from './masterSchema.mjs';
+import {
+  assertCourseEditable,
+  assertCourseNotPendingApproval,
+  getEffectiveCourseLifecycle,
+} from './curriculumLifecycleService.mjs';
 import { validateBlocks, normalizeSnapshot, BLOCK_SCHEMA_VERSION } from './blocks.mjs';
 import { validateUploadMagicBytes } from '../common/security.mjs';
 import { createStorageAdapter } from '../storage/adapter.mjs';
@@ -72,6 +77,11 @@ function courseDto(row) {
     instructor_id: row.instructor_id,
     instructor_name: row.instructor_name,
     department_id: row.department_id,
+    department_name: row.department_name || '',
+    lifecycle_status: getEffectiveCourseLifecycle(row),
+    version_code: row.version_code || 'v2026.1',
+    published_version_id: row.published_version_id || null,
+    draft_source_version_id: row.draft_source_version_id || null,
     chapters_count: row.chapters_count ?? 0,
     lessons_count: row.lessons_count ?? 0,
     classes_count: row.classes_count ?? 0,
@@ -128,8 +138,11 @@ async function resolveInstructor(db, user, instructorId) {
 }
 
 async function departmentName(db, deptId) {
+  if (!deptId) return 'Chưa phân đơn vị';
+  const d = await db.prepare('SELECT name FROM departments WHERE id = ?').get(deptId);
+  if (d?.name) return d.name;
   const r = await db.prepare('SELECT department_name FROM courses WHERE department_id = ? LIMIT 1').get(deptId);
-  return r ? r.department_name : deptId || 'Chưa phân đơn vị';
+  return r ? r.department_name : deptId;
 }
 
 async function assertUniqueCourseCode(db, code, exceptId = null) {
@@ -303,21 +316,40 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
     if (!['DRAFT', 'PUBLISHED'].includes(status)) fail(422, 'VALIDATION_ERROR', 'Khóa học mới chỉ có thể ở trạng thái Bản nháp hoặc Đã xuất bản.');
     await assertUniqueCourseCode(db, f.code);
     const instructor = await resolveInstructor(db, user, body.instructor_id);
-    const deptId = instructor.department_id || user.department_id || 'chua_phan_don_vi';
+    const requestedDept = body.department_id ? text(body, 'department_id', { max: 64, label: 'đơn vị sở hữu' }) : null;
+    if (requestedDept) {
+      const dept = await db.prepare('SELECT id FROM departments WHERE id = ?').get(requestedDept);
+      if (!dept) fail(404, 'DEPARTMENT_NOT_FOUND', 'Đơn vị sở hữu không tồn tại.');
+      if (!isAdmin(user) && requestedDept !== user.department_id && !(user.department_ids || []).includes(requestedDept)) {
+        fail(403, 'OUT_OF_SCOPE', 'Bạn không thể gán chủ quản cho đơn vị ngoài phạm vi phụ trách.');
+      }
+    }
+    const deptId = requestedDept || instructor.department_id || user.department_id || 'chua_phan_don_vi';
+    const deptLabel = await departmentName(db, deptId);
     const id = `crs_${crypto.randomBytes(5).toString('hex')}`;
     const now = nowIso();
-    await db.prepare(
-      `INSERT INTO courses (id, code, title, instructor_id, instructor_name, department_id, department_name,
-         chapters_count, lessons_count, progress_pct, enrollment_policy, enrollment_status, is_assigned_to_student,
-         updated_at, description, thumbnail_url, subject, objectives, target_audience, prerequisites, intro,
-         status, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 'ASSIGNED_ONLY', 'NOT_ENROLLED', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      id, f.code, f.title, instructor.id, instructor.full_name, deptId, await departmentName(db, deptId), now,
-      f.description, f.thumbnail_url, f.subject, f.objectives, f.target_audience, f.prerequisites, f.intro,
-      status, user.id, now
-    );
-    await ensureCourseTopicsBackfill(db, id);
+    await tx(db, async () => {
+      await db.prepare(
+        `INSERT INTO courses (id, code, title, instructor_id, instructor_name, department_id, department_name,
+           chapters_count, lessons_count, progress_pct, enrollment_policy, enrollment_status, is_assigned_to_student,
+           updated_at, description, thumbnail_url, subject, objectives, target_audience, prerequisites, intro,
+           status, lifecycle_status, version_code, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 'ASSIGNED_ONLY', 'NOT_ENROLLED', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', 'v2026.1', ?, ?)`
+      ).run(
+        id, f.code, f.title, instructor.id, instructor.full_name, deptId, deptLabel, now,
+        f.description, f.thumbnail_url, f.subject, f.objectives, f.target_audience, f.prerequisites, f.intro,
+        status, user.id, now
+      );
+      const deptExists = await db.prepare('SELECT 1 FROM departments WHERE id = ?').get(deptId);
+      if (deptExists) {
+        await db.prepare(
+          `INSERT INTO course_department_relations (
+             id, course_id, department_id, relation_type, effective_from, is_active, note, created_by, approved_by, created_at, updated_at
+           ) VALUES (?, ?, ?, 'OWNER', ?, 1, 'Đơn vị khởi tạo & sở hữu môn học', ?, ?, ?, ?) ON CONFLICT DO NOTHING`
+        ).run(`cdr_owner_${id}`, id, deptId, now.slice(0, 10), user.id, user.id, now, now);
+      }
+      await ensureCourseTopicsBackfill(db, id);
+    });
     log('INFO', `[teaching] course created ${f.code} by ${user.id}`);
     return [201, await loadCourseDto(db, id)];
   });
@@ -359,6 +391,7 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
   route('PATCH', '/courses/:id', async ({ db, user, body, params }) => {
     const course = await requireCourse(db, params.id);
     if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền chỉnh sửa khóa học này.');
+    assertCourseEditable(course, 'chỉnh sửa thông tin môn học');
     const f = readCourseFields(body, { partial: true });
     if (f.code) await assertUniqueCourseCode(db, f.code, course.id);
     if ('instructor_id' in body && body.instructor_id && body.instructor_id !== course.instructor_id) {
@@ -379,6 +412,7 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
   route('POST', '/courses/:id/status', async ({ db, user, body, params, log }) => {
     const course = await requireCourse(db, params.id);
     if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền thay đổi trạng thái khóa học.');
+    assertCourseNotPendingApproval(course, 'thay đổi trạng thái môn học');
     const status = oneOf(body, 'status', COURSE_STATUSES, { required: true, label: 'trạng thái' });
     await db.prepare('UPDATE courses SET status = ?, archived_at = ?, updated_at = ? WHERE id = ?')
       .run(status, status === 'ARCHIVED' ? nowIso() : null, nowIso(), course.id);
@@ -524,10 +558,14 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
     return { published_lessons: published.length, total_students: totalStudents, classes, lessons: lessonStats };
   });
 
-  // ---------- Chương
+  // ---------- Chương (Chuẩn cây 3 cấp: Topic -> Chapter -> Lesson)
   route('POST', '/courses/:id/chapters', async ({ db, user, body, params }) => {
     const course = await requireCourse(db, params.id);
     if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền chỉnh sửa khóa học này.');
+    assertCourseNotPendingApproval(course, 'thêm chương môn học');
+    if (body.parent_chapter_id || body.parent_id) {
+      fail(422, 'TREE_DEPTH_LIMIT_EXCEEDED', 'Cây nội dung môn học chuẩn cố định 3 cấp (Chủ đề → Chương → Bài học), không hỗ trợ chương con.');
+    }
     const title = text(body, 'title', { required: true, max: 200, label: 'tên chương' });
     const description = text(body, 'description', { max: 2000, label: 'mô tả' });
     const status = oneOf(body, 'status', ['DRAFT', 'PUBLISHED'], { fallback: 'PUBLISHED', label: 'trạng thái' });
@@ -563,14 +601,34 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
   route('PATCH', '/chapters/:id', async ({ db, user, body, params }) => {
     const { chapter, course } = await requireChapter(db, params.id);
     if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền chỉnh sửa khóa học này.');
+    assertCourseNotPendingApproval(course, 'cập nhật chương môn học');
+    if (body.parent_chapter_id || body.parent_id) {
+      fail(422, 'TREE_DEPTH_LIMIT_EXCEEDED', 'Cây nội dung môn học chuẩn cố định 3 cấp (Chủ đề → Chương → Bài học).');
+    }
     const f = {};
     if ('title' in body) f.title = text(body, 'title', { required: true, max: 200, label: 'tên chương' });
     if ('description' in body) f.description = text(body, 'description', { max: 2000, label: 'mô tả' });
     if ('status' in body) f.status = oneOf(body, 'status', ['DRAFT', 'PUBLISHED', 'ARCHIVED'], { required: true, label: 'trạng thái' });
+    if ('topic_id' in body) {
+      const nextTopic = body.topic_id ? text(body, 'topic_id', { max: 80, label: 'chủ đề' }) : null;
+      if (nextTopic) {
+        const tp = await db.prepare('SELECT id FROM course_topics WHERE id = ? AND course_id = ?').get(nextTopic, course.id);
+        if (!tp) fail(400, 'INVALID_TOPIC', 'Chủ đề không thuộc môn học này.');
+      }
+      f.topic_id = nextTopic;
+    }
     const keys = Object.keys(f);
     if (keys.length) {
-      await db.prepare(`UPDATE chapters SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`)
-        .run(...keys.map((k) => f[k]), nowIso(), chapter.id);
+      await tx(db, async () => {
+        await db.prepare(`UPDATE chapters SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`)
+          .run(...keys.map((k) => f[k]), nowIso(), chapter.id);
+        if ('topic_id' in f) {
+          await db.prepare('UPDATE question_bank_items SET topic_id = ? WHERE chapter_id = ?').run(f.topic_id || null, chapter.id);
+          await db.prepare('UPDATE assignment_bank_items SET topic_id = ? WHERE chapter_id = ?').run(f.topic_id || null, chapter.id);
+          await db.prepare('UPDATE learning_resources SET topic_id = ? WHERE chapter_id = ?').run(f.topic_id || null, chapter.id);
+          await db.prepare('UPDATE course_wiki_pages SET topic_id = ? WHERE chapter_id = ?').run(f.topic_id || null, chapter.id);
+        }
+      });
       await touchCourse(db, course.id);
     }
     return (await outline(db, course.id)).find((c) => c.id === chapter.id);
@@ -579,6 +637,7 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
   route('DELETE', '/chapters/:id', async ({ db, user, params }) => {
     const { chapter, course } = await requireChapter(db, params.id);
     if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền chỉnh sửa khóa học này.');
+    assertCourseNotPendingApproval(course, 'xóa chương môn học');
     const lessons = await db.prepare('SELECT id FROM lessons WHERE chapter_id = ?').all(chapter.id);
     if (await someAsync(lessons, async (l) => await lessonHasLearnerData(db, l.id))) {
       fail(409, 'CONTENT_IN_USE', 'Chương có bài học đã xuất bản hoặc đã có học viên học. Hãy chọn "Lưu trữ" để ẩn thay vì xóa.');
@@ -592,6 +651,7 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
   route('PUT', '/courses/:id/outline', async ({ db, user, body, params }) => {
     const course = await requireCourse(db, params.id);
     if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền chỉnh sửa khóa học này.');
+    assertCourseNotPendingApproval(course, 'sắp xếp cấu trúc môn học');
     if (!Array.isArray(body.chapters)) fail(422, 'VALIDATION_ERROR', 'Dữ liệu sắp xếp không hợp lệ.');
     const ownChapters = new Set((await db.prepare('SELECT id FROM chapters WHERE course_id = ?').all(course.id)).map((r) => r.id));
     const ownLessons = new Set(
@@ -626,6 +686,10 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
   route('POST', '/chapters/:id/lessons', async ({ db, user, body, params }) => {
     const { chapter, course } = await requireChapter(db, params.id);
     if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền chỉnh sửa khóa học này.');
+    assertCourseNotPendingApproval(course, 'thêm bài học');
+    if (body.parent_lesson_id || body.parent_id) {
+      fail(422, 'TREE_DEPTH_LIMIT_EXCEEDED', 'Cây nội dung môn học chuẩn cố định 3 cấp (Chủ đề → Chương → Bài học), không hỗ trợ bài học con.');
+    }
     const title = text(body, 'title', { required: true, max: 200, label: 'tên bài học' });
     const description = text(body, 'description', { max: 2000, label: 'mô tả' });
     const objectives = text(body, 'objectives', { max: 2000, label: 'mục tiêu bài học' });
@@ -708,6 +772,7 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
   route('PATCH', '/lessons/:id', async ({ db, user, body, params }) => {
     const { lesson, course } = await lessonContext(db, params.id);
     if (!await canEditCourseDraft(db, user, course)) fail(403, 'CONTENT_EDIT_FORBIDDEN', 'Bạn không có quyền chỉnh sửa bài học này.');
+    assertCourseNotPendingApproval(course, 'chỉnh sửa bài học');
     if (lesson.publish_status === 'ARCHIVED') fail(409, 'LESSON_ARCHIVED', 'Bài học đã lưu trữ. Hãy khôi phục trước khi chỉnh sửa.');
     const f = {};
     if ('title' in body) f.title = text(body, 'title', { required: true, max: 200, label: 'tên bài học' });
@@ -730,6 +795,7 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
   route('PUT', '/lessons/:id/content', async ({ db, user, body, params }) => {
     const { lesson, course } = await lessonContext(db, params.id);
     if (!await canEditCourseDraft(db, user, course)) fail(403, 'CONTENT_EDIT_FORBIDDEN', 'Bạn không có quyền chỉnh sửa nội dung bài học này.');
+    assertCourseNotPendingApproval(course, 'lưu nội dung bài học');
     if (lesson.publish_status === 'ARCHIVED') fail(409, 'LESSON_ARCHIVED', 'Bài học đã lưu trữ. Hãy khôi phục trước khi chỉnh sửa.');
     if (Number(body.base_revision) !== Number(lesson.working_draft_revision)) {
       fail(409, 'REVISION_CONFLICT', 'Nội dung đã được người khác cập nhật. Vui lòng tải lại trước khi lưu.', {
@@ -773,6 +839,7 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
   route('POST', '/lessons/:id/publish', async ({ db, user, body, params, log }) => {
     const { lesson, course } = await lessonContext(db, params.id);
     if (!canManageCourse(db, user, course)) fail(403, 'PUBLISH_FORBIDDEN', 'Chỉ giảng viên phụ trách khóa học mới được xuất bản bài học.');
+    assertCourseNotPendingApproval(course, 'xuất bản bài học');
     if (lesson.publish_status === 'ARCHIVED') fail(409, 'LESSON_ARCHIVED', 'Bài học đã lưu trữ.');
     const blocks = await draftBlocks(db, lesson.id);
     if (blocks.length === 0) fail(422, 'EMPTY_LESSON', 'Bài học chưa có nội dung để xuất bản.');
@@ -798,6 +865,7 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
   const setLessonStatus = (status) => async ({ db, user, params }) => {
     const { lesson, course } = await lessonContext(db, params.id);
     if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền thay đổi bài học này.');
+    assertCourseNotPendingApproval(course, 'cập nhật trạng thái bài học');
     let target = status;
     if (status === 'RESTORE') target = Number(lesson.published_version) > 0 ? 'PUBLISHED' : 'DRAFT';
     await db.prepare('UPDATE lessons SET publish_status = ? WHERE id = ?').run(target, lesson.id);
@@ -811,6 +879,7 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
   route('DELETE', '/lessons/:id', async ({ db, user, params }) => {
     const { lesson, course } = await lessonContext(db, params.id);
     if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền xóa bài học này.');
+    assertCourseNotPendingApproval(course, 'xóa bài học');
     if (await lessonHasLearnerData(db, lesson.id)) {
       fail(409, 'CONTENT_IN_USE', 'Bài học đã từng xuất bản hoặc đã có học viên học. Hãy chọn "Lưu trữ" để ẩn thay vì xóa.');
     }
@@ -871,6 +940,7 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
   route('POST', '/courses/:id/resources', async ({ db, user, body, params, log }) => {
     const course = await requireCourse(db, params.id);
     if (!await canEditCourseDraft(db, user, course)) fail(403, 'CONTENT_EDIT_FORBIDDEN', 'Bạn không có quyền thêm tài liệu cho khóa học này.');
+    assertCourseNotPendingApproval(course, 'thêm tài liệu môn học');
     const title = text(body, 'title', { required: true, max: 200, label: 'tên tài liệu' });
     const type = oneOf(body, 'resource_type', ['LINK', 'FILE'], { required: true, label: 'loại tài liệu' });
     const id = `res_${crypto.randomBytes(6).toString('hex')}`;
@@ -917,6 +987,7 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
     if (!r) fail(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy tài liệu.');
     const course = await requireCourse(db, r.course_id);
     if (!await canEditCourseDraft(db, user, course)) fail(403, 'CONTENT_EDIT_FORBIDDEN', 'Bạn không có quyền xóa tài liệu này.');
+    assertCourseNotPendingApproval(course, 'gỡ tài liệu môn học');
     await db.prepare('UPDATE learning_resources SET deleted_at = ?, updated_at = ? WHERE id = ?').run(nowIso(), nowIso(), r.id);
     return { deleted_id: r.id };
   });

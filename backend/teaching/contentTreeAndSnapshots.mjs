@@ -11,7 +11,12 @@ import {
   buildCourseSnapshotPayload,
 } from './masterSchema.mjs';
 import { requireClassAccess, getClass } from './classes.mjs';
-import { requireApprovePermission } from './curriculumLifecycleService.mjs';
+import {
+  assertCourseNotPendingApproval,
+  publishCourseVersionSnapshot,
+  requireApprovePermission,
+  syncCourseClosFromArray,
+} from './curriculumLifecycleService.mjs';
 
 async function requireCourse(db, id) {
   const c = await db.prepare('SELECT * FROM courses WHERE id = ?').get(id);
@@ -181,6 +186,10 @@ export function registerContentTreeAndSnapshotRoutes(route) {
   route('POST', '/courses/:id/topics', async ({ db, user, body, params }) => {
     const course = await requireCourse(db, params.id);
     if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền chỉnh sửa cây nội dung môn học.');
+    assertCourseNotPendingApproval(course, 'thêm chủ đề môn học');
+    if (body.parent_topic_id || body.parent_id) {
+      fail(422, 'TREE_DEPTH_LIMIT_EXCEEDED', 'Cây nội dung môn học chuẩn cố định 3 cấp (Chủ đề → Chương → Bài học).');
+    }
     const title = text(body, 'title', { required: true, min: 2, max: 200, label: 'tên chủ đề' });
     const description = text(body, 'description', { max: 2000, label: 'mô tả chủ đề' }) || '';
     const status = oneOf(body, 'status', ['DRAFT', 'PUBLISHED'], { fallback: 'PUBLISHED', label: 'trạng thái' });
@@ -203,6 +212,7 @@ export function registerContentTreeAndSnapshotRoutes(route) {
     if (!topic) fail(404, 'TOPIC_NOT_FOUND', 'Không tìm thấy chủ đề.');
     const course = await requireCourse(db, topic.course_id);
     if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền chỉnh sửa chủ đề này.');
+    assertCourseNotPendingApproval(course, 'chỉnh sửa chủ đề');
     const f = {};
     if ('title' in body) f.title = text(body, 'title', { required: true, min: 2, max: 200, label: 'tên chủ đề' });
     if ('code' in body) f.code = text(body, 'code', { required: true, max: 40, label: 'mã chủ đề' });
@@ -225,6 +235,7 @@ export function registerContentTreeAndSnapshotRoutes(route) {
     if (!topic) fail(404, 'TOPIC_NOT_FOUND', 'Không tìm thấy chủ đề.');
     const course = await requireCourse(db, topic.course_id);
     if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền xóa chủ đề này.');
+    assertCourseNotPendingApproval(course, 'xóa chủ đề');
     const chaps = await db.prepare("SELECT id FROM chapters WHERE topic_id = ? AND status <> 'ARCHIVED'").all(topic.id);
     if (chaps.length > 0) {
       fail(409, 'CONTENT_IN_USE', `Chủ đề vẫn còn ${chaps.length} chương. Hãy di chuyển các chương sang chủ đề khác hoặc lưu trữ thay vì xóa.`);
@@ -237,6 +248,7 @@ export function registerContentTreeAndSnapshotRoutes(route) {
   route('PUT', '/courses/:id/tree-reorder', async ({ db, user, body, params }) => {
     const course = await requireCourse(db, params.id);
     if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền sắp xếp cây nội dung.');
+    assertCourseNotPendingApproval(course, 'sắp xếp cây nội dung');
     if (!Array.isArray(body.topics)) fail(422, 'VALIDATION_ERROR', 'Dữ liệu cây nội dung không hợp lệ.');
 
     const ownTopics = new Set((await db.prepare("SELECT id FROM course_topics WHERE course_id = ? AND status <> 'ARCHIVED'").all(course.id)).map((r) => r.id));
@@ -364,33 +376,26 @@ export function registerContentTreeAndSnapshotRoutes(route) {
     const course = await requireCourse(db, params.id);
     if (!canManageCourse(db, user, course)) fail(403, 'PUBLISH_FORBIDDEN', 'Chỉ giảng viên phụ trách hoặc quản trị viên mới được phát hành phiên bản môn học.');
     requireApprovePermission(user, course.department_id);
-    const snap = await buildCourseSnapshotPayload(db, course.id);
-    if (!snap || snap.lessons.length === 0) {
-      fail(422, 'NO_PUBLISHED_LESSONS', 'Cần ít nhất 1 chương và 1 bài học đã xuất bản trước khi phát hành phiên bản môn học (Snapshot).');
-    }
-    const maxVer = (await db.prepare('SELECT COALESCE(MAX(version_number), 0) m FROM course_versions WHERE course_id = ?').get(course.id)).m;
-    const nextNum = maxVer + 1;
-    const label = text(body || {}, 'version_label', { max: 64, label: 'nhãn phiên bản' }) || `v${nextNum}.0`;
-    const changelog = text(body || {}, 'changelog_note', { max: 1000, label: 'ghi chú phát hành' }) || `Phát hành phiên bản ${label}`;
-    const verId = `cv_${crypto.randomBytes(6).toString('hex')}`;
-    const now = nowIso();
-
-    await db.prepare(
-      `INSERT INTO course_versions (id, course_id, version_number, version_label, status, snapshot_json, changelog_note, published_by, published_by_name, published_at)
-       VALUES (?, ?, ?, ?, 'PUBLISHED', ?, ?, ?, ?, ?)`
-    ).run(verId, course.id, nextNum, label, JSON.stringify(snap), changelog, user.id, user.full_name, now);
-
+    assertCourseNotPendingApproval(course, 'xuất bản phiên bản ngoài quy trình duyệt');
+    const out = await publishCourseVersionSnapshot(db, course, user, {
+      versionLabel: body?.version_label ? text(body, 'version_label', { max: 64, label: 'nhãn phiên bản' }) : null,
+      changelogNote: body?.changelog_note ? text(body, 'changelog_note', { max: 1000, label: 'ghi chú phát hành' }) : '',
+      idPrefix: 'cv_',
+      strictPublishedLessons: true,
+      updateLifecycle: false,
+    });
     return [201, {
-      id: verId,
-      course_id: course.id,
-      version_number: nextNum,
-      version_label: label,
-      changelog_note: changelog,
-      published_by_name: user.full_name,
-      published_at: now,
-      lessons_count: snap.lessons.length,
-      chapters_count: snap.chapters.length,
-      topics_count: snap.topics.length,
+      id: out.id,
+      course_id: out.course_id,
+      version_number: out.version_number,
+      version_label: out.version_label,
+      changelog_note: out.changelog_note,
+      published_by_name: out.published_by_name,
+      published_at: out.published_at,
+      lessons_count: out.lessons_count,
+      chapters_count: out.chapters_count,
+      topics_count: out.topics_count,
+      clos_count: out.clos_count,
     }];
   });
 
@@ -416,12 +421,119 @@ export function registerContentTreeAndSnapshotRoutes(route) {
   route('POST', '/courses/:id/versions/:versionId/clone-to-draft', async ({ db, user, params }) => {
     const course = await requireCourse(db, params.id);
     if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền khôi phục phiên bản về bản nháp.');
+    assertCourseNotPendingApproval(course, 'khôi phục phiên bản về bản nháp');
     const ver = await db.prepare('SELECT * FROM course_versions WHERE id = ? AND course_id = ?').get(params.versionId, course.id);
     if (!ver) fail(404, 'VERSION_NOT_FOUND', 'Không tìm thấy phiên bản.');
     const snap = safeJson(ver.snapshot_json, {});
     const now = nowIso();
 
     await tx(db, async () => {
+      if (snap.course && typeof snap.course === 'object') {
+        await db.prepare(
+          `UPDATE courses SET
+             description = COALESCE(?, description),
+             objectives = COALESCE(?, objectives),
+             reference_tuition_fee = COALESCE(?, reference_tuition_fee),
+             theory_periods = COALESCE(?, theory_periods),
+             practice_periods = COALESCE(?, practice_periods),
+             self_study_periods = COALESCE(?, self_study_periods),
+             minutes_per_period = COALESCE(?, minutes_per_period),
+             required_room_type = COALESCE(?, required_room_type),
+             grading_scale = COALESCE(?, grading_scale),
+             pass_score = COALESCE(?, pass_score),
+             exam_conditions_json = COALESCE(?, exam_conditions_json),
+             lifecycle_status = 'DRAFT',
+             status = 'DRAFT',
+             draft_source_version_id = ?,
+             updated_at = ?
+           WHERE id = ?`
+        ).run(
+          snap.course.description ?? null,
+          snap.course.objectives ?? null,
+          snap.course.reference_tuition_fee ?? null,
+          snap.course.theory_periods ?? null,
+          snap.course.practice_periods ?? null,
+          snap.course.self_study_periods ?? null,
+          snap.course.minutes_per_period ?? null,
+          snap.course.required_room_type ?? null,
+          snap.course.grading_scale ?? null,
+          snap.course.pass_score ?? null,
+          snap.course.exam_conditions ? JSON.stringify(snap.course.exam_conditions) : null,
+          ver.id,
+          now,
+          course.id
+        );
+      }
+
+      const snapClos = Array.isArray(snap.clos) && snap.clos.length > 0
+        ? snap.clos
+        : Array.isArray(snap.course?.clos) && snap.course.clos.length > 0
+          ? snap.course.clos
+          : Array.isArray(snap.course?.outcomes)
+            ? snap.course.outcomes
+            : [];
+      if (snapClos.length > 0) {
+        await syncCourseClosFromArray(
+          db,
+          course.id,
+          snapClos.map((c) => ({
+            id: c.source_clo_id || c.id || undefined,
+            code: c.code,
+            title: c.title,
+            description: c.description || c.text,
+            bloom_level: c.bloom_level,
+            assessment_level: c.assessment_level,
+            evidence: c.evidence,
+            sort_order: c.sort_order,
+          })),
+          now
+        );
+      }
+
+      if (Array.isArray(snap.assessment_components) && snap.assessment_components.length > 0) {
+        await db.prepare('DELETE FROM course_assessment_components WHERE course_id = ?').run(course.id);
+        for (const [idx, ac] of snap.assessment_components.entries()) {
+          await db.prepare(
+            `INSERT INTO course_assessment_components (id, course_id, code, title, weight_pct, source_type, source_config_json, is_mandatory, sort_order, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          ).run(
+            `cac_${crypto.randomBytes(5).toString('hex')}`,
+            course.id,
+            ac.code || `D${idx + 1}`,
+            ac.title || `Thành phần ${idx + 1}`,
+            Number(ac.weight_pct || 0),
+            ac.source_type || 'MANUAL',
+            ac.source_config_json || JSON.stringify(ac.source_config || {}),
+            ac.is_mandatory ? 1 : 0,
+            ac.sort_order ?? (idx + 1) * 10,
+            now,
+            now
+          );
+        }
+      }
+
+      if (Array.isArray(snap.session_plan) && snap.session_plan.length > 0) {
+        await db.prepare("DELETE FROM session_plan_items WHERE scope_type = 'COURSE' AND course_id = ?").run(course.id);
+        for (const [idx, sp] of snap.session_plan.entries()) {
+          await db.prepare(
+            `INSERT INTO session_plan_items (id, scope_type, course_id, session_order, title, duration_minutes, periods_count, delivery_mode, required_room_type, lesson_ids_json, note, updated_at)
+             VALUES (?, 'COURSE', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          ).run(
+            `spi_${crypto.randomBytes(5).toString('hex')}`,
+            course.id,
+            sp.session_order ?? idx + 1,
+            sp.title || `Buổi ${idx + 1}`,
+            Number(sp.duration_minutes || 90),
+            Number(sp.periods_count || 2),
+            sp.delivery_mode || 'OFFLINE',
+            sp.required_room_type || 'THEORY_ROOM',
+            sp.lesson_ids_json || JSON.stringify(sp.lesson_ids || []),
+            sp.note || '',
+            now
+          );
+        }
+      }
+
       for (const l of snap.lessons || []) {
         const blocks = snap.blocks_by_lesson?.[l.id] || [];
         const existingLesson = await db.prepare('SELECT id, working_draft_revision FROM lessons WHERE id = ?').get(l.id);
@@ -437,7 +549,7 @@ export function registerContentTreeAndSnapshotRoutes(route) {
       }
       await db.prepare('UPDATE courses SET updated_at = ? WHERE id = ?').run(now, course.id);
     });
-    return { cloned_from_version_id: ver.id, version_label: ver.version_label, restored_lessons: (snap.lessons || []).length };
+    return { cloned_from_version_id: ver.id, version_label: ver.version_label, restored_lessons: (snap.lessons || []).length, restored_clos: (snap.clos || []).length };
   });
 
   // Nâng cấp lớp môn học đang chạy lên phiên bản mới có xác nhận & lưu nhật ký

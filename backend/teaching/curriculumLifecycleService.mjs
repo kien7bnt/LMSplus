@@ -10,6 +10,7 @@ import {
   canApproveDepartmentAcademic, isAdmin, isStaff, isHeadOfDepartment, safeJson,
 } from './scope.mjs';
 import { insertClassSession, vnDate, vnDateTime } from './schema.mjs';
+import { buildCourseSnapshotPayload } from './masterSchema.mjs';
 
 export const LIFECYCLE_STATES = ['DRAFT', 'PENDING_APPROVAL', 'PUBLISHED', 'DEPRECATED'];
 const ROOM_TYPES = ['THEORY_ROOM', 'COMPUTER_LAB', 'ONLINE'];
@@ -49,7 +50,7 @@ export function getEffectiveCourseLifecycle(course) {
   return 'DRAFT';
 }
 
-/** Khóa chỉnh sửa cấu hình Môn học khi đang chờ phê duyệt ban hành. */
+/** Khóa chỉnh sửa cấu hình Môn học khi đang chờ phê duyệt ban hành hoặc ngừng áp dụng. */
 export function assertCourseNotPendingApproval(course, actionLabel = 'chỉnh sửa môn học') {
   const eff = getEffectiveCourseLifecycle(course);
   if (eff === 'PENDING_APPROVAL') {
@@ -58,6 +59,113 @@ export function assertCourseNotPendingApproval(course, actionLabel = 'chỉnh s�
   if (eff === 'DEPRECATED') {
     fail(409, 'COURSE_DEPRECATED', `Không thể ${actionLabel} vì Môn học đã ngừng áp dụng.`);
   }
+  return eff;
+}
+
+/** Khóa chỉnh sửa môn học nếu không ở trạng thái bản nháp (DRAFT). */
+export function assertCourseEditable(course, actionLabel = 'chỉnh sửa môn học') {
+  const eff = assertCourseNotPendingApproval(course, actionLabel);
+  if (eff === 'PUBLISHED') {
+    fail(409, 'COURSE_PUBLISHED_READONLY', `Không thể ${actionLabel} trực tiếp trên Môn học đã ban hành. Vui lòng mở phiên bản biên soạn mới.`);
+  }
+  return eff;
+}
+
+/** Đồng bộ mảng CLO chuẩn hóa vào bảng `course_clos` (draft) và `courses.outcomes_json`, giữ nguyên `id` hiện có. */
+export async function syncCourseClosFromArray(db, courseId, rawClos = [], now = nowIso()) {
+  const existing = await db
+    .prepare('SELECT * FROM course_clos WHERE course_id = ? AND course_version_id IS NULL ORDER BY sort_order, code')
+    .all(courseId);
+  const byId = new Map(existing.map((r) => [r.id, r]));
+  const byCode = new Map(existing.map((r) => [String(r.code || '').toUpperCase(), r]));
+
+  const normalized = [];
+  const seenCodes = new Set();
+  for (let i = 0; i < (Array.isArray(rawClos) ? rawClos.length : 0); i++) {
+    const raw = rawClos[i];
+    const isStr = typeof raw === 'string';
+    const desc = String(isStr ? raw : (raw?.description ?? raw?.text ?? '')).trim().slice(0, 1500);
+    if (!desc) continue;
+    const rawCode = String(isStr ? `CLO${i + 1}` : (raw?.code || `CLO${i + 1}`)).trim().toUpperCase().slice(0, 32);
+    if (!rawCode || seenCodes.has(rawCode)) {
+      fail(422, 'DUPLICATE_CLO_CODE', `Mã chuẩn đầu ra môn học "${rawCode || `#${i + 1}`}" bị trùng lặp hoặc không hợp lệ.`);
+    }
+    seenCodes.add(rawCode);
+    const matched = (!isStr && raw?.id && byId.get(raw.id)) || byCode.get(rawCode) || null;
+    const cloId = matched?.id || `clo_${crypto.randomBytes(5).toString('hex')}`;
+    const sortOrder = !isStr && Number.isFinite(Number(raw?.sort_order)) ? Number(raw.sort_order) : (i + 1) * 10;
+    const title = String(!isStr && raw?.title ? raw.title : rawCode).trim().slice(0, 160);
+    const bloomLevel = !isStr && raw?.bloom_level ? String(raw.bloom_level).trim().toUpperCase().slice(0, 40) : (matched?.bloom_level || null);
+    const assessmentLevel = String(!isStr && raw?.assessment_level !== undefined ? raw.assessment_level : (matched?.assessment_level || '')).trim().slice(0, 120);
+    const evidence = String(!isStr && raw?.evidence !== undefined ? raw.evidence : (matched?.evidence || '')).trim().slice(0, 500);
+
+    normalized.push({
+      id: cloId,
+      code: rawCode,
+      title,
+      description: desc,
+      bloom_level: bloomLevel,
+      assessment_level: assessmentLevel,
+      evidence,
+      sort_order: sortOrder,
+      existed: Boolean(matched),
+      created_at: matched?.created_at || now,
+    });
+  }
+
+  const keepIds = new Set(normalized.map((n) => n.id));
+  for (const old of existing) {
+    if (!keepIds.has(old.id)) {
+      await db.prepare('DELETE FROM course_clos WHERE id = ? AND course_version_id IS NULL').run(old.id);
+    }
+  }
+  for (const item of normalized) {
+    if (item.existed) {
+      await db
+        .prepare(
+          `UPDATE course_clos SET code = ?, title = ?, description = ?, bloom_level = ?, assessment_level = ?, evidence = ?, sort_order = ?, updated_at = ?
+           WHERE id = ? AND course_version_id IS NULL`
+        )
+        .run(item.code, item.title, item.description, item.bloom_level, item.assessment_level, item.evidence, item.sort_order, now, item.id);
+    } else {
+      await db
+        .prepare(
+          `INSERT INTO course_clos (id, course_id, course_version_id, source_clo_id, code, title, description, bloom_level, assessment_level, evidence, sort_order, created_at, updated_at)
+           VALUES (?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(item.id, courseId, item.code, item.title, item.description, item.bloom_level, item.assessment_level, item.evidence, item.sort_order, now, now);
+    }
+  }
+
+  const legacyOutcomes = normalized.map((c) => ({ code: c.code, text: c.description }));
+  await db.prepare('UPDATE courses SET outcomes_json = ?, updated_at = ? WHERE id = ?').run(JSON.stringify(legacyOutcomes), now, courseId);
+  return await db.prepare('SELECT * FROM course_clos WHERE course_id = ? AND course_version_id IS NULL ORDER BY sort_order, code').all(courseId);
+}
+
+/** Đóng băng danh sách CLO nháp thành bản ghi bất biến cho một `course_versions` cụ thể. */
+export async function freezeCourseClosSnapshot(db, courseId, courseVersionId, now = nowIso()) {
+  let draftClos = await db
+    .prepare('SELECT * FROM course_clos WHERE course_id = ? AND course_version_id IS NULL ORDER BY sort_order, code')
+    .all(courseId);
+  if (draftClos.length === 0) {
+    const crs = await db.prepare('SELECT outcomes_json FROM courses WHERE id = ?').get(courseId);
+    const legacy = safeJson(crs?.outcomes_json, []);
+    if (Array.isArray(legacy) && legacy.length > 0) {
+      draftClos = await syncCourseClosFromArray(db, courseId, legacy, now);
+    }
+  }
+  const cloned = [];
+  for (const c of draftClos) {
+    const snapId = `clo_${crypto.randomBytes(6).toString('hex')}`;
+    await db
+      .prepare(
+        `INSERT INTO course_clos (id, course_id, course_version_id, source_clo_id, code, title, description, bloom_level, assessment_level, evidence, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(snapId, courseId, courseVersionId, c.id, c.code, c.title || c.code, c.description, c.bloom_level || null, c.assessment_level || '', c.evidence || '', Number(c.sort_order || 10), now, now);
+    cloned.push({ ...c, id: snapId, source_clo_id: c.id, course_version_id: courseVersionId });
+  }
+  return cloned;
 }
 
 export function requireApprovePermission(user, deptId = null) {
@@ -341,8 +449,57 @@ export async function buildCurriculumSnapshotPayload(db, curr, { versionLabel, c
     });
   }
 
+  const plos = await db
+    .prepare('SELECT id, code, title, description, assessment_level, evidence, sort_order FROM curriculum_plos WHERE curriculum_id = ? AND curriculum_version_id IS NULL ORDER BY sort_order, code')
+    .all(curr.id);
+
+  const rawMappings = await db
+    .prepare(
+      `SELECT m.*, p.code AS plo_code, cl.code AS clo_code, cl.source_clo_id AS clo_source_id, cl.course_version_id AS clo_course_version_id
+       FROM plo_clo_mappings m
+       JOIN curriculum_plos p ON p.id = m.plo_id
+       JOIN course_clos cl ON cl.id = m.clo_id
+       WHERE m.curriculum_id = ? AND m.curriculum_version_id IS NULL`
+    )
+    .all(curr.id);
+
+  const subByCourse = new Map(subjectsSnap.map((s) => [s.course_id, s]));
+  const cloLookupCache = new Map();
+  const resolvedMappings = [];
+  for (const m of rawMappings) {
+    const sub = subByCourse.get(m.course_id);
+    if (!sub) continue;
+    const pinnedCvId = sub.course_version_id || m.course_version_id || null;
+    let resolvedCloId = m.clo_id;
+    if (pinnedCvId && m.clo_course_version_id !== pinnedCvId) {
+      if (!cloLookupCache.has(pinnedCvId)) {
+        const verClos = await db.prepare('SELECT id, source_clo_id, code FROM course_clos WHERE course_version_id = ?').all(pinnedCvId);
+        cloLookupCache.set(pinnedCvId, verClos);
+      }
+      const verClos = cloLookupCache.get(pinnedCvId);
+      const foundClo =
+        verClos.find((vc) => vc.source_clo_id && vc.source_clo_id === m.clo_id) ||
+        verClos.find((vc) => String(vc.code || '').toUpperCase() === String(m.clo_code || '').toUpperCase());
+      if (foundClo) resolvedCloId = foundClo.id;
+    }
+    resolvedMappings.push({
+      id: m.id,
+      plo_id: m.plo_id,
+      plo_code: m.plo_code,
+      course_id: m.course_id,
+      course_code: sub.course_code,
+      course_version_id: pinnedCvId,
+      clo_id: resolvedCloId,
+      clo_code: m.clo_code,
+      mapping_level: m.mapping_level,
+      contribution_weight: m.contribution_weight !== null && m.contribution_weight !== undefined ? Number(m.contribution_weight) : null,
+      evidence: m.evidence || '',
+      assessment_method: m.assessment_method || '',
+    });
+  }
+
   return {
-    schema_version: '2.0',
+    schema_version: '2.1',
     captured_at: nowIso(),
     version_label: versionLabel || curr.version || 'v2026.1',
     curriculum: {
@@ -375,6 +532,8 @@ export async function buildCurriculumSnapshotPayload(db, curr, { versionLabel, c
     service_fees: calc.service_fees,
     prerequisite_warnings: calc.prerequisite_warnings,
     subjects: subjectsSnap,
+    plos,
+    plo_clo_mappings: resolvedMappings,
   };
 }
 
@@ -511,6 +670,72 @@ export async function transitionCurriculumLifecycle(db, curr, user, { action, no
       `INSERT INTO curriculum_versions (id, curriculum_id, version_number, version_label, status, snapshot_json, changelog_note, published_by, published_by_name, published_at)
        VALUES (?, ?, ?, ?, 'PUBLISHED', ?, ?, ?, ?, ?)`
     ).run(verId, curr.id, nextNum, verLabel, JSON.stringify(snapshot), note || `Ban hành ${verLabel}`, user.id, user.full_name, now);
+
+    // Đóng băng PLO & Ma trận PLO-CLO gắn đúng curriculum_version_id + course_version_id bất biến
+    const draftToFrozenPlo = new Map();
+    const frozenPlos = [];
+    for (const p of snapshot.plos || []) {
+      const frozenPloId = `plo_${crypto.randomBytes(6).toString('hex')}`;
+      draftToFrozenPlo.set(p.id, frozenPloId);
+      await db
+        .prepare(
+          `INSERT INTO curriculum_plos (id, curriculum_id, curriculum_version_id, source_plo_id, code, title, description, assessment_level, evidence, sort_order, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          frozenPloId,
+          curr.id,
+          verId,
+          p.id,
+          p.code,
+          p.title || p.code,
+          p.description,
+          p.assessment_level || '',
+          p.evidence || '',
+          Number(p.sort_order || 10),
+          now,
+          now
+        );
+      frozenPlos.push({ ...p, id: frozenPloId, source_plo_id: p.id });
+    }
+
+    const frozenMappings = [];
+    const seenPairs = new Set();
+    for (const m of snapshot.plo_clo_mappings || []) {
+      const fPloId = draftToFrozenPlo.get(m.plo_id);
+      if (!fPloId || !m.clo_id) continue;
+      const key = `${fPloId}:${m.clo_id}`;
+      if (seenPairs.has(key)) continue;
+      seenPairs.add(key);
+      const mapId = `pcm_${crypto.randomBytes(6).toString('hex')}`;
+      await db
+        .prepare(
+          `INSERT INTO plo_clo_mappings (id, curriculum_id, curriculum_version_id, plo_id, course_id, course_version_id, clo_id, mapping_level, contribution_weight, evidence, assessment_method, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          mapId,
+          curr.id,
+          verId,
+          fPloId,
+          m.course_id,
+          m.course_version_id || null,
+          m.clo_id,
+          m.mapping_level,
+          m.contribution_weight,
+          m.evidence || '',
+          m.assessment_method || '',
+          now,
+          now
+        );
+      frozenMappings.push({ ...m, id: mapId, plo_id: fPloId, curriculum_version_id: verId });
+    }
+
+    if (frozenPlos.length > 0 || frozenMappings.length > 0) {
+      snapshot.plos = frozenPlos;
+      snapshot.plo_clo_mappings = frozenMappings;
+      await db.prepare('UPDATE curriculum_versions SET snapshot_json = ? WHERE id = ?').run(JSON.stringify(snapshot), verId);
+    }
 
     await db.prepare(
       `UPDATE curricula SET
@@ -1297,5 +1522,149 @@ export async function backfillLegacyVersioning(db, user, body = {}) {
     updated_cohorts: updatedCohorts,
     updated_classes: updatedClasses,
     skipped_needs_review: skippedNeedsReview,
+  };
+}
+
+// =========================================================================
+// PHASE 2 — DỊCH VỤ VÒNG ĐỜI MÔN HỌC & SNAPSHOT PHIÊN BẢN BẤT BIẾN
+// =========================================================================
+
+/** Tạo bản nháp mới cho Môn học từ phiên bản đang ban hành (giữ nguyên các course_versions cũ). */
+export async function createCourseDraftFromPublished(db, course, user, { versionLabel = null } = {}) {
+  const now = nowIso();
+  const nextLabel = versionLabel || nextVersionLabel(course.version_code || 'v2026.1');
+  let baseVerId = course.published_version_id || null;
+  if (!baseVerId) {
+    const latest = await db
+      .prepare("SELECT id FROM course_versions WHERE course_id = ? AND status = 'PUBLISHED' ORDER BY version_number DESC LIMIT 1")
+      .get(course.id);
+    baseVerId = latest?.id || null;
+  }
+
+  await tx(db, async () => {
+    if (!baseVerId && getEffectiveCourseLifecycle(course) === 'PUBLISHED') {
+      const snap = await buildCourseSnapshotPayload(db, course.id);
+      const verId = `cver_${crypto.randomBytes(5).toString('hex')}`;
+      const maxVer = (await db.prepare('SELECT COALESCE(MAX(version_number), 0) m FROM course_versions WHERE course_id = ?').get(course.id)).m;
+      await db
+        .prepare(
+          `INSERT INTO course_versions (id, course_id, version_number, version_label, status, snapshot_json, changelog_note, published_by, published_by_name, published_at)
+           VALUES (?, ?, ?, ?, 'PUBLISHED', ?, 'Chụp bản lưu tự động trước khi mở nháp mới', ?, ?, ?)`
+        )
+        .run(verId, course.id, maxVer + 1, course.version_code || 'v2026.1', JSON.stringify(snap), user?.id || null, user?.full_name || 'Hệ thống', now);
+      await freezeCourseClosSnapshot(db, course.id, verId, now);
+      baseVerId = verId;
+    }
+
+    await db
+      .prepare(
+        `UPDATE courses SET
+           lifecycle_status = 'DRAFT',
+           status = 'DRAFT',
+           version_code = ?,
+           published_version_id = COALESCE(published_version_id, ?),
+           draft_source_version_id = ?,
+           updated_at = ?
+         WHERE id = ?`
+      )
+      .run(nextLabel, baseVerId, baseVerId, now, course.id);
+  });
+
+  return {
+    id: course.id,
+    lifecycle_status: 'DRAFT',
+    status: 'DRAFT',
+    version_code: nextLabel,
+    published_version_id: baseVerId,
+    draft_source_version_id: baseVerId,
+  };
+}
+
+/** Hợp nhất xuất bản snapshot phiên bản môn học bất biến + đóng băng `course_clos`. */
+export async function publishCourseVersionSnapshot(db, course, user, {
+  versionLabel = null,
+  changelogNote = '',
+  idPrefix = 'cver_',
+  strictPublishedLessons = false,
+  updateLifecycle = true,
+} = {}) {
+  if (getEffectiveCourseLifecycle(course) === 'DEPRECATED') {
+    fail(409, 'COURSE_DEPRECATED', 'Không thể phát hành phiên bản vì Môn học đã ngừng áp dụng.');
+  }
+  const comps = await db.prepare('SELECT weight_pct FROM course_assessment_components WHERE course_id = ?').all(course.id);
+  if (comps.length > 0) {
+    const sum = comps.reduce((s, c) => s + Number(c.weight_pct || 0), 0);
+    if (Math.abs(sum - 100) >= 0.01) {
+      fail(422, 'ASSESSMENT_WEIGHT_INVALID', `Tổng trọng số đầu điểm phải bằng 100% trước khi ban hành (hiện tại ${sum}%).`);
+    }
+  }
+
+  const snap = await buildCourseSnapshotPayload(db, course.id);
+  if (strictPublishedLessons && (!snap || !Array.isArray(snap.lessons) || snap.lessons.length === 0)) {
+    fail(422, 'NO_PUBLISHED_LESSONS', 'Cần ít nhất 1 chương và 1 bài học đã xuất bản trước khi phát hành phiên bản môn học (Snapshot).');
+  }
+
+  const now = nowIso();
+  const maxVer = (await db.prepare('SELECT COALESCE(MAX(version_number), 0) m FROM course_versions WHERE course_id = ?').get(course.id)).m;
+  const nextNum = maxVer + 1;
+  const verLabel = versionLabel || course.version_code || `v2026.${nextNum}`;
+  const note = changelogNote || `Ban hành ${verLabel}`;
+  const verId = `${idPrefix}${crypto.randomBytes(6).toString('hex')}`;
+
+  let frozenClos = [];
+  await tx(db, async () => {
+    await db
+      .prepare(
+        `INSERT INTO course_versions (id, course_id, version_number, version_label, status, snapshot_json, changelog_note, published_by, published_by_name, published_at)
+         VALUES (?, ?, ?, ?, 'PUBLISHED', ?, ?, ?, ?, ?)`
+      )
+      .run(verId, course.id, nextNum, verLabel, JSON.stringify(snap || {}), note, user.id, user.full_name || 'Hệ thống', now);
+
+    frozenClos = await freezeCourseClosSnapshot(db, course.id, verId, now);
+    if (snap && frozenClos.length > 0) {
+      const frozenClosPayload = frozenClos.map((c) => ({
+        id: c.id,
+        source_clo_id: c.source_clo_id,
+        code: c.code,
+        title: c.title,
+        description: c.description,
+        bloom_level: c.bloom_level,
+        assessment_level: c.assessment_level,
+        evidence: c.evidence,
+        sort_order: c.sort_order,
+      }));
+      const enrichedSnap = {
+        ...snap,
+        course: { ...snap.course, clos: frozenClosPayload },
+        clos: frozenClosPayload,
+      };
+      await db.prepare('UPDATE course_versions SET snapshot_json = ? WHERE id = ?').run(JSON.stringify(enrichedSnap), verId);
+    }
+
+    if (updateLifecycle) {
+      await db
+        .prepare("UPDATE courses SET lifecycle_status = 'PUBLISHED', status = 'PUBLISHED', version_code = ?, published_version_id = ?, updated_at = ? WHERE id = ?")
+        .run(verLabel, verId, now, course.id);
+    } else {
+      await db
+        .prepare('UPDATE courses SET published_version_id = ?, updated_at = ? WHERE id = ?')
+        .run(verId, now, course.id);
+    }
+  });
+
+  return {
+    id: verId,
+    course_id: course.id,
+    version_id: verId,
+    version_number: nextNum,
+    version_label: verLabel,
+    changelog_note: note,
+    published_by_name: user.full_name || 'Hệ thống',
+    published_at: now,
+    lifecycle_status: updateLifecycle ? 'PUBLISHED' : getEffectiveCourseLifecycle(course),
+    lessons_count: Array.isArray(snap?.lessons) ? snap.lessons.length : 0,
+    chapters_count: Array.isArray(snap?.chapters) ? snap.chapters.length : 0,
+    topics_count: Array.isArray(snap?.topics) ? snap.topics.length : 0,
+    clos_count: frozenClos.length,
   };
 }

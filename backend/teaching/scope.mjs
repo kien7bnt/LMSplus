@@ -26,10 +26,21 @@ export const isInstructor = (user) => has(user, 'INSTRUCTOR');
 export const isTA = (user) => has(user, 'TEACHING_ASSISTANT');
 export const isStudent = (user) => has(user, 'STUDENT');
 
-/** Kiểm tra trùng đơn vị/bộ môn nghiêm ngặt (tuyệt đối không bypass khi user.department_id bị null). */
+export function userDepartmentIds(user) {
+  const out = new Set();
+  if (user?.department_id) out.add(String(user.department_id));
+  if (Array.isArray(user?.department_ids)) {
+    for (const d of user.department_ids) {
+      if (d) out.add(String(d));
+    }
+  }
+  return [...out];
+}
+
+/** Kiểm tra trùng đơn vị/bộ môn nghiêm ngặt qua đơn vị chính hoặc kiêm nhiệm (không bypass khi null). */
 export const sameDept = (user, deptId) => {
-  if (!user?.department_id || !deptId) return false;
-  return user.department_id === deptId;
+  if (!deptId) return false;
+  return userDepartmentIds(user).includes(String(deptId));
 };
 
 /**
@@ -38,10 +49,11 @@ export const sameDept = (user, deptId) => {
  */
 export function assertDepartmentScope(user, targetDeptId, message = 'Bạn không có quyền thao tác ngoài bộ môn/đơn vị phụ trách.') {
   if (isAdmin(user)) return true;
-  if (!user?.department_id) {
+  const depts = userDepartmentIds(user);
+  if (depts.length === 0) {
     fail(403, 'DEPARTMENT_SCOPE_REQUIRED', 'Tài khoản của bạn chưa được gán đơn vị/bộ môn phụ trách.');
   }
-  if (!targetDeptId || targetDeptId !== user.department_id) {
+  if (!targetDeptId || !depts.includes(String(targetDeptId))) {
     fail(403, 'OUT_OF_SCOPE', message);
   }
   return true;
@@ -87,10 +99,26 @@ export function canManageCourse(db, user, course) {
   return false;
 }
 
-/** Trợ giảng được giảng viên cấp quyền "biên tập học liệu" trong một lớp dùng khóa học này → chỉ sửa bản nháp. */
+/** Trợ giảng được cấp quyền hoặc giảng viên/cán bộ đơn vị CO_TEACHING → chỉ sửa bản nháp. */
 export async function canEditCourseDraft(db, user, course) {
   if (canManageCourse(db, user, course)) return true;
   if (!course) return false;
+  const userDepts = userDepartmentIds(user);
+  if (userDepts.length > 0 && !isStudent(user) && !isTA(user)) {
+    try {
+      const ph = userDepts.map(() => '?').join(',');
+      const allowedTypes = (isStaff(user) || isHeadOfDepartment(user))
+        ? "('OWNER', 'CO_TEACHING')"
+        : "('CO_TEACHING')";
+      const rel = await db
+        .prepare(
+          `SELECT 1 FROM course_department_relations
+           WHERE course_id = ? AND department_id IN (${ph}) AND relation_type IN ${allowedTypes} AND is_active = 1 LIMIT 1`
+        )
+        .get(course.id, ...userDepts);
+      if (rel) return true;
+    } catch { /* ignore if table not ready */ }
+  }
   return await someAsync(await staffAssignments(db, user.id), async (a) => {
     if (!a.permissions.can_manage_materials) return false;
     const cls = await db.prepare('SELECT course_id FROM subject_classes WHERE id = ?').get(a.subject_class_id);
@@ -101,20 +129,45 @@ export async function canEditCourseDraft(db, user, course) {
 export async function canViewCourse(db, user, course) {
   if (!course) return false;
   if (canManageCourse(db, user, course)) return true;
+  const userDepts = userDepartmentIds(user);
+  if (userDepts.length > 0 && !isStudent(user)) {
+    try {
+      const ph = userDepts.map(() => '?').join(',');
+      const allowedTypes = (isStaff(user) || isHeadOfDepartment(user))
+        ? "('OWNER', 'CO_TEACHING', 'CONSUMER')"
+        : "('CO_TEACHING', 'CONSUMER')";
+      const rel = await db
+        .prepare(
+          `SELECT 1 FROM course_department_relations
+           WHERE course_id = ? AND department_id IN (${ph}) AND relation_type IN ${allowedTypes} AND is_active = 1 LIMIT 1`
+        )
+        .get(course.id, ...userDepts);
+      if (rel) return true;
+    } catch { /* ignore if table not ready */ }
+  }
   return await someAsync(await staffAssignments(db, user.id), async (a) => {
     const cls = await db.prepare('SELECT course_id FROM subject_classes WHERE id = ?').get(a.subject_class_id);
     return cls && cls.course_id === course.id;
   });
 }
 
-/** SQL WHERE cho danh sách khóa học theo phạm vi dữ liệu. */
+/** SQL WHERE cho danh sách khóa học theo phạm vi dữ liệu (đơn vị chính/kiêm nhiệm & sở hữu/phối hợp/sử dụng). */
 export function courseScopeSql(user) {
   if (isAdmin(user)) return { sql: '1 = 1', params: [] };
   const clauses = [];
   const params = [];
-  if ((isStaff(user) || isHeadOfDepartment(user)) && user.department_id) {
-    clauses.push('c.department_id = ?');
-    params.push(user.department_id);
+  const depts = userDepartmentIds(user);
+  if (depts.length > 0 && !isStudent(user)) {
+    const ph = depts.map(() => '?').join(',');
+    if (isStaff(user) || isHeadOfDepartment(user)) {
+      clauses.push(`c.department_id IN (${ph})`);
+      params.push(...depts);
+      clauses.push(`c.id IN (SELECT cdr.course_id FROM course_department_relations cdr WHERE cdr.department_id IN (${ph}) AND cdr.is_active = 1)`);
+      params.push(...depts);
+    } else if (isInstructor(user)) {
+      clauses.push(`c.id IN (SELECT cdr.course_id FROM course_department_relations cdr WHERE cdr.department_id IN (${ph}) AND cdr.relation_type IN ('CO_TEACHING', 'CONSUMER') AND cdr.is_active = 1)`);
+      params.push(...depts);
+    }
   }
   if (isInstructor(user)) {
     clauses.push('c.instructor_id = ?');
@@ -177,9 +230,11 @@ export function classScopeSql(user) {
   if (isAdmin(user)) return { sql: '1 = 1', params: [] };
   const clauses = [];
   const params = [];
-  if ((isStaff(user) || isHeadOfDepartment(user)) && user.department_id) {
-    clauses.push('sc.department_id = ?');
-    params.push(user.department_id);
+  const depts = userDepartmentIds(user);
+  if ((isStaff(user) || isHeadOfDepartment(user)) && depts.length > 0) {
+    const ph = depts.map(() => '?').join(',');
+    clauses.push(`sc.department_id IN (${ph})`);
+    params.push(...depts);
   }
   clauses.push(`sc.id IN (SELECT subject_class_id FROM teaching_staff_assignments WHERE user_id = ? AND is_active = 1)`);
   params.push(user.id);

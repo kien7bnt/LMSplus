@@ -14,6 +14,7 @@ import {
   isStaff,
   isSuperAdmin,
   safeJson,
+  userDepartmentIds,
 } from '../teaching/scope.mjs';
 import { hashPasswordScrypt, isProductionRuntime, validatePasswordStrength } from '../common/security.mjs';
 
@@ -82,27 +83,55 @@ export function registerUsersRoutes(route) {
         )
         .all();
     } else {
-      if (!user.department_id) {
+      const myDepts = userDepartmentIds(user);
+      if (myDepts.length === 0) {
         return { items: [], total: 0, capabilities: { can_create: false, can_manage: false } };
       }
-      // Giáo vụ / Trưởng bộ môn chỉ thấy nhân sự thuộc bộ môn hoặc học viên trong lớp thuộc bộ môn mình
+      const ph = myDepts.map(() => '?').join(',');
+      // Giáo vụ / Trưởng bộ môn chỉ thấy nhân sự thuộc đơn vị (chính hoặc kiêm nhiệm) hoặc học viên trong lớp thuộc bộ môn mình
       rows = await db
         .prepare(
           `SELECT DISTINCT u.id, u.code, u.email, u.full_name, u.roles_json, u.department_id, u.is_active, u.token_version
            FROM users u
+           LEFT JOIN department_memberships dm ON dm.user_id = u.id AND dm.is_active = 1
            LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.status = 'ACTIVE'
            LEFT JOIN subject_classes sc ON sc.id = ce.subject_class_id
            LEFT JOIN courses c ON c.id = sc.course_id
-           WHERE u.department_id = ? OR c.department_id = ?
+           WHERE u.department_id IN (${ph}) OR dm.department_id IN (${ph}) OR c.department_id IN (${ph})
            ORDER BY LOWER(u.full_name) ASC`
         )
-        .all(user.department_id, user.department_id);
+        .all(...myDepts, ...myDepts, ...myDepts);
     }
 
-    let items = rows.map(formatUserDto);
+    let membershipsByUser = new Map();
+    try {
+      const mRows = await db
+        .prepare(
+          `SELECT dm.id, dm.user_id, dm.department_id, dm.membership_type, dm.position_title, dm.position_code,
+                  dm.effective_from, dm.effective_to, d.code AS department_code, d.name AS department_name, d.org_type
+           FROM department_memberships dm
+           JOIN departments d ON d.id = dm.department_id
+           WHERE dm.is_active = 1
+           ORDER BY CASE WHEN dm.membership_type = 'PRIMARY' THEN 0 ELSE 1 END, LOWER(d.name) ASC`
+        )
+        .all();
+      for (const m of mRows) {
+        if (!membershipsByUser.has(m.user_id)) membershipsByUser.set(m.user_id, []);
+        membershipsByUser.get(m.user_id).push(m);
+      }
+    } catch { /* ignore if table unavailable */ }
+
+    let items = rows.map((row) => ({
+      ...formatUserDto(row),
+      memberships: membershipsByUser.get(row.id) || [],
+    }));
     if (!includeInactive) items = items.filter((u) => u.is_active);
     if (roleFilter) items = items.filter((u) => u.roles.includes(roleFilter));
-    if (deptFilter) items = items.filter((u) => u.department_id === deptFilter);
+    if (deptFilter) {
+      items = items.filter(
+        (u) => u.department_id === deptFilter || u.memberships.some((m) => m.department_id === deptFilter)
+      );
+    }
     if (q) {
       items = items.filter(
         (u) =>
@@ -163,6 +192,15 @@ export function registerUsersRoutes(route) {
            VALUES (?, ?, ?, ?, ?, ?, ?, '[]', '[]', 1, 1)`
         )
         .run(id, code, email, fullName, pwdHash, JSON.stringify(roles), departmentId);
+      if (departmentId) {
+        const now = nowIso();
+        await db
+          .prepare(
+            `INSERT INTO department_memberships (id, user_id, department_id, membership_type, position_title, effective_from, is_active, assigned_by, created_at, updated_at)
+             VALUES (?, ?, ?, 'PRIMARY', ?, ?, 1, ?, ?, ?)`
+          )
+          .run(`dm_${id}_${departmentId}`, id, departmentId, text(body, 'position_title', { max: 120, label: 'chức danh' }) || '', now.slice(0, 10), user.id, now, now);
+      }
     });
 
     log('INFO', `[users] created account ${code} (${roles.join(',')}) by ${user.id}`);
@@ -242,6 +280,30 @@ export function registerUsersRoutes(route) {
       }
       await tx(db, async () => {
         await db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).run(...args, target.id);
+        if ('department_id' in body) {
+          const nextDept = body.department_id ? String(body.department_id).trim() : null;
+          const now = nowIso();
+          await db
+            .prepare("UPDATE department_memberships SET membership_type = 'CONCURRENT', updated_at = ? WHERE user_id = ? AND membership_type = 'PRIMARY' AND is_active = 1")
+            .run(now, target.id);
+          if (nextDept) {
+            const existingPair = await db
+              .prepare('SELECT id FROM department_memberships WHERE user_id = ? AND department_id = ? AND is_active = 1')
+              .get(target.id, nextDept);
+            if (existingPair) {
+              await db
+                .prepare("UPDATE department_memberships SET membership_type = 'PRIMARY', updated_at = ? WHERE id = ?")
+                .run(now, existingPair.id);
+            } else {
+              await db
+                .prepare(
+                  `INSERT INTO department_memberships (id, user_id, department_id, membership_type, position_title, effective_from, is_active, assigned_by, created_at, updated_at)
+                   VALUES (?, ?, ?, 'PRIMARY', '', ?, 1, ?, ?, ?)`
+                )
+                .run(`dm_${crypto.randomBytes(5).toString('hex')}`, target.id, nextDept, now.slice(0, 10), user.id, now, now);
+            }
+          }
+        }
         if (mustRevokeSession) {
           await db.prepare('UPDATE auth_refresh_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE user_id = ?').run(nowIso(), target.id);
         }

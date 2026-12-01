@@ -23,6 +23,7 @@ import { registerLeaveAndForumRoutes } from './leaveAndForums.mjs';
 import { registerTrainingPrepRoutes } from './trainingPrep.mjs';
 import { registerTimetableRoutes } from './timetableEngine.mjs';
 import { registerTeachingHoursRoutes } from './teachingHours.mjs';
+import { registerOutcomesAndMatrixRoutes } from './outcomesService.mjs';
 
 export const TEACHING_PREFIX = '/api/v1/teaching';
 
@@ -56,6 +57,7 @@ export function createTeachingRouter({
   registerLeaveAndForumRoutes(route);
   registerTimetableRoutes(route);
   registerTeachingHoursRoutes(route);
+  registerOutcomesAndMatrixRoutes(route);
 
   /**
    * @returns {Promise<void>}

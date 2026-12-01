@@ -16,15 +16,21 @@ import { buildCourseSnapshotPayload } from './masterSchema.mjs';
 import { syncCohortRosterToClasses } from './curriculaAndCohorts.mjs';
 import {
   LIFECYCLE_STATES,
+  assertCourseEditable,
   assertCourseNotPendingApproval,
   assertCurriculumEditable,
   computeCurriculumStructureAndTotals,
+  createCourseDraftFromPublished,
+  freezeCourseClosSnapshot,
+  getEffectiveCourseLifecycle,
   getEffectiveCurriculumLifecycle,
   getEffectiveSessionPlan,
   initializeOrGenerateCohortClasses,
   nextVersionLabel,
+  publishCourseVersionSnapshot,
   requireApprovePermission,
   resolveRelativeAssignmentDueDates,
+  syncCourseClosFromArray,
   transitionCurriculumLifecycle,
 } from './curriculumLifecycleService.mjs';
 
@@ -166,6 +172,24 @@ export function registerTrainingPrepRoutes(route) {
       )
       .all(course.id);
 
+    const closRows = await db
+      .prepare('SELECT id, code, title, description, bloom_level, assessment_level, evidence, sort_order FROM course_clos WHERE course_id = ? AND course_version_id IS NULL ORDER BY sort_order, code')
+      .all(course.id);
+    const deptRelations = await db
+      .prepare(
+        `SELECT cdr.id, cdr.department_id, cdr.relation_type, cdr.effective_from, cdr.effective_to, cdr.note,
+                d.code AS department_code, d.name AS department_name, d.org_type
+         FROM course_department_relations cdr
+         JOIN departments d ON d.id = cdr.department_id
+         WHERE cdr.course_id = ? AND cdr.is_active = 1
+         ORDER BY CASE WHEN cdr.relation_type = 'OWNER' THEN 0 WHEN cdr.relation_type = 'CO_TEACHING' THEN 1 ELSE 2 END, LOWER(d.name) ASC`
+      )
+      .all(course.id);
+    const legacyOutcomes = safeJson(course.outcomes_json, []);
+    const effOutcomes = closRows.length > 0
+      ? closRows.map((c) => ({ id: c.id, code: c.code, text: c.description }))
+      : legacyOutcomes;
+
     return {
       course: {
         id: course.id,
@@ -178,7 +202,9 @@ export function registerTrainingPrepRoutes(route) {
         instructor_name: course.instructor_name,
         description: course.description || '',
         objectives: course.objectives || '',
-        outcomes: safeJson(course.outcomes_json, []),
+        outcomes: effOutcomes,
+        clos: closRows,
+        department_relations: deptRelations,
         reference_tuition_fee: Number(course.reference_tuition_fee || 0),
         theory_periods: Number(course.theory_periods || 0),
         practice_periods: Number(course.practice_periods || 0),
@@ -190,8 +216,10 @@ export function registerTrainingPrepRoutes(route) {
         grading_scale: Number(course.grading_scale || 10),
         pass_score: Number(course.pass_score || 5),
         exam_conditions: safeJson(course.exam_conditions_json, { min_attendance_pct: 70, require_all_mandatory_assignments: true }),
-        lifecycle_status: course.lifecycle_status || (course.status === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT'),
+        lifecycle_status: getEffectiveCourseLifecycle(course),
         version_code: course.version_code || 'v2026.1',
+        published_version_id: course.published_version_id || null,
+        draft_source_version_id: course.draft_source_version_id || null,
       },
       prerequisites: prereqs,
       candidate_courses: candidateCourses,
@@ -212,18 +240,15 @@ export function registerTrainingPrepRoutes(route) {
     const course = await requireCourseRow(db, params.id);
     if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền cập nhật thông số đào tạo của môn học.');
     assertCourseNotPendingApproval(course, 'cập nhật thông số đào tạo');
+    if (getEffectiveCourseLifecycle(course) === 'PUBLISHED' && body.fork_new_version === false) {
+      assertCourseEditable(course, 'cập nhật thông số đào tạo');
+    }
 
-    const outcomes = Array.isArray(body.outcomes)
-      ? body.outcomes
-          .map((o, i) => {
-            if (typeof o === 'string') return { code: `CLO${i + 1}`, text: o.trim().slice(0, 500) };
-            return {
-              code: String(o?.code || `CLO${i + 1}`).trim().slice(0, 24),
-              text: String(o?.text || '').trim().slice(0, 500),
-            };
-          })
-          .filter((o) => o.text)
-      : safeJson(course.outcomes_json, []);
+    const rawOutcomeList = Array.isArray(body.clos)
+      ? body.clos
+      : Array.isArray(body.outcomes)
+        ? body.outcomes
+        : null;
 
     const refTuition = Math.max(0, Number(body.reference_tuition_fee ?? course.reference_tuition_fee ?? 0) || 0);
     const theoryPeriods = Math.max(0, Math.round(Number(body.theory_periods ?? course.theory_periods ?? 0) || 0));
@@ -246,24 +271,27 @@ export function registerTrainingPrepRoutes(route) {
         }
       : prevExamCond;
 
-    // Nếu môn đang PUBLISHED mà chỉnh sửa -> tự động mở phiên bản nháp kế tiếp (1.2.6)
-    let nextLifecycle = course.lifecycle_status || 'PUBLISHED';
+    // Nếu môn đang PUBLISHED mà chỉnh sửa -> tự động mở phiên bản nháp kế tiếp (giữ nguyên các bản đã ban hành)
+    let nextLifecycle = getEffectiveCourseLifecycle(course);
     let nextVerCode = course.version_code || 'v2026.1';
     const now = nowIso();
+    let syncedClos = [];
 
     await tx(db, async () => {
       if (nextLifecycle === 'PUBLISHED' && body.fork_new_version !== false) {
-        const hasSnap = await db.prepare('SELECT 1 FROM course_versions WHERE course_id = ? LIMIT 1').get(course.id);
-        if (!hasSnap) {
-          const snap = await buildCourseSnapshotPayload(db, course.id);
-          await db.prepare(
-            `INSERT INTO course_versions (id, course_id, version_number, version_label, status, snapshot_json, changelog_note, published_by, published_by_name, published_at)
-             VALUES (?, ?, 1, ?, 'PUBLISHED', ?, 'Bản lưu tự động trước khi chỉnh sửa phiên bản mới', ?, ?, ?)`
-          ).run(`cver_${crypto.randomBytes(5).toString('hex')}`, course.id, nextVerCode, JSON.stringify(snap), user.id, user.full_name, now);
-        }
-        nextLifecycle = 'DRAFT';
-        nextVerCode = nextVersionLabel(nextVerCode);
+        const draftRes = await createCourseDraftFromPublished(db, course, user);
+        nextLifecycle = draftRes.lifecycle_status;
+        nextVerCode = draftRes.version_code;
       }
+
+      if (rawOutcomeList !== null) {
+        syncedClos = await syncCourseClosFromArray(db, course.id, rawOutcomeList, now);
+      } else {
+        syncedClos = await db.prepare('SELECT * FROM course_clos WHERE course_id = ? AND course_version_id IS NULL ORDER BY sort_order, code').all(course.id);
+      }
+      const persistedOutcomes = syncedClos.length > 0
+        ? syncedClos.map((c) => ({ code: c.code, text: c.description }))
+        : safeJson(course.outcomes_json, []);
 
       await db.prepare(
         `UPDATE courses SET
@@ -281,6 +309,7 @@ export function registerTrainingPrepRoutes(route) {
            pass_score = ?,
            exam_conditions_json = ?,
            lifecycle_status = ?,
+           status = ?,
            version_code = ?,
            updated_at = ?
          WHERE id = ?`
@@ -288,7 +317,7 @@ export function registerTrainingPrepRoutes(route) {
         'description' in body ? text(body, 'description', { max: 2000, label: 'mô tả' }) : null,
         'objectives' in body ? text(body, 'objectives', { max: 5000, label: 'mục tiêu' }) : null,
         'department_name' in body ? text(body, 'department_name', { max: 120, label: 'tổ / bộ môn' }) : null,
-        JSON.stringify(outcomes),
+        JSON.stringify(persistedOutcomes),
         refTuition,
         theoryPeriods,
         practicePeriods,
@@ -299,14 +328,15 @@ export function registerTrainingPrepRoutes(route) {
         passScore,
         JSON.stringify(examCond),
         nextLifecycle,
+        nextLifecycle === 'DRAFT' ? 'DRAFT' : (course.status || 'PUBLISHED'),
         nextVerCode,
         now,
         course.id
       );
 
-      // Cập nhật lại tổng học phí tham chiếu ở các khung chương trình có chứa môn này
+      // Cập nhật lại tổng học phí tham chiếu ở các khung chương trình nháp có chứa môn này
       const linkedCurrs = await db.prepare('SELECT DISTINCT curriculum_id FROM curriculum_subjects WHERE course_id = ?').all(course.id);
-      for (const lc of linkedCurrs) await computeCurriculumStructureAndTotals(db, lc.curriculum_id);
+      for (const lc of linkedCurrs) await computeCurriculumStructureAndTotals(db, lc.curriculum_id, { persistTotals: true });
     });
 
     const refreshed = await requireCourseRow(db, course.id);
@@ -318,7 +348,8 @@ export function registerTrainingPrepRoutes(route) {
         id: refreshed.id,
         code: refreshed.code,
         title: refreshed.title,
-        outcomes: safeJson(refreshed.outcomes_json, []),
+        outcomes: syncedClos.length > 0 ? syncedClos.map((c) => ({ id: c.id, code: c.code, text: c.description })) : safeJson(refreshed.outcomes_json, []),
+        clos: syncedClos,
         reference_tuition_fee: Number(refreshed.reference_tuition_fee || 0),
         theory_periods: Number(refreshed.theory_periods || 0),
         practice_periods: Number(refreshed.practice_periods || 0),
@@ -337,7 +368,7 @@ export function registerTrainingPrepRoutes(route) {
   route('PUT', '/courses/:id/prerequisites', async ({ db, user, body, params }) => {
     const course = await requireCourseRow(db, params.id);
     if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền cập nhật môn tiên quyết.');
-    assertCourseNotPendingApproval(course, 'cập nhật môn tiên quyết');
+    assertCourseEditable(course, 'cập nhật môn tiên quyết');
     const items = Array.isArray(body.prerequisite_course_ids) ? [...new Set(body.prerequisite_course_ids.map(String))] : [];
     if (items.includes(course.id)) {
       fail(422, 'SELF_PREREQUISITE', 'Một môn học không thể là môn tiên quyết của chính nó.');
@@ -367,7 +398,7 @@ export function registerTrainingPrepRoutes(route) {
   route('PUT', '/courses/:id/assessment-components', async ({ db, user, body, params }) => {
     const course = await requireCourseRow(db, params.id);
     if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền cấu hình đầu điểm môn học.');
-    assertCourseNotPendingApproval(course, 'cấu hình đầu điểm môn học');
+    assertCourseEditable(course, 'cấu hình đầu điểm môn học');
     const rawItems = Array.isArray(body.items) ? body.items : [];
     if (rawItems.length === 0) fail(422, 'VALIDATION_ERROR', 'Cần ít nhất 1 đầu điểm đánh giá.');
 
@@ -493,6 +524,7 @@ export function registerTrainingPrepRoutes(route) {
     if (!res) fail(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy tài liệu.');
     const course = await requireCourseRow(db, res.course_id);
     if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền cập nhật gắn nhãn tài liệu.');
+    assertCourseNotPendingApproval(course, 'cập nhật gắn nhãn tài liệu');
     const usageType = oneOf(body, 'usage_type', ['MANDATORY', 'REFERENCE'], { fallback: res.usage_type || 'MANDATORY', label: 'phân loại tài liệu' });
     const tags = Array.isArray(body.tags) ? body.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12) : safeJson(res.tags_json, []);
     await db.prepare('UPDATE learning_resources SET usage_type = ?, tags_json = ?, updated_at = ? WHERE id = ?')
@@ -505,6 +537,7 @@ export function registerTrainingPrepRoutes(route) {
     if (!row) fail(404, 'ASSIGNMENT_NOT_FOUND', 'Không tìm thấy bài tập mẫu.');
     const course = await requireCourseRow(db, row.course_id);
     if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền chỉnh sửa bài tập mẫu.');
+    assertCourseNotPendingApproval(course, 'cập nhật thông tin bài tập mẫu');
     const relDays = body.relative_due_days === null || body.relative_due_days === ''
       ? null
       : Math.max(0, Math.min(90, Math.round(Number(body.relative_due_days))));
@@ -518,14 +551,14 @@ export function registerTrainingPrepRoutes(route) {
   route('POST', '/courses/:id/session-plan/auto-generate', async ({ db, user, params }) => {
     const course = await requireCourseRow(db, params.id);
     if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền chia buổi cho môn học.');
-    assertCourseNotPendingApproval(course, 'chia buổi tự động');
+    assertCourseEditable(course, 'chia buổi tự động');
     return { items: await generateDefaultSessionPlansForCourse(db, course.id, null) };
   });
 
   route('PUT', '/courses/:id/session-plan', async ({ db, user, body, params }) => {
     const course = await requireCourseRow(db, params.id);
     if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền lưu cấu hình chia buổi.');
-    assertCourseNotPendingApproval(course, 'lưu cấu hình chia buổi');
+    assertCourseEditable(course, 'lưu cấu hình chia buổi');
     const rawItems = Array.isArray(body.items) ? body.items : [];
     const minsPerPeriod = Number(course.minutes_per_period || 45);
     const now = nowIso();
@@ -569,9 +602,11 @@ export function registerTrainingPrepRoutes(route) {
     });
     const note = text(body, 'note', { max: 500, label: 'ghi chú' }) || '';
     const now = nowIso();
+    const eff = getEffectiveCourseLifecycle(course);
 
     if (action === 'SUBMIT_REVIEW') {
       if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền gửi duyệt môn học.');
+      if (eff !== 'DRAFT') fail(422, 'INVALID_LIFECYCLE_TRANSITION', 'Chỉ có thể gửi duyệt khi Môn học đang ở trạng thái Bản nháp (DRAFT).');
       const comps = await db.prepare('SELECT weight_pct FROM course_assessment_components WHERE course_id = ?').all(course.id);
       if (comps.length > 0) {
         const sum = comps.reduce((s, c) => s + Number(c.weight_pct || 0), 0);
@@ -585,16 +620,18 @@ export function registerTrainingPrepRoutes(route) {
 
     if (action === 'RETURN_DRAFT') {
       requireApprovePermission(user, course.department_id);
-      await db.prepare("UPDATE courses SET lifecycle_status = 'DRAFT', updated_at = ? WHERE id = ?").run(now, course.id);
+      if (eff !== 'PENDING_APPROVAL') fail(422, 'INVALID_LIFECYCLE_TRANSITION', 'Chỉ có thể trả về biên soạn khi Môn học đang chờ duyệt.');
+      await db.prepare("UPDATE courses SET lifecycle_status = 'DRAFT', status = 'DRAFT', updated_at = ? WHERE id = ?").run(now, course.id);
       return { id: course.id, lifecycle_status: 'DRAFT' };
     }
 
     if (action === 'START_NEW_VERSION') {
       if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền tạo phiên bản mới.');
-      const nextLabel = nextVersionLabel(course.version_code || 'v2026.1');
-      await db.prepare("UPDATE courses SET lifecycle_status = 'DRAFT', version_code = ?, updated_at = ? WHERE id = ?")
-        .run(nextLabel, now, course.id);
-      return { id: course.id, lifecycle_status: 'DRAFT', version_code: nextLabel };
+      if (!['PUBLISHED', 'DEPRECATED'].includes(eff)) {
+        fail(422, 'INVALID_LIFECYCLE_TRANSITION', 'Chỉ mở phiên bản mới từ Môn học đã ban hành hoặc ngừng áp dụng.');
+      }
+      const nextLabel = body.version_label ? text(body, 'version_label', { max: 40, label: 'nhãn phiên bản' }) : null;
+      return await createCourseDraftFromPublished(db, course, user, { versionLabel: nextLabel });
     }
 
     if (action === 'DEPRECATE') {
@@ -606,30 +643,26 @@ export function registerTrainingPrepRoutes(route) {
 
     // APPROVE_PUBLISH
     requireApprovePermission(user, course.department_id);
-    const comps = await db.prepare('SELECT weight_pct FROM course_assessment_components WHERE course_id = ?').all(course.id);
-    if (comps.length > 0) {
-      const sum = comps.reduce((s, c) => s + Number(c.weight_pct || 0), 0);
-      if (Math.abs(sum - 100) >= 0.01) {
-        fail(422, 'ASSESSMENT_WEIGHT_INVALID', `Tổng trọng số đầu điểm phải bằng 100% trước khi ban hành.`);
-      }
+    if (!['DRAFT', 'PENDING_APPROVAL'].includes(eff)) {
+      fail(422, 'INVALID_LIFECYCLE_TRANSITION', 'Môn học đã ở trạng thái không thể ban hành lại nếu chưa mở bản nháp mới.');
     }
-
-    const maxVer = (await db.prepare('SELECT COALESCE(MAX(version_number), 0) m FROM course_versions WHERE course_id = ?').get(course.id)).m;
-    const nextNum = maxVer + 1;
-    const verLabel = text(body, 'version_label', { max: 40, label: 'nhãn phiên bản' }) || course.version_code || `v2026.${nextNum}`;
-    const snap = await buildCourseSnapshotPayload(db, course.id);
-    const verId = `cver_${crypto.randomBytes(5).toString('hex')}`;
-
-    await tx(db, async () => {
-      await db.prepare(
-        `INSERT INTO course_versions (id, course_id, version_number, version_label, status, snapshot_json, changelog_note, published_by, published_by_name, published_at)
-         VALUES (?, ?, ?, ?, 'PUBLISHED', ?, ?, ?, ?, ?)`
-      ).run(verId, course.id, nextNum, verLabel, JSON.stringify(snap), note || `Ban hành ${verLabel}`, user.id, user.full_name, now);
-      await db.prepare("UPDATE courses SET lifecycle_status = 'PUBLISHED', status = 'PUBLISHED', version_code = ?, updated_at = ? WHERE id = ?")
-        .run(verLabel, now, course.id);
+    const verLabel = body.version_label ? text(body, 'version_label', { max: 40, label: 'nhãn phiên bản' }) : null;
+    const pub = await publishCourseVersionSnapshot(db, course, user, {
+      versionLabel: verLabel,
+      changelogNote: note,
+      idPrefix: 'cver_',
+      strictPublishedLessons: false,
+      updateLifecycle: true,
     });
 
-    return { id: course.id, lifecycle_status: 'PUBLISHED', version_id: verId, version_number: nextNum, version_label: verLabel };
+    return {
+      id: course.id,
+      lifecycle_status: 'PUBLISHED',
+      version_id: pub.id,
+      version_number: pub.version_number,
+      version_label: pub.version_label,
+      clos_count: pub.clos_count,
+    };
   });
 
   route('GET', '/courses/:id/versions/compare', async ({ db, user, params, url }) => {

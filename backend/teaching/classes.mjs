@@ -308,7 +308,15 @@ async function enrollStudents(db, user, cls, identifiers, log, enrollmentSource 
 export function registerClassRoutes(route) {
   // ---------- Năng lực của người dùng hiện tại
   route('GET', '/me', async ({ db, user }) => ({
-    user: { id: user.id, full_name: user.full_name, email: user.email, roles: user.roles, department_id: user.department_id },
+    user: {
+      id: user.id,
+      full_name: user.full_name,
+      email: user.email,
+      roles: user.roles,
+      department_id: user.department_id,
+      department_ids: user.department_ids || (user.department_id ? [user.department_id] : []),
+      memberships: user.memberships || [],
+    },
     can_create_course: canCreateClass(user),
     can_create_class: canCreateClass(user),
     can_pick_instructor: isAdmin(user) || isStaff(user),
