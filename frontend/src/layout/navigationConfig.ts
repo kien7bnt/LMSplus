@@ -437,7 +437,8 @@ export function resolveBreadcrumbs(
   } else if (pathname.startsWith('/teaching/banks')) {
     crumbs.push({ label: 'Ngân hàng học liệu', to: '/teaching/banks' });
     if (tab === 'assignments') crumbs.push({ label: 'Ngân hàng bài tập' });
-    else if (tab === 'resources') crumbs.push({ label: 'Ngân hàng tài nguyên' });
+    else if (tab === 'exam_templates') crumbs.push({ label: 'Ngân hàng bài kiểm tra' });
+    else if (tab === 'resources') crumbs.push({ label: 'Ngân hàng tài liệu' });
     else if (tab === 'questions') crumbs.push({ label: 'Ngân hàng câu hỏi' });
   } else if (pathname.startsWith('/teaching/timetable')) {
     crumbs.push({ label: 'Xếp thời khóa biểu', to: '/teaching/timetable' });

@@ -727,12 +727,37 @@ export async function ensureTrainingLifecycleSchema(db) {
       deleted_at TEXT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_course_exam_templates_course ON course_exam_templates(course_id, lesson_id, status, deleted_at);
+
+    CREATE TABLE IF NOT EXISTS exam_paper_variants (
+      id TEXT PRIMARY KEY,
+      paper_set_id TEXT NOT NULL REFERENCES exam_paper_sets(id) ON DELETE CASCADE,
+      variant_code TEXT NOT NULL,
+      seed TEXT NOT NULL,
+      question_order_json TEXT NOT NULL DEFAULT '[]',
+      option_shuffles_json TEXT NOT NULL DEFAULT '{}',
+      total_questions INTEGER NOT NULL DEFAULT 0,
+      total_points REAL NOT NULL DEFAULT 0,
+      created_by TEXT NULL,
+      created_at TEXT NOT NULL,
+      CONSTRAINT uq_paper_set_variant_code UNIQUE (paper_set_id, variant_code)
+    );
+    CREATE INDEX IF NOT EXISTS idx_exam_paper_variants_set ON exam_paper_variants(paper_set_id, variant_code);
   `);
 
   await addColumn(db, 'class_exams', 'source_template_id', 'TEXT NULL');
   await addColumn(db, 'class_exams', 'paper_set_id', 'TEXT NULL');
   await addColumn(db, 'class_exams', 'blueprint_id', 'TEXT NULL');
+  await addColumn(db, 'class_exams', 'is_randomized_pool', 'INTEGER NOT NULL DEFAULT 0');
+  await addColumn(db, 'class_exams', 'questions_per_attempt', 'INTEGER NULL');
+  await addColumn(db, 'class_exams', 'max_question_overlap', 'REAL NOT NULL DEFAULT 0.5');
+  await addColumn(db, 'class_exams', 'shuffle_options', 'INTEGER NOT NULL DEFAULT 1');
   await db.exec('CREATE INDEX IF NOT EXISTS idx_class_exams_source_tpl ON class_exams(subject_class_id, source_template_id)');
+
+  await addColumn(db, 'class_exam_attempts', 'variant_code', 'TEXT NULL');
+  await addColumn(db, 'class_exam_attempts', 'option_shuffles_json', "TEXT NOT NULL DEFAULT '{}'");
+  await addColumn(db, 'exam_blueprints', 'matrix_config_json', "TEXT NOT NULL DEFAULT '{}'");
+  await addColumn(db, 'course_exam_templates', 'bank_scope', "TEXT NOT NULL DEFAULT 'EXAM_BANK'");
+  await db.exec('CREATE INDEX IF NOT EXISTS idx_course_exam_templates_scope ON course_exam_templates(course_id, bank_scope, status, deleted_at)');
 
   await addColumn(db, 'subject_classes', 'class_origin', "TEXT NOT NULL DEFAULT 'COHORT_LINKED'");
   await addColumn(db, 'subject_classes', 'standalone_reason', "TEXT NOT NULL DEFAULT ''");
@@ -763,6 +788,11 @@ export async function ensureTrainingLifecycleSchema(db) {
   await addColumn(db, 'question_bank_items', 'clo_id', 'TEXT NULL');
   await addColumn(db, 'question_bank_items', 'bloom_level', 'TEXT NULL');
   await addColumn(db, 'question_bank_items', 'current_version', 'INTEGER NOT NULL DEFAULT 1');
+  await addColumn(db, 'question_bank_items', 'usage_count', 'INTEGER NOT NULL DEFAULT 0');
+  await addColumn(db, 'question_bank_items', 'response_count', 'INTEGER NOT NULL DEFAULT 0');
+  await addColumn(db, 'question_bank_items', 'correct_count', 'INTEGER NOT NULL DEFAULT 0');
+  await addColumn(db, 'question_bank_items', 'actual_difficulty', 'REAL NULL');
+  await addColumn(db, 'question_bank_items', 'last_calibrated_at', 'TEXT NULL');
 
   await addColumn(db, 'assignment_bank_items', 'bank_scope', "TEXT NOT NULL DEFAULT 'TEACHING_BANK'");
   await addColumn(db, 'assignment_bank_items', 'asset_id', 'TEXT NULL');

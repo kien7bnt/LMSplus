@@ -38,6 +38,12 @@ import {
   SimpleCourseOption,
   WorkflowConfigModal,
 } from './BankWorkflowAndSharingPanels';
+import { BankFolderTreeSidebar, BankTreeSelectedNode } from '../components/BankFolderTreeSidebar';
+import { ExamTemplateBankPanel } from '../components/ExamTemplateBankPanel';
+import { QuestionBankEduMatePanel } from '../components/QuestionBankEduMatePanel';
+import { QuestionDetailDrawer } from '../components/QuestionDetailDrawer';
+import { DuplicateScannerModal } from '../components/DuplicateScannerModal';
+import { QuickImportQuestionsModal } from '../components/QuickImportQuestionsModal';
 import { ExamBankWorkspace } from './ExamBankPanels';
 import {
   Badge,
@@ -74,12 +80,7 @@ type LeafLessonOption = {
   lessonTitle: string;
 };
 
-type SelectedNode =
-  | { level: 'ALL' }
-  | { level: 'COURSE'; courseId: string; title: string; canEdit: boolean }
-  | { level: 'TOPIC'; courseId: string; topicId: string; title: string; canEdit: boolean }
-  | { level: 'CHAPTER'; courseId: string; chapterId: string; title: string; canEdit: boolean }
-  | { level: 'LESSON'; courseId: string; topicId: string; chapterId: string; lessonId: string; title: string; canEdit: boolean };
+type SelectedNode = BankTreeSelectedNode;
 
 export const BanksPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -94,16 +95,23 @@ export const BanksPage: React.FC = () => {
     setSearchParams(next, { replace: true });
   };
   const rawTabParam = searchParams.get('tab');
-  const activeTabFromUrl: 'questions' | 'assignments' | 'resources' | 'assets' =
-    rawTabParam === 'assignments' || rawTabParam === 'resources' || rawTabParam === 'assets' ? rawTabParam : 'questions';
+  const activeTabFromUrl: 'questions' | 'assignments' | 'exam_templates' | 'resources' | 'assets' =
+    rawTabParam === 'assignments' || rawTabParam === 'exam_templates' || rawTabParam === 'resources' || rawTabParam === 'assets'
+      ? rawTabParam
+      : 'questions';
   const toast = useToast();
   const push = (title: string, detail = '', tone: 'success' | 'error' | 'info' = 'info') => toast({ title, detail: detail || undefined, tone });
 
   const meRes = useAsync(() => teachingApi.me(), []);
-  const treeRes = useAsync(() => masterApi.getBanksTree(), []);
+  const teachingTreeRes = useAsync(() => masterApi.getBanksTree(undefined, 'TEACHING_BANK'), []);
+  const examTreeRes = useAsync(() => masterApi.getBanksTree(undefined, 'EXAM_BANK'), []);
+  const treeRes = bankScope === 'EXAM_BANK' ? examTreeRes : teachingTreeRes;
+  const [teachingExamCount, setTeachingExamCount] = useState<number | undefined>(undefined);
+  const [teachingExamReloadNonce, setTeachingExamReloadNonce] = useState(0);
   const [selected, setSelected] = useState<SelectedNode>({ level: 'ALL' });
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const bankTab = activeTabFromUrl;
-  const setBankTab = (nextTab: 'questions' | 'assignments' | 'resources' | 'assets') => {
+  const setBankTab = (nextTab: 'questions' | 'assignments' | 'exam_templates' | 'resources' | 'assets') => {
     const next = new URLSearchParams(searchParams);
     if (nextTab === 'questions') next.delete('tab');
     else next.set('tab', nextTab);
@@ -118,8 +126,15 @@ export const BanksPage: React.FC = () => {
   const [q, setQ] = useState('');
   const dq = useDebounced(q);
   const [difficultyFilter, setDifficultyFilter] = useState<QuestionDifficulty | ''>('');
+  const [questionTypeFilter, setQuestionTypeFilter] = useState<QuestionType | ''>('');
+  const [calibrationFilter, setCalibrationFilter] = useState<'all' | 'calibrated' | 'uncalibrated'>('all');
   const [workflowFilter, setWorkflowFilter] = useState<AssetWorkflowStatus | ''>('');
   const [page, setPage] = useState(1);
+
+  const [mobileTreeOpen, setMobileTreeOpen] = useState(false);
+  const [drawerQuestion, setDrawerQuestion] = useState<BankQuestionRow | null>(null);
+  const [duplicateOpen, setDuplicateOpen] = useState(false);
+  const [duplicateDefaultPrompt, setDuplicateDefaultPrompt] = useState('');
 
   const [createQuestionOpen, setCreateQuestionOpen] = useState(false);
   const [editingQuestion, setEditingQuestion] = useState<BankQuestionRow | null>(null);
@@ -162,14 +177,18 @@ export const BanksPage: React.FC = () => {
 
   const filterParams = useMemo(() => {
     const base: Record<string, string | number | undefined> = { q: dq, page, page_size: 20 };
-    if (bankTab === 'questions' && difficultyFilter) base.difficulty = difficultyFilter;
+    if (bankTab === 'questions') {
+      if (difficultyFilter) base.difficulty = difficultyFilter;
+      if (questionTypeFilter) base.question_type = questionTypeFilter;
+      if (calibrationFilter !== 'all') base.calibration_status = calibrationFilter;
+    }
     if (workflowFilter && bankTab !== 'assets') base.workflow_status = workflowFilter;
     if (selected.level === 'COURSE') base.course_id = selected.courseId;
     if (selected.level === 'TOPIC') { base.course_id = selected.courseId; base.topic_id = selected.topicId; }
     if (selected.level === 'CHAPTER') { base.course_id = selected.courseId; base.chapter_id = selected.chapterId; }
     if (selected.level === 'LESSON') { base.course_id = selected.courseId; base.lesson_id = selected.lessonId; }
     return base;
-  }, [selected, dq, page, bankTab, difficultyFilter, workflowFilter]);
+  }, [selected, dq, page, bankTab, difficultyFilter, questionTypeFilter, calibrationFilter, workflowFilter]);
 
   const questionsRes = useAsync(
     () => (bankScope === 'TEACHING_BANK' && bankTab === 'questions' ? masterApi.listQuestionBank(filterParams) : Promise.resolve(null)),
@@ -270,345 +289,342 @@ export const BanksPage: React.FC = () => {
         saveBlob({ blob: result.blob, filename: result.filename || fallbackName || 'tai-nguyen' });
       }
     } catch (ex) {
-      push('Không tải được tài nguyên', errMsg(ex), 'error');
+      push('Không tải được tài liệu', errMsg(ex), 'error');
     }
   };
 
+  const teachingVaultStats = useMemo(() => {
+    const crs = teachingTreeRes.data?.courses || [];
+    return {
+      questions: crs.reduce((s, c) => s + (c.questions_count || 0), 0),
+      assignments: crs.reduce((s, c) => s + (c.assignments_count || 0), 0),
+      examTemplates: crs.reduce((s, c) => s + (c.exam_templates_count || 0), 0),
+      resources: crs.reduce((s, c) => s + (c.resources_count || 0), 0),
+    };
+  }, [teachingTreeRes.data]);
+
+  const examVaultStats = useMemo(() => {
+    const crs = examTreeRes.data?.courses || [];
+    return {
+      questions: crs.reduce((s, c) => s + (c.questions_count || 0), 0),
+      officialQuestions: crs.reduce((s, c) => s + (c.official_questions_count || 0), 0),
+      blueprints: crs.reduce((s, c) => s + (c.blueprints_count || 0), 0),
+      paperSets: crs.reduce((s, c) => s + (c.paper_sets_count || 0), 0),
+      examTemplates: crs.reduce((s, c) => s + (c.exam_templates_count || 0), 0),
+    };
+  }, [examTreeRes.data]);
+
   const reloadAll = () => {
-    treeRes.reload();
+    teachingTreeRes.reload();
+    examTreeRes.reload();
     if (bankScope === 'EXAM_BANK') {
       setExamReloadNonce((n) => n + 1);
       return;
     }
     if (bankTab === 'questions') questionsRes.reload();
     if (bankTab === 'assignments') assignmentsRes.reload();
+    if (bankTab === 'exam_templates') setTeachingExamReloadNonce((n) => n + 1);
     if (bankTab === 'resources') resourcesRes.reload();
     if (bankTab === 'assets') assetsRes.reload();
   };
 
+  const selectedCourseIdForModals =
+    selected.level !== 'ALL' ? (selected as { courseId?: string }).courseId || '' : '';
+
   return (
     <div className="t-page">
-      <PageHeader
-        title="Ngân hàng Học liệu & Kho Đề thi"
-        subtitle="Phân tách Ngân hàng Giảng dạy (cây nội dung Môn học → Chủ đề → Chương → Bài học & kho dùng chung) với Kho Đề thi chuẩn hóa."
-        actions={
-          <div className="t-actions" style={{ flexWrap: 'wrap' }}>
-            <Btn variant="secondary" onClick={() => setWorkflowConfigOpen(true)}>
-              Cấu hình Quy trình
-            </Btn>
-            <Btn
-              variant="primary"
-              onClick={() => {
-                const cid = selected.level !== 'ALL' ? (selected as { courseId?: string }).courseId || '' : '';
-                setIndependentDefaultCourse(cid);
-                setCreateIndependentOpen(bankScope);
-              }}
-            >
-              + Tạo học liệu độc lập
-            </Btn>
+      <div className="em-header-bar">
+        <div className="em-header-title">
+          <div>
+            <h1>Ngân hàng Học liệu &amp; Kho Đề thi</h1>
+            <p className="em-header-sub">
+              Phân tách 2 kho chuyên biệt (Kho Giảng dạy &amp; Kho Khảo thí) theo cây Đề cương 4 cấp, thang độ khó 4 mức và quy trình duyệt đa cấp.
+            </p>
           </div>
-        }
-      />
-
-      <div style={{ marginBottom: 16 }}>
-        <div className="bento-segmented" role="tablist" aria-label="Phân hệ ngân hàng">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={bankScope === 'TEACHING_BANK'}
-            className={`bento-seg-btn ${bankScope === 'TEACHING_BANK' ? 'is-active' : ''}`}
-            onClick={() => { setBankScope('TEACHING_BANK'); setPage(1); }}
-          >
-            Ngân hàng Giảng dạy
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={bankScope === 'EXAM_BANK'}
-            className={`bento-seg-btn ${bankScope === 'EXAM_BANK' ? 'is-active' : ''}`}
-            onClick={() => { setBankScope('EXAM_BANK'); setPage(1); }}
-          >
-            Kho Đề thi & Khảo thí
-          </button>
         </div>
+        <div className="t-actions" style={{ flexWrap: 'wrap' }}>
+          <Btn variant="secondary" onClick={() => setWorkflowConfigOpen(true)}>
+            Cấu hình Quy trình
+          </Btn>
+          <Btn
+            variant="primary"
+            onClick={() => {
+              setIndependentDefaultCourse(selectedCourseIdForModals);
+              setCreateIndependentOpen(bankScope);
+            }}
+          >
+            + Tạo học liệu độc lập
+          </Btn>
+        </div>
+      </div>
+
+      {/* Bộ chọn 2 Kho độc lập: Kho Giảng dạy vs Kho Khảo thí */}
+      <div className="em-vault-grid" role="tablist" aria-label="Chọn giữa Kho Giảng dạy và Kho Khảo thí">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={bankScope === 'TEACHING_BANK'}
+          data-vault="TEACHING_BANK"
+          className={`em-vault-card ${bankScope === 'TEACHING_BANK' ? 'is-active' : ''}`}
+          onClick={() => {
+            setBankScope('TEACHING_BANK');
+            setPage(1);
+          }}
+        >
+          <div className="em-vault-card__head">
+            <div className="em-vault-card__title-group">
+              <span className="em-vault-icon em-vault-icon--teaching" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+                  <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                  <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z" />
+                </svg>
+              </span>
+              <div>
+                <div className="em-vault-card__title">1. Kho Giảng dạy (Học liệu &amp; Luyện tập)</div>
+                <div className="em-vault-card__rule">Nháp → Gắn vào bài học đang soạn → Chính thức khi ban hành môn học</div>
+              </div>
+            </div>
+            <span className={`em-vault-badge ${bankScope === 'TEACHING_BANK' ? 'is-active' : ''}`}>
+              {bankScope === 'TEACHING_BANK' ? 'Đang chọn' : 'Chuyển sang'}
+            </span>
+          </div>
+          <div className="em-vault-card__metrics tabular-nums">
+            <span><strong>{teachingVaultStats.questions}</strong> câu luyện tập</span>
+            <span>·</span>
+            <span><strong>{teachingVaultStats.assignments}</strong> bài tập mẫu</span>
+            <span>·</span>
+            <span><strong>{teachingVaultStats.examTemplates}</strong> bài kiểm tra</span>
+            <span>·</span>
+            <span><strong>{teachingVaultStats.resources}</strong> tài liệu bài giảng</span>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={bankScope === 'EXAM_BANK'}
+          data-vault="EXAM_BANK"
+          className={`em-vault-card ${bankScope === 'EXAM_BANK' ? 'is-active' : ''}`}
+          onClick={() => {
+            setBankScope('EXAM_BANK');
+            setPage(1);
+          }}
+        >
+          <div className="em-vault-card__head">
+            <div className="em-vault-card__title-group">
+              <span className="em-vault-icon em-vault-icon--exam" aria-hidden="true">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+                  <rect x="4" y="4" width="16" height="16" rx="2" />
+                  <path d="M9 9h6M9 13h6M9 17h4" />
+                </svg>
+              </span>
+              <div>
+                <div className="em-vault-card__title">2. Kho Khảo thí (Câu hỏi thi, Ma trận &amp; Mã đề)</div>
+                <div className="em-vault-card__rule">Nháp → Duyệt Khoa → Duyệt Khảo thí → Chính thức mới được sinh đề &amp; mở thi</div>
+              </div>
+            </div>
+            <span className={`em-vault-badge ${bankScope === 'EXAM_BANK' ? 'is-active' : ''}`}>
+              {bankScope === 'EXAM_BANK' ? 'Đang chọn' : 'Chuyển sang'}
+            </span>
+          </div>
+          <div className="em-vault-card__metrics tabular-nums">
+            <span><strong>{examVaultStats.questions}</strong> câu thi ({examVaultStats.officialQuestions} chính thức)</span>
+            <span>·</span>
+            <span><strong>{examVaultStats.blueprints}</strong> ma trận đề</span>
+            <span>·</span>
+            <span><strong>{examVaultStats.paperSets}</strong> bộ đề thi</span>
+            <span>·</span>
+            <span><strong>{examVaultStats.examTemplates}</strong> bài kiểm tra</span>
+          </div>
+        </button>
       </div>
 
       {bankScope === 'EXAM_BANK' ? (
         <ExamBankWorkspace
           courses={courseOptions}
+          treeCourses={treeRes.data?.courses || []}
+          treeLoading={treeRes.loading}
+          treeError={treeRes.error}
+          onRetryTree={treeRes.reload}
+          selectedNode={selected}
+          onSelectNode={(n) => setSelected(n)}
           editableCourseIds={editableCourseIds}
           reloadNonce={examReloadNonce}
           onReload={reloadAll}
           onOpenWorkflow={(assetId) => setWorkflowAssetId(assetId)}
           onOpenShare={(assetId) => setShareAssetId(assetId)}
+          onOpenImport={() => setImportQuestionOpen(true)}
+          onOpenScanDuplicates={(promptText, cid) => {
+            setDuplicateDefaultPrompt(promptText || '');
+            if (cid) setIndependentDefaultCourse(cid);
+            setDuplicateOpen(true);
+          }}
           onOpenCreateQuestion={(cid) => {
-            setIndependentDefaultCourse(cid || '');
+            setIndependentDefaultCourse(cid || selectedCourseIdForModals);
             setCreateIndependentOpen('EXAM_BANK');
           }}
         />
       ) : (
-        <div className="m-banks-layout">
-        <aside className="m-tree-panel" aria-label="Cây thư mục môn học">
-          <button
-            type="button"
-            className={`m-tree-node ${selected.level === 'ALL' ? 'is-active' : ''}`}
-            onClick={() => { setSelected({ level: 'ALL' }); setPage(1); }}
-          >
-            <span>Tất cả môn học được phép</span>
-          </button>
+        <div className={`em-bank-shell ${sidebarCollapsed ? 'is-collapsed' : ''}`}>
+          {!sidebarCollapsed && (
+            <BankFolderTreeSidebar
+              className="em-tree-desktop"
+              bankScope="TEACHING_BANK"
+              courses={treeRes.data?.courses || []}
+              loading={treeRes.loading}
+              error={treeRes.error}
+              onRetry={treeRes.reload}
+              onCollapseSidebar={() => setSidebarCollapsed(true)}
+              selected={selected}
+              onSelect={(node) => {
+                setSelected(node);
+                  setPage(1);
+              }}
+            />
+          )}
 
-          {treeRes.loading && <Loading rows={4} />}
-          {treeRes.error && <ErrorState error={treeRes.error} onRetry={treeRes.reload} />}
-          {treeRes.data?.courses.map((crs: BankTreeCourse) => (
-            <div key={crs.id} style={{ marginTop: 8 }}>
-              <button
-                type="button"
-                className={`m-tree-node ${selected.level === 'COURSE' && selected.courseId === crs.id ? 'is-active' : ''}`}
-                onClick={() => { setSelected({ level: 'COURSE', courseId: crs.id, title: crs.title, canEdit: crs.can_edit }); setPage(1); }}
-              >
-                <span><strong>{crs.code}</strong> · {crs.title}</span>
-                <span className="t-muted t-small tabular-nums">{crs.questions_count + crs.assignments_count + crs.resources_count}</span>
-              </button>
+          <div>
+            <Tabs
+              active={bankTab}
+              onChange={(t) => { setBankTab(t as typeof bankTab); setPage(1); }}
+              tabs={[
+                { id: 'questions', label: 'Ngân hàng câu hỏi', badge: questionsRes.data?.total },
+                { id: 'assignments', label: 'Ngân hàng bài tập', badge: assignmentsRes.data?.total },
+                { id: 'exam_templates', label: 'Ngân hàng bài kiểm tra', badge: teachingExamCount ?? teachingVaultStats.examTemplates },
+                { id: 'resources', label: 'Ngân hàng tài liệu', badge: resourcesRes.data?.total },
+                { id: 'assets', label: 'Kho dùng chung & Độc lập', badge: assetsRes.data?.total },
+              ]}
+            />
 
-              {crs.topics.map((tp) => (
-                <div key={tp.id} style={{ paddingLeft: 12 }}>
-                  <button
-                    type="button"
-                    className={`m-tree-node ${selected.level === 'TOPIC' && selected.topicId === tp.id ? 'is-active' : ''}`}
-                    onClick={() => { setSelected({ level: 'TOPIC', courseId: crs.id, topicId: tp.id, title: tp.title, canEdit: crs.can_edit }); setPage(1); }}
-                  >
-                    <span>Chủ đề: {tp.title}</span>
-                    <span className="t-muted t-small tabular-nums">{tp.questions_count + tp.assignments_count + tp.resources_count}</span>
-                  </button>
-
-                  {tp.chapters.map((ch) => (
-                    <div key={ch.id} style={{ paddingLeft: 12 }}>
-                      <button
-                        type="button"
-                        className={`m-tree-node ${selected.level === 'CHAPTER' && selected.chapterId === ch.id ? 'is-active' : ''}`}
-                        onClick={() => { setSelected({ level: 'CHAPTER', courseId: crs.id, chapterId: ch.id, title: ch.title, canEdit: crs.can_edit }); setPage(1); }}
-                      >
-                        <span>Chương: {ch.title}</span>
-                        <span className="t-muted t-small tabular-nums">{ch.questions_count + ch.assignments_count + ch.resources_count}</span>
-                      </button>
-
-                      {ch.lessons.map((l) => (
-                        <div key={l.id} style={{ paddingLeft: 12 }}>
-                          <button
-                            type="button"
-                            className={`m-tree-node ${selected.level === 'LESSON' && selected.lessonId === l.id ? 'is-active' : ''}`}
-                            onClick={() => {
-                              setSelected({
-                                level: 'LESSON',
-                                courseId: crs.id,
-                                topicId: tp.id,
-                                chapterId: ch.id,
-                                lessonId: l.id,
-                                title: l.title,
-                                canEdit: crs.can_edit,
-                              });
-                              setPage(1);
-                            }}
-                          >
-                            <span>Bài: {l.title}</span>
-                            <span className="t-muted t-small tabular-nums">
-                              {l.questions_count}/{l.assignments_count}/{l.resources_count}
-                            </span>
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  ))}
-                </div>
-              ))}
-            </div>
-          ))}
-        </aside>
-
-        <div>
-          <Tabs
-            active={bankTab}
-            onChange={(t) => { setBankTab(t as typeof bankTab); setPage(1); }}
-            tabs={[
-              { id: 'questions', label: 'Ngân hàng câu hỏi' },
-              { id: 'assignments', label: 'Ngân hàng bài tập' },
-              { id: 'resources', label: 'Ngân hàng tài nguyên' },
-              { id: 'assets', label: 'Kho dùng chung & Độc lập', badge: assetsRes.data?.total },
-            ]}
-          />
-
-          <Card>
-            <div className="m-semantic-notice" data-tone="info" style={{ padding: 12, marginBottom: 12 }}>
-              Học liệu mới trong <strong>Ngân hàng Giảng dạy</strong> mặc định ở trạng thái <strong>Bản nháp</strong> — có thể gắn tạm vào bài học đang soạn; khi ban hành môn học, toàn bộ học liệu gắn kèm phải đạt trạng thái <strong>Chính thức</strong>.
-            </div>
-            <div className="t-toolbar" style={{ marginBottom: 12 }}>
-              <SearchInput value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Tìm nội dung, tiêu đề, thẻ…" />
-              {bankTab === 'questions' && (
-                <select
-                  className="t-input"
-                  aria-label="Lọc theo độ khó"
-                  value={difficultyFilter}
-                  onChange={(e) => { setDifficultyFilter(e.target.value as QuestionDifficulty | ''); setPage(1); }}
-                >
-                  <option value="">Mọi độ khó</option>
-                  <option value="EASY">Dễ</option>
-                  <option value="MEDIUM">Trung bình</option>
-                  <option value="HARD">Khó</option>
-                  <option value="VERY_HARD">Rất khó</option>
-                </select>
-              )}
-              <select
-                className="t-input"
-                aria-label="Lọc theo trạng thái quy trình"
-                value={workflowFilter}
-                onChange={(e) => { setWorkflowFilter(e.target.value as AssetWorkflowStatus | ''); setPage(1); }}
-              >
-                <option value="">Mọi trạng thái duyệt</option>
-                <option value="DRAFT">Bản nháp</option>
-                <option value="REVIEW">Chờ thẩm định</option>
-                <option value="APPROVED">Đã duyệt (chờ công bố)</option>
-                <option value="OFFICIAL">Chính thức</option>
-              </select>
-              <div className="t-actions">
-                {bankTab === 'questions' && (
-                  <>
-                    <Btn small disabled={!canCreateAny} onClick={() => setImportQuestionOpen(true)}>Import câu hỏi</Btn>
-                    <Btn small variant="primary" disabled={!canCreateAny} onClick={() => setCreateQuestionOpen(true)}>+ Thêm câu hỏi</Btn>
-                  </>
-                )}
-                {bankTab === 'assignments' && (
-                  <Btn small variant="primary" disabled={!canCreateAny} onClick={() => setCreateAssignmentOpen(true)}>+ Thêm bài tập</Btn>
-                )}
-                {bankTab === 'resources' && (
-                  <Btn small variant="primary" disabled={!canCreateAny} onClick={() => setCreateResourceOpen(true)}>+ Đẩy / Thêm tài nguyên</Btn>
-                )}
-              </div>
-            </div>
-
-            {!treeRes.loading && !canCreateAny ? (
-              <div className="m-semantic-notice m-semantic-notice--warning" style={{ marginBottom: 16 }}>
-                Chưa có bài học nào trong các môn học bạn phụ trách. Hãy tạo ít nhất 1 Chương và 1 Bài học trong <strong>Môn học & Giáo trình</strong> để gắn học liệu.
-              </div>
-            ) : !isLeafLesson && (
-              <div className="m-semantic-notice" style={{ marginBottom: 16 }}>
-                Đang xem tổng hợp cho <strong>{selected.level === 'ALL' ? 'toàn bộ giáo trình' : selected.title}</strong>. Nhấn nút thêm ở góc phải để tạo mới và chọn bài học gắn kết ngay trong hộp thoại (hoặc chọn bài học ở cây bên trái).
-              </div>
-            )}
-
-            {bankTab === 'questions' && (
+            {bankTab === 'questions' ? (
+              <QuestionBankEduMatePanel
+                bankScope="TEACHING_BANK"
+                treeCourses={treeRes.data?.courses || []}
+                selectedNode={selected}
+                editableCourseIds={editableCourseIds}
+                items={questionsRes.data?.items || []}
+                total={questionsRes.data?.total || 0}
+                page={page}
+                pageSize={questionsRes.data?.page_size || 20}
+                loading={questionsRes.loading}
+                error={questionsRes.error}
+                stats={questionsRes.data?.stats}
+                search={q}
+                onSearchChange={setQ}
+                workflowFilter={workflowFilter}
+                onWorkflowFilterChange={setWorkflowFilter}
+                questionTypeFilter={questionTypeFilter}
+                onQuestionTypeFilterChange={setQuestionTypeFilter}
+                difficultyFilter={difficultyFilter}
+                onDifficultyFilterChange={setDifficultyFilter}
+                calibrationFilter={calibrationFilter}
+                onCalibrationFilterChange={setCalibrationFilter}
+                onPageChange={setPage}
+                onRetry={questionsRes.reload}
+                onReloadAll={reloadAll}
+                sidebarCollapsed={sidebarCollapsed}
+                onShowSidebar={() => setSidebarCollapsed(false)}
+                onOpenMobileTree={() => setMobileTreeOpen(true)}
+                onOpenDetailDrawer={(item) => setDrawerQuestion(item)}
+                onOpenWorkflow={(assetId) => setWorkflowAssetId(assetId)}
+                onOpenEdit={(item) => setEditingQuestion(item)}
+                onDeleteQuestion={(item) =>
+                  setConfirmDelete({
+                    title: `Xóa câu hỏi "${item.asset_code || item.id}"?`,
+                    message: 'Câu hỏi sẽ bị xóa khỏi Ngân hàng Giảng dạy nếu chưa khóa quy trình.',
+                    onConfirm: async () => {
+                      try {
+                        await masterApi.deleteQuestionBankItem(item.id);
+                        setConfirmDelete(null);
+                        push('Đã xóa câu hỏi', '', 'info');
+                        reloadAll();
+                      } catch (ex) {
+                        push('Không xóa được câu hỏi', errMsg(ex), 'error');
+                      }
+                    },
+                  })
+                }
+                onOpenCreate={() => setCreateQuestionOpen(true)}
+                onOpenImport={() => setImportQuestionOpen(true)}
+                onOpenScanDuplicates={(promptText) => {
+                  setDuplicateDefaultPrompt(promptText || '');
+                  setDuplicateOpen(true);
+                }}
+                canCreate={canCreateAny}
+              />
+            ) : bankTab === 'exam_templates' ? (
+              <Card>
+                <ExamTemplateBankPanel
+                  bankScope="TEACHING_BANK"
+                  courses={treeRes.data?.courses || []}
+                  selectedNode={selected}
+                  sidebarCollapsed={sidebarCollapsed}
+                  onShowSidebar={() => setSidebarCollapsed(false)}
+                  onOpenMobileTree={() => setMobileTreeOpen(true)}
+                  reloadNonce={teachingExamReloadNonce}
+                  onChanged={reloadAll}
+                  onTotalChange={setTeachingExamCount}
+                />
+              </Card>
+            ) : (
               <>
-                {questionsRes.loading && <Loading rows={4} />}
-                {questionsRes.error && <ErrorState error={questionsRes.error} onRetry={questionsRes.reload} />}
-                {questionsRes.data && questionsRes.data.items.length === 0 && (
-                  <EmptyState title="Chưa có câu hỏi nào ở nút này" text={isLeafLesson ? 'Nhấn "+ Thêm câu hỏi" để tạo câu hỏi trực tiếp vào bài học này.' : 'Hãy chọn một bài học lá để thêm câu hỏi.'} />
-                )}
-                {questionsRes.data && questionsRes.data.items.length > 0 && (
-                  <>
-                    <div className="t-table-wrap">
-                      <table className="t-table">
-                        <thead>
-                          <tr>
-                            <th>Câu hỏi</th>
-                            <th>Vị trí cây nội dung</th>
-                            <th>Loại</th>
-                            <th>Độ khó</th>
-                            <th className="num">Điểm</th>
-                            <th>Quy trình</th>
-                            <th>Cập nhật</th>
-                            <th className="actions">Thao tác</th>
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {questionsRes.data.items.map((item) => (
-                            <tr key={item.id}>
-                              <td style={{ minWidth: 220 }}>
-                                <strong><MathText text={item.prompt} /></strong>
-                                {item.explanation && <div className="t-small t-muted"><MathText text={item.explanation} /></div>}
-                              </td>
-                              <td className="t-small">
-                                {item.course_code} › {item.chapter_title} › <strong>{item.lesson_title}</strong>
-                              </td>
-                              <td className="t-nowrap">{label('questionType', item.question_type)}</td>
-                              <td><Badge kind="difficulty" value={item.difficulty} /></td>
-                              <td className="num tabular-nums">{item.points}</td>
-                              <td>
-                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                                  <Badge kind="assetWorkflow" value={item.workflow_status || 'OFFICIAL'} />
-                                  <span className="edu-code tabular-nums">v{item.current_version || 1}</span>
-                                  {Boolean(item.links_count && item.links_count > 1) && (
-                                    <span className="edu-code tabular-nums">{item.links_count} bài</span>
-                                  )}
-                                </div>
-                              </td>
-                              <td className="tabular-nums t-nowrap">{fmtDateTime(item.updated_at)}</td>
-                              <td className="actions">
-                                <div className="t-actions">
-                                  {item.asset_id && (
-                                    <>
-                                      <Btn small variant="secondary" onClick={() => setWorkflowAssetId(item.asset_id!)}>
-                                        Quy trình
-                                      </Btn>
-                                      <Btn small variant="ghost" onClick={() => setShareAssetId(item.asset_id!)}>
-                                        Liên kết
-                                      </Btn>
-                                    </>
-                                  )}
-                                  {Boolean(item.course_id && editableCourseIds.has(item.course_id)) && (
-                                    <>
-                                      <Btn
-                                        small
-                                        variant="ghost"
-                                        onClick={() => setEditingQuestion(item)}
-                                      >
-                                        Sửa
-                                      </Btn>
-                                      <Btn
-                                        small
-                                        variant="ghost"
-                                        onClick={() =>
-                                          setConfirmDelete({
-                                            title: 'Xóa câu hỏi khỏi ngân hàng?',
-                                            message: `Bạn sắp xóa câu hỏi "${item.prompt.slice(0, 80)}". Hành động này không thể hoàn tác.`,
-                                            onConfirm: async () => {
-                                              try {
-                                                await masterApi.deleteQuestionBankItem(item.id);
-                                                setConfirmDelete(null);
-                                                push('Đã xóa câu hỏi khỏi ngân hàng', '', 'info');
-                                                reloadAll();
-                                              } catch (ex) {
-                                                push('Không xóa được câu hỏi', errMsg(ex), 'error');
-                                              }
-                                            },
-                                          })
-                                        }
-                                      >
-                                        Xóa
-                                      </Btn>
-                                    </>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                <div className="em-filter-card">
+                  <div className="t-toolbar" style={{ flexWrap: 'wrap' }}>
+                    {sidebarCollapsed && (
+                      <Btn small variant="secondary" onClick={() => setSidebarCollapsed(false)}>
+                        Hiện đề cương
+                      </Btn>
+                    )}
+                    <Btn small variant="secondary" className="em-mobile-tree-btn" onClick={() => setMobileTreeOpen(true)}>
+                      Đề cương ({selected.level === 'ALL' ? 'Tất cả' : selected.title})
+                    </Btn>
+                    <SearchInput value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Tìm mã, nội dung hoặc thẻ…" />
+                    <select
+                      className="t-input"
+                      aria-label="Lọc theo trạng thái quy trình"
+                      value={workflowFilter}
+                      onChange={(e) => { setWorkflowFilter(e.target.value as AssetWorkflowStatus | ''); setPage(1); }}
+                    >
+                      <option value="">Mọi trạng thái duyệt</option>
+                      <option value="DRAFT">Bản nháp</option>
+                      <option value="REVIEW">Chờ thẩm định</option>
+                      <option value="APPROVED">Đã duyệt (chờ công bố)</option>
+                      <option value="OFFICIAL">Chính thức</option>
+                    </select>
+                    <div className="t-actions" style={{ marginLeft: 'auto' }}>
+                      {bankTab === 'assignments' && (
+                        <Btn small variant="primary" disabled={!canCreateAny} onClick={() => setCreateAssignmentOpen(true)}>+ Thêm bài tập</Btn>
+                      )}
+                      {bankTab === 'resources' && (
+                        <Btn small variant="primary" disabled={!canCreateAny} onClick={() => setCreateResourceOpen(true)}>+ Đẩy / Thêm tài liệu</Btn>
+                      )}
                     </div>
-                    <Pagination page={page} pageSize={questionsRes.data.page_size} total={questionsRes.data.total} onChange={setPage} />
-                  </>
-                )}
-              </>
-            )}
+                  </div>
+                </div>
+
+                <Card>
+                  {!treeRes.loading && !canCreateAny ? (
+                    <div className="m-semantic-notice" data-tone="warning" style={{ marginBottom: 16 }}>
+                      Chưa có bài học nào trong các môn học bạn phụ trách. Hãy tạo ít nhất 1 Chương và 1 Bài học trong <strong>Môn học &amp; Giáo trình</strong> để gắn học liệu.
+                    </div>
+                  ) : (
+                    <div className="m-semantic-notice" data-tone="info" style={{ padding: 12, marginBottom: 14 }}>
+                      {isLeafLesson
+                        ? <>Đang xem tại bài học <strong>{selected.title}</strong>.</>
+                        : <>Đang xem tổng hợp cho <strong>{selected.level === 'ALL' ? 'toàn bộ giáo trình' : selected.title}</strong>. Học liệu mới trong Kho Giảng dạy mặc định ở <strong>Bản nháp</strong> và cần đạt <strong>Chính thức</strong> khi ban hành môn học.</>}
+                    </div>
+                  )}
 
             {bankTab === 'assignments' && (
               <>
-                {assignmentsRes.loading && <Loading rows={4} />}
+                {assignmentsRes.loading && !assignmentsRes.data && <Loading rows={4} />}
                 {assignmentsRes.error && <ErrorState error={assignmentsRes.error} onRetry={assignmentsRes.reload} />}
-                {assignmentsRes.data && assignmentsRes.data.items.length === 0 && (
+                {!assignmentsRes.loading && assignmentsRes.data && assignmentsRes.data.items.length === 0 && (
                   <EmptyState title="Chưa có bài tập mẫu nào ở nút này" />
                 )}
                 {assignmentsRes.data && assignmentsRes.data.items.length > 0 && (
                   <>
-                    <div className="t-table-wrap">
+                    <div className={`t-table-wrap${assignmentsRes.loading ? ' em-refreshing' : ''}`}>
                       <table className="t-table">
                         <thead>
                           <tr>
@@ -700,18 +716,18 @@ export const BanksPage: React.FC = () => {
 
             {bankTab === 'resources' && (
               <>
-                {resourcesRes.loading && <Loading rows={4} />}
+                {resourcesRes.loading && !resourcesRes.data && <Loading rows={4} />}
                 {resourcesRes.error && <ErrorState error={resourcesRes.error} onRetry={resourcesRes.reload} />}
-                {resourcesRes.data && resourcesRes.data.items.length === 0 && (
-                  <EmptyState title="Chưa có tài nguyên nào ở nút này" />
+                {!resourcesRes.loading && resourcesRes.data && resourcesRes.data.items.length === 0 && (
+                  <EmptyState title="Chưa có tài liệu nào ở nút này" />
                 )}
                 {resourcesRes.data && resourcesRes.data.items.length > 0 && (
                   <>
-                    <div className="t-table-wrap">
+                    <div className={`t-table-wrap${resourcesRes.loading ? ' em-refreshing' : ''}`}>
                       <table className="t-table">
                         <thead>
                           <tr>
-                            <th>Tài nguyên</th>
+                            <th>Tài liệu</th>
                             <th>Loại</th>
                             <th>Bài học gắn kết</th>
                             <th>Quy trình</th>
@@ -783,16 +799,16 @@ export const BanksPage: React.FC = () => {
                                         variant="ghost"
                                         onClick={() =>
                                           setConfirmDelete({
-                                            title: `Xóa tài nguyên "${r.title}"?`,
-                                            message: 'Tài nguyên sẽ bị gỡ khỏi danh mục ngân hàng học liệu.',
+                                            title: `Xóa tài liệu "${r.title}"?`,
+                                            message: 'Tài liệu sẽ bị gỡ khỏi danh mục ngân hàng học liệu.',
                                             onConfirm: async () => {
                                               try {
                                                 await masterApi.deleteResourceBankItem(r.id);
                                                 setConfirmDelete(null);
-                                                push('Đã xóa tài nguyên', '', 'info');
+                                                push('Đã xóa tài liệu', '', 'info');
                                                 reloadAll();
                                               } catch (ex) {
-                                                push('Không xóa được tài nguyên', errMsg(ex), 'error');
+                                                push('Không xóa được tài liệu', errMsg(ex), 'error');
                                               }
                                             },
                                           })
@@ -817,9 +833,9 @@ export const BanksPage: React.FC = () => {
 
             {bankTab === 'assets' && (
               <>
-                {assetsRes.loading && <Loading rows={4} />}
+                {assetsRes.loading && !assetsRes.data && <Loading rows={4} />}
                 {assetsRes.error && <ErrorState error={assetsRes.error} onRetry={assetsRes.reload} />}
-                {assetsRes.data && assetsRes.data.items.length === 0 && (
+                {!assetsRes.loading && assetsRes.data && assetsRes.data.items.length === 0 && (
                   <EmptyState
                     title="Chưa có học liệu độc lập hay dùng chung nào"
                     text="Nhấn '+ Tạo học liệu độc lập' để tạo tài liệu / câu hỏi dùng chung toàn khóa hoặc gắn nhiều bài học."
@@ -827,7 +843,7 @@ export const BanksPage: React.FC = () => {
                 )}
                 {assetsRes.data && assetsRes.data.items.length > 0 && (
                   <>
-                    <div className="t-table-wrap">
+                    <div className={`t-table-wrap${assetsRes.loading ? ' em-refreshing' : ''}`}>
                       <table className="t-table">
                         <thead>
                           <tr>
@@ -881,7 +897,7 @@ export const BanksPage: React.FC = () => {
                                       onClick={() =>
                                         setConfirmDelete({
                                           title: `Xóa học liệu "${ast.title}"?`,
-                                          message: 'Tài nguyên và mọi liên kết gắn với các bài học sẽ bị gỡ bỏ.',
+                                          message: 'Tài liệu và mọi liên kết gắn với các bài học sẽ bị gỡ bỏ.',
                                           onConfirm: async () => {
                                             try {
                                               await masterApi.deleteAsset(ast.id);
@@ -910,8 +926,10 @@ export const BanksPage: React.FC = () => {
                 )}
               </>
             )}
-          </Card>
-        </div>
+                </Card>
+              </>
+            )}
+          </div>
         </div>
       )}
 
@@ -931,13 +949,73 @@ export const BanksPage: React.FC = () => {
         />
       )}
 
-      {importQuestionOpen && canCreateAny && (
-        <ImportBankQuestionModal
-          options={scopedLessonOptions}
-          defaultLessonId={defaultModalLessonId}
-          onClose={() => setImportQuestionOpen(false)}
-          onImported={(cnt) => { setImportQuestionOpen(false); push(`Đã import ${cnt} câu hỏi`, '', 'success'); reloadAll(); }}
-        />
+      <QuickImportQuestionsModal
+        open={importQuestionOpen}
+        bankScope={bankScope}
+        courses={treeRes.data?.courses || []}
+        lessonOptions={scopedLessonOptions}
+        defaultCourseId={selectedCourseIdForModals || courseOptions[0]?.id || ''}
+        defaultTopicId={selected.level === 'TOPIC' || selected.level === 'CHAPTER' || selected.level === 'LESSON' ? selected.topicId || '' : ''}
+        defaultChapterId={selected.level === 'CHAPTER' || selected.level === 'LESSON' ? selected.chapterId || '' : ''}
+        defaultLessonId={defaultModalLessonId}
+        onClose={() => setImportQuestionOpen(false)}
+        onImported={(cnt) => {
+          setImportQuestionOpen(false);
+          push(`Đã import ${cnt} câu hỏi vào ${bankScope === 'EXAM_BANK' ? 'Kho Đề thi' : 'Kho Giảng dạy'} (Bản nháp)`, '', 'success');
+          reloadAll();
+        }}
+      />
+
+      <DuplicateScannerModal
+        open={duplicateOpen}
+        courses={courseOptions}
+        defaultCourseId={selectedCourseIdForModals}
+        defaultBankScope={bankScope}
+        defaultPrompt={duplicateDefaultPrompt}
+        onClose={() => setDuplicateOpen(false)}
+        onDeleted={reloadAll}
+      />
+
+      <QuestionDetailDrawer
+        question={drawerQuestion}
+        canEdit={Boolean(drawerQuestion?.course_id && editableCourseIds.has(drawerQuestion.course_id))}
+        onClose={() => setDrawerQuestion(null)}
+        onOpenWorkflow={(assetId) => {
+          setDrawerQuestion(null);
+          setWorkflowAssetId(assetId);
+        }}
+        onOpenShare={(assetId) => {
+          setDrawerQuestion(null);
+          setShareAssetId(assetId);
+        }}
+        onEdit={(qRow) => {
+          setDrawerQuestion(null);
+          setEditingQuestion(qRow);
+        }}
+        onScanDuplicates={(promptText, cid) => {
+          setDrawerQuestion(null);
+          setDuplicateDefaultPrompt(promptText);
+          if (cid) setIndependentDefaultCourse(cid);
+          setDuplicateOpen(true);
+        }}
+      />
+
+      {mobileTreeOpen && (
+        <Modal title="Chọn thư mục ngân hàng" onClose={() => setMobileTreeOpen(false)} width={440}>
+          <BankFolderTreeSidebar
+            bankScope={bankScope}
+            courses={treeRes.data?.courses || []}
+            loading={treeRes.loading}
+            error={treeRes.error}
+            onRetry={treeRes.reload}
+            selected={selected}
+            onSelect={(node) => {
+              setSelected(node);
+              setPage(1);
+            }}
+            onCloseMobile={() => setMobileTreeOpen(false)}
+          />
+        </Modal>
       )}
 
       {confirmDelete && (
@@ -977,7 +1055,7 @@ export const BanksPage: React.FC = () => {
             const wasEdit = Boolean(editingResource);
             setCreateResourceOpen(false);
             setEditingResource(null);
-            push(wasEdit ? 'Đã cập nhật tài nguyên' : 'Đã lưu tài nguyên vào ngân hàng', '', 'success');
+            push(wasEdit ? 'Đã cập nhật tài liệu' : 'Đã lưu tài liệu vào ngân hàng', '', 'success');
             reloadAll();
           }}
         />
@@ -1941,13 +2019,13 @@ const CreateBankResourceModal: React.FC<{
 
   return (
     <Modal
-      title={existing ? 'Chỉnh sửa tài nguyên' : 'Đẩy / Thêm tài nguyên vào ngân hàng'}
+      title={existing ? 'Chỉnh sửa tài liệu' : 'Đẩy / Thêm tài liệu vào ngân hàng'}
       onClose={onClose}
       footer={
         <>
           <Btn variant="ghost" onClick={onClose} disabled={busy}>Hủy</Btn>
           <Btn variant="primary" type="submit" form="rb-create-form" loading={busy}>
-            {existing ? 'Cập nhật tài nguyên' : mode === 'UPLOAD' ? 'Tải lên tài nguyên' : 'Lưu tài nguyên'}
+            {existing ? 'Cập nhật tài liệu' : mode === 'UPLOAD' ? 'Tải lên tài liệu' : 'Lưu tài liệu'}
           </Btn>
         </>
       }
@@ -1957,8 +2035,8 @@ const CreateBankResourceModal: React.FC<{
 
         {!isEditing && (
           <div className="t-field t-field--wide">
-            <span className="t-field__label">Nguồn tài nguyên</span>
-            <div className="bento-segmented" role="tablist" aria-label="Chọn nguồn tài nguyên">
+            <span className="t-field__label">Nguồn tài liệu</span>
+            <div className="bento-segmented" role="tablist" aria-label="Chọn nguồn tài liệu">
               <button
                 type="button"
                 role="tab"
@@ -1981,7 +2059,7 @@ const CreateBankResourceModal: React.FC<{
           </div>
         )}
 
-        <Field label="Tên tài nguyên" required wide>
+        <Field label="Tên tài liệu" required wide>
           <input className="t-input" value={title} onChange={(e) => setTitle(e.target.value)} required />
         </Field>
         <Field label="Phân loại tài liệu (Preset)">
@@ -1997,7 +2075,7 @@ const CreateBankResourceModal: React.FC<{
         {isEditing ? (
           isExternalExisting ? (
             <>
-              <Field label="Loại tài nguyên">
+              <Field label="Loại tài liệu">
                 <select className="t-input" value={resourceType} onChange={(e) => setResourceType(e.target.value as 'LINK' | 'VIDEO' | 'PDF' | 'FILE')}>
                   <option value="LINK">Liên kết web</option>
                   <option value="PDF">Tài liệu PDF</option>
@@ -2040,7 +2118,7 @@ const CreateBankResourceModal: React.FC<{
           </Field>
         ) : (
           <>
-            <Field label="Loại tài nguyên">
+            <Field label="Loại tài liệu">
               <select className="t-input" value={resourceType} onChange={(e) => setResourceType(e.target.value as 'LINK' | 'VIDEO' | 'PDF' | 'FILE')}>
                 <option value="LINK">Liên kết web</option>
                 <option value="PDF">Tài liệu PDF</option>

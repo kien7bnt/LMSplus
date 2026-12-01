@@ -1445,13 +1445,19 @@ export interface BankTreeCourse {
   title: string;
   subject: string;
   questions_count: number;
+  official_questions_count?: number;
+  draft_questions_count?: number;
   assignments_count: number;
   resources_count: number;
+  paper_sets_count?: number;
+  blueprints_count?: number;
+  exam_templates_count?: number;
   can_edit: boolean;
   topics: ContentTreeTopic[];
 }
 
 export interface BankQuestionRow extends QuestionBankItem {
+  asset_code?: string;
   course_code: string;
   course_title: string;
   topic_id: string | null;
@@ -1468,6 +1474,26 @@ export interface BankQuestionRow extends QuestionBankItem {
   bloom_level?: BloomLevel | null;
   current_version?: number;
   links_count?: number;
+  usage_count?: number;
+  response_count?: number;
+  correct_count?: number;
+  actual_difficulty?: number | null;
+  last_calibrated_at?: string | null;
+  created_at?: string;
+}
+
+export interface QuestionBankStats {
+  total_count: number;
+  mcq_count: number;
+  essay_count: number;
+  easy_count: number;
+  medium_count: number;
+  hard_count: number;
+  very_hard_count: number;
+  official_count: number;
+  approved_count: number;
+  review_count: number;
+  draft_count: number;
 }
 
 export interface AssignmentBankItem {
@@ -1551,6 +1577,10 @@ export interface ClassExamItem {
   time_limit_minutes: number;
   max_attempts: number;
   shuffle_questions: boolean;
+  shuffle_options?: boolean;
+  is_randomized_pool?: boolean;
+  questions_per_attempt?: number | null;
+  max_question_overlap?: number;
   scoring_policy: ScoringPolicy;
   pass_score_pct: number;
   open_at: string | null;
@@ -2752,11 +2782,140 @@ export interface ResourceAssetDetail extends ResourceAssetItem {
   content: Record<string, unknown> | null;
 }
 
+export type QuestionFormatGroup = 'OBJECTIVE' | 'ESSAY';
+
+export type InventoryDifficultyGrid = Record<QuestionDifficulty, { OBJECTIVE: number; ESSAY: number; TOTAL: number }>;
+
+export interface ChapterSliceItem {
+  slice_key: string;
+  question_type: QuestionType;
+  type_label: string;
+  question_format: QuestionFormatGroup;
+  difficulty: QuestionDifficulty;
+  difficulty_label: string;
+  default_score: number;
+  available_count: number;
+  question_ids: string[];
+  unit_label?: string;
+}
+
+export interface AvailableChapterSlice {
+  chapter_id: string;
+  chapter_code?: string;
+  chapter_name: string;
+  topic_id: string | null;
+  topic_title?: string;
+  total_questions: number;
+  slices: ChapterSliceItem[];
+}
+
+export interface WizardSliceConfig extends ChapterSliceItem {
+  selected_count: number;
+}
+
+export interface WizardChapterConfig {
+  id: string;
+  chapter_id: string;
+  chapter_name: string;
+  topic_id?: string | null;
+  slices: WizardSliceConfig[];
+}
+
+export interface WizardSectionConfig {
+  id: string;
+  name: string;
+  target_points: number;
+  auto_distribute_mcq: boolean;
+  chapters: WizardChapterConfig[];
+}
+
+export interface ExamBankInventory {
+  course_id: string;
+  course_code: string;
+  course_title: string;
+  total_all: number;
+  total_official: number;
+  total_unofficial?: number;
+  official_grid: InventoryDifficultyGrid;
+  all_grid: InventoryDifficultyGrid;
+  chapter_slices?: AvailableChapterSlice[];
+  topics: Array<{
+    id: string;
+    code: string;
+    title: string;
+    total_official: number;
+    official_grid: InventoryDifficultyGrid;
+    chapters: Array<{
+      id: string;
+      code: string;
+      title: string;
+      total_official: number;
+      official_grid: InventoryDifficultyGrid;
+    }>;
+  }>;
+  clos: Array<{
+    id: string;
+    code: string;
+    title: string;
+    total_official: number;
+    official_grid: InventoryDifficultyGrid;
+  }>;
+}
+
+export interface Matrix2DRowConfig {
+  id: string;
+  label: string;
+  topic_id?: string | null;
+  chapter_id?: string | null;
+  clo_id?: string | null;
+  cells: Record<QuestionDifficulty, { OBJECTIVE: number; ESSAY: number }>;
+}
+
+export interface ExamMatrix2DConfig {
+  mode?: 'GRID_2D' | 'SECTIONS_SLICES';
+  row_mode?: 'TOPIC_CHAPTER' | 'CLO';
+  scale_points?: number;
+  matrix_type?: 'mixed' | 'mcq' | 'essay';
+  material_policy?: string;
+  notes?: string;
+  auto_distribute_mcq?: boolean;
+  sections?: WizardSectionConfig[];
+  ratios?: Record<QuestionDifficulty, number>;
+  points_per_cell?: Record<QuestionDifficulty, { OBJECTIVE: number; ESSAY: number }>;
+  rows?: Matrix2DRowConfig[];
+}
+
+export interface ExamBlueprintValidationResult {
+  is_valid: boolean;
+  total_questions: number;
+  total_points: number;
+  scale_points: number;
+  enforced_official_only: boolean;
+  distribution_by_difficulty: Record<QuestionDifficulty, { count: number; points: number }>;
+  distribution_by_format: Record<QuestionFormatGroup, { count: number; points: number }>;
+  cell_shortages: Array<{
+    rule_index: number;
+    row_label?: string;
+    required: number;
+    available_official: number;
+    difficulty?: QuestionDifficulty | null;
+    question_format?: QuestionFormatGroup | null;
+  }>;
+  errors: string[];
+  warnings: string[];
+}
+
 export interface ExamBlueprintRule {
   clo_id: string | null;
   clo_code?: string;
+  topic_id?: string | null;
+  topic_title?: string;
+  chapter_id?: string | null;
+  chapter_title?: string;
+  row_label?: string;
   bloom_level: BloomLevel | null;
   difficulty: QuestionDifficulty | null;
+  question_format?: QuestionFormatGroup | null;
   question_count: number;
   points_per_question: number;
 }
@@ -2774,6 +2933,7 @@ export interface ExamBlueprintItem {
   total_questions: number;
   total_points: number;
   rules: ExamBlueprintRule[];
+  matrix_config?: ExamMatrix2DConfig;
   workflow_status: AssetWorkflowStatus;
   current_approval_level?: number;
   required_approval_levels?: number;
@@ -2815,10 +2975,85 @@ export interface ExamPaperSetItem {
   shuffle_questions: boolean;
   total_questions: number;
   total_points: number;
+  variants_count?: number;
   workflow_status: AssetWorkflowStatus;
   created_by?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface ExamPaperVariantItem {
+  id: string;
+  paper_set_id: string;
+  variant_code: string;
+  seed: string;
+  question_order: string[];
+  option_shuffles: Record<string, string[]>;
+  total_questions: number;
+  total_points: number;
+  created_at: string;
+}
+
+export interface ExamPaperVariantDetail {
+  id: string;
+  paper_set_id: string;
+  paper_set_code: string;
+  paper_set_title: string;
+  course_code: string;
+  course_title: string;
+  duration_minutes: number;
+  variant_code: string;
+  total_questions: number;
+  total_points: number;
+  option_shuffles: Record<string, string[]>;
+  questions: Array<{
+    order_no: number;
+    bank_question_id: string;
+    question_type: QuestionType;
+    difficulty: QuestionDifficulty;
+    points: number;
+    prompt: string;
+    options: Array<{ id: string; label: string; text: string; is_correct: boolean }>;
+    correct_labels: string[];
+    explanation: string;
+  }>;
+}
+
+export interface PaperSetOverlapSimulation {
+  paper_set_id: string;
+  pool_size: number;
+  questions_per_instance: number;
+  student_count: number;
+  max_question_overlap: number;
+  max_overlap_observed: number;
+  average_overlap_observed: number;
+  within_threshold_pairs: number;
+  total_pairs: number;
+  feasible_rate_pct: number;
+  display_count: number;
+  pairwise_matrix: number[][];
+}
+
+export interface DuplicateQuestionScanResult {
+  has_duplicates: boolean;
+  threshold_pct: number;
+  total_scanned: number;
+  recommendation: string;
+  matches: Array<{
+    matched_question_id: string;
+    asset_id: string | null;
+    asset_code: string;
+    course_id: string;
+    course_code: string;
+    course_title: string;
+    bank_scope: BankScope;
+    question_type: QuestionType;
+    difficulty: QuestionDifficulty;
+    workflow_status: AssetWorkflowStatus;
+    matched_prompt: string;
+    similarity_pct: number;
+    verdict: string;
+  }>;
 }
 
 export interface ExamPaperSetDetail extends ExamPaperSetItem {
@@ -2840,6 +3075,9 @@ export interface ExamPaperSetDetail extends ExamPaperSetItem {
 export interface CourseExamTemplateItem {
   id: string;
   course_id: string;
+  course_code?: string;
+  course_title?: string;
+  bank_scope?: BankScope;
   scope_type: ExamScopeType;
   topic_id: string | null;
   topic_title?: string | null;
@@ -2861,6 +3099,10 @@ export interface CourseExamTemplateItem {
   time_limit_minutes: number;
   max_attempts: number;
   shuffle_questions: boolean;
+  shuffle_options?: boolean;
+  is_randomized_pool?: boolean;
+  questions_per_attempt?: number | null;
+  max_question_overlap?: number;
   scoring_policy: ScoringPolicy;
   pass_score_pct: number;
   is_mandatory: boolean;
@@ -2868,5 +3110,6 @@ export interface CourseExamTemplateItem {
   status: 'ACTIVE' | 'ARCHIVED';
   created_at: string;
   updated_at: string;
+  can_edit?: boolean;
 }
 

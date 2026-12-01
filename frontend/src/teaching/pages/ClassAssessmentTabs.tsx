@@ -34,6 +34,11 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
   const [maxAttempts, setMaxAttempts] = useState(2);
   const [passPct, setPassPct] = useState(60);
   const [publishNow, setPublishNow] = useState(true);
+  const [shuffleQuestions, setShuffleQuestions] = useState(true);
+  const [shuffleOptions, setShuffleOptions] = useState(true);
+  const [isRandomizedPool, setIsRandomizedPool] = useState(false);
+  const [questionsPerAttempt, setQuestionsPerAttempt] = useState<string>('');
+  const [maxOverlapPct, setMaxOverlapPct] = useState(50);
   const [examSource, setExamSource] = useState<'MANUAL_BANK' | 'PAPER_SET' | 'BLUEPRINT'>('MANUAL_BANK');
   const [selectedPaperSetId, setSelectedPaperSetId] = useState('');
   const [selectedBlueprintId, setSelectedBlueprintId] = useState('');
@@ -151,6 +156,12 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
       time_limit_minutes: timeLimit,
       max_attempts: maxAttempts,
       pass_score_pct: passPct,
+      shuffle_questions: shuffleQuestions,
+      shuffle_options: shuffleOptions,
+      is_randomized_pool: isRandomizedPool,
+      ...(isRandomizedPool && questionsPerAttempt.trim()
+        ? { questions_per_attempt: Number(questionsPerAttempt), max_question_overlap: maxOverlapPct / 100 }
+        : {}),
       status: publishNow ? 'PUBLISHED' : 'DRAFT',
     };
 
@@ -368,11 +379,56 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                 ariaLabel="Mô tả hoặc lưu ý"
               />
             </Field>
-            <div style={{ gridColumn: '1 / -1' }}>
+            <div style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 10 }}>
               <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44 }}>
                 <input type="checkbox" checked={publishNow} onChange={(e) => setPublishNow(e.target.checked)} />
                 Mở cho học viên làm bài ngay sau khi tạo
               </label>
+
+              <div style={{ padding: 12, borderRadius: 'var(--radius-md)', border: '1px solid var(--border-subtle)', background: 'var(--bg-surface-subtle)', display: 'flex', flexDirection: 'column', gap: 10 }}>
+                <strong className="t-small">Tùy chọn chống gian lận &amp; Sinh đề ngẫu nhiên (EduMate Pool)</strong>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={shuffleQuestions} onChange={(e) => setShuffleQuestions(e.target.checked)} />
+                    <span className="t-small">Đảo thứ tự câu hỏi</span>
+                  </label>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={shuffleOptions} onChange={(e) => setShuffleOptions(e.target.checked)} />
+                    <span className="t-small">Đảo thứ tự đáp án A, B, C, D</span>
+                  </label>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                    <input type="checkbox" checked={isRandomizedPool} onChange={(e) => setIsRandomizedPool(e.target.checked)} />
+                    <span className="t-small">Bốc ngẫu nhiên cho từng học viên (chống trùng đề)</span>
+                  </label>
+                </div>
+                {isRandomizedPool && (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <span className="t-small">Số câu mỗi học viên</span>
+                      <input
+                        type="number"
+                        className="t-input tabular-nums"
+                        min={1}
+                        max={200}
+                        placeholder="VD: 10"
+                        value={questionsPerAttempt}
+                        onChange={(e) => setQuestionsPerAttempt(e.target.value)}
+                      />
+                    </label>
+                    <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                      <span className="t-small">Tỷ lệ trùng tối đa giữa 2 HV (%)</span>
+                      <input
+                        type="number"
+                        className="t-input tabular-nums"
+                        min={10}
+                        max={100}
+                        value={maxOverlapPct}
+                        onChange={(e) => setMaxOverlapPct(Number(e.target.value) || 50)}
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
             </div>
             {cls.course?.id && (
               <div className="t-field t-field--wide">

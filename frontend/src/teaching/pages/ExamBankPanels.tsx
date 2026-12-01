@@ -1,22 +1,30 @@
 /**
- * LMSPLUS Phase 3 — Kho Đề thi & Khảo thí (EXAM_BANK)
- * Quản lý Câu hỏi thi chuẩn hóa (CLO / Độ khó / Workflow OFFICIAL) & Ma trận đề thi.
+ * LMSPLUS — Kho Đề thi & Khảo thí (EXAM_BANK) đồng bộ giao diện EduMate 2 Kho
+ * - Bố cục Split-pane: Cây thư mục Môn -> Chủ đề -> Chương -> Bài bên trái + Workspace bên phải
+ * - 4 phân hệ: Câu hỏi thi (có Định cỡ & Drawer), Ma trận đề thi 2D, Bộ đề & Sinh mã đề, Bài tập đánh giá.
  */
 import React, { useMemo, useState } from 'react';
 import {
   AssignmentBankItem,
   AssignmentSubmissionType,
   AssetWorkflowStatus,
+  BankQuestionRow,
+  BankTreeCourse,
   CourseCloItem,
   ExamBlueprintItem,
   ExamBlueprintPreview,
-  ExamBlueprintRule,
   ExamPaperSetItem,
   QuestionDifficulty,
-  ResourceAssetItem,
+  QuestionType,
   masterApi,
 } from '../api';
+import { BankFolderTreeSidebar, BankTreeSelectedNode } from '../components/BankFolderTreeSidebar';
+import { ExamMatrix2DBuilderModal, ExamMatrixDetailModal } from '../components/ExamMatrix2DModal';
+import { ExamTemplateBankPanel } from '../components/ExamTemplateBankPanel';
 import { MathText } from '../components/LatexSupport';
+import { PaperSetVariantsModal } from '../components/PaperSetVariantsModal';
+import { QuestionBankEduMatePanel } from '../components/QuestionBankEduMatePanel';
+import { QuestionDetailDrawer } from '../components/QuestionDetailDrawer';
 import {
   Badge,
   Btn,
@@ -41,33 +49,61 @@ import type { SimpleCourseOption } from './BankWorkflowAndSharingPanels';
 
 export const ExamBankWorkspace: React.FC<{
   courses: SimpleCourseOption[];
+  treeCourses: BankTreeCourse[];
+  treeLoading: boolean;
+  treeError: unknown;
+  onRetryTree: () => void;
+  selectedNode: BankTreeSelectedNode;
+  onSelectNode: (node: BankTreeSelectedNode) => void;
   editableCourseIds: Set<string>;
   reloadNonce: number;
   onReload: () => void;
   onOpenWorkflow: (assetId: string) => void;
   onOpenShare: (assetId: string) => void;
+  onOpenImport: () => void;
+  onOpenScanDuplicates: (prompt?: string, courseId?: string) => void;
   onOpenCreateQuestion: (courseId?: string) => void;
 }> = ({
   courses,
+  treeCourses,
+  treeLoading,
+  treeError,
+  onRetryTree,
+  selectedNode,
+  onSelectNode,
   editableCourseIds,
   reloadNonce,
   onReload,
   onOpenWorkflow,
   onOpenShare,
+  onOpenImport,
+  onOpenScanDuplicates,
   onOpenCreateQuestion,
 }) => {
   const toast = useToast();
-  const [subTab, setSubTab] = useState<'questions' | 'paper_sets' | 'blueprints' | 'assignments'>('questions');
-  const [courseFilter, setCourseFilter] = useState('');
+  const [subTab, setSubTab] = useState<'questions' | 'blueprints' | 'paper_sets' | 'exam_templates' | 'assignments'>('questions');
+  const [examTemplatesCount, setExamTemplatesCount] = useState<number | undefined>(undefined);
+  const treeExamTemplatesTotal = treeCourses.reduce((sum, c) => sum + (c.exam_templates_count || 0), 0);
   const [cloFilter, setCloFilter] = useState('');
+  const [questionTypeFilter, setQuestionTypeFilter] = useState<QuestionType | ''>('');
   const [difficultyFilter, setDifficultyFilter] = useState<QuestionDifficulty | ''>('');
   const [statusFilter, setStatusFilter] = useState<AssetWorkflowStatus | ''>('');
+  const [calibrationFilter, setCalibrationFilter] = useState<'all' | 'calibrated' | 'uncalibrated'>('all');
   const [q, setQ] = useState('');
   const dq = useDebounced(q);
   const [page, setPage] = useState(1);
 
+  const [mobileTreeOpen, setMobileTreeOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [drawerQuestion, setDrawerQuestion] = useState<BankQuestionRow | null>(null);
+
   const [createBpOpen, setCreateBpOpen] = useState(false);
+  const [editingBp, setEditingBp] = useState<ExamBlueprintItem | null>(null);
+  const [detailBp, setDetailBp] = useState<ExamBlueprintItem | null>(null);
+  const [deleteBpTarget, setDeleteBpTarget] = useState<ExamBlueprintItem | null>(null);
+
   const [createPaperSetOpen, setCreatePaperSetOpen] = useState(false);
+  const [variantsPaperSet, setVariantsPaperSet] = useState<ExamPaperSetItem | null>(null);
   const [createExamAssignmentOpen, setCreateExamAssignmentOpen] = useState(false);
   const [savingPaperSet, setSavingPaperSet] = useState(false);
   const [deletePaperTarget, setDeletePaperTarget] = useState<ExamPaperSetItem | null>(null);
@@ -77,46 +113,73 @@ export const ExamBankWorkspace: React.FC<{
     result: ExamBlueprintPreview | null;
     errorText: string | null;
   } | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<ResourceAssetItem | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<BankQuestionRow | null>(null);
+
+  const activeCourseId = selectedNode.level !== 'ALL' ? selectedNode.courseId : '';
+  const activeTopicId =
+    selectedNode.level === 'TOPIC' || selectedNode.level === 'CHAPTER' || selectedNode.level === 'LESSON'
+      ? selectedNode.topicId || ''
+      : '';
+  const activeChapterId =
+    selectedNode.level === 'CHAPTER' || selectedNode.level === 'LESSON' ? selectedNode.chapterId : '';
+  const activeLessonId = selectedNode.level === 'LESSON' ? selectedNode.lessonId : '';
 
   const closReq = useAsync(
-    () => (courseFilter ? masterApi.listCourseClos(courseFilter) : Promise.resolve(null)),
-    [courseFilter]
+    () => (activeCourseId ? masterApi.listCourseClos(activeCourseId) : Promise.resolve(null)),
+    [activeCourseId]
   );
   const clos: CourseCloItem[] = closReq.data?.items || [];
 
-  const assetsReq = useAsync(
+  const questionsReq = useAsync(
     () =>
       subTab === 'questions'
-        ? masterApi.listAssets({
+        ? masterApi.listQuestionBank({
             bank_scope: 'EXAM_BANK',
-            asset_kind: 'EXAM_QUESTION',
-            course_id: courseFilter || undefined,
+            course_id: activeCourseId || undefined,
+            topic_id: activeTopicId || undefined,
+            chapter_id: activeChapterId || undefined,
+            lesson_id: activeLessonId || undefined,
             clo_id: cloFilter || undefined,
+            question_type: questionTypeFilter || undefined,
             difficulty: difficultyFilter || undefined,
             workflow_status: statusFilter || undefined,
+            calibration_status: calibrationFilter,
             q: dq || undefined,
             page,
             page_size: 20,
           })
         : Promise.resolve(null),
-    [subTab, courseFilter, cloFilter, difficultyFilter, statusFilter, dq, page, reloadNonce]
+    [
+      subTab,
+      activeCourseId,
+      activeTopicId,
+      activeChapterId,
+      activeLessonId,
+      cloFilter,
+      questionTypeFilter,
+      difficultyFilter,
+      statusFilter,
+      calibrationFilter,
+      dq,
+      page,
+      reloadNonce,
+    ]
+  );
+
+  const blueprintsReq = useAsync(
+    () => (subTab === 'blueprints' ? masterApi.listExamBlueprints(activeCourseId || undefined) : Promise.resolve(null)),
+    [subTab, activeCourseId, reloadNonce]
   );
 
   const paperSetsReq = useAsync(
     () =>
       subTab === 'paper_sets'
         ? masterApi.listPaperSets({
-            course_id: courseFilter || undefined,
+            course_id: activeCourseId || undefined,
             workflow_status: statusFilter || undefined,
           })
         : Promise.resolve(null),
-    [subTab, courseFilter, statusFilter, reloadNonce]
-  );
-
-  const blueprintsReq = useAsync(
-    () => (subTab === 'blueprints' ? masterApi.listExamBlueprints(courseFilter || undefined) : Promise.resolve(null)),
-    [subTab, courseFilter, reloadNonce]
+    [subTab, activeCourseId, statusFilter, reloadNonce]
   );
 
   const examAssignmentsReq = useAsync(
@@ -124,14 +187,17 @@ export const ExamBankWorkspace: React.FC<{
       subTab === 'assignments'
         ? masterApi.listAssignmentBank({
             bank_scope: 'EXAM_BANK',
-            course_id: courseFilter || undefined,
+            course_id: activeCourseId || undefined,
+            topic_id: activeTopicId || undefined,
+            chapter_id: activeChapterId || undefined,
+            lesson_id: activeLessonId || undefined,
             workflow_status: statusFilter || undefined,
             q: dq || undefined,
             page,
             page_size: 20,
           })
         : Promise.resolve(null),
-    [subTab, courseFilter, statusFilter, dq, page, reloadNonce]
+    [subTab, activeCourseId, activeTopicId, activeChapterId, activeLessonId, statusFilter, dq, page, reloadNonce]
   );
 
   const runPreviewGenerate = async (bp: ExamBlueprintItem) => {
@@ -154,7 +220,7 @@ export const ExamBankWorkspace: React.FC<{
       toast({
         tone: 'success',
         title: `Đã lưu Bộ đề "${ps.title}"`,
-        detail: `${ps.total_questions} câu Chính thức · Trạng thái Nháp (vào Quy trình để duyệt Chính thức trước khi ra đề).`,
+        detail: `${ps.total_questions} câu Chính thức · Trạng thái Nháp (vào Quy trình để duyệt Chính thức trước khi sinh mã đề/mở thi).`,
       });
       setPreviewState(null);
       setSubTab('paper_sets');
@@ -167,161 +233,222 @@ export const ExamBankWorkspace: React.FC<{
   };
 
   const canCreateBp = courses.some((c) => editableCourseIds.has(c.id)) || courses.length > 0;
+  const questionItems = questionsReq.data?.items || [];
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <div className="m-semantic-notice" data-tone="info" style={{ padding: 14 }}>
-        <strong>Kho Đề thi & Khảo thí tách biệt nghiêm ngặt:</strong> Câu hỏi thi, Bộ đề kiểm tra, Ma trận đề và Bài tập đánh giá đi qua quy trình phê duyệt đa cấp (Nháp → Chờ duyệt → Đã duyệt → Chính thức). Chỉ bản <strong>Chính thức</strong> mới được dùng để tạo đề và mở kỳ thi; trạng thái <strong>Đã duyệt (chờ công bố)</strong> vẫn chưa thể mở thi.
-      </div>
+    <div className={`em-bank-shell ${sidebarCollapsed ? 'is-collapsed' : ''}`}>
+      {!sidebarCollapsed && (
+        <BankFolderTreeSidebar
+          className="em-tree-desktop"
+          bankScope="EXAM_BANK"
+          courses={treeCourses}
+          loading={treeLoading}
+          error={treeError}
+          onRetry={onRetryTree}
+          onCollapseSidebar={() => setSidebarCollapsed(true)}
+          selected={selectedNode}
+          onSelect={(node) => {
+            onSelectNode(node);
+            setCloFilter('');
+            setPage(1);
+          }}
+        />
+      )}
 
-      <Tabs
-        active={subTab}
-        onChange={(next) => { setSubTab(next as 'questions' | 'paper_sets' | 'blueprints' | 'assignments'); setPage(1); }}
-        tabs={[
-          { id: 'questions', label: 'Câu hỏi thi', badge: assetsReq.data?.total },
-          { id: 'paper_sets', label: 'Bộ đề kiểm tra', badge: paperSetsReq.data?.items.length },
-          { id: 'blueprints', label: 'Ma trận đề thi', badge: blueprintsReq.data?.items.length },
-          { id: 'assignments', label: 'Bài tập đánh giá', badge: examAssignmentsReq.data?.total },
-        ]}
-      />
+      <div>
+        <Tabs
+          active={subTab}
+          onChange={(next) => {
+            setSubTab(next as typeof subTab);
+            setPage(1);
+          }}
+          tabs={[
+            { id: 'questions', label: 'Câu hỏi Khảo thí', badge: questionsReq.data?.total },
+            { id: 'blueprints', label: 'Ma trận Đề thi', badge: blueprintsReq.data?.items.length },
+            { id: 'paper_sets', label: 'Bộ đề gốc & Mã đề', badge: paperSetsReq.data?.items.length },
+            { id: 'exam_templates', label: 'Ngân hàng bài kiểm tra', badge: examTemplatesCount ?? treeExamTemplatesTotal },
+            { id: 'assignments', label: 'Bài tập đánh giá', badge: examAssignmentsReq.data?.total },
+          ]}
+        />
 
-      <Card>
-        <div className="t-toolbar" style={{ marginBottom: 14, flexWrap: 'wrap' }}>
-          <select
-            className="t-input"
-            aria-label="Lọc theo môn học"
-            value={courseFilter}
-            onChange={(e) => { setCourseFilter(e.target.value); setCloFilter(''); setPage(1); }}
-          >
-            <option value="">Tất cả môn học</option>
-            {courses.map((c) => (
-              <option key={c.id} value={c.id}>{c.code} — {c.title}</option>
-            ))}
-          </select>
-
-          {(subTab === 'questions' || subTab === 'assignments') && (
-            <SearchInput value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Tìm mã hoặc nội dung…" />
-          )}
-
-          {subTab === 'questions' && (
-            <>
-              {courseFilter && (
-                <select className="t-input" aria-label="Lọc theo CLO" value={cloFilter} onChange={(e) => { setCloFilter(e.target.value); setPage(1); }}>
-                  <option value="">Mọi chuẩn CLO</option>
-                  {clos.map((c) => (
-                    <option key={c.id} value={c.id}>{c.code} — {c.title}</option>
-                  ))}
-                </select>
-              )}
-              <select className="t-input" aria-label="Lọc theo độ khó" value={difficultyFilter} onChange={(e) => { setDifficultyFilter(e.target.value as QuestionDifficulty | ''); setPage(1); }}>
-                <option value="">Mọi độ khó</option>
-                <option value="EASY">Dễ</option>
-                <option value="MEDIUM">Trung bình</option>
-                <option value="HARD">Khó</option>
-                <option value="VERY_HARD">Rất khó</option>
-              </select>
-            </>
-          )}
-
-          {subTab !== 'blueprints' && (
-            <select className="t-input" aria-label="Lọc theo trạng thái duyệt" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value as AssetWorkflowStatus | ''); setPage(1); }}>
-              <option value="">Mọi trạng thái quy trình</option>
-              <option value="DRAFT">Bản nháp</option>
-              <option value="REVIEW">Chờ duyệt</option>
-              <option value="APPROVED">Đã duyệt (chờ công bố)</option>
-              <option value="OFFICIAL">Chính thức</option>
-            </select>
-          )}
-
-          <div className="t-actions" style={{ marginLeft: 'auto' }}>
-            {subTab === 'questions' && (
-              <Btn variant="primary" onClick={() => onOpenCreateQuestion(courseFilter || undefined)}>
-                + Tạo câu hỏi thi
-              </Btn>
-            )}
-            {subTab === 'paper_sets' && canCreateBp && (
-              <Btn variant="primary" onClick={() => setCreatePaperSetOpen(true)}>
-                + Tạo Bộ đề kiểm tra
-              </Btn>
-            )}
-            {subTab === 'blueprints' && canCreateBp && (
-              <Btn variant="primary" onClick={() => setCreateBpOpen(true)}>
-                + Tạo Ma trận đề thi
-              </Btn>
-            )}
-            {subTab === 'assignments' && canCreateBp && (
-              <Btn variant="primary" onClick={() => setCreateExamAssignmentOpen(true)}>
-                + Tạo bài tập đánh giá
-              </Btn>
-            )}
-          </div>
-        </div>
-
-        {subTab === 'questions' && (
+        {subTab === 'questions' ? (
+          <QuestionBankEduMatePanel
+            bankScope="EXAM_BANK"
+            treeCourses={treeCourses}
+            selectedNode={selectedNode}
+            editableCourseIds={editableCourseIds}
+            items={questionItems}
+            total={questionsReq.data?.total || 0}
+            page={page}
+            pageSize={questionsReq.data?.page_size || 20}
+            loading={questionsReq.loading}
+            error={questionsReq.error}
+            stats={questionsReq.data?.stats}
+            clos={clos}
+            search={q}
+            onSearchChange={setQ}
+            workflowFilter={statusFilter}
+            onWorkflowFilterChange={setStatusFilter}
+            questionTypeFilter={questionTypeFilter}
+            onQuestionTypeFilterChange={setQuestionTypeFilter}
+            difficultyFilter={difficultyFilter}
+            onDifficultyFilterChange={setDifficultyFilter}
+            cloFilter={cloFilter}
+            onCloFilterChange={setCloFilter}
+            calibrationFilter={calibrationFilter}
+            onCalibrationFilterChange={setCalibrationFilter}
+            onPageChange={setPage}
+            onRetry={questionsReq.reload}
+            onReloadAll={onReload}
+            sidebarCollapsed={sidebarCollapsed}
+            onShowSidebar={() => setSidebarCollapsed(false)}
+            onOpenMobileTree={() => setMobileTreeOpen(true)}
+            onOpenDetailDrawer={(item) => setDrawerQuestion(item)}
+            onOpenWorkflow={onOpenWorkflow}
+            onDeleteQuestion={(item) => setDeleteTarget(item)}
+            onOpenCreate={() => onOpenCreateQuestion(activeCourseId || undefined)}
+            onOpenImport={onOpenImport}
+            onOpenScanDuplicates={(promptText) => onOpenScanDuplicates(promptText, activeCourseId || undefined)}
+            canCreate={canCreateBp}
+          />
+        ) : subTab === 'exam_templates' ? (
+          <Card>
+            <ExamTemplateBankPanel
+              bankScope="EXAM_BANK"
+              courses={treeCourses}
+              selectedNode={selectedNode}
+              sidebarCollapsed={sidebarCollapsed}
+              onShowSidebar={() => setSidebarCollapsed(false)}
+              onOpenMobileTree={() => setMobileTreeOpen(true)}
+              onChanged={onReload}
+              onTotalChange={setExamTemplatesCount}
+            />
+          </Card>
+        ) : (
           <>
-            {assetsReq.loading && <Loading rows={4} />}
-            {assetsReq.error && <ErrorState error={assetsReq.error} onRetry={assetsReq.reload} />}
-            {assetsReq.data && assetsReq.data.items.length === 0 && (
-              <EmptyState
-                title="Chưa có câu hỏi thi nào khớp bộ lọc"
-                text="Tạo câu hỏi thi mới gắn chuẩn đầu ra CLO và mức độ khó, sau đó gửi thẩm định để công bố Chính thức."
-              />
-            )}
-            {assetsReq.data && assetsReq.data.items.length > 0 && (
-              <>
-                <div className="t-table-wrap">
+            <div className="em-filter-card">
+              <div className="t-toolbar" style={{ flexWrap: 'wrap' }}>
+                {sidebarCollapsed && (
+                  <Btn small variant="secondary" onClick={() => setSidebarCollapsed(false)}>
+                    Hiện đề cương
+                  </Btn>
+                )}
+                <Btn small variant="secondary" className="em-mobile-tree-btn" onClick={() => setMobileTreeOpen(true)}>
+                  Đề cương ({selectedNode.level === 'ALL' ? 'Tất cả' : selectedNode.title})
+                </Btn>
+
+                {subTab === 'assignments' && (
+                  <SearchInput value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Tìm mã hoặc nội dung bài tập…" />
+                )}
+
+                {subTab !== 'blueprints' && (
+                  <select className="t-input" aria-label="Lọc theo trạng thái duyệt" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value as AssetWorkflowStatus | ''); setPage(1); }}>
+                    <option value="">Mọi trạng thái quy trình</option>
+                    <option value="DRAFT">Bản nháp</option>
+                    <option value="REVIEW">Chờ duyệt</option>
+                    <option value="APPROVED">Đã duyệt (chờ công bố)</option>
+                    <option value="OFFICIAL">Chính thức</option>
+                  </select>
+                )}
+
+                <div className="t-actions" style={{ marginLeft: 'auto' }}>
+                  {subTab === 'blueprints' && canCreateBp && (
+                    <Btn small variant="primary" onClick={() => { setEditingBp(null); setCreateBpOpen(true); }}>
+                      + Khởi tạo Ma trận Đề thi
+                    </Btn>
+                  )}
+                  {subTab === 'paper_sets' && canCreateBp && (
+                    <Btn small variant="primary" onClick={() => setCreatePaperSetOpen(true)}>
+                      + Tạo Bộ đề kiểm tra
+                    </Btn>
+                  )}
+                  {subTab === 'assignments' && canCreateBp && (
+                    <Btn small variant="primary" onClick={() => setCreateExamAssignmentOpen(true)}>
+                      + Tạo bài tập đánh giá
+                    </Btn>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <Card>
+              <div className="m-semantic-notice" data-tone="info" style={{ padding: 12, marginBottom: 14 }}>
+                <strong>Kho Đề thi &amp; Khảo thí tách biệt nghiêm ngặt:</strong> Chỉ câu hỏi, ma trận và bộ đề đạt trạng thái <strong>Chính thức</strong> mới được sinh mã đề hoặc mở kỳ thi lớp.
+              </div>
+
+          {subTab === 'blueprints' && (
+            <>
+              {blueprintsReq.loading && !blueprintsReq.data && <Loading rows={4} />}
+              {blueprintsReq.error && <ErrorState error={blueprintsReq.error} onRetry={blueprintsReq.reload} />}
+              {!blueprintsReq.loading && blueprintsReq.data && blueprintsReq.data.items.length === 0 && (
+                <EmptyState
+                  title="Chưa có ma trận đề thi nào"
+                  text="Dựng ma trận đề thi 2D theo Chủ đề/Chương hoặc CLO để kiểm tra tồn kho Chính thức và sinh đề tự động."
+                />
+              )}
+              {blueprintsReq.data && blueprintsReq.data.items.length > 0 && (
+                <div className={`t-table-wrap${blueprintsReq.loading ? ' em-refreshing' : ''}`}>
                   <table className="t-table">
                     <thead>
                       <tr>
-                        <th>Câu hỏi thi</th>
-                        <th>Môn học & Chuẩn CLO</th>
-                        <th>Mức độ</th>
-                        <th>Quy trình & Phiên bản</th>
-                        <th>Cập nhật</th>
+                        <th>Ma trận đề thi</th>
+                        <th>Phân bổ 4 mức độ &amp; tiêu chí</th>
+                        <th className="num">Quy mô đề</th>
+                        <th>Trạng thái duyệt</th>
                         <th className="actions">Thao tác</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {assetsReq.data.items.map((item) => (
-                        <tr key={item.id}>
-                          <td style={{ minWidth: 240 }}>
-                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
-                              <span className="edu-code">{item.asset_code}</span>
-                              <span className="edu-code tabular-nums">v{item.current_version_number}</span>
+                      {blueprintsReq.data.items.map((bp) => (
+                        <tr key={bp.id}>
+                          <td style={{ minWidth: 220 }}>
+                            <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 4 }}>
+                              <span className="edu-code">{bp.code}</span>
+                              <span className="t-small t-muted">{bp.course_code}</span>
                             </div>
-                            <strong><MathText text={item.title} /></strong>
-                            {item.description && <div className="t-small t-muted">{item.description}</div>}
-                          </td>
-                          <td>
-                            <div className="t-small"><strong>{item.course_code || 'Dùng chung'}</strong></div>
-                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
-                              {item.clo_code ? <span className="edu-code">{item.clo_code}</span> : <span className="t-small t-muted">Chưa gắn CLO</span>}
-                            </div>
+                            <strong>{bp.title}</strong>
+                            {bp.description && <div className="t-small t-muted">{bp.description}</div>}
                           </td>
                           <td>
                             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                              {item.difficulty && <Badge kind="difficulty" value={item.difficulty} />}
+                              {bp.rules.slice(0, 6).map((r, idx) => (
+                                <span key={idx} className="edu-code tabular-nums">
+                                  {r.row_label || r.chapter_title || r.topic_title || r.clo_code || 'Chung'} ·{' '}
+                                  {r.difficulty ? label('difficulty', r.difficulty) : 'Mọi độ khó'} · {r.question_count}c
+                                </span>
+                              ))}
+                              {bp.rules.length > 6 && (
+                                <span className="t-small t-muted">+{bp.rules.length - 6} ô khác</span>
+                              )}
                             </div>
+                          </td>
+                          <td className="num tabular-nums t-nowrap">
+                            <div><strong>{bp.total_questions}</strong> câu · <strong>{bp.total_points}</strong> điểm</div>
+                            <div className="t-small t-muted">{bp.duration_minutes} phút</div>
                           </td>
                           <td>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
-                              <Badge kind="assetWorkflow" value={item.workflow_status} />
-                              <span className="t-small t-muted tabular-nums">
-                                Thẩm định: {item.current_approval_level}/{item.required_approval_levels} cấp
-                              </span>
-                            </div>
+                            <Badge kind="assetWorkflow" value={bp.workflow_status} />
                           </td>
-                          <td className="tabular-nums t-nowrap">{fmtDateTime(item.updated_at)}</td>
                           <td className="actions">
                             <div className="t-actions">
-                              <Btn small variant="primary" onClick={() => onOpenWorkflow(item.id)}>
-                                Quy trình
+                              <Btn small variant="secondary" onClick={() => setDetailBp(bp)}>
+                                Xem chi tiết
                               </Btn>
-                              <Btn small variant="secondary" onClick={() => onOpenShare(item.id)}>
-                                Chia sẻ
+                              <Btn small variant="primary" onClick={() => runPreviewGenerate(bp)}>
+                                Sinh thử đề
                               </Btn>
-                              {item.capabilities.can_delete && (
-                                <Btn small variant="ghost" onClick={() => setDeleteTarget(item)}>
+                              {['DRAFT', 'REJECTED'].includes(bp.workflow_status) && editableCourseIds.has(bp.course_id) && (
+                                <Btn small variant="ghost" onClick={() => { setEditingBp(bp); setCreateBpOpen(true); }}>
+                                  Sửa
+                                </Btn>
+                              )}
+                              {bp.asset_id && (
+                                <Btn small variant="ghost" onClick={() => onOpenWorkflow(bp.asset_id!)}>
+                                  Quy trình
+                                </Btn>
+                              )}
+                              {editableCourseIds.has(bp.course_id) && (
+                                <Btn small variant="ghost" onClick={() => setDeleteBpTarget(bp)}>
                                   Xóa
                                 </Btn>
                               )}
@@ -332,115 +459,64 @@ export const ExamBankWorkspace: React.FC<{
                     </tbody>
                   </table>
                 </div>
-                <Pagination page={page} pageSize={assetsReq.data.page_size} total={assetsReq.data.total} onChange={setPage} />
-              </>
-            )}
-          </>
-        )}
+              )}
+            </>
+          )}
 
-        {subTab === 'paper_sets' && (
-          <>
-            {paperSetsReq.loading && <Loading rows={4} />}
-            {paperSetsReq.error && <ErrorState error={paperSetsReq.error} onRetry={paperSetsReq.reload} />}
-            {paperSetsReq.data && paperSetsReq.data.items.length === 0 && (
-              <EmptyState
-                title="Chưa có bộ đề kiểm tra nào"
-                text="Tạo Bộ đề kiểm tra từ các câu hỏi Chính thức trong Kho Đề thi, hoặc lưu trực tiếp từ Ma trận đề thi."
-              />
-            )}
-            {paperSetsReq.data && paperSetsReq.data.items.length > 0 && (
-              <div className="t-table-wrap">
-                <table className="t-table">
-                  <thead>
-                    <tr>
-                      <th>Mã &amp; Tên bộ đề</th>
-                      <th>Môn học</th>
-                      <th className="num">Quy mô</th>
-                      <th>Trạng thái duyệt</th>
-                      <th className="actions">Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {paperSetsReq.data.items.map((ps) => (
-                      <tr key={ps.id}>
-                        <td style={{ minWidth: 220 }}>
-                          <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 4 }}>
-                            <span className="edu-code tabular-nums">{ps.code}</span>
-                          </div>
-                          <strong>{ps.title}</strong>
-                          {ps.description && <div className="t-small t-muted">{ps.description}</div>}
-                        </td>
-                        <td className="t-small">{ps.course_code ? `${ps.course_code} — ${ps.course_title}` : '—'}</td>
-                        <td className="num tabular-nums t-nowrap">
-                          <div><strong>{ps.total_questions}</strong> câu · <strong>{ps.total_points}</strong> điểm</div>
-                          <div className="t-small t-muted">{ps.duration_minutes} phút · Đạt ≥ {ps.pass_score_pct}%</div>
-                        </td>
-                        <td><Badge kind="assetWorkflow" value={ps.workflow_status} /></td>
-                        <td className="actions">
-                          <div className="t-actions">
-                            {ps.asset_id && (
-                              <Btn small variant="secondary" onClick={() => onOpenWorkflow(ps.asset_id!)}>
-                                Quy trình
-                              </Btn>
-                            )}
-                            <Btn small variant="ghost" onClick={() => setDeletePaperTarget(ps)}>
-                              Xóa
-                            </Btn>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </>
-        )}
-
-        {subTab === 'assignments' && (
-          <>
-            {examAssignmentsReq.loading && <Loading rows={4} />}
-            {examAssignmentsReq.error && <ErrorState error={examAssignmentsReq.error} onRetry={examAssignmentsReq.reload} />}
-            {examAssignmentsReq.data && examAssignmentsReq.data.items.length === 0 && (
-              <EmptyState
-                title="Chưa có bài tập đánh giá nào trong Kho Đề thi"
-                text="Bài tập đánh giá trong Kho Đề thi cần được duyệt Chính thức trước khi giao vào kỳ thi/kiểm tra."
-              />
-            )}
-            {examAssignmentsReq.data && examAssignmentsReq.data.items.length > 0 && (
-              <>
-                <div className="t-table-wrap">
+          {subTab === 'paper_sets' && (
+            <>
+              {paperSetsReq.loading && !paperSetsReq.data && <Loading rows={4} />}
+              {paperSetsReq.error && <ErrorState error={paperSetsReq.error} onRetry={paperSetsReq.reload} />}
+              {!paperSetsReq.loading && paperSetsReq.data && paperSetsReq.data.items.length === 0 && (
+                <EmptyState
+                  title="Chưa có bộ đề kiểm tra nào"
+                  text="Tạo Bộ đề kiểm tra từ các câu hỏi Chính thức hoặc lưu trực tiếp từ Ma trận đề thi 2D."
+                />
+              )}
+              {paperSetsReq.data && paperSetsReq.data.items.length > 0 && (
+                <div className={`t-table-wrap${paperSetsReq.loading ? ' em-refreshing' : ''}`}>
                   <table className="t-table">
                     <thead>
                       <tr>
-                        <th>Bài tập đánh giá</th>
+                        <th>Mã &amp; Tên bộ đề</th>
                         <th>Môn học</th>
-                        <th>Hình thức nộp</th>
-                        <th className="num">Điểm tối đa</th>
+                        <th className="num">Quy mô &amp; Mã đề</th>
                         <th>Trạng thái duyệt</th>
                         <th className="actions">Thao tác</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {examAssignmentsReq.data.items.map((a: AssignmentBankItem) => (
-                        <tr key={a.id}>
+                      {paperSetsReq.data.items.map((ps) => (
+                        <tr key={ps.id}>
                           <td style={{ minWidth: 220 }}>
-                            <strong>{a.title}</strong>
-                            <div className="t-small t-muted">
-                              <MathText text={(a.description || a.instructions || '').slice(0, 90)} />
+                            <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 4 }}>
+                              <span className="edu-code tabular-nums">{ps.code}</span>
+                              {Number(ps.variants_count || 0) > 0 && (
+                                <span className="edu-code tabular-nums">{ps.variants_count} mã đề</span>
+                              )}
                             </div>
+                            <strong>{ps.title}</strong>
+                            {ps.description && <div className="t-small t-muted">{ps.description}</div>}
                           </td>
-                          <td className="t-small">{a.course_code ? `${a.course_code} — ${a.course_title}` : '—'}</td>
-                          <td className="t-nowrap">{label('submissionType', a.submission_type)}</td>
-                          <td className="num tabular-nums">{a.max_score}</td>
-                          <td><Badge kind="assetWorkflow" value={a.workflow_status || 'DRAFT'} /></td>
+                          <td className="t-small">{ps.course_code ? `${ps.course_code} — ${ps.course_title}` : '—'}</td>
+                          <td className="num tabular-nums t-nowrap">
+                            <div><strong>{ps.total_questions}</strong> câu · <strong>{ps.total_points}</strong> điểm</div>
+                            <div className="t-small t-muted">{ps.duration_minutes} phút · Đạt ≥ {ps.pass_score_pct}%</div>
+                          </td>
+                          <td><Badge kind="assetWorkflow" value={ps.workflow_status} /></td>
                           <td className="actions">
                             <div className="t-actions">
-                              {a.asset_id && (
-                                <Btn small variant="secondary" onClick={() => onOpenWorkflow(a.asset_id!)}>
+                              <Btn small variant="primary" onClick={() => setVariantsPaperSet(ps)}>
+                                Mã đề &amp; Mô phỏng
+                              </Btn>
+                              {ps.asset_id && (
+                                <Btn small variant="secondary" onClick={() => onOpenWorkflow(ps.asset_id!)}>
                                   Quy trình
                                 </Btn>
                               )}
+                              <Btn small variant="ghost" onClick={() => setDeletePaperTarget(ps)}>
+                                Xóa
+                              </Btn>
                             </div>
                           </td>
                         </tr>
@@ -448,95 +524,144 @@ export const ExamBankWorkspace: React.FC<{
                     </tbody>
                   </table>
                 </div>
-                <Pagination page={page} pageSize={examAssignmentsReq.data.page_size} total={examAssignmentsReq.data.total} onChange={setPage} />
-              </>
-            )}
+              )}
+            </>
+          )}
+
+          {subTab === 'assignments' && (
+            <>
+              {examAssignmentsReq.loading && !examAssignmentsReq.data && <Loading rows={4} />}
+              {examAssignmentsReq.error && <ErrorState error={examAssignmentsReq.error} onRetry={examAssignmentsReq.reload} />}
+              {!examAssignmentsReq.loading && examAssignmentsReq.data && examAssignmentsReq.data.items.length === 0 && (
+                <EmptyState
+                  title="Chưa có bài tập đánh giá nào trong Kho Đề thi"
+                  text="Bài tập đánh giá trong Kho Đề thi cần được duyệt Chính thức trước khi giao vào kỳ thi/kiểm tra."
+                />
+              )}
+              {examAssignmentsReq.data && examAssignmentsReq.data.items.length > 0 && (
+                <>
+                  <div className={`t-table-wrap${examAssignmentsReq.loading ? ' em-refreshing' : ''}`}>
+                    <table className="t-table">
+                      <thead>
+                        <tr>
+                          <th>Bài tập đánh giá</th>
+                          <th>Môn học</th>
+                          <th>Hình thức nộp</th>
+                          <th className="num">Điểm tối đa</th>
+                          <th>Trạng thái duyệt</th>
+                          <th className="actions">Thao tác</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {examAssignmentsReq.data.items.map((a: AssignmentBankItem) => (
+                          <tr key={a.id}>
+                            <td style={{ minWidth: 220 }}>
+                              <strong>{a.title}</strong>
+                              <div className="t-small t-muted">
+                                <MathText text={(a.description || a.instructions || '').slice(0, 90)} />
+                              </div>
+                            </td>
+                            <td className="t-small">{a.course_code ? `${a.course_code} — ${a.course_title}` : '—'}</td>
+                            <td className="t-nowrap">{label('submissionType', a.submission_type)}</td>
+                            <td className="num tabular-nums">{a.max_score}</td>
+                            <td><Badge kind="assetWorkflow" value={a.workflow_status || 'DRAFT'} /></td>
+                            <td className="actions">
+                              <div className="t-actions">
+                                {a.asset_id && (
+                                  <Btn small variant="secondary" onClick={() => onOpenWorkflow(a.asset_id!)}>
+                                    Quy trình
+                                  </Btn>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <Pagination page={page} pageSize={examAssignmentsReq.data.page_size} total={examAssignmentsReq.data.total} onChange={setPage} />
+                </>
+              )}
+            </>
+          )}
+            </Card>
           </>
         )}
+      </div>
 
-        {subTab === 'blueprints' && (
-          <>
-            {blueprintsReq.loading && <Loading rows={4} />}
-            {blueprintsReq.error && <ErrorState error={blueprintsReq.error} onRetry={blueprintsReq.reload} />}
-            {blueprintsReq.data && blueprintsReq.data.items.length === 0 && (
-              <EmptyState
-                title="Chưa có ma trận đề thi nào"
-                text="Tạo ma trận đề thi để tự động chọn câu hỏi Chính thức theo phân bổ CLO và độ khó."
-              />
-            )}
-            {blueprintsReq.data && blueprintsReq.data.items.length > 0 && (
-              <div className="t-table-wrap">
-                <table className="t-table">
-                  <thead>
-                    <tr>
-                      <th>Ma trận đề thi</th>
-                      <th>Cấu trúc phân bổ CLO / Độ khó</th>
-                      <th className="num">Quy mô đề</th>
-                      <th>Trạng thái duyệt</th>
-                      <th className="actions">Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {blueprintsReq.data.items.map((bp) => (
-                      <tr key={bp.id}>
-                        <td style={{ minWidth: 220 }}>
-                          <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 4 }}>
-                            <span className="edu-code">{bp.code}</span>
-                            <span className="t-small t-muted">{bp.course_code}</span>
-                          </div>
-                          <strong>{bp.title}</strong>
-                          {bp.description && <div className="t-small t-muted">{bp.description}</div>}
-                        </td>
-                        <td>
-                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                            {bp.rules.map((r, idx) => (
-                              <span key={idx} className="edu-code tabular-nums">
-                                {r.clo_code || 'CLO bất kỳ'} · {r.difficulty ? label('difficulty', r.difficulty) : 'Mọi độ khó'} · {r.question_count} câu
-                              </span>
-                            ))}
-                          </div>
-                        </td>
-                        <td className="num tabular-nums t-nowrap">
-                          <div><strong>{bp.total_questions}</strong> câu · <strong>{bp.total_points}</strong> điểm</div>
-                          <div className="t-small t-muted">{bp.duration_minutes} phút</div>
-                        </td>
-                        <td>
-                          <Badge kind="assetWorkflow" value={bp.workflow_status} />
-                        </td>
-                        <td className="actions">
-                          <div className="t-actions">
-                            <Btn small variant="primary" onClick={() => runPreviewGenerate(bp)}>
-                              Sinh thử từ kho Chính thức
-                            </Btn>
-                            {bp.asset_id && (
-                              <Btn small variant="secondary" onClick={() => onOpenWorkflow(bp.asset_id!)}>
-                                Quy trình
-                              </Btn>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </>
-        )}
-      </Card>
-
-      {createBpOpen && (
-        <CreateExamBlueprintModal
-          courses={courses}
-          defaultCourseId={courseFilter || courses[0]?.id || ''}
-          onClose={() => setCreateBpOpen(false)}
-          onCreated={() => {
-            setCreateBpOpen(false);
-            toast({ tone: 'success', title: 'Đã tạo ma trận đề thi mới' });
-            onReload();
-          }}
-        />
+      {mobileTreeOpen && (
+        <Modal title="Chọn thư mục Kho Đề thi" onClose={() => setMobileTreeOpen(false)} width={440}>
+          <BankFolderTreeSidebar
+            bankScope="EXAM_BANK"
+            courses={treeCourses}
+            loading={treeLoading}
+            error={treeError}
+            onRetry={onRetryTree}
+            selected={selectedNode}
+            onSelect={(node) => {
+              onSelectNode(node);
+              setCloFilter('');
+              setPage(1);
+            }}
+            onCloseMobile={() => setMobileTreeOpen(false)}
+          />
+        </Modal>
       )}
+
+      <QuestionDetailDrawer
+        question={drawerQuestion}
+        canEdit={false}
+        onClose={() => setDrawerQuestion(null)}
+        onOpenWorkflow={(assetId) => {
+          setDrawerQuestion(null);
+          onOpenWorkflow(assetId);
+        }}
+        onOpenShare={(assetId) => {
+          setDrawerQuestion(null);
+          onOpenShare(assetId);
+        }}
+        onScanDuplicates={(promptText, cid) => {
+          setDrawerQuestion(null);
+          onOpenScanDuplicates(promptText, cid);
+        }}
+      />
+
+      <ExamMatrix2DBuilderModal
+        open={createBpOpen}
+        courses={courses}
+        defaultCourseId={activeCourseId || courses[0]?.id || ''}
+        existing={editingBp}
+        onClose={() => { setCreateBpOpen(false); setEditingBp(null); }}
+        onSaved={() => {
+          setCreateBpOpen(false);
+          setEditingBp(null);
+          onReload();
+        }}
+      />
+
+      <ExamMatrixDetailModal
+        blueprint={detailBp}
+        onClose={() => setDetailBp(null)}
+        onPreview={(bp) => {
+          setDetailBp(null);
+          runPreviewGenerate(bp);
+        }}
+        onEdit={(bp) => {
+          setDetailBp(null);
+          setEditingBp(bp);
+          setCreateBpOpen(true);
+        }}
+      />
+
+      <PaperSetVariantsModal
+        paperSet={variantsPaperSet}
+        onClose={() => setVariantsPaperSet(null)}
+        onChanged={onReload}
+        onOpenWorkflow={(assetId) => {
+          setVariantsPaperSet(null);
+          onOpenWorkflow(assetId);
+        }}
+      />
 
       {previewState && (
         <Modal
@@ -597,14 +722,14 @@ export const ExamBankWorkspace: React.FC<{
 
       {deleteTarget && (
         <ConfirmDialog
-          title={`Xóa câu hỏi thi "${deleteTarget.asset_code}"?`}
-          message="Câu hỏi sẽ bị xóa mềm khỏi Kho Đề thi. Hành động này chỉ khả dụng khi bạn là chủ sở hữu hoặc quản trị viên."
+          title={`Xóa câu hỏi thi "${deleteTarget.asset_code || deleteTarget.id}"?`}
+          message="Câu hỏi sẽ bị xóa mềm khỏi Kho Đề thi."
           confirmLabel="Xác nhận xóa"
           danger
           onCancel={() => setDeleteTarget(null)}
           onConfirm={async () => {
             try {
-              await masterApi.deleteAsset(deleteTarget.id);
+              await masterApi.deleteQuestionBankItem(deleteTarget.id);
               setDeleteTarget(null);
               toast({ tone: 'info', title: 'Đã xóa câu hỏi khỏi Kho Đề thi' });
               onReload();
@@ -615,10 +740,30 @@ export const ExamBankWorkspace: React.FC<{
         />
       )}
 
+      {deleteBpTarget && (
+        <ConfirmDialog
+          title={`Xóa Ma trận đề "${deleteBpTarget.title}"?`}
+          message="Ma trận sẽ bị xóa mềm khỏi Kho Đề thi."
+          confirmLabel="Xác nhận xóa"
+          danger
+          onCancel={() => setDeleteBpTarget(null)}
+          onConfirm={async () => {
+            try {
+              await masterApi.deleteExamBlueprint(deleteBpTarget.id);
+              setDeleteBpTarget(null);
+              toast({ tone: 'info', title: 'Đã xóa Ma trận đề thi' });
+              onReload();
+            } catch (ex) {
+              toast({ tone: 'error', title: 'Không xóa được ma trận', detail: errMsg(ex) });
+            }
+          }}
+        />
+      )}
+
       {createPaperSetOpen && (
         <CreatePaperSetModal
           courses={courses}
-          defaultCourseId={courseFilter || courses[0]?.id || ''}
+          defaultCourseId={activeCourseId || courses[0]?.id || ''}
           onClose={() => setCreatePaperSetOpen(false)}
           onCreated={() => {
             setCreatePaperSetOpen(false);
@@ -631,7 +776,7 @@ export const ExamBankWorkspace: React.FC<{
       {createExamAssignmentOpen && (
         <CreateExamAssignmentModal
           courses={courses}
-          defaultCourseId={courseFilter || courses[0]?.id || ''}
+          defaultCourseId={activeCourseId || courses[0]?.id || ''}
           onClose={() => setCreateExamAssignmentOpen(false)}
           onCreated={() => {
             setCreateExamAssignmentOpen(false);
@@ -661,167 +806,6 @@ export const ExamBankWorkspace: React.FC<{
         />
       )}
     </div>
-  );
-};
-
-const CreateExamBlueprintModal: React.FC<{
-  courses: SimpleCourseOption[];
-  defaultCourseId: string;
-  onClose: () => void;
-  onCreated: () => void;
-}> = ({ courses, defaultCourseId, onClose, onCreated }) => {
-  const [courseId, setCourseId] = useState(defaultCourseId || courses[0]?.id || '');
-  const [code, setCode] = useState('');
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [durationMinutes, setDurationMinutes] = useState(45);
-  const [rules, setRules] = useState<ExamBlueprintRule[]>([
-    { clo_id: null, bloom_level: null, difficulty: 'EASY', question_count: 1, points_per_question: 1 },
-  ]);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  const closReq = useAsync(
-    () => (courseId ? masterApi.listCourseClos(courseId) : Promise.resolve(null)),
-    [courseId]
-  );
-  const clos: CourseCloItem[] = closReq.data?.items || [];
-
-  const totals = useMemo(() => {
-    const qCount = rules.reduce((s, r) => s + Math.max(1, Number(r.question_count) || 1), 0);
-    const pts = Math.round(rules.reduce((s, r) => s + (Number(r.question_count) || 1) * (Number(r.points_per_question) || 1), 0) * 100) / 100;
-    return { qCount, pts };
-  }, [rules]);
-
-  const updateRule = (idx: number, patch: Partial<ExamBlueprintRule>) => {
-    setRules((prev) => prev.map((r, i) => (i === idx ? { ...r, ...patch } : r)));
-  };
-
-  const addRule = () => {
-    setRules((prev) => [
-      ...prev,
-      { clo_id: null, bloom_level: null, difficulty: 'MEDIUM', question_count: 1, points_per_question: 2 },
-    ]);
-  };
-
-  const removeRule = (idx: number) => {
-    setRules((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev));
-  };
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!courseId || !title.trim()) return;
-    setBusy(true);
-    setErr(null);
-    try {
-      await masterApi.createExamBlueprint({
-        course_id: courseId,
-        code: code.trim() || undefined,
-        title: title.trim(),
-        description: description.trim(),
-        duration_minutes: Number(durationMinutes) || 45,
-        rules,
-      });
-      onCreated();
-    } catch (ex) {
-      setErr(errMsg(ex));
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal
-      title="Tạo Ma trận đề thi chuẩn hóa"
-      onClose={onClose}
-      width={780}
-      footer={
-        <>
-          <Btn variant="ghost" onClick={onClose} disabled={busy}>Hủy</Btn>
-          <Btn variant="primary" type="submit" form="bp-create-form" loading={busy}>
-            Lưu ma trận ({totals.qCount} câu · {totals.pts} điểm)
-          </Btn>
-        </>
-      }
-    >
-      <form id="bp-create-form" className="t-form-grid" onSubmit={submit}>
-        <Field label="Môn học" required>
-          <select className="t-input" value={courseId} onChange={(e) => { setCourseId(e.target.value); setRules((prev) => prev.map((r) => ({ ...r, clo_id: null }))); }}>
-            {courses.map((c) => (
-              <option key={c.id} value={c.id}>{c.code} — {c.title}</option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Mã ma trận (tùy chọn)">
-          <input className="t-input" value={code} onChange={(e) => setCode(e.target.value)} placeholder="VD: MT-TOAN5-CK" />
-        </Field>
-        <Field label="Tên ma trận đề thi" required wide>
-          <input className="t-input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="VD: Ma trận Đề thi Cuối kỳ" required />
-        </Field>
-        <Field label="Thời lượng làm bài (phút)">
-          <input type="number" className="t-input tabular-nums" min={5} max={300} value={durationMinutes} onChange={(e) => setDurationMinutes(Number(e.target.value) || 45)} />
-        </Field>
-        <Field label="Mô tả ma trận">
-          <input className="t-input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Phạm vi kiến thức & mục tiêu đánh giá…" />
-        </Field>
-
-        <div className="t-field t-field--wide" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-            <span className="t-field__label">Phân bổ tiêu chí (CLO × Độ khó)</span>
-            <Btn small variant="secondary" onClick={addRule}>+ Thêm dòng tiêu chí</Btn>
-          </div>
-          {rules.map((r, idx) => (
-            <div
-              key={idx}
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))',
-                gap: 8,
-                padding: 10,
-                borderRadius: 'var(--radius-md)',
-                border: '1px solid var(--border-subtle)',
-                background: 'var(--bg-surface-subtle)',
-                alignItems: 'end',
-              }}
-            >
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span className="t-small">Chuẩn CLO</span>
-                <select className="t-input" value={r.clo_id || ''} onChange={(e) => updateRule(idx, { clo_id: e.target.value || null })}>
-                  <option value="">Mọi CLO</option>
-                  {clos.map((c) => (
-                    <option key={c.id} value={c.id}>{c.code}</option>
-                  ))}
-                </select>
-              </label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span className="t-small">Độ khó</span>
-                <select className="t-input" value={r.difficulty || ''} onChange={(e) => updateRule(idx, { difficulty: (e.target.value as QuestionDifficulty) || null })}>
-                  <option value="">Mọi độ khó</option>
-                  <option value="EASY">Dễ</option>
-                  <option value="MEDIUM">Trung bình</option>
-                  <option value="HARD">Khó</option>
-                  <option value="VERY_HARD">Rất khó</option>
-                </select>
-              </label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span className="t-small">Số câu</span>
-                <input type="number" min={1} max={100} className="t-input tabular-nums" value={r.question_count} onChange={(e) => updateRule(idx, { question_count: Number(e.target.value) || 1 })} />
-              </label>
-              <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <span className="t-small">Điểm / câu</span>
-                <input type="number" min={0.25} max={100} step={0.25} className="t-input tabular-nums" value={r.points_per_question} onChange={(e) => updateRule(idx, { points_per_question: Number(e.target.value) || 1 })} />
-              </label>
-              <div>
-                <Btn small variant="ghost" disabled={rules.length <= 1} onClick={() => removeRule(idx)}>
-                  Xóa dòng
-                </Btn>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {err && <p className="t-field__error t-field--wide" role="alert">{err}</p>}
-      </form>
-    </Modal>
   );
 };
 
