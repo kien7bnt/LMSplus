@@ -106,11 +106,19 @@ check('Production bắt buộc PostgreSQL và từ chối SQLite fallback', () =
     process.env.LMSPLUS_DB_CLIENT = 'auto';
     assert.throws(() => resolveDbMode(), /FATAL DATABASE.*Production yêu cầu/);
 
+    // A host name alone must not activate the development username/password defaults.
+    process.env.PGHOST = 'db.example';
+    assert.throws(() => resolveDbMode(), /FATAL DATABASE.*Production yêu cầu/);
+    delete process.env.PGHOST;
+
     process.env.LMSPLUS_DB_CLIENT = 'sqlite';
     assert.throws(() => resolveDbMode(), /FATAL DATABASE.*SQLite không được phép/);
 
     process.env.LMSPLUS_DB_CLIENT = 'auto';
-    process.env.DATABASE_URL = 'postgresql://lmsplus:pass@db.example:5432/lmsplus';
+    process.env.PGHOST = 'db.example';
+    process.env.PGDATABASE = 'lmsplus';
+    process.env.PGUSER = 'lmsplus';
+    process.env.PGPASSWORD = 'strong-production-password';
     assert.equal(resolveDbMode(), 'postgres');
   } finally {
     for (const [k, v] of Object.entries(prev)) {
