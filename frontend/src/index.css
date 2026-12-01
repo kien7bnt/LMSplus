@@ -246,6 +246,14 @@ button:active:not(:disabled):not(.ls-marker-pin) {
   text-align: left;
   min-width: 0;
 }
+.app-header__brand-logo {
+  width: 36px;
+  height: 36px;
+  aspect-ratio: 1 / 1;
+  object-fit: contain;
+  display: block;
+  flex-shrink: 0;
+}
 .app-header__nav {
   display: inline-flex;
   align-items: center;
@@ -5356,8 +5364,8 @@ textarea.t-input {
   height: 60px;
   margin: 0 auto;
   padding: 0 20px;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  display: flex;
+  justify-content: space-between;
   align-items: center;
   gap: 12px;
 }

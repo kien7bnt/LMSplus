@@ -1,7 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { AuthenticatedUser } from '../api/elearningClient';
-import { BrandLogo } from '../components/BrandLogo';
 import { NotificationItem } from '../teaching/api';
 import { IconHelpCircle, IconMenu } from '../teaching/components/Icons';
 import { ThemeMode, UserRole } from '../types/elearning';
@@ -69,7 +68,13 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
             aria-label="Về trang chủ LMSPLUS"
             className="app-header__brand"
           >
-            <BrandLogo size={32} wordmarkSize={18} />
+            <img
+              src="/draw.png"
+              alt="LMSPLUS"
+              width={36}
+              height={36}
+              className="app-header__brand-logo"
+            />
           </Link>
         </div>
 
