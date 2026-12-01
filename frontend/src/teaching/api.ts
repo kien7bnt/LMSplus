@@ -7,7 +7,7 @@ import { apiRequest, apiDownload } from '../api/elearningClient';
 
 const T = '/api/v1/teaching';
 
-import type { CourseStatus, ClassStatus, DeliveryMode, AttendanceStatus, LessonStatus, CompletionRule, QuestionType, MarkerBehavior, QuizKind, Paged, AttendancePolicy, TeachingMe, Course, OutlineLesson, EnrollmentSource, CourseTopicSummary, OutlineChapter, CourseDetail, CourseStats, BlockType, BlockDisplayConfig, LessonBlock, QuestionOptionSpec, QuestionSpec, QuestionBankItem, VideoQuizMarker, StudentVideoMarker, VideoWatchProgress, QuizBlockState, MarkerSubmitResult, QuizSubmitResult, LessonEditorData, Resource, StudioCourseData, StudioClassData, StudioClassLessonData, LessonVersionItem, VideoLinkValidation, ClassQuizAnalytics, YouTubeCheck, StaffMember, SessionSummary, VirtualProviderType, VirtualAttendanceStatus, VirtualSyncStatus, VirtualRoomSummary, VirtualProviderConfig, VirtualParticipantSession, VirtualMergedInterval, VirtualAttendanceRow, VirtualAttendanceRules, VirtualSessionDetail, VirtualJoinResult, VirtualAttendanceHistory, ClassCapabilities, ClassSummary, ClassDetail, RosterStudent, EnrollResult, AttendanceRow, AttendanceSheet, AttendanceHistoryItem, AttendanceStats, QrState, Dashboard, LearnClass, LearnClassDetail, LearnLesson, CurriculumStatus, CohortStatus, ExamScopeType, ScoringPolicy, AssignmentSubmissionType, LeaveRequestStatus, LeaveReasonCategory, ForumCategory, CurriculumItem, CurriculumSubjectItem, CohortSummary, CurriculumDetail, CohortStudentProgressRow, CohortDetail, ContentTreeLesson, ContentTreeChapter, ContentTreeTopic, CourseVersionSummary, WikiPageItem, WikiPageDetail, BankTreeCourse, BankQuestionRow, AssignmentBankItem, BankResourceItem, ClassExamItem, StudentExamItem, RubricItem, RubricScoreItem, GradeAppealItem, ClassAssignmentItem, AssignmentSubmissionRow, StudentAssignmentItem, LeaveRequestItem, ForumInfo, ForumThreadItem, ForumReplyItem, NotificationItem, StudentOverviewData, ExamAttemptDetail, LifecycleStatus, RoomType, AssessmentSourceType, AssessmentComponentItem, SessionPlanItem, CourseTrainingProfile, CourseSyllabusData, CourseVersionCompareData, CurriculumStageItem, CurriculumStructureSubject, CurriculumServiceFeeItem, CurriculumStructureTotals, CurriculumBlueprintData, CurriculumVersionCompareData, CampusItem, ClassroomItem, ShiftPresetItem, AcademicHolidayItem, InstructorAvailabilityItem, FacilitiesOverview, TimetableSessionItem, UnscheduledSessionItem, TimetableGridData, TimetableSlotHint, TimetableAuditReport, InstructorQuotaRow, TeachingHoursAnalytics, TeachingTimesheetItem, TeachingTimesheetLineItem } from './apiTypes';
+import type { CourseStatus, ClassStatus, DeliveryMode, AttendanceStatus, LessonStatus, CompletionRule, QuestionType, MarkerBehavior, QuizKind, Paged, AttendancePolicy, TeachingMe, Course, OutlineLesson, EnrollmentSource, CourseTopicSummary, OutlineChapter, CourseDetail, CourseStats, BlockType, BlockDisplayConfig, LessonBlock, QuestionOptionSpec, QuestionSpec, QuestionBankItem, VideoQuizMarker, StudentVideoMarker, VideoWatchProgress, QuizBlockState, MarkerSubmitResult, QuizSubmitResult, LessonEditorData, Resource, StudioCourseData, StudioClassData, StudioClassLessonData, LessonVersionItem, VideoLinkValidation, ClassQuizAnalytics, YouTubeCheck, StaffMember, SessionSummary, VirtualProviderType, VirtualAttendanceStatus, VirtualSyncStatus, VirtualRoomSummary, VirtualProviderConfig, VirtualParticipantSession, VirtualMergedInterval, VirtualAttendanceRow, VirtualAttendanceRules, VirtualSessionDetail, VirtualJoinResult, VirtualAttendanceHistory, ClassCapabilities, ClassSummary, ClassDetail, RosterStudent, EnrollResult, AttendanceRow, AttendanceSheet, AttendanceHistoryItem, AttendanceStats, QrState, Dashboard, LearnClass, LearnClassDetail, LearnLesson, CurriculumStatus, CohortStatus, ExamScopeType, ScoringPolicy, AssignmentSubmissionType, LeaveRequestStatus, LeaveReasonCategory, ForumCategory, CurriculumItem, CurriculumSubjectItem, CohortSummary, CurriculumDetail, CohortStudentProgressRow, CohortDetail, ContentTreeLesson, ContentTreeChapter, ContentTreeTopic, CourseVersionSummary, WikiPageItem, WikiPageDetail, BankTreeCourse, BankQuestionRow, AssignmentBankItem, BankResourceItem, ClassExamItem, StudentExamItem, RubricItem, RubricScoreItem, GradeAppealItem, ClassAssignmentItem, AssignmentSubmissionRow, StudentAssignmentItem, LeaveRequestItem, ForumInfo, ForumThreadItem, ForumReplyItem, NotificationItem, StudentOverviewData, ExamAttemptDetail, LifecycleStatus, RoomType, AssessmentSourceType, AssessmentComponentItem, SessionPlanItem, CourseTrainingProfile, CourseSyllabusData, CourseVersionCompareData, CurriculumStageItem, CurriculumStructureSubject, CurriculumServiceFeeItem, CurriculumStructureTotals, CurriculumBlueprintData, CurriculumVersionCompareData, CampusItem, ClassroomItem, ShiftPresetItem, AcademicHolidayItem, InstructorAvailabilityItem, FacilitiesOverview, TimetableSessionItem, UnscheduledSessionItem, TimetableGridData, TimetableSlotHint, TimetableAuditReport, InstructorQuotaRow, TeachingHoursAnalytics, TeachingTimesheetItem, TeachingTimesheetLineItem, DepartmentMembershipItem, CourseOwnershipData, CourseOwnershipTransferItem, CourseDepartmentRelationItem, CourseCloItem, CurriculumPloItem, PloCloMatrixData, PloCloMappingItem, PloCloCoverageData, BloomLevel } from './apiTypes';
 export * from './apiTypes';
 
 const qs = (params: Record<string, string | number | undefined | null>) => {
@@ -37,6 +37,8 @@ export interface DepartmentItem {
   code: string;
   name: string;
   parent_id: string | null;
+  parent_name?: string | null;
+  parent_org_type?: string | null;
   org_type: 'ORGANIZATION' | 'FACULTY' | 'DEPARTMENT' | 'CENTER';
   head_user_id: string | null;
   head_user_name?: string | null;
@@ -53,12 +55,14 @@ export interface DepartmentItem {
 
 export interface DepartmentSummary {
   department: DepartmentItem;
+  children?: DepartmentItem[];
   courses: Array<{
     id: string;
     code: string;
     title: string;
     status: CourseStatus;
     syllabus_status?: string;
+    relation_type?: 'OWNER' | 'CO_TEACHING' | 'CONSUMER';
     current_version: number;
     instructor_id: string;
     instructor_name: string;
@@ -79,10 +83,19 @@ export interface DepartmentSummary {
     title: string;
     academic_year?: string;
     status: string;
+    lifecycle_status?: string;
     total_credits?: number;
     updated_at: string;
   }>;
-  members: ManagedUserItem[];
+  members: Array<ManagedUserItem & {
+    membership_id?: string | null;
+    membership_type?: 'PRIMARY' | 'CONCURRENT';
+    position_title?: string;
+    position_code?: string | null;
+    effective_from?: string | null;
+    effective_to?: string | null;
+    is_primary_dept?: boolean;
+  }>;
   can_approve_academic: boolean;
 }
 
@@ -93,6 +106,7 @@ export interface ManagedUserItem {
   full_name: string;
   roles: string[];
   department_id: string | null;
+  memberships?: DepartmentMembershipItem[];
   is_active: boolean;
   token_version: number;
 }
@@ -130,6 +144,25 @@ export const teachingApi = {
   updateDepartment: (id: string, body: { code?: string; name?: string; org_type?: DepartmentItem['org_type']; parent_id?: string | null; head_user_id?: string | null; description?: string; is_active?: boolean }) =>
     send<DepartmentItem>('PATCH', `/departments/${id}`, body),
   deleteDepartment: (id: string) => send<{ deleted_id: string }>('DELETE', `/departments/${id}`),
+  getDepartmentMemberships: (deptId: string) =>
+    get<{ department: { id: string; name: string; code: string }; items: DepartmentMembershipItem[] }>(`/departments/${deptId}/memberships`),
+  assignDepartmentMembership: (
+    deptId: string,
+    body: {
+      user_id: string;
+      membership_type: 'PRIMARY' | 'CONCURRENT';
+      position_title?: string;
+      position_code?: string | null;
+      effective_from?: string | null;
+      effective_to?: string | null;
+    }
+  ) => send<DepartmentMembershipItem>('POST', `/departments/${deptId}/memberships`, body),
+  removeDepartmentMembership: (deptId: string, membershipId: string) =>
+    send<{ deactivated_id: string; user_id: string }>('DELETE', `/departments/${deptId}/memberships/${membershipId}`),
+  getUserMemberships: (userId: string) =>
+    get<{ user: { id: string; code: string; full_name: string; primary_department_id: string | null; roles: string[] }; items: DepartmentMembershipItem[] }>(`/users/${userId}/memberships`),
+  syncUserMemberships: (userId: string, items: Array<Partial<DepartmentMembershipItem> & { department_id: string }>) =>
+    send<{ user_id: string; primary_department_id: string | null; items: DepartmentMembershipItem[] }>('PUT', `/users/${userId}/memberships`, { items }),
 
   // Khóa học
   courses: (p: { q?: string; subject?: string; status?: string; sort?: string; page?: number; page_size?: number }) =>
@@ -987,6 +1020,62 @@ export const masterApi = {
     get<{ period_month: string; exported_at: string; records_count: number; items: Array<TeachingTimesheetItem & { line_items: TeachingTimesheetLineItem[] }> }>(
       `/teaching-hours/timesheets/export-finance${qs({ period_month, format: 'json', only_locked: 'false' })}`
     ),
+
+  // Phase 2: Chủ quản Môn học, CLO, PLO, Ma trận PLO–CLO & Độ phủ
+  getCourseOwnership: (courseId: string) => get<CourseOwnershipData>(`/courses/${courseId}/ownership`),
+  updateCourseCollaborators: (courseId: string, relations: Array<{ department_id: string; relation_type: 'CO_TEACHING' | 'CONSUMER'; note?: string }>) =>
+    send<{ course_id: string; relations: CourseDepartmentRelationItem[] }>('PUT', `/courses/${courseId}/collaborators`, { relations }),
+  requestCourseOwnershipTransfer: (
+    courseId: string,
+    body: { to_department_id: string; effective_date?: string; keep_previous_as_co_teaching?: boolean; reason?: string; require_approval?: boolean }
+  ) => send<CourseOwnershipTransferItem>('POST', `/courses/${courseId}/ownership-transfer`, body),
+  decideCourseOwnershipTransfer: (courseId: string, transferId: string, decision: 'APPROVE' | 'REJECT') =>
+    send<CourseOwnershipTransferItem>('POST', `/courses/${courseId}/ownership-transfers/${transferId}/decision`, { decision }),
+
+  listCourseClos: (courseId: string, versionId?: string) =>
+    get<{
+      course: { id: string; code: string; title: string; lifecycle_status: LifecycleStatus; version_code: string; published_version_id: string | null };
+      scope_version_id: string | null;
+      is_editable: boolean;
+      items: CourseCloItem[];
+      versions: Array<{ id: string; version_number: number; version_label: string; status: string; published_at: string }>;
+    }>(`/courses/${courseId}/clos${qs({ version_id: versionId })}`),
+  createCourseClo: (
+    courseId: string,
+    body: { code?: string; title?: string; description: string; bloom_level?: BloomLevel | null; assessment_level?: string; evidence?: string; sort_order?: number; fork_new_version?: boolean }
+  ) => send<CourseCloItem>('POST', `/courses/${courseId}/clos`, body),
+  updateCourseClo: (
+    cloId: string,
+    body: Partial<{ code: string; title: string; description: string; bloom_level: BloomLevel | null; assessment_level: string; evidence: string; sort_order: number }>
+  ) => send<CourseCloItem>('PATCH', `/clos/${cloId}`, body),
+  deleteCourseClo: (cloId: string) => send<{ deleted_id: string }>('DELETE', `/clos/${cloId}`),
+  saveCourseClos: (courseId: string, items: Array<Partial<CourseCloItem> & { description?: string; text?: string }>, forkNewVersion = false) =>
+    send<{ course_id: string; items: CourseCloItem[] }>('PUT', `/courses/${courseId}/clos`, { items, fork_new_version: forkNewVersion }),
+
+  listCurriculumPlos: (curriculumId: string, versionId?: string) =>
+    get<{
+      curriculum: { id: string; code: string; title: string; lifecycle_status: LifecycleStatus; version: string };
+      scope_version_id: string | null;
+      is_editable: boolean;
+      items: CurriculumPloItem[];
+      versions: Array<{ id: string; version_number: number; version_label: string; status: string; published_at: string }>;
+    }>(`/curricula/${curriculumId}/plos${qs({ version_id: versionId })}`),
+  createCurriculumPlo: (
+    curriculumId: string,
+    body: { code?: string; title?: string; description: string; assessment_level?: string; evidence?: string; sort_order?: number }
+  ) => send<CurriculumPloItem>('POST', `/curricula/${curriculumId}/plos`, body),
+  updateCurriculumPlo: (
+    ploId: string,
+    body: Partial<{ code: string; title: string; description: string; assessment_level: string; evidence: string; sort_order: number }>
+  ) => send<CurriculumPloItem>('PATCH', `/plos/${ploId}`, body),
+  deleteCurriculumPlo: (ploId: string) => send<{ deleted_id: string }>('DELETE', `/plos/${ploId}`),
+
+  getCurriculumPloCloMatrix: (curriculumId: string, versionId?: string) =>
+    get<PloCloMatrixData>(`/curricula/${curriculumId}/plo-clo-matrix${qs({ version_id: versionId })}`),
+  saveCurriculumPloCloMatrix: (curriculumId: string, mappings: PloCloMappingItem[]) =>
+    send<{ curriculum_id: string; mappings_count: number; mappings: PloCloMappingItem[] }>('PUT', `/curricula/${curriculumId}/plo-clo-matrix`, { mappings }),
+  getCurriculumPloCloCoverage: (curriculumId: string, versionId?: string) =>
+    get<PloCloCoverageData>(`/curricula/${curriculumId}/plo-clo-coverage${qs({ version_id: versionId })}`),
 };
 
 

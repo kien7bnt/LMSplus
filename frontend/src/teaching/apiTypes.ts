@@ -35,7 +35,15 @@ export interface AttendancePolicy {
 }
 
 export interface TeachingMe {
-  user: { id: string; full_name: string; email: string; roles: string[]; department_id: string | null };
+  user: {
+    id: string;
+    full_name: string;
+    email: string;
+    roles: string[];
+    department_id: string | null;
+    department_ids?: string[];
+    memberships?: DepartmentMembershipItem[];
+  };
   can_create_course: boolean;
   can_create_class: boolean;
   can_pick_instructor: boolean;
@@ -58,6 +66,11 @@ export interface Course {
   instructor_id: string;
   instructor_name: string;
   department_id: string;
+  department_name?: string;
+  lifecycle_status?: LifecycleStatus;
+  version_code?: string;
+  published_version_id?: string | null;
+  draft_source_version_id?: string | null;
   chapters_count: number;
   lessons_count: number;
   classes_count: number;
@@ -1770,7 +1783,11 @@ export interface CourseTrainingProfile {
     instructor_name: string;
     description: string;
     objectives: string;
-    outcomes: Array<{ code: string; text: string }>;
+    outcomes: Array<{ id?: string; code: string; text: string }>;
+    clos?: CourseCloItem[];
+    department_relations?: CourseDepartmentRelationItem[];
+    published_version_id?: string | null;
+    draft_source_version_id?: string | null;
     reference_tuition_fee: number;
     theory_periods: number;
     practice_periods: number;
@@ -2240,4 +2257,201 @@ export interface TeachingTimesheetLineItem {
   role_kind: 'PRIMARY' | 'SUBSTITUTE' | 'MAKEUP';
   periods: number;
   hours: number;
+}
+
+// Phase 2 — Tổ chức đa đơn vị, Chủ quản môn học, CLO / PLO & Ma trận PLO–CLO
+export interface DepartmentMembershipItem {
+  id: string;
+  user_id: string;
+  user_code?: string;
+  email?: string;
+  full_name?: string;
+  roles?: string[];
+  department_id: string;
+  department_code?: string;
+  department_name?: string;
+  org_type?: 'ORGANIZATION' | 'FACULTY' | 'DEPARTMENT' | 'CENTER';
+  membership_type: 'PRIMARY' | 'CONCURRENT';
+  position_title: string;
+  position_code: string | null;
+  effective_from: string | null;
+  effective_to: string | null;
+  is_active?: number | boolean;
+}
+
+export interface CourseDepartmentRelationItem {
+  id: string;
+  course_id: string;
+  department_id: string;
+  department_code?: string;
+  department_name?: string;
+  org_type?: string;
+  relation_type: 'OWNER' | 'CO_TEACHING' | 'CONSUMER';
+  effective_from: string | null;
+  effective_to: string | null;
+  note: string;
+}
+
+export interface CourseOwnershipTransferItem {
+  id: string;
+  course_id: string;
+  from_department_id: string | null;
+  from_department_name?: string | null;
+  to_department_id: string;
+  to_department_name: string;
+  effective_date: string;
+  keep_previous_as_co_teaching: number | boolean;
+  reason: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'COMPLETED';
+  requested_by_name?: string | null;
+  approved_by_name?: string | null;
+  approved_at?: string | null;
+  created_at: string;
+}
+
+export interface CourseOwnershipData {
+  course_id: string;
+  owner_department_id: string | null;
+  owner_department_name: string;
+  owner: CourseDepartmentRelationItem | null;
+  relations: CourseDepartmentRelationItem[];
+  transfers: CourseOwnershipTransferItem[];
+  capabilities: {
+    can_manage_collaborators: boolean;
+    can_transfer_ownership: boolean;
+    can_decide_transfer: boolean;
+  };
+}
+
+export type BloomLevel = 'REMEMBER' | 'UNDERSTAND' | 'APPLY' | 'ANALYZE' | 'EVALUATE' | 'CREATE';
+
+export interface CourseCloItem {
+  id: string;
+  course_id: string;
+  course_version_id: string | null;
+  source_clo_id?: string | null;
+  code: string;
+  title: string;
+  description: string;
+  bloom_level: BloomLevel | null;
+  assessment_level: string;
+  evidence: string;
+  sort_order: number;
+}
+
+export interface CurriculumPloItem {
+  id: string;
+  curriculum_id: string;
+  curriculum_version_id: string | null;
+  source_plo_id?: string | null;
+  code: string;
+  title: string;
+  description: string;
+  assessment_level: string;
+  evidence: string;
+  sort_order: number;
+}
+
+export type PloMappingLevel = 'I' | 'R' | 'M';
+
+export interface PloCloMappingItem {
+  id?: string;
+  curriculum_id?: string;
+  curriculum_version_id?: string | null;
+  plo_id: string;
+  course_id: string;
+  course_version_id: string | null;
+  clo_id: string;
+  mapping_level: PloMappingLevel;
+  contribution_weight: number | null;
+  evidence: string;
+  assessment_method: string;
+}
+
+export interface PloCloMatrixSubject {
+  course_id: string;
+  course_code: string;
+  course_title: string;
+  course_version_id: string | null;
+  course_version_number: number | null;
+  course_version_label: string | null;
+  clos: CourseCloItem[];
+}
+
+export interface PloCloMatrixData {
+  curriculum: {
+    id: string;
+    code: string;
+    title: string;
+    lifecycle_status: LifecycleStatus;
+    version: string;
+  };
+  scope_version_id: string | null;
+  version: { id: string; version_number: number; version_label: string; published_at: string } | null;
+  is_editable: boolean;
+  plos: CurriculumPloItem[];
+  subjects: PloCloMatrixSubject[];
+  mappings: PloCloMappingItem[];
+  versions: Array<{ id: string; version_number: number; version_label: string; status: string; published_at: string }>;
+}
+
+export interface PloCloCoverageData {
+  curriculum_id: string;
+  scope_version_id: string | null;
+  versions: Array<{ id: string; version_number: number; version_label: string; status: string; published_at: string }>;
+  summary: {
+    total_plos: number;
+    covered_plos: number;
+    uncovered_plos: number;
+    mastered_plos: number;
+    coverage_pct: number;
+    total_clos: number;
+    mapped_clos: number;
+    unlinked_clos: number;
+    total_mappings: number;
+    level_counts: { I: number; R: number; M: number };
+  };
+  plo_report: Array<{
+    plo_id: string;
+    code: string;
+    title: string;
+    description: string;
+    assessment_level: string;
+    evidence: string;
+    is_covered: boolean;
+    has_mastered: boolean;
+    mapped_clos_count: number;
+    courses_count: number;
+    level_counts: { I: number; R: number; M: number };
+    total_contribution_weight: number;
+    mappings: Array<{
+      id: string;
+      clo_id: string;
+      clo_code: string;
+      clo_description: string;
+      course_id: string;
+      course_code: string;
+      course_title: string;
+      course_version_id: string | null;
+      mapping_level: PloMappingLevel;
+      contribution_weight: number | null;
+      evidence: string;
+      assessment_method: string;
+    }>;
+  }>;
+  uncovered_plos: Array<{ plo_id: string; code: string; title: string; description: string }>;
+  plos_without_mastered: Array<{ plo_id: string; code: string; title: string }>;
+  course_report: Array<{
+    course_id: string;
+    course_code: string;
+    course_title: string;
+    course_version_id: string | null;
+    course_version_label: string | null;
+    total_clos: number;
+    mapped_clos: number;
+    unlinked_clos: number;
+    mappings_count: number;
+    unlinked_clo_items: Array<{ id: string; code: string; description: string }>;
+  }>;
+  unlinked_clos: Array<{ id: string; code: string; description: string; course_id: string; course_code: string; course_title: string }>;
 }

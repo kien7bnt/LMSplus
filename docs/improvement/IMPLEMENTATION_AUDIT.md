@@ -216,3 +216,55 @@ Tạo `database/migrations/015_curriculum_snapshot_and_version_pinning_up.sql` &
 - **Kiểm tra trình duyệt thực tế (`http://127.0.0.1:5173`):**
   - Desktop Light (`1440x900`), Desktop Cinema Dark (`data-theme="cinema-dark"`), Student Dashboard (`/learn`) và Mobile Responsive (`390x844`): 0 console errors, 0 horizontal overflow, avatar mobile không bị cắt mép.
   - Xác nhận trực tiếp vòng đời `CT-TIEUHOC-K5` trên UI (`DRAFT -> PENDING_APPROVAL -> PUBLISHED`): khóa toàn bộ nút/input sửa khi `PENDING_APPROVAL` và `PUBLISHED`, hiển thị banner bất biến, hiển thị `+ Mở phiên bản nháp mới`, và chọn được khung đã ban hành trong modal Tạo lớp khóa học (`liquid glass`).
+
+---
+
+## 7. Kết quả Thực thi Phase 2 – Hoàn thiện Mô hình Học thuật và Tổ chức (`feat/phase2-academic-org-plo-clo`)
+
+### 7.1. Hạ tầng Migration & Mô hình Dữ liệu Phase 2
+- **Migration `016_phase2_org_academic_plo_clo_up.sql` & `_down.sql` + đồng bộ SQLite (`backend/teaching/trainingLifecycleSchema.mjs`, `backend/teaching/masterSchema.mjs`):**
+  - Bảo toàn nguyên vẹn 80 bảng & 43 index của migration `010`; bổ sung additive columns `courses.published_version_id`, `courses.draft_source_version_id` và 6 bảng chuẩn hóa:
+    1. `department_memberships`: liên kết N:N nhân sự – khoa/bộ môn (`PRIMARY` / `CONCURRENT`, `position_title`, `effective_from`/`effective_to`, partial unique tối đa 1 `PRIMARY` mỗi user).
+    2. `course_department_relations`: quan hệ đơn vị với môn học (`OWNER` / `CO_TEACHING` / `CONSUMER`, partial unique tối đa 1 `OWNER` active mỗi môn học).
+    3. `course_ownership_transfers`: quy trình & audit chuyển giao quyền chủ quản (`PENDING` -> `COMPLETED` / `REJECTED`).
+    4. `course_clos`: chuẩn đầu ra môn học chuẩn hóa gắn `course_version_id` (nháp `NULL`, bất biến khi ban hành).
+    5. `curriculum_plos`: chuẩn đầu ra chương trình đào tạo gắn `curriculum_version_id` (nháp `NULL`, bất biến khi ban hành).
+    6. `plo_clo_mappings`: ma trận N:N theo cặp `(plo_id, clo_id, course_version_id)` với mức đóng góp `I` / `R` / `M`, `contribution_weight`, `evidence`, `assessment_method`.
+  - Đồng bộ backfill idempotent cho dữ liệu nền và seed chuẩn hóa CLO/PLO/Ma trận PLO–CLO mẫu cho `curr_tieuhoc_k5`, `crs_toan5`, `crs_tv5`.
+
+### 7.2. Tổ chức Khoa → Bộ môn, Đa đơn vị & Chủ quản Môn học (`§4.10`)
+- **`backend/organization/departments.mjs`, `backend/users/usersService.mjs`, `backend/server_fallback.mjs`, `backend/teaching/scope.mjs`, `backend/teaching/classes.mjs`:**
+  - Áp dụng `validateDepartmentHierarchy` (`ORGANIZATION -> FACULTY -> DEPARTMENT/CENTER`), chặn `DEPARTMENT` trực thuộc `DEPARTMENT`, chặn `DEPARTMENT` không có cấp trên và chặn chu trình (`422 INVALID_ORG_HIERARCHY`, `422 DEPARTMENT_CYCLE`).
+  - Nạp danh sách `department_ids` & `memberships` theo hiệu lực thời gian vào `enrichUserMemberships` (`resolveUser`, `issueSessionTokensForUser`, `/teaching/me`), cập nhật `sameDept`, `assertDepartmentScope`, `canViewCourse`, `canEditCourseDraft`, `courseScopeSql`, `classScopeSql`.
+  - Tách bạch `position_title` tại đơn vị khỏi quyền `RBAC` (`roles_json`); chỉ giữ 1 `OWNER` active và bổ sung API phân quyền phối hợp `CO_TEACHING` / `CONSUMER`, đề xuất & phê duyệt chuyển giao chủ quản có audit log.
+
+### 7.3. Phiên bản Môn học, Cây nội dung 3 cấp & Chuẩn đầu ra / Ma trận PLO–CLO (`§4.7`, `§4.8`, `§4.9`)
+- **`backend/teaching/curriculumLifecycleService.mjs`, `backend/teaching/courses.mjs`, `backend/teaching/contentTreeAndSnapshots.mjs`, `backend/teaching/trainingPrep.mjs`, `backend/teaching/outcomesService.mjs`, `backend/teaching/routes.mjs`:**
+  - Môn học mới khởi tạo ở `DRAFT`; `assertCourseEditable` khóa sửa thông số, CLO, môn tiên quyết, đầu điểm, chia buổi khi đang `PENDING_APPROVAL`, `PUBLISHED`, `DEPRECATED`; `APPROVE_PUBLISH` đóng băng `course_versions.snapshot_json` (`schema_version: '2.1'`) và bản sao `course_clos`; `clone-to-draft` khôi phục hồ sơ, CLO, đầu điểm, session plan & lesson blocks.
+  - Khóa cứng cây nội dung 3 cấp (`Topic -> Chapter -> Lesson`, trả `422 TREE_DEPTH_LIMIT_EXCEEDED` khi truyền `parent_*_id` lồng cấp 4) và hỗ trợ `PATCH /chapters/:id` di chuyển `topic_id` đồng bộ sang ngân hàng câu hỏi.
+  - Bổ sung REST API cho CLO, PLO, Ma trận PLO–CLO theo từng `version_id` và Báo cáo độ phủ / khoảng trống (`uncovered_plos`, `plos_without_mastered`, `unlinked_clos`); đóng băng snapshot bất biến `curriculum_plos` + `plo_clo_mappings` khi Khung chương trình `APPROVE_PUBLISH`.
+
+### 7.4. Giao diện Frontend Phase 2 (`frontend/src/teaching/`)
+- Tạo mới `CourseOwnershipPanel.tsx` (hiển thị đơn vị chủ quản, modal phân quyền Khoa/BM `CO_TEACHING`/`CONSUMER`, đề xuất & duyệt chuyển giao) và `CurriculumPloMatrixPanel.tsx` (CRUD PLO, bộ chọn phiên bản, ma trận I/R/M và báo cáo độ phủ/khoảng trống).
+- Nâng cấp `DepartmentsPage.tsx` (lọc đơn vị cấp trên theo `org_type`, hiển thị đơn vị con, danh sách môn theo vai trò đơn vị, bảng nhân sự cơ hữu/kiêm nhiệm & modal gán/thu hồi), `CourseDetailPage.tsx` (badge trạng thái + khóa sửa theo vòng đời + `CourseOwnershipPanel`), `CourseTrainingPanels.tsx` (trình soạn thảo CLO kèm Bloom/đánh giá/minh chứng & khóa `DRAFT`), và `CurriculumPages.tsx` (tab `Chuẩn đầu ra & Ma trận PLO–CLO`).
+
+### 7.5. Kiểm định Cuối Sau Chỉnh sửa Trên Nhánh `feat/phase2-academic-org-plo-clo`
+- **`npm --prefix frontend run build`** (`tsc && vite build`): **PASS** (`✓ built in 5.31s`, 100 modules, 0 lỗi).
+- **`npm run audit:ui`**: **PASS** (`Scanned 61 file(s) | Total Issues: 0 (P0 Critical: 0, P1 High: 0)`).
+- **`npm test`** (**13/13 bộ kiểm thử, 171/171 test cases PASS, 0 FAILED**):
+  - `postgres_adapter_test.mjs`: `5/5 PASSED`
+  - `security_audit_test_suite.mjs`: `12/12 PASSED`
+  - `phase1_version_snapshot_test_suite.mjs`: `6/6 PASSED`
+  - `phase2_academic_org_plo_clo_test_suite.mjs`: `6/6 PASSED`
+  - `phase2_architecture_test_suite.mjs`: `4/4 PASSED`
+  - `phase4_business_test_suite.mjs`: `6/6 PASSED`
+  - `phase5_performance_test_suite.mjs`: `5/5 PASSED`
+  - `elearning_full_test_suite.mjs`: `30/30 PASSED`
+  - `teaching_test_suite.mjs`: `48/48 PASSED`
+  - `lesson_studio_test_suite.mjs`: `12/12 PASSED`
+  - `master_lms_test_suite.mjs`: `11/11 PASSED`
+  - `training_lifecycle_test_suite.mjs`: `7/7 PASSED`
+  - `virtual_classroom_test_suite.mjs`: `19/19 PASSED`
+- **Kiểm tra trình duyệt thực tế (`http://127.0.0.1:5179` gắn trực tiếp backend Phase 2 cô lập):**
+  - Xác nhận 0 console errors, 0 failed HTTP requests (`>= 400`) trên `/admin/departments`, `/teaching/courses/crs_toan5` (Ownership + CLO + khóa `PUBLISHED`), `/teaching/curricula/curr_tieuhoc_k5` (tab `Chuẩn đầu ra & Ma trận PLO–CLO` hiển thị 100% độ phủ PLO, 5 ánh xạ I/R/M và phân tích theo môn).
+  - Xác nhận Dark Mode (`data-theme="cinema-dark"`) và Mobile Responsive (`390x844`): không tràn ngang toàn trang (`scrollWidth <= innerWidth`), các bảng rộng cuộn gọn trong khung nội bộ. (Sau đợt duyệt trình duyệt đã tinh gọn tiếp nhãn `Chủ quản duy nhất (Owner)` -> `Đơn vị chủ quản` và bỏ `(CO_TEACHING)` khỏi nhãn checkbox trên `CourseOwnershipPanel.tsx`, rồi chạy lại toàn bộ `build`, `audit:ui` và `npm test` đạt 100%).

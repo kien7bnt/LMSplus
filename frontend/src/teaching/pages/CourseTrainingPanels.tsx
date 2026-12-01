@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   AssessmentComponentItem,
   AssessmentSourceType,
+  BloomLevel,
   CourseDetail,
   RoomType,
   SessionPlanItem,
@@ -29,6 +30,24 @@ import { IconBolt, IconCheck } from '../components/Icons';
 
 const ROOM_OPTIONS: RoomType[] = ['THEORY_ROOM', 'COMPUTER_LAB', 'ONLINE'];
 const SOURCE_OPTIONS: AssessmentSourceType[] = ['ATTENDANCE', 'ASSIGNMENT', 'EXAM', 'EXAM_MATRIX', 'MANUAL'];
+const BLOOM_OPTIONS: Array<{ value: BloomLevel; label: string }> = [
+  { value: 'REMEMBER', label: 'Nhớ (Remember)' },
+  { value: 'UNDERSTAND', label: 'Hiểu (Understand)' },
+  { value: 'APPLY', label: 'Vận dụng (Apply)' },
+  { value: 'ANALYZE', label: 'Phân tích (Analyze)' },
+  { value: 'EVALUATE', label: 'Đánh giá (Evaluate)' },
+  { value: 'CREATE', label: 'Sáng tạo (Create)' },
+];
+
+type EditableClo = {
+  id?: string;
+  code: string;
+  title: string;
+  description: string;
+  bloom_level: BloomLevel | '';
+  assessment_level: string;
+  evidence: string;
+};
 
 // ============================================================================
 // 1.1.1, 1.1.2 & 1.1.3 — HỒ SƠ ĐÀO TẠO MÔN HỌC (CLO, TIÊN QUYẾT, THỜI LƯỢNG, ĐẦU ĐIỂM)
@@ -39,8 +58,10 @@ export const CourseTrainingProfileSection: React.FC<{ courseId: string; onChange
   const req = useAsync(() => masterApi.getCourseTrainingProfile(courseId), [courseId]);
 
   const [deptName, setDeptName] = useState('');
-  const [outcomes, setOutcomes] = useState<Array<{ code: string; text: string }>>([]);
+  const [clos, setClos] = useState<EditableClo[]>([]);
   const [newOutcome, setNewOutcome] = useState('');
+  const [newBloom, setNewBloom] = useState<BloomLevel | ''>('APPLY');
+  const [openingVersion, setOpeningVersion] = useState(false);
   const [tuitionFee, setTuitionFee] = useState(0);
   const [theoryPeriods, setTheoryPeriods] = useState(15);
   const [practicePeriods, setPracticePeriods] = useState(15);
@@ -63,7 +84,27 @@ export const CourseTrainingProfileSection: React.FC<{ courseId: string; onChange
     if (!req.data) return;
     const c = req.data.course;
     setDeptName(c.department_name || '');
-    setOutcomes(c.outcomes || []);
+    const normalizedClos: EditableClo[] =
+      c.clos && c.clos.length > 0
+        ? c.clos.map((item) => ({
+            id: item.id,
+            code: item.code,
+            title: item.title || '',
+            description: item.description || '',
+            bloom_level: item.bloom_level || '',
+            assessment_level: item.assessment_level || '',
+            evidence: item.evidence || '',
+          }))
+        : (c.outcomes || []).map((o, idx) => ({
+            id: o.id,
+            code: o.code || `CLO${idx + 1}`,
+            title: '',
+            description: o.text || '',
+            bloom_level: '',
+            assessment_level: '',
+            evidence: '',
+          }));
+    setClos(normalizedClos);
     setTuitionFee(c.reference_tuition_fee || 0);
     setTheoryPeriods(c.theory_periods ?? 15);
     setPracticePeriods(c.practice_periods ?? 15);
@@ -92,10 +133,30 @@ export const CourseTrainingProfileSection: React.FC<{ courseId: string; onChange
   if (req.error || !req.data) return <ErrorState error={req.error} onRetry={req.reload} />;
 
   const canManage = req.data.capabilities.can_manage;
+  const lifecycleStatus = req.data.course.lifecycle_status;
+  const isDraftEditable = canManage && lifecycleStatus === 'DRAFT';
   const totalClassPeriods = Number(theoryPeriods || 0) + Number(practicePeriods || 0);
   const totalAllPeriods = totalClassPeriods + Number(selfStudyPeriods || 0);
   const totalHours = Math.round(((totalClassPeriods * Number(minsPerPeriod || 45)) / 60) * 10) / 10;
   const weightSum = Math.round(components.reduce((s, x) => s + Number(x.weight_pct || 0), 0) * 100) / 100;
+
+  const openNewDraftVersion = async () => {
+    setOpeningVersion(true);
+    try {
+      const r = await masterApi.transitionCourseLifecycle(courseId, { action: 'START_NEW_VERSION' });
+      toast({
+        tone: 'success',
+        title: 'Đã mở phiên bản biên soạn mới',
+        detail: `${r.version_code} (${label('lifecycleStatus', r.lifecycle_status)})`,
+      });
+      req.reload();
+      onChanged?.();
+    } catch (ex) {
+      toast({ tone: 'error', title: 'Không thể mở phiên bản mới', detail: errMsg(ex) });
+    } finally {
+      setOpeningVersion(false);
+    }
+  };
 
   const saveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -103,7 +164,21 @@ export const CourseTrainingProfileSection: React.FC<{ courseId: string; onChange
     try {
       const r = await masterApi.saveCourseTrainingProfile(courseId, {
         department_name: deptName.trim(),
-        outcomes,
+        outcomes: clos.map((item, idx) => ({
+          id: item.id,
+          code: item.code.trim() || `CLO${idx + 1}`,
+          text: item.description.trim() || item.title.trim(),
+        })),
+        clos: clos.map((item, idx) => ({
+          id: item.id,
+          code: item.code.trim() || `CLO${idx + 1}`,
+          title: item.title.trim(),
+          description: item.description.trim() || item.title.trim(),
+          bloom_level: item.bloom_level || null,
+          assessment_level: item.assessment_level.trim(),
+          evidence: item.evidence.trim(),
+          sort_order: idx + 1,
+        })),
         reference_tuition_fee: tuitionFee,
         theory_periods: theoryPeriods,
         practice_periods: practicePeriods,
@@ -160,6 +235,26 @@ export const CourseTrainingProfileSection: React.FC<{ courseId: string; onChange
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+      {canManage && lifecycleStatus !== 'DRAFT' && (
+        <div
+          className="t-notice"
+          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}
+        >
+          <span>
+            {lifecycleStatus === 'PENDING_APPROVAL'
+              ? 'Phiên bản đang chờ phê duyệt ban hành — hồ sơ đào tạo, CLO và trọng số đầu điểm đang tạm khóa.'
+              : lifecycleStatus === 'PUBLISHED'
+                ? 'Phiên bản đã ban hành (bất biến để bảo vệ snapshot lớp học & ma trận PLO–CLO). Cần tạo phiên bản nháp mới trước khi chỉnh sửa thông số hoặc CLO.'
+                : 'Phiên bản này đã ngừng áp dụng và chỉ được phép xem lại.'}
+          </span>
+          {lifecycleStatus === 'PUBLISHED' && (
+            <Btn small variant="primary" loading={openingVersion} onClick={openNewDraftVersion}>
+              + Mở phiên bản biên soạn mới
+            </Btn>
+          )}
+        </div>
+      )}
+
       <div className="t-stats">
         <div className="t-stat">
           <span className="t-stat__label">Phiên bản & Trạng thái</span>
@@ -188,25 +283,25 @@ export const CourseTrainingProfileSection: React.FC<{ courseId: string; onChange
         <form onSubmit={saveProfile} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           <div className="t-form-grid">
             <Field label="Tổ / Bộ môn quản lý">
-              <input className="t-input" value={deptName} onChange={(e) => setDeptName(e.target.value)} disabled={!canManage} placeholder="VD: Bộ môn Công nghệ phần mềm" />
+              <input className="t-input" value={deptName} onChange={(e) => setDeptName(e.target.value)} disabled={!isDraftEditable} placeholder="VD: Bộ môn Công nghệ phần mềm" />
             </Field>
             <Field label="Học phí tham khảo (VNĐ)" hint="Dùng để tính tổng học phí mặc định của Khung chương trình">
-              <input className="t-input tabular-nums" type="number" min={0} step={50000} value={tuitionFee} onChange={(e) => setTuitionFee(Number(e.target.value))} disabled={!canManage} />
+              <input className="t-input tabular-nums" type="number" min={0} step={50000} value={tuitionFee} onChange={(e) => setTuitionFee(Number(e.target.value))} disabled={!isDraftEditable} />
             </Field>
             <Field label="Số tiết Lý thuyết">
-              <input className="t-input tabular-nums" type="number" min={0} max={500} value={theoryPeriods} onChange={(e) => setTheoryPeriods(Number(e.target.value))} disabled={!canManage} />
+              <input className="t-input tabular-nums" type="number" min={0} max={500} value={theoryPeriods} onChange={(e) => setTheoryPeriods(Number(e.target.value))} disabled={!isDraftEditable} />
             </Field>
             <Field label="Số tiết Thực hành">
-              <input className="t-input tabular-nums" type="number" min={0} max={500} value={practicePeriods} onChange={(e) => setPracticePeriods(Number(e.target.value))} disabled={!canManage} />
+              <input className="t-input tabular-nums" type="number" min={0} max={500} value={practicePeriods} onChange={(e) => setPracticePeriods(Number(e.target.value))} disabled={!isDraftEditable} />
             </Field>
             <Field label="Số tiết Tự học">
-              <input className="t-input tabular-nums" type="number" min={0} max={500} value={selfStudyPeriods} onChange={(e) => setSelfStudyPeriods(Number(e.target.value))} disabled={!canManage} />
+              <input className="t-input tabular-nums" type="number" min={0} max={500} value={selfStudyPeriods} onChange={(e) => setSelfStudyPeriods(Number(e.target.value))} disabled={!isDraftEditable} />
             </Field>
             <Field label="Số phút / 1 tiết chuẩn" hint={`Tổng quy đổi toàn môn: ${totalAllPeriods} tiết`}>
-              <input className="t-input tabular-nums" type="number" min={15} max={120} value={minsPerPeriod} onChange={(e) => setMinsPerPeriod(Number(e.target.value))} disabled={!canManage} />
+              <input className="t-input tabular-nums" type="number" min={15} max={120} value={minsPerPeriod} onChange={(e) => setMinsPerPeriod(Number(e.target.value))} disabled={!isDraftEditable} />
             </Field>
             <Field label="Loại phòng học yêu cầu">
-              <select className="t-input" value={roomType} onChange={(e) => setRoomType(e.target.value as RoomType)} disabled={!canManage}>
+              <select className="t-input" value={roomType} onChange={(e) => setRoomType(e.target.value as RoomType)} disabled={!isDraftEditable}>
                 {ROOM_OPTIONS.map((rt) => (
                   <option key={rt} value={rt}>{label('roomType', rt)}</option>
                 ))}
@@ -214,7 +309,7 @@ export const CourseTrainingProfileSection: React.FC<{ courseId: string; onChange
             </Field>
             <Field label="Thang điểm & Điểm đạt môn">
               <div style={{ display: 'flex', gap: 8 }}>
-                <select className="t-input tabular-nums" aria-label="Thang điểm môn học" value={gradingScale} onChange={(e) => setGradingScale(Number(e.target.value))} disabled={!canManage}>
+                <select className="t-input tabular-nums" aria-label="Thang điểm môn học" value={gradingScale} onChange={(e) => setGradingScale(Number(e.target.value))} disabled={!isDraftEditable}>
                   <option value={10}>Thang 10</option>
                   <option value={4}>Thang 4</option>
                   <option value={100}>Thang 100</option>
@@ -228,58 +323,128 @@ export const CourseTrainingProfileSection: React.FC<{ courseId: string; onChange
                   aria-label="Điểm đạt môn"
                   value={passScore}
                   onChange={(e) => setPassScore(Number(e.target.value))}
-                  disabled={!canManage}
+                  disabled={!isDraftEditable}
                 />
               </div>
             </Field>
             <Field label="Chuyên cần tối thiểu dự thi (%)">
-              <input className="t-input tabular-nums" type="number" min={0} max={100} value={minAttendancePct} onChange={(e) => setMinAttendancePct(Number(e.target.value))} disabled={!canManage} />
+              <input className="t-input tabular-nums" type="number" min={0} max={100} value={minAttendancePct} onChange={(e) => setMinAttendancePct(Number(e.target.value))} disabled={!isDraftEditable} />
             </Field>
             <Field label="Điều kiện bài tập bắt buộc">
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: canManage ? 'pointer' : 'default' }}>
-                <input type="checkbox" checked={requireMandatoryAsg} onChange={(e) => setRequireMandatoryAsg(e.target.checked)} disabled={!canManage} />
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: isDraftEditable ? 'pointer' : 'default' }}>
+                <input type="checkbox" checked={requireMandatoryAsg} onChange={(e) => setRequireMandatoryAsg(e.target.checked)} disabled={!isDraftEditable} />
                 <span>Phải nộp đủ 100% bài tập bắt buộc trước khi thi cuối môn</span>
               </label>
             </Field>
             <Field label="Ghi chú điều kiện dự thi bổ sung" wide>
-              <input className="t-input" value={examExtraNote} onChange={(e) => setExamExtraNote(e.target.value)} disabled={!canManage} placeholder="VD: Không vi phạm quy chế phòng Lab..." />
+              <input className="t-input" value={examExtraNote} onChange={(e) => setExamExtraNote(e.target.value)} disabled={!isDraftEditable} placeholder="VD: Không vi phạm quy chế phòng Lab..." />
             </Field>
           </div>
 
-          {/* Danh sách Chuẩn đầu ra CLO */}
+          {/* Danh sách Chuẩn đầu ra CLO chuẩn hóa theo phiên bản */}
           <div style={{ padding: 16, borderRadius: 'var(--radius-md)', backgroundColor: 'var(--bg-surface-subtle)', border: '1px solid var(--border-subtle)' }}>
-            <strong style={{ display: 'block', marginBottom: 4 }}>Chuẩn đầu ra của môn học (CLO — "Sau môn này học viên có thể…")</strong>
-            <p className="t-sub" style={{ margin: '0 0 12px' }}>Ví dụ: Viết được hàm tái sử dụng, xử lý ngoại lệ an toàn, đọc ghi dữ liệu file.</p>
-            {outcomes.length === 0 ? (
+            <strong style={{ display: 'block', marginBottom: 4 }}>Chuẩn đầu ra của môn học (CLO — gắn phiên bản &amp; ma trận PLO–CLO)</strong>
+            <p className="t-sub" style={{ margin: '0 0 12px' }}>
+              Mỗi CLO có mã chuẩn hóa, cấp độ Bloom, hình thức đánh giá và minh chứng để liên kết với Chuẩn đầu ra Chương trình (PLO).
+            </p>
+            {clos.length === 0 ? (
               <p className="t-sub">Chưa khai báo chuẩn đầu ra nào.</p>
             ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 12 }}>
-                {outcomes.map((o, idx) => (
-                  <div key={idx} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                    <span className="edu-code tabular-nums">{o.code || `CLO${idx + 1}`}</span>
-                    <input
-                      className="t-input"
-                      style={{ flex: 1 }}
-                      aria-label={`Nội dung chuẩn đầu ra ${idx + 1}`}
-                      value={o.text}
-                      disabled={!canManage}
-                      onChange={(e) => {
-                        const next = [...outcomes];
-                        next[idx] = { ...o, text: e.target.value };
-                        setOutcomes(next);
-                      }}
-                    />
-                    {canManage && (
-                      <Btn small variant="ghost" onClick={() => setOutcomes(outcomes.filter((_, i) => i !== idx))}>
-                        Xóa
-                      </Btn>
-                    )}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 12 }}>
+                {clos.map((item, idx) => (
+                  <div
+                    key={item.id || `${item.code}-${idx}`}
+                    style={{
+                      padding: 12,
+                      borderRadius: 'var(--radius-md)',
+                      backgroundColor: 'var(--bg-surface)',
+                      border: '1px solid var(--border-subtle)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                    }}
+                  >
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <input
+                        className="t-input edu-code tabular-nums"
+                        style={{ width: 96 }}
+                        aria-label={`Mã CLO ${idx + 1}`}
+                        value={item.code}
+                        disabled={!isDraftEditable}
+                        onChange={(e) => {
+                          const next = [...clos];
+                          next[idx] = { ...item, code: e.target.value.toUpperCase() };
+                          setClos(next);
+                        }}
+                      />
+                      <input
+                        className="t-input"
+                        style={{ flex: '1 1 260px' }}
+                        aria-label={`Mô tả chuẩn đầu ra ${idx + 1}`}
+                        placeholder="Nội dung chuẩn đầu ra (học viên có thể…)"
+                        value={item.description}
+                        disabled={!isDraftEditable}
+                        onChange={(e) => {
+                          const next = [...clos];
+                          next[idx] = { ...item, description: e.target.value };
+                          setClos(next);
+                        }}
+                      />
+                      <select
+                        className="t-input"
+                        style={{ width: 180 }}
+                        aria-label={`Cấp độ Bloom CLO ${idx + 1}`}
+                        value={item.bloom_level}
+                        disabled={!isDraftEditable}
+                        onChange={(e) => {
+                          const next = [...clos];
+                          next[idx] = { ...item, bloom_level: e.target.value as BloomLevel | '' };
+                          setClos(next);
+                        }}
+                      >
+                        <option value="">-- Cấp Bloom --</option>
+                        {BLOOM_OPTIONS.map((b) => (
+                          <option key={b.value} value={b.value}>{b.label}</option>
+                        ))}
+                      </select>
+                      {isDraftEditable && (
+                        <Btn small variant="ghost" onClick={() => setClos(clos.filter((_, i) => i !== idx))}>
+                          Xóa
+                        </Btn>
+                      )}
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 8 }}>
+                      <input
+                        className="t-input"
+                        aria-label={`Hình thức đánh giá CLO ${idx + 1}`}
+                        placeholder="Hình thức đánh giá (VD: Bài thực hành, Thi cuối môn)"
+                        value={item.assessment_level}
+                        disabled={!isDraftEditable}
+                        onChange={(e) => {
+                          const next = [...clos];
+                          next[idx] = { ...item, assessment_level: e.target.value };
+                          setClos(next);
+                        }}
+                      />
+                      <input
+                        className="t-input"
+                        aria-label={`Minh chứng CLO ${idx + 1}`}
+                        placeholder="Minh chứng đạt chuẩn (VD: Đạt >= 70% bài kiểm tra Lab)"
+                        value={item.evidence}
+                        disabled={!isDraftEditable}
+                        onChange={(e) => {
+                          const next = [...clos];
+                          next[idx] = { ...item, evidence: e.target.value };
+                          setClos(next);
+                        }}
+                      />
+                    </div>
                   </div>
                 ))}
               </div>
             )}
-            {canManage && (
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {isDraftEditable && (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 <input
                   className="t-input"
                   style={{ flex: '1 1 280px' }}
@@ -288,10 +453,32 @@ export const CourseTrainingProfileSection: React.FC<{ courseId: string; onChange
                   value={newOutcome}
                   onChange={(e) => setNewOutcome(e.target.value)}
                 />
+                <select
+                  className="t-input"
+                  style={{ width: 180 }}
+                  aria-label="Cấp độ Bloom cho CLO mới"
+                  value={newBloom}
+                  onChange={(e) => setNewBloom(e.target.value as BloomLevel | '')}
+                >
+                  <option value="">-- Cấp Bloom --</option>
+                  {BLOOM_OPTIONS.map((b) => (
+                    <option key={b.value} value={b.value}>{b.label}</option>
+                  ))}
+                </select>
                 <Btn
                   onClick={() => {
                     if (!newOutcome.trim()) return;
-                    setOutcomes([...outcomes, { code: `CLO${outcomes.length + 1}`, text: newOutcome.trim() }]);
+                    setClos([
+                      ...clos,
+                      {
+                        code: `CLO${clos.length + 1}`,
+                        title: '',
+                        description: newOutcome.trim(),
+                        bloom_level: newBloom || '',
+                        assessment_level: '',
+                        evidence: '',
+                      },
+                    ]);
                     setNewOutcome('');
                   }}
                 >
@@ -301,10 +488,10 @@ export const CourseTrainingProfileSection: React.FC<{ courseId: string; onChange
             )}
           </div>
 
-          {canManage && (
+          {isDraftEditable && (
             <div>
               <Btn type="submit" variant="primary" loading={savingProfile}>
-                Lưu thông số đào tạo & CLO
+                Lưu thông số đào tạo &amp; CLO
               </Btn>
             </div>
           )}
@@ -314,7 +501,7 @@ export const CourseTrainingProfileSection: React.FC<{ courseId: string; onChange
       {/* 1.1.1: Môn tiên quyết (Chống vòng lặp DAG) */}
       <Card
         title="Môn tiên quyết (Kiểm tra tự động chống vòng lặp phụ thuộc)"
-        actions={canManage && <Btn small variant="primary" loading={savingPrereq} onClick={savePrereqs}>Lưu môn tiên quyết</Btn>}
+        actions={isDraftEditable && <Btn small variant="primary" loading={savingPrereq} onClick={savePrereqs}>Lưu môn tiên quyết</Btn>}
       >
         <p className="t-sub" style={{ marginTop: 0 }}>
           Chọn các môn học viên bắt buộc phải hoàn thành trước khi học môn này. Khi xếp vào Khung chương trình, hệ thống sẽ tự động cảnh báo nếu môn tiên quyết thiếu hoặc xếp sau môn này.
@@ -322,7 +509,7 @@ export const CourseTrainingProfileSection: React.FC<{ courseId: string; onChange
         {req.data.candidate_courses.length === 0 ? (
           <EmptyState title="Chưa có môn học khác trong hệ thống để chọn làm tiên quyết" />
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 10 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
             {req.data.candidate_courses.map((cand) => {
               const checked = prereqIds.includes(cand.id);
               return (
@@ -331,19 +518,19 @@ export const CourseTrainingProfileSection: React.FC<{ courseId: string; onChange
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: 10,
-                    padding: '10px 12px',
+                    gap: 12,
+                    padding: '12px 12px',
                     minHeight: 44,
                     borderRadius: 'var(--radius-md)',
                     border: `1px solid ${checked ? 'var(--brand-primary)' : 'var(--border-subtle)'}`,
                     backgroundColor: checked ? 'var(--brand-tint)' : 'var(--bg-surface)',
-                    cursor: canManage ? 'pointer' : 'default',
+                    cursor: isDraftEditable ? 'pointer' : 'default',
                   }}
                 >
                   <input
                     type="checkbox"
                     checked={checked}
-                    disabled={!canManage}
+                    disabled={!isDraftEditable}
                     onChange={(e) =>
                       setPrereqIds((prev) => (e.target.checked ? [...prev, cand.id] : prev.filter((x) => x !== cand.id)))
                     }
@@ -367,7 +554,7 @@ export const CourseTrainingProfileSection: React.FC<{ courseId: string; onChange
             <Tone tone={Math.abs(weightSum - 100) < 0.01 ? 'success' : 'danger'}>
               Tổng trọng số: {weightSum}%
             </Tone>
-            {canManage && (
+            {isDraftEditable && (
               <>
                 <Btn
                   small
@@ -398,7 +585,7 @@ export const CourseTrainingProfileSection: React.FC<{ courseId: string; onChange
                 <th className="num">Trọng số (%)</th>
                 <th>Nguồn lấy điểm</th>
                 <th>Bắt buộc</th>
-                {canManage && <th className="actions">Thao tác</th>}
+                {isDraftEditable && <th className="actions">Thao tác</th>}
               </tr>
             </thead>
             <tbody>
@@ -409,7 +596,7 @@ export const CourseTrainingProfileSection: React.FC<{ courseId: string; onChange
                       className="t-input tabular-nums"
                       aria-label={`Mã đầu điểm ${idx + 1}`}
                       value={comp.code}
-                      disabled={!canManage}
+                      disabled={!isDraftEditable}
                       onChange={(e) => {
                         const next = [...components];
                         next[idx] = { ...comp, code: e.target.value.toUpperCase() };
@@ -422,7 +609,7 @@ export const CourseTrainingProfileSection: React.FC<{ courseId: string; onChange
                       className="t-input"
                       aria-label={`Tên đầu điểm ${idx + 1}`}
                       value={comp.title}
-                      disabled={!canManage}
+                      disabled={!isDraftEditable}
                       onChange={(e) => {
                         const next = [...components];
                         next[idx] = { ...comp, title: e.target.value };
@@ -438,7 +625,7 @@ export const CourseTrainingProfileSection: React.FC<{ courseId: string; onChange
                       max={100}
                       aria-label={`Trọng số đầu điểm ${idx + 1}`}
                       value={comp.weight_pct}
-                      disabled={!canManage}
+                      disabled={!isDraftEditable}
                       onChange={(e) => {
                         const next = [...components];
                         next[idx] = { ...comp, weight_pct: Number(e.target.value) };
@@ -451,7 +638,7 @@ export const CourseTrainingProfileSection: React.FC<{ courseId: string; onChange
                       className="t-input"
                       aria-label={`Nguồn điểm ${idx + 1}`}
                       value={comp.source_type}
-                      disabled={!canManage}
+                      disabled={!isDraftEditable}
                       onChange={(e) => {
                         const next = [...components];
                         next[idx] = { ...comp, source_type: e.target.value as AssessmentSourceType };
@@ -468,7 +655,7 @@ export const CourseTrainingProfileSection: React.FC<{ courseId: string; onChange
                       type="checkbox"
                       aria-label={`Đầu điểm bắt buộc ${idx + 1}`}
                       checked={comp.is_mandatory}
-                      disabled={!canManage}
+                      disabled={!isDraftEditable}
                       onChange={(e) => {
                         const next = [...components];
                         next[idx] = { ...comp, is_mandatory: e.target.checked };
@@ -476,7 +663,7 @@ export const CourseTrainingProfileSection: React.FC<{ courseId: string; onChange
                       }}
                     />
                   </td>
-                  {canManage && (
+                  {isDraftEditable && (
                     <td className="actions">
                       <Btn small variant="ghost" disabled={components.length <= 1} onClick={() => setComponents(components.filter((_, i) => i !== idx))}>
                         Xóa

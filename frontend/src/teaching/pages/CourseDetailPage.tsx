@@ -12,6 +12,7 @@ import {
 } from './CourseTrainingPanels';
 import { CourseWikiPanel } from './WikiPanel';
 import { ForumWorkspace } from './ForumPanel';
+import { CourseOwnershipPanel } from './CourseOwnershipPanel';
 
 type Section = 'overview' | 'training' | 'syllabus' | 'content' | 'versions' | 'resources' | 'wiki' | 'forum' | 'classes' | 'stats';
 const SECTIONS: Array<{ id: Section; label: string }> = [
@@ -31,7 +32,8 @@ const SECTIONS: Array<{ id: Section; label: string }> = [
 
 const OutlineEditor: React.FC<{ course: CourseDetail; onChanged: () => void; setOutline: (o: OutlineChapter[]) => void }> = ({ course, onChanged, setOutline }) => {
   const toast = useToast();
-  const canManage = course.capabilities.can_manage;
+  const isContentLocked = ['PENDING_APPROVAL', 'DEPRECATED'].includes(course.lifecycle_status || '');
+  const canManage = course.capabilities.can_manage && !isContentLocked;
   const [newChapter, setNewChapter] = useState('');
   const [newChapterTopicId, setNewChapterTopicId] = useState('');
   const [newTopicTitle, setNewTopicTitle] = useState('');
@@ -90,7 +92,7 @@ const OutlineEditor: React.FC<{ course: CourseDetail; onChanged: () => void; set
     if (!newTopicTitle.trim()) return;
     await run(
       () => masterApi.createTopic(course.id, { title: newTopicTitle.trim(), code: newTopicCode.trim() || undefined }),
-      'Đã thêm chủ đề 4 cấp'
+      'Đã thêm chủ đề bài học'
     );
     setNewTopicTitle('');
     setNewTopicCode('');
@@ -147,6 +149,13 @@ const OutlineEditor: React.FC<{ course: CourseDetail; onChanged: () => void; set
         </div>
       }
     >
+      {course.capabilities.can_manage && isContentLocked && (
+        <div className="t-notice" style={{ marginBottom: 16 }}>
+          {course.lifecycle_status === 'PENDING_APPROVAL'
+            ? 'Khóa học đang chờ phê duyệt ban hành — không thể thêm, sửa hoặc sắp xếp lại cây nội dung Chủ đề / Chương / Bài học.'
+            : 'Phiên bản khóa học này đã ngừng áp dụng — chỉ xem.'}
+        </div>
+      )}
       {course.classes.length > 1 && (
         <div className="t-notice" style={{ marginBottom: 16 }}>
           Môn học đang được <strong>{course.classes.length} lớp</strong> sử dụng chung. Lớp đang hoạt động ghim theo Snapshot phiên bản đã cấp; khi muốn cập nhật giáo án mới cho các lớp mới, hãy xuất bản phiên bản Snapshot mới.
@@ -956,12 +965,32 @@ export const CourseDetailPage: React.FC = () => {
   const [editOpen, setEditOpen] = useState(false);
   const [statusConfirm, setStatusConfirm] = useState<CourseStatus | null>(null);
   const [dupOpen, setDupOpen] = useState(false);
+  const [openingVersion, setOpeningVersion] = useState(false);
 
   if (loading && !data) return <Loading rows={5} />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (!data) return null;
   const c = data;
   const canManage = c.capabilities.can_manage;
+  const lifecycleStatus = c.lifecycle_status || 'DRAFT';
+  const isDraftEditable = canManage && lifecycleStatus === 'DRAFT';
+
+  const openNewDraftVersion = async () => {
+    setOpeningVersion(true);
+    try {
+      const r = await masterApi.transitionCourseLifecycle(c.id, { action: 'START_NEW_VERSION' });
+      toast({
+        tone: 'success',
+        title: 'Đã mở phiên bản biên soạn mới',
+        detail: `Mã phiên bản mới: ${r.version_code}`,
+      });
+      reload();
+    } catch (ex) {
+      toast({ tone: 'error', title: 'Không thể mở phiên bản mới', detail: errMsg(ex) });
+    } finally {
+      setOpeningVersion(false);
+    }
+  };
 
   const STATUS_TEXT: Record<CourseStatus, string> = {
     PUBLISHED: 'Khóa học sẽ hiển thị với học viên của các lớp đang sử dụng (chỉ những bài học đã xuất bản).',
@@ -977,8 +1006,11 @@ export const CourseDetailPage: React.FC = () => {
         subtitle={
           <span style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <Badge kind="course" value={c.status} />
+            <Badge kind="lifecycleStatus" value={lifecycleStatus} />
+            {c.version_code && <span className="edu-code tabular-nums">{c.version_code}</span>}
             <span>{c.code}</span>
             {c.subject && <span>· {c.subject}</span>}
+            {c.department_name && <span>· ĐV chủ quản: {c.department_name}</span>}
             <span>· Phụ trách: {c.instructor_name}</span>
           </span>
         }
@@ -990,8 +1022,13 @@ export const CourseDetailPage: React.FC = () => {
             <Link className="t-btn" to={`/teaching/banks?course_id=${c.id}`}>
               Ngân hàng học liệu
             </Link>
+            {canManage && lifecycleStatus === 'PUBLISHED' && (
+              <Btn variant="secondary" loading={openingVersion} onClick={openNewDraftVersion}>
+                + Mở phiên bản biên soạn mới
+              </Btn>
+            )}
             {canManage && c.status !== 'PUBLISHED' && <Btn variant="secondary" onClick={() => setStatusConfirm('PUBLISHED')}>Xuất bản giáo trình</Btn>}
-            {canManage && <Btn onClick={() => setEditOpen(true)}>Sửa thông tin</Btn>}
+            {isDraftEditable && <Btn onClick={() => setEditOpen(true)}>Sửa thông tin</Btn>}
             {c.capabilities.can_duplicate && <Btn variant="ghost" onClick={() => setDupOpen(true)}>Sao chép</Btn>}
           </>
         }
@@ -1012,6 +1049,22 @@ export const CourseDetailPage: React.FC = () => {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 24, minWidth: 0 }}>
           {section === 'overview' && (
             <>
+              {canManage && lifecycleStatus !== 'DRAFT' && (
+                <div className="t-notice" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                  <span>
+                    {lifecycleStatus === 'PENDING_APPROVAL'
+                      ? 'Khóa học đang chờ phê duyệt ban hành — không thể sửa thông tin, CLO hoặc đầu điểm.'
+                      : lifecycleStatus === 'PUBLISHED'
+                        ? 'Khóa học đang ở trạng thái Đã ban hành — thông số đề cương & CLO được đóng băng theo snapshot phiên bản.'
+                        : 'Phiên bản này đã ngừng áp dụng — chỉ xem.'}
+                  </span>
+                  {lifecycleStatus === 'PUBLISHED' && (
+                    <Btn small variant="secondary" loading={openingVersion} onClick={openNewDraftVersion}>
+                      + Mở phiên bản biên soạn mới
+                    </Btn>
+                  )}
+                </div>
+              )}
               <div className="t-stats">
                 <div className="t-stat"><span className="t-stat__label">Chương</span><strong className="t-stat__value tabular-nums">{c.chapters_count}</strong></div>
                 <div className="t-stat"><span className="t-stat__label">Bài học</span><strong className="t-stat__value tabular-nums">{c.lessons_count}</strong></div>
@@ -1039,6 +1092,7 @@ export const CourseDetailPage: React.FC = () => {
                   ))}
                 </dl>
               </Card>
+              <CourseOwnershipPanel courseId={c.id} onChanged={reload} />
               {canManage && (
                 <Card title="Trạng thái khóa học">
                   <div className="t-actions">
@@ -1056,7 +1110,7 @@ export const CourseDetailPage: React.FC = () => {
           )}
 
           {section === 'training' && <CourseTrainingProfileSection courseId={c.id} onChanged={reload} />}
-          {section === 'syllabus' && <CourseSyllabusAndSessionPlanSection courseId={c.id} canManage={canManage} />}
+          {section === 'syllabus' && <CourseSyllabusAndSessionPlanSection courseId={c.id} canManage={isDraftEditable} />}
           {section === 'content' && <OutlineEditor course={c} onChanged={reload} setOutline={(o) => setData({ ...c, outline: o })} />}
           {section === 'versions' && <VersionsSection course={c} onCourseChanged={reload} />}
           {section === 'resources' && <ResourcesSection courseId={c.id} />}

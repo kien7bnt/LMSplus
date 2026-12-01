@@ -35,6 +35,7 @@ import {
   useToast,
 } from '../ui';
 import { CohortInitializeWizardModal, CurriculumBlueprintWorkspace } from './CurriculumBlueprintPanels';
+import { CurriculumPloMatrixPanel } from './CurriculumPloMatrixPanel';
 import { IconRocket } from '../components/Icons';
 
 export const CurriculumListPage: React.FC = () => {
@@ -345,6 +346,7 @@ export const CurriculumDetailPage: React.FC = () => {
         tabs={[
           { id: 'overview', label: 'Học phí, Dịch vụ & Tốt nghiệp' },
           { id: 'structure', label: 'Giai đoạn & Tiên quyết', badge: c.subjects.length },
+          { id: 'plo-matrix', label: 'Chuẩn đầu ra & Ma trận PLO–CLO' },
           { id: 'sessions', label: 'Chia buổi học' },
           { id: 'lifecycle', label: 'Phiên bản & Ban hành' },
           { id: 'subjects', label: 'Danh sách môn học', badge: c.subjects.length },
@@ -360,6 +362,10 @@ export const CurriculumDetailPage: React.FC = () => {
           onChanged={detail.reload}
           onOpenAddSubject={() => setAddingSubject(true)}
         />
+      )}
+
+      {tab === 'plo-matrix' && (
+        <CurriculumPloMatrixPanel curriculumId={c.id} onChanged={detail.reload} />
       )}
 
       {tab === 'subjects' && (
