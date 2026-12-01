@@ -154,3 +154,14 @@ Vấn đề chính là các miền nghiệp vụ mới được bổ sung chồn
 - Vercel status check for baseline commit reports success; this is not equivalent to running the full test suite.
 - Repository has no checked-in `.github/workflows` files at this baseline.
 - Full `npm test`, Vite build, PG migration tests, data migration and production smoke test are NOT claimed as run in this audit environment.
+
+## 10. First remediation slice on `refactor/domain-model-audit`
+
+The following changes have been made on the audit branch (not merged into `main`):
+
+- `backend/db/client.mjs`: production now requires PostgreSQL configuration and rejects explicit SQLite mode instead of silently selecting ephemeral SQLite.
+- `backend/teaching/curriculaAndCohorts.mjs`: new Curriculum records are always created as `DRAFT`; client-supplied `ACTIVE` / `PUBLISHED` values cannot bypass the approval lifecycle.
+- `frontend/src/teaching/pages/CurriculumPages.tsx`: the create form now explains that a new framework starts as a draft and must pass review before opening classes.
+- Tests updated: production DB fail-closed coverage, initial Curriculum ACTIVE-bypass regression, and Master LMS test now explicitly submits/approves its newly created Curriculum before cohort creation.
+
+Validation status: the tests are authored but have not been executed in this environment. The Vercel check for the current branch head is pending; do not treat it as a passing test suite.
