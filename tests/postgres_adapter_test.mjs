@@ -93,7 +93,7 @@ check('010_postgres18_live_schema.sql hợp lệ cú pháp PostgreSQL 18 cho đ�
 check('Production bắt buộc PostgreSQL và từ chối SQLite fallback', () => {
   const keys = [
     'NODE_ENV', 'VERCEL_ENV', 'LMSPLUS_DB_CLIENT', 'LMSPLUS_DB_PATH',
-    'DATABASE_URL', 'POSTGRES_URL', 'PGHOST',
+    'DATABASE_URL', 'POSTGRES_URL', 'PGHOST', 'PGDATABASE', 'PGUSER', 'PGPASSWORD',
   ];
   const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
   try {
