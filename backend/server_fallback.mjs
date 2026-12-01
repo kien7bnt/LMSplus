@@ -146,7 +146,7 @@ export async function initSchemaAndSeed(forceReset = false) {
     if (fs.existsSync(MIGRATIONS_DIR)) {
       const upFiles = fs
         .readdirSync(MIGRATIONS_DIR)
-        .filter((f) => /^(0[1-9][1-9]|[1-9]\d{2,})_.*_up\.sql$/i.test(f))
+        .filter((f) => /^(01[1-9]|0[2-9]\d|[1-9]\d{2,})_.*_up\.sql$/i.test(f))
         .sort();
       for (const upFile of upFiles) {
         const upSql = fs.readFileSync(path.join(MIGRATIONS_DIR, upFile), 'utf8');

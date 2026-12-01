@@ -103,6 +103,10 @@ check('Production bắt buộc PostgreSQL và từ chối SQLite fallback', () =
     delete process.env.DATABASE_URL;
     delete process.env.POSTGRES_URL;
     delete process.env.PGHOST;
+    delete process.env.PGPORT;
+    delete process.env.PGDATABASE;
+    delete process.env.PGUSER;
+    delete process.env.PGPASSWORD;
     process.env.LMSPLUS_DB_CLIENT = 'auto';
     assert.throws(() => resolveDbMode(), /FATAL DATABASE.*Production yêu cầu/);
 

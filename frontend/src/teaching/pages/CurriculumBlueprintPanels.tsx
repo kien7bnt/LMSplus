@@ -141,7 +141,10 @@ export const CurriculumBlueprintWorkspace: React.FC<{
   if (req.error || !req.data) return <ErrorState error={req.error} onRetry={req.reload} />;
 
   const data = req.data;
-  const canManage = data.capabilities.can_manage;
+  const effLifecycle = data.curriculum.lifecycle_status || 'DRAFT';
+  const canOperateLifecycle = data.capabilities.can_manage;
+  const canApprove = data.capabilities.can_approve ?? canOperateLifecycle;
+  const canManage = canOperateLifecycle && effLifecycle === 'DRAFT';
 
   const saveOverviewAndGraduation = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -886,19 +889,19 @@ export const CurriculumBlueprintWorkspace: React.FC<{
               Khi sửa Khung đã ban hành, hệ thống tạo phiên bản mới: các khóa đang học giữ nguyên bản cũ, khóa mở mới áp dụng bản mới.
             </p>
           </div>
-          {canManage && (
+          {canOperateLifecycle && (
             <div className="t-actions">
               {lc === 'DRAFT' && (
                 <Btn variant="primary" loading={busy} onClick={() => runLifecycle('SUBMIT_REVIEW')}>
                   Gửi duyệt ban hành
                 </Btn>
               )}
-              {(lc === 'PENDING_APPROVAL' || lc === 'DRAFT') && (
+              {canApprove && lc === 'PENDING_APPROVAL' && (
                 <Btn variant="primary" loading={busy} onClick={() => runLifecycle('APPROVE_PUBLISH')}>
                   <IconCheck size={15} /> Ban hành chính thức ({data.curriculum.version})
                 </Btn>
               )}
-              {lc === 'PENDING_APPROVAL' && (
+              {canApprove && lc === 'PENDING_APPROVAL' && (
                 <Btn loading={busy} onClick={() => runLifecycle('RETURN_DRAFT')}>
                   Trả về biên soạn
                 </Btn>
@@ -906,11 +909,13 @@ export const CurriculumBlueprintWorkspace: React.FC<{
               {lc === 'PUBLISHED' && (
                 <>
                   <Btn variant="secondary" loading={busy} onClick={() => runLifecycle('START_NEW_VERSION')}>
-                    + Mở phiên bản mới
+                    + Mở phiên bản nháp mới
                   </Btn>
-                  <Btn variant="danger" loading={busy} onClick={() => runLifecycle('DEPRECATE')}>
-                    Ngừng áp dụng
-                  </Btn>
+                  {canApprove && (
+                    <Btn variant="danger" loading={busy} onClick={() => runLifecycle('DEPRECATE')}>
+                      Ngừng áp dụng
+                    </Btn>
+                  )}
                 </>
               )}
             </div>
@@ -991,6 +996,12 @@ export const CohortInitializeWizardModal: React.FC<{
     () => (effectiveCurrId ? masterApi.getCurriculumBlueprint(effectiveCurrId) : Promise.resolve(null)),
     [effectiveCurrId]
   );
+  const [curriculumVersionId, setCurriculumVersionId] = useState('');
+  const publishedVersions = (bpReq.data?.versions || []).filter((v) => !v.status || v.status === 'PUBLISHED');
+  const effectiveCurrVerId =
+    publishedVersions.some((v) => v.id === curriculumVersionId)
+      ? curriculumVersionId
+      : (bpReq.data?.curriculum?.published_version_id || publishedVersions[0]?.id || '');
 
   const [code, setCode] = useState('');
   const [title, setTitle] = useState('');
@@ -1042,6 +1053,7 @@ export const CohortInitializeWizardModal: React.FC<{
 
       const res = await masterApi.initializeCohortWizard({
         curriculum_id: effectiveCurrId,
+        curriculum_version_id: effectiveCurrVerId || undefined,
         code: code.trim(),
         title: title.trim(),
         start_date: startDate,
@@ -1094,7 +1106,7 @@ export const CohortInitializeWizardModal: React.FC<{
         <form id="cohort-wiz-form" onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
           <div className="t-form-grid">
             <Field label="Bước 1: Chọn Khung chương trình Đã ban hành" required wide>
-              <select className="t-input" value={effectiveCurrId} onChange={(e) => setCurriculumId(e.target.value)}>
+              <select className="t-input" value={effectiveCurrId} onChange={(e) => { setCurriculumId(e.target.value); setCurriculumVersionId(''); }}>
                 {publishedCurricula.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.code} — {c.title} ({c.version} · {c.subjects_count} môn · {fmtMoney(c.final_tuition_fee || 0)})
@@ -1102,6 +1114,17 @@ export const CohortInitializeWizardModal: React.FC<{
                 ))}
               </select>
             </Field>
+            {publishedVersions.length > 0 && (
+              <Field label="Phiên bản Snapshot áp dụng (Bất biến)" wide>
+                <select className="t-input" value={effectiveCurrVerId} onChange={(e) => setCurriculumVersionId(e.target.value)}>
+                  {publishedVersions.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.version_label} (#{v.version_number}) · Ban hành {fmtDateTime(v.published_at)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
             <Field label="Mã khóa học" required hint="VD: FS-K02-2026">
               <input className="t-input" value={code} onChange={(e) => setCode(e.target.value)} required maxLength={40} />
             </Field>

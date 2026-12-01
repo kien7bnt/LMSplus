@@ -330,6 +330,7 @@ const LABELS: Record<string, Record<string, [string, string]>> = {
     ARCHIVED: ['Đã lưu trữ', 'muted'],
   },
   cohort: {
+    DRAFT: ['Bản nháp', 'neutral'],
     PLANNING: ['Đang lập kế hoạch', 'neutral'],
     ACTIVE: ['Đang đào tạo', 'success'],
     COMPLETED: ['Đã hoàn thành', 'info'],

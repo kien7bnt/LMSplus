@@ -62,14 +62,21 @@ export async function ensureTrainingLifecycleSchema(db) {
     `TEXT NOT NULL DEFAULT '{"pass_all_mandatory":true,"min_electives_passed":0,"min_avg_score":5,"min_attendance_pct":80,"extra_requirements":[],"certificate_template_code":"CERT-STD-2026"}'`
   );
   await addColumn(db, 'curricula', 'lifecycle_status', "TEXT NOT NULL DEFAULT 'PUBLISHED'");
+  await addColumn(db, 'curricula', 'published_version_id', 'TEXT NULL');
+  await addColumn(db, 'curricula', 'draft_source_version_id', 'TEXT NULL');
 
   await addColumn(db, 'curriculum_subjects', 'stage_id', 'TEXT NULL');
   await addColumn(db, 'curriculum_subjects', 'prerequisite_course_ids_json', "TEXT NOT NULL DEFAULT '[]'");
 
   // 1.3 Khởi tạo Khóa học / Lớp học
   await addColumn(db, 'program_cohorts', 'curriculum_version_id', 'TEXT NULL');
+  await addColumn(db, 'program_cohorts', 'curriculum_version_number', 'INTEGER NULL');
+  await addColumn(db, 'program_cohorts', 'curriculum_version_label', 'TEXT NULL');
+  await addColumn(db, 'program_cohorts', 'version_pin_status', "TEXT NOT NULL DEFAULT 'PINNED'");
   await addColumn(db, 'program_cohorts', 'tuition_fee_snapshot', 'REAL NOT NULL DEFAULT 0');
 
+  await addColumn(db, 'subject_classes', 'curriculum_version_id', 'TEXT NULL');
+  await addColumn(db, 'subject_classes', 'version_pin_status', "TEXT NOT NULL DEFAULT 'PINNED'");
   await addColumn(db, 'subject_classes', 'required_room_type', "TEXT NOT NULL DEFAULT 'THEORY_ROOM'");
   await addColumn(db, 'subject_classes', 'assessment_components_json', "TEXT NOT NULL DEFAULT '[]'");
   await addColumn(db, 'subject_classes', 'planned_periods', 'REAL NOT NULL DEFAULT 30');
@@ -92,6 +99,19 @@ export async function ensureTrainingLifecycleSchema(db) {
   await addColumn(db, 'sessions', 'actual_instructor_id', 'TEXT NULL');
   await addColumn(db, 'sessions', 'substitute_reason', 'TEXT NULL');
   await addColumn(db, 'sessions', 'timesheet_locked_id', 'TEXT NULL');
+
+  await db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_program_cohorts_curr_ver ON program_cohorts(curriculum_version_id);
+    CREATE INDEX IF NOT EXISTS idx_subject_classes_curr_ver ON subject_classes(curriculum_version_id);
+  `);
+  await db.prepare(
+    `UPDATE program_cohorts SET version_pin_status = 'LEGACY_NEEDS_REVIEW'
+     WHERE curriculum_version_id IS NULL AND version_pin_status = 'PINNED'`
+  ).run();
+  await db.prepare(
+    `UPDATE subject_classes SET version_pin_status = CASE WHEN id = 'sc_toan5_5a1' THEN 'LEGACY_LIVE_STUDIO' ELSE 'LEGACY_NEEDS_REVIEW' END
+     WHERE course_id IS NOT NULL AND course_version_id IS NULL AND version_pin_status = 'PINNED'`
+  ).run();
 
   // Tạo các bảng con & danh mục chuyên biệt
   await db.exec(`
@@ -318,6 +338,7 @@ export async function ensureTrainingLifecycleSchema(db) {
       hours REAL NOT NULL DEFAULT 0
     );
   `);
+  await addColumn(db, 'curriculum_versions', 'status', "TEXT NOT NULL DEFAULT 'PUBLISHED'");
 }
 
 export async function clearTrainingLifecycleData(db) {
@@ -510,24 +531,99 @@ export async function seedTrainingLifecycleStarterData(db) {
          WHERE id = ?`
       ).run(totalFee, totalFee, curr.id);
 
+      const fullSubjectsSnap = [];
+      if (toan) {
+        const toanCv = await db.prepare("SELECT id, version_number, version_label FROM course_versions WHERE course_id = ? AND status = 'PUBLISHED' ORDER BY version_number DESC LIMIT 1").get(toan.id);
+        fullSubjectsSnap.push({
+          id: 'cs_k5_toan',
+          course_id: toan.id,
+          course_code: toan.code,
+          course_title: toan.title,
+          course_version_id: toanCv?.id || null,
+          course_version_number: toanCv?.version_number || null,
+          course_version_label: toanCv?.version_label || 'v2026.1',
+          stage_id: 'stg_k5_hk1',
+          semester_order: 1,
+          sort_order: 10,
+          planned_periods: 70,
+          planned_hours: 45,
+          minutes_per_period: 45,
+          reference_tuition_fee: 2400000,
+          required_room_type: 'THEORY_ROOM',
+          is_mandatory: true,
+          prerequisite_course_ids: [],
+          assessment_components: await db.prepare('SELECT id, code, title, weight_pct, source_type, is_mandatory, sort_order FROM course_assessment_components WHERE course_id = ? ORDER BY sort_order').all(toan.id),
+          session_plans: await db.prepare("SELECT session_order, title, duration_minutes, periods_count, delivery_mode, required_room_type, lesson_ids_json FROM session_plan_items WHERE scope_type = 'COURSE' AND course_id = ? ORDER BY session_order").all(toan.id),
+        });
+      }
+      if (tv) {
+        const tvCv = await db.prepare("SELECT id, version_number, version_label FROM course_versions WHERE course_id = ? AND status = 'PUBLISHED' ORDER BY version_number DESC LIMIT 1").get(tv.id);
+        fullSubjectsSnap.push({
+          id: 'cs_k5_tv',
+          course_id: tv.id,
+          course_code: tv.code,
+          course_title: tv.title,
+          course_version_id: tvCv?.id || null,
+          course_version_number: tvCv?.version_number || null,
+          course_version_label: tvCv?.version_label || 'v1.0',
+          stage_id: 'stg_k5_hk1',
+          semester_order: 1,
+          sort_order: 20,
+          planned_periods: 60,
+          planned_hours: 40,
+          minutes_per_period: 45,
+          reference_tuition_fee: 1800000,
+          required_room_type: 'THEORY_ROOM',
+          is_mandatory: true,
+          prerequisite_course_ids: [],
+          assessment_components: [],
+          session_plans: [],
+        });
+      }
+
       await db.prepare(
-        `INSERT INTO curriculum_versions (id, curriculum_id, version_number, version_label, snapshot_json, changelog_note, published_by_name, published_at)
-         VALUES ('cver_k5_v1', ?, 1, 'v2026.1', ?, 'Ban hành Khung chương trình chuẩn năm học 2026–2027', 'Quản trị Hệ thống', ?) ON CONFLICT DO NOTHING`
+        `INSERT INTO curriculum_versions (id, curriculum_id, version_number, version_label, status, snapshot_json, changelog_note, published_by_name, published_at)
+         VALUES ('cver_k5_v1', ?, 1, 'v2026.1', 'PUBLISHED', ?, 'Ban hành Khung chương trình chuẩn năm học 2026–2027', 'Quản trị Hệ thống', ?) ON CONFLICT DO NOTHING`
       ).run(
         curr.id,
         JSON.stringify({
+          schema_version: '2.0',
           version_label: 'v2026.1',
+          curriculum: {
+            id: curr.id,
+            code: curr.code,
+            title: curr.title,
+            description: curr.description || '',
+            effective_date: curr.effective_date || null,
+            department_id: curr.department_id || null,
+            program_type: 'INSTRUCTOR_LED',
+            delivery_mode: 'HYBRID',
+            standard_duration_months: 9,
+            standard_duration_text: '9 tháng (1 năm học)',
+            target_audience: 'Học sinh khối 5 chuẩn bị chuyển cấp THCS',
+            entry_requirements: 'Hoàn thành chương trình lớp 4 hoặc đạt bài kiểm tra đầu vào >= 5.0',
+          },
           program_type: 'INSTRUCTOR_LED',
           delivery_mode: 'HYBRID',
           standard_duration_months: 9,
+          standard_duration_text: '9 tháng (1 năm học)',
+          stages: [
+            { id: 'stg_k5_hk1', code: 'GD1-NENTANG', title: 'Giai đoạn 1 — Nền tảng Trọng tâm (Học kỳ 1)', stage_type: 'PHASE', sort_order: 10 },
+            { id: 'stg_k5_hk2', code: 'GD2-CHUYENSAU', title: 'Giai đoạn 2 — Vận dụng & Tổng ôn (Học kỳ 2)', stage_type: 'PHASE', sort_order: 20 },
+          ],
+          service_fees: [
+            { id: 'fee_k5_mat', code: 'HOC-LIEU', title: 'Phí bộ học liệu in màu & tài khoản thực hành số', amount: 350000, is_mandatory: 1 },
+            { id: 'fee_k5_cert', code: 'CHUNG-NHAN', title: 'Lệ phí thi cuối khóa & cấp chứng nhận hoàn thành', amount: 150000, is_mandatory: 1 },
+          ],
+          auto_tuition_fee: totalFee,
           final_tuition_fee: totalFee,
-          subjects: [
-            toan ? { course_id: toan.id, code: toan.code, title: toan.title, periods: 45 } : null,
-            tv ? { course_id: tv.id, code: tv.code, title: tv.title, periods: 35 } : null,
-          ].filter(Boolean),
+          is_tuition_overridden: false,
+          graduation_criteria: JSON.parse(curr.graduation_criteria_json || '{}'),
+          subjects: fullSubjectsSnap,
         }),
         now
       );
+      await db.prepare("UPDATE curricula SET published_version_id = 'cver_k5_v1' WHERE id = ? AND published_version_id IS NULL").run(curr.id);
     }
 
     // 5. Gắn phòng học & giảng viên thực tế cho các buổi học mẫu + Định mức giờ giảng (2.1 & 2.2)

@@ -400,35 +400,41 @@ export function registerClassRoutes(route) {
     const course = f.course_id ? await db.prepare('SELECT * FROM courses WHERE id = ?').get(f.course_id) : null;
 
     let cohortId = text(body, 'cohort_id', { max: 80, label: 'lớp khóa học' }) || null;
+    let cohortRow = null;
     if (cohortId) {
-      const cohort = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(cohortId);
-      if (!cohort) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy lớp khóa học liên kết.');
-      if (!isAdmin(user) && cohort.department_id && user.department_id && cohort.department_id !== user.department_id) {
+      cohortRow = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(cohortId);
+      if (!cohortRow) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy lớp khóa học liên kết.');
+      if (!isAdmin(user) && cohortRow.department_id && user.department_id && cohortRow.department_id !== user.department_id) {
         fail(403, 'OUT_OF_SCOPE', 'Lớp khóa học không thuộc đơn vị của bạn.');
       }
     }
 
     let courseVersionId = null;
     let courseVersionNumber = null;
+    let versionPinStatus = 'PINNED';
     if (f.course_id) {
       const requestedVerId = text(body, 'course_version_id', { max: 80, label: 'phiên bản môn học' }) || null;
       const verRow = requestedVerId
-        ? await db.prepare('SELECT id, version_number FROM course_versions WHERE id = ? AND course_id = ?').get(requestedVerId, f.course_id)
-        : await db.prepare('SELECT id, version_number FROM course_versions WHERE course_id = ? ORDER BY version_number DESC LIMIT 1').get(f.course_id);
-      if (requestedVerId && !verRow) fail(404, 'COURSE_VERSION_NOT_FOUND', 'Không tìm thấy phiên bản môn học được chọn.');
+        ? await db.prepare("SELECT id, version_number, status FROM course_versions WHERE id = ? AND course_id = ?").get(requestedVerId, f.course_id)
+        : await db.prepare("SELECT id, version_number, status FROM course_versions WHERE course_id = ? AND status = 'PUBLISHED' ORDER BY version_number DESC LIMIT 1").get(f.course_id);
+      if (requestedVerId && (!verRow || (verRow.status && verRow.status !== 'PUBLISHED'))) {
+        fail(422, 'COURSE_VERSION_NOT_FOUND', 'Phiên bản môn học được chọn không tồn tại hoặc chưa ban hành.');
+      }
       if (verRow) {
         courseVersionId = verRow.id;
         courseVersionNumber = verRow.version_number;
+      } else {
+        versionPinStatus = 'LEGACY_NEEDS_REVIEW';
       }
     }
 
     await tx(db, async () => {
       await db.prepare(
-        `INSERT INTO subject_classes (id, course_id, cohort_id, course_version_id, course_version_number, code, title, subject, description, instructor_name, ta_names_json,
+        `INSERT INTO subject_classes (id, course_id, cohort_id, course_version_id, course_version_number, curriculum_version_id, version_pin_status, code, title, subject, description, instructor_name, ta_names_json,
            schedule_text, room, student_count, start_date, end_date, max_students, delivery_mode, status, department_id,
            created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(id, f.course_id || null, cohortId, courseVersionId, courseVersionNumber, f.code, f.title, f.subject || (course ? course.subject : null), f.description,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(id, f.course_id || null, cohortId, courseVersionId, courseVersionNumber, cohortRow?.curriculum_version_id || null, versionPinStatus, f.code, f.title, f.subject || (course ? course.subject : null), f.description,
         instructor.full_name, f.schedule_text, f.room, f.start_date, f.end_date, f.max_students, f.delivery_mode,
         status, instructor.department_id || user.department_id || (course ? course.department_id : null), user.id, now, now);
       await db.prepare(
@@ -489,15 +495,17 @@ export function registerClassRoutes(route) {
     let nextCohortId = cls.cohort_id || null;
     if (body && 'cohort_id' in body) {
       nextCohortId = body.cohort_id ? text(body, 'cohort_id', { max: 80, label: 'lớp khóa học' }) : null;
+      let cohortRow = null;
       if (nextCohortId) {
-        const cohort = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(nextCohortId);
-        if (!cohort) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy lớp khóa học liên kết.');
-        if (!isAdmin(user) && cohort.department_id && user.department_id && cohort.department_id !== user.department_id) {
+        cohortRow = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(nextCohortId);
+        if (!cohortRow) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy lớp khóa học liên kết.');
+        if (!isAdmin(user) && cohortRow.department_id && user.department_id && cohortRow.department_id !== user.department_id) {
           fail(403, 'OUT_OF_SCOPE', 'Lớp khóa học không thuộc đơn vị của bạn.');
         }
       }
       if (nextCohortId !== (cls.cohort_id || null)) {
         f.cohort_id = nextCohortId;
+        f.curriculum_version_id = cohortRow?.curriculum_version_id || null;
         cohortChanged = true;
       }
     }

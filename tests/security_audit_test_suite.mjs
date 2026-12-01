@@ -285,12 +285,29 @@ await test('SQL_BUGS', 'courses?sort=title_asc works without SQLite COLLATE NOCA
   assert.equal(sortRes.status, 200);
   assert.ok(Array.isArray(sortRes.body.data.items));
 
-  const currRow = await db.prepare('SELECT id FROM curricula LIMIT 1').get();
+  const pubCurrRow = await db.prepare("SELECT id FROM curricula WHERE status = 'ACTIVE' OR lifecycle_status = 'PUBLISHED' LIMIT 1").get();
   const crsRow = await db.prepare('SELECT id FROM courses LIMIT 1').get();
-  if (currRow && crsRow) {
+  if (pubCurrRow && crsRow) {
+    const blockedPubPlan = await invokeApi(
+      'PUT',
+      `/api/v1/teaching/curricula/${pubCurrRow.id}/session-plans/${crsRow.id}`,
+      ADMIN,
+      { items: [{ title: 'Cố sửa khung đã ban hành', duration_minutes: 90, periods_count: 2 }] }
+    );
+    assert.equal(blockedPubPlan.status, 409);
+    assert.equal(blockedPubPlan.body.detail?.code, 'CURRICULUM_PUBLISHED_READONLY');
+  }
+
+  const draftCurr = await invokeApi('POST', '/api/v1/teaching/curricula', ADMIN, {
+    code: 'SEC-DRAFT-SP',
+    title: 'Khung Nháp kiểm thử chia buổi',
+    department_id: 'khoi_5',
+  });
+  assert.equal(draftCurr.status, 201);
+  if (crsRow) {
     const planRes = await invokeApi(
       'PUT',
-      `/api/v1/teaching/curricula/${currRow.id}/session-plans/${crsRow.id}`,
+      `/api/v1/teaching/curricula/${draftCurr.body.data.id}/session-plans/${crsRow.id}`,
       ADMIN,
       { items: [{ title: 'Buổi mở đầu', duration_minutes: 90, periods_count: 2 }] }
     );

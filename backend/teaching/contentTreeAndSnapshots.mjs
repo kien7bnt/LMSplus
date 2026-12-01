@@ -11,6 +11,7 @@ import {
   buildCourseSnapshotPayload,
 } from './masterSchema.mjs';
 import { requireClassAccess, getClass } from './classes.mjs';
+import { requireApprovePermission } from './curriculumLifecycleService.mjs';
 
 async function requireCourse(db, id) {
   const c = await db.prepare('SELECT * FROM courses WHERE id = ?').get(id);
@@ -362,6 +363,7 @@ export function registerContentTreeAndSnapshotRoutes(route) {
   route('POST', '/courses/:id/versions', async ({ db, user, body, params }) => {
     const course = await requireCourse(db, params.id);
     if (!canManageCourse(db, user, course)) fail(403, 'PUBLISH_FORBIDDEN', 'Chỉ giảng viên phụ trách hoặc quản trị viên mới được phát hành phiên bản môn học.');
+    requireApprovePermission(user, course.department_id);
     const snap = await buildCourseSnapshotPayload(db, course.id);
     if (!snap || snap.lessons.length === 0) {
       fail(422, 'NO_PUBLISHED_LESSONS', 'Cần ít nhất 1 chương và 1 bài học đã xuất bản trước khi phát hành phiên bản môn học (Snapshot).');
@@ -448,6 +450,9 @@ export function registerContentTreeAndSnapshotRoutes(route) {
     const targetVerId = text(body, 'target_version_id', { required: true, max: 64, label: 'phiên bản đích' });
     const ver = await db.prepare('SELECT * FROM course_versions WHERE id = ? AND course_id = ?').get(targetVerId, cls.course_id);
     if (!ver) fail(404, 'VERSION_NOT_FOUND', 'Phiên bản môn học đích không tồn tại hoặc không thuộc môn học của lớp.');
+    if (ver.status && ver.status !== 'PUBLISHED') {
+      fail(422, 'VERSION_NOT_PUBLISHED', 'Chỉ có thể nâng cấp lớp học lên phiên bản môn học đã ban hành.');
+    }
     if (cls.course_version_id === ver.id) {
       fail(409, 'ALREADY_ON_VERSION', 'Lớp môn học đang sử dụng phiên bản này.');
     }
@@ -459,7 +464,7 @@ export function registerContentTreeAndSnapshotRoutes(route) {
         `INSERT INTO class_version_upgrade_logs (id, subject_class_id, from_version_id, to_version_id, upgrade_reason, upgraded_by, upgraded_by_name, upgraded_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(crypto.randomUUID(), cls.id, cls.course_version_id || null, ver.id, reason, user.id, user.full_name, now);
-      await db.prepare('UPDATE subject_classes SET course_version_id = ?, course_version_number = ?, updated_at = ? WHERE id = ?')
+      await db.prepare("UPDATE subject_classes SET course_version_id = ?, course_version_number = ?, version_pin_status = 'PINNED', updated_at = ? WHERE id = ?")
         .run(ver.id, ver.version_number, now, cls.id);
     });
 

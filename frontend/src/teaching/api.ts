@@ -460,9 +460,17 @@ export const masterApi = {
   listCurricula: (p: { q?: string; status?: string; page?: number; page_size?: number } = {}) =>
     get<Paged<CurriculumItem>>(`/curricula${qs(p)}`),
   getCurriculum: (id: string) => get<CurriculumDetail>(`/curricula/${id}`),
-  createCurriculum: (body: { code: string; title: string; description?: string; version?: string; effective_date?: string; status?: CurriculumStatus }) =>
+  getCurriculumLegacyAudit: () =>
+    get<{
+      summary: Record<string, number>;
+      cohorts: Array<Record<string, unknown>>;
+      classes: Array<Record<string, unknown>>;
+    }>('/curricula/legacy-audit'),
+  backfillCurriculumLegacy: (body: { mode?: 'SAFE_EXACT_ONLY' | 'MANUAL'; resolutions?: Array<{ entity_type: 'COHORT' | 'CLASS'; id: string; version_id: string; note?: string }> }) =>
+    send<{ mode: string; updated_cohorts: string[]; updated_classes: string[]; skipped_needs_review: Array<Record<string, unknown>> }>('POST', '/curricula/legacy-backfill', body),
+  createCurriculum: (body: { code: string; title: string; description?: string; version?: string; effective_date?: string }) =>
     send<CurriculumItem>('POST', '/curricula', body),
-  updateCurriculum: (id: string, body: Partial<{ title: string; description: string; version: string; effective_date: string; status: CurriculumStatus }>) =>
+  updateCurriculum: (id: string, body: Partial<{ title: string; description: string; version: string; effective_date: string }>) =>
     send<CurriculumItem>('PATCH', `/curricula/${id}`, body),
   deleteCurriculum: (id: string) => send<{ deleted_id: string }>('DELETE', `/curricula/${id}`),
   addCurriculumSubject: (id: string, body: { course_id: string; semester_order?: number; planned_periods?: number; planned_hours?: number; is_mandatory?: boolean; note?: string }) =>

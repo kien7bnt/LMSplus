@@ -17,6 +17,15 @@ import {
   assertDepartmentScope, sameDept, safeJson,
 } from './scope.mjs';
 import { getAttendancePolicy, rateFromCounts } from './attendance.mjs';
+import {
+  assertCurriculumEditable,
+  getEffectiveCurriculumLifecycle,
+  getPinnedCurriculumSnapshot,
+  initializeOrGenerateCohortClasses,
+  inspectLegacyVersioning,
+  backfillLegacyVersioning,
+  requireApprovePermission,
+} from './curriculumLifecycleService.mjs';
 
 const CURR_CODE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{1,39}$/;
 
@@ -151,6 +160,7 @@ export async function ensureClassCohortRosterShared(db, cls, actorUser = null) {
 async function curriculumDto(db, row) {
   const subjectsCount = (await db.prepare('SELECT COUNT(*) n FROM curriculum_subjects WHERE curriculum_id = ?').get(row.id)).n;
   const cohortsCount = (await db.prepare("SELECT COUNT(*) n FROM program_cohorts WHERE curriculum_id = ? AND status <> 'ARCHIVED'").get(row.id)).n;
+  const effLifecycle = getEffectiveCurriculumLifecycle(row);
   return {
     id: row.id,
     code: row.code,
@@ -160,7 +170,10 @@ async function curriculumDto(db, row) {
     effective_date: row.effective_date || null,
     department_id: row.department_id || null,
     status: row.status,
-    lifecycle_status: row.lifecycle_status || (row.status === 'ACTIVE' ? 'PUBLISHED' : row.status === 'ARCHIVED' ? 'DEPRECATED' : 'DRAFT'),
+    lifecycle_status: effLifecycle,
+    is_editable: effLifecycle === 'DRAFT',
+    published_version_id: row.published_version_id || null,
+    draft_source_version_id: row.draft_source_version_id || null,
     program_type: row.program_type || 'INSTRUCTOR_LED',
     delivery_mode: row.delivery_mode || 'HYBRID',
     standard_duration_text: row.standard_duration_text || '',
@@ -173,7 +186,10 @@ async function curriculumDto(db, row) {
 }
 
 async function cohortSummaryDto(db, row) {
-  const curr = await db.prepare('SELECT id, code, title, version FROM curricula WHERE id = ?').get(row.curriculum_id);
+  const curr = await db.prepare('SELECT id, code, title, version, lifecycle_status FROM curricula WHERE id = ?').get(row.curriculum_id);
+  const pinnedVer = row.curriculum_version_id
+    ? await db.prepare('SELECT id, version_number, version_label, status, published_at FROM curriculum_versions WHERE id = ?').get(row.curriculum_version_id)
+    : null;
   const activeStudents = (await db
     .prepare("SELECT COUNT(DISTINCT student_id) n FROM cohort_enrollments WHERE cohort_id = ? AND status = 'ACTIVE'")
     .get(row.id)).n;
@@ -185,6 +201,12 @@ async function cohortSummaryDto(db, row) {
     code: row.code,
     title: row.title,
     curriculum: curr || null,
+    curriculum_version_id: row.curriculum_version_id || null,
+    curriculum_version_number: row.curriculum_version_number || pinnedVer?.version_number || null,
+    curriculum_version_label: row.curriculum_version_label || pinnedVer?.version_label || null,
+    version_pin_status: row.version_pin_status || (row.curriculum_version_id ? 'PINNED' : 'LEGACY_NEEDS_REVIEW'),
+    tuition_fee_snapshot: Number(row.tuition_fee_snapshot ?? 0),
+    pinned_version: pinnedVer || null,
     academic_year: row.academic_year || '',
     semester: row.semester || '',
     start_date: row.start_date || null,
@@ -273,6 +295,17 @@ export function registerCurriculaAndCohortRoutes(route) {
     return [201, await curriculumDto(db, await db.prepare('SELECT * FROM curricula WHERE id = ?').get(id))];
   });
 
+  // Kiểm toán & Backfill an toàn các Lớp khóa học / Lớp môn cũ thiếu snapshot phiên bản
+  route('GET', '/curricula/legacy-audit', async ({ db, user }) => {
+    requireApprovePermission(user, isAdmin(user) ? null : (user.department_id || null));
+    return await inspectLegacyVersioning(db, user);
+  });
+
+  route('POST', '/curricula/legacy-backfill', async ({ db, user, body }) => {
+    requireApprovePermission(user, isAdmin(user) ? null : (user.department_id || null));
+    return await backfillLegacyVersioning(db, user, body || {});
+  });
+
   route('GET', '/curricula/:id', async ({ db, user, params }) => {
     if (!canViewPrograms(user)) fail(403, 'PROGRAM_ACCESS_DENIED', 'Bạn không có quyền xem Khung chương trình.');
     const curr = await db.prepare('SELECT * FROM curricula WHERE id = ?').get(params.id);
@@ -319,7 +352,10 @@ export function registerCurriculaAndCohortRoutes(route) {
       })),
       cohorts,
       audit_logs: logs,
-      capabilities: { can_manage: isAdmin(user) || (isStaff(user) && (!curr.department_id || curr.department_id === user.department_id)) },
+      capabilities: {
+        can_manage: isAdmin(user) || ((isStaff(user) || isHeadOfDepartment(user)) && sameDept(user, curr.department_id)),
+        is_editable: getEffectiveCurriculumLifecycle(curr) === 'DRAFT',
+      },
     };
   });
 
@@ -327,12 +363,17 @@ export function registerCurriculaAndCohortRoutes(route) {
     const curr = await db.prepare('SELECT * FROM curricula WHERE id = ?').get(params.id);
     if (!curr) fail(404, 'CURRICULUM_NOT_FOUND', 'Không tìm thấy khung chương trình.');
     requireAdminOrStaff(user, curr.department_id);
+    assertCurriculumEditable(curr, 'chỉnh sửa thông tin khung chương trình');
+
+    if ('status' in body && body.status !== curr.status) {
+      fail(422, 'LIFECYCLE_BYPASS_FORBIDDEN', 'Không thể thay đổi trạng thái phát hành/lưu trữ trực tiếp. Vui lòng sử dụng quy trình Gửi duyệt và Ban hành.');
+    }
+
     const f = {};
     if ('title' in body) f.title = text(body, 'title', { required: true, min: 3, max: 200, label: 'tên khung chương trình' });
     if ('description' in body) f.description = text(body, 'description', { max: 2000, label: 'mô tả' });
     if ('version' in body) f.version = text(body, 'version', { required: true, max: 32, label: 'phiên bản' });
     if ('effective_date' in body) f.effective_date = dateField(body, 'effective_date', { label: 'ngày hiệu lực' });
-    if ('status' in body) f.status = oneOf(body, 'status', ['DRAFT', 'ACTIVE', 'ARCHIVED'], { required: true, label: 'trạng thái' });
     const keys = Object.keys(f);
     if (keys.length) {
       await tx(db, async () => {
@@ -348,11 +389,18 @@ export function registerCurriculaAndCohortRoutes(route) {
     const curr = await db.prepare('SELECT * FROM curricula WHERE id = ?').get(params.id);
     if (!curr) fail(404, 'CURRICULUM_NOT_FOUND', 'Không tìm thấy khung chương trình.');
     requireAdminOrStaff(user, curr.department_id);
+    assertCurriculumEditable(curr, 'xóa khung chương trình');
     const cohortsUsing = (await db.prepare('SELECT COUNT(*) n FROM program_cohorts WHERE curriculum_id = ?').get(curr.id)).n;
     if (cohortsUsing > 0) {
-      fail(409, 'CURRICULUM_IN_USE', `Không thể xóa khung chương trình đang được ${cohortsUsing} lớp khóa học sử dụng. Hãy lưu trữ thay vì xóa.`);
+      fail(409, 'CURRICULUM_IN_USE', `Không thể xóa khung chương trình đang được ${cohortsUsing} lớp khóa học sử dụng. Hãy ngừng áp dụng thay vì xóa.`);
     }
-    await db.prepare('DELETE FROM curricula WHERE id = ?').run(curr.id);
+    const versionsCount = (await db.prepare('SELECT COUNT(*) n FROM curriculum_versions WHERE curriculum_id = ?').get(curr.id)).n;
+    if (versionsCount > 0) {
+      fail(409, 'CURRICULUM_HAS_VERSIONS', 'Khung chương trình đã từng ban hành phiên bản snapshot nên không thể xóa.');
+    }
+    await tx(db, async () => {
+      await db.prepare('DELETE FROM curricula WHERE id = ?').run(curr.id);
+    });
     return { deleted_id: curr.id };
   });
 
@@ -360,6 +408,7 @@ export function registerCurriculaAndCohortRoutes(route) {
     const curr = await db.prepare('SELECT * FROM curricula WHERE id = ?').get(params.id);
     if (!curr) fail(404, 'CURRICULUM_NOT_FOUND', 'Không tìm thấy khung chương trình.');
     requireAdminOrStaff(user, curr.department_id);
+    assertCurriculumEditable(curr, 'thêm môn học vào khung chương trình');
     const courseId = text(body, 'course_id', { required: true, max: 64, label: 'môn học' });
     const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(courseId);
     if (!course) fail(404, 'COURSE_NOT_FOUND', 'Không tìm thấy môn học.');
@@ -392,6 +441,7 @@ export function registerCurriculaAndCohortRoutes(route) {
     const curr = await db.prepare('SELECT * FROM curricula WHERE id = ?').get(params.id);
     if (!curr) fail(404, 'CURRICULUM_NOT_FOUND', 'Không tìm thấy khung chương trình.');
     requireAdminOrStaff(user, curr.department_id);
+    assertCurriculumEditable(curr, 'cập nhật môn học trong khung chương trình');
     const item = await db.prepare('SELECT * FROM curriculum_subjects WHERE id = ? AND curriculum_id = ?').get(params.itemId, curr.id);
     if (!item) fail(404, 'CURRICULUM_SUBJECT_NOT_FOUND', 'Không tìm thấy môn học trong khung chương trình.');
     const f = {};
@@ -403,9 +453,11 @@ export function registerCurriculaAndCohortRoutes(route) {
     if ('note' in body) f.note = text(body, 'note', { max: 500, label: 'ghi chú' }) || '';
     const keys = Object.keys(f);
     if (keys.length) {
-      await db.prepare(`UPDATE curriculum_subjects SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`)
-        .run(...keys.map((k) => f[k]), item.id);
-      await logCurriculumAudit(db, curr.id, 'SUBJECT_UPDATED', { item_id: item.id, ...f }, user);
+      await tx(db, async () => {
+        await db.prepare(`UPDATE curriculum_subjects SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`)
+          .run(...keys.map((k) => f[k]), item.id);
+        await logCurriculumAudit(db, curr.id, 'SUBJECT_UPDATED', { item_id: item.id, ...f }, user);
+      });
     }
     return { ...item, ...f };
   });
@@ -414,6 +466,7 @@ export function registerCurriculaAndCohortRoutes(route) {
     const curr = await db.prepare('SELECT * FROM curricula WHERE id = ?').get(params.id);
     if (!curr) fail(404, 'CURRICULUM_NOT_FOUND', 'Không tìm thấy khung chương trình.');
     requireAdminOrStaff(user, curr.department_id);
+    assertCurriculumEditable(curr, 'gỡ môn học khỏi khung chương trình');
     const item = await db.prepare('SELECT * FROM curriculum_subjects WHERE id = ? AND curriculum_id = ?').get(params.itemId, curr.id);
     if (!item) fail(404, 'CURRICULUM_SUBJECT_NOT_FOUND', 'Không tìm thấy môn học trong khung chương trình.');
     const linkedCls = (await db
@@ -425,8 +478,10 @@ export function registerCurriculaAndCohortRoutes(route) {
     if (linkedCls > 0) {
       fail(409, 'SUBJECT_IN_COHORT_CLASSES', 'Môn học này đang có lớp môn học hoạt động thuộc lớp khóa học dùng khung chương trình.');
     }
-    await db.prepare('DELETE FROM curriculum_subjects WHERE id = ?').run(item.id);
-    await logCurriculumAudit(db, curr.id, 'SUBJECT_REMOVED', { course_id: item.course_id }, user);
+    await tx(db, async () => {
+      await db.prepare('DELETE FROM curriculum_subjects WHERE id = ?').run(item.id);
+      await logCurriculumAudit(db, curr.id, 'SUBJECT_REMOVED', { course_id: item.course_id }, user);
+    });
     return { deleted_id: item.id };
   });
 
@@ -486,46 +541,22 @@ export function registerCurriculaAndCohortRoutes(route) {
     if (!curr) fail(404, 'CURRICULUM_NOT_FOUND', 'Khung chương trình không tồn tại.');
     const deptId = body.department_id || curr.department_id || user.department_id || 'khoi_5';
     requireAdminOrStaff(user, deptId);
-    const effLifecycle = curr.lifecycle_status || (curr.status === 'ACTIVE' ? 'PUBLISHED' : 'DRAFT');
-    if (curr.status !== 'ACTIVE' || effLifecycle !== 'PUBLISHED') {
-      fail(422, 'CURRICULUM_NOT_PUBLISHED', 'Chỉ Khung chương trình ở trạng thái "Đã ban hành" mới được mở lớp khóa học.');
-    }
-
-    const code = text(body, 'code', { required: true, max: 40, label: 'mã lớp khóa học' }).toUpperCase();
-    if (!CURR_CODE_RE.test(code)) fail(422, 'VALIDATION_ERROR', 'Mã lớp khóa học không hợp lệ.');
-    if (await db.prepare('SELECT 1 FROM program_cohorts WHERE UPPER(code) = ?').get(code)) {
-      fail(409, 'COHORT_CODE_EXISTS', `Mã lớp khóa học "${code}" đã tồn tại.`);
-    }
-    const title = text(body, 'title', { required: true, min: 3, max: 200, label: 'tên lớp khóa học' });
-    const academicYear = text(body, 'academic_year', { max: 64, label: 'niên khóa' }) || '2026–2027';
-    const semester = text(body, 'semester', { max: 64, label: 'học kỳ' }) || 'Cả năm';
-    const startDate = dateField(body, 'start_date', { label: 'ngày bắt đầu' });
-    const endDate = dateField(body, 'end_date', { label: 'ngày kết thúc' });
-    if (startDate && endDate && endDate < startDate) fail(422, 'VALIDATION_ERROR', 'Ngày kết thúc phải sau ngày bắt đầu.');
-    const deliveryMode = oneOf(body, 'delivery_mode', ['OFFLINE', 'ONLINE', 'HYBRID'], { fallback: 'HYBRID', label: 'hình thức' });
-    const locationNote = text(body, 'location_note', { max: 500, label: 'địa điểm / phòng học' }) || '';
-    const coordinatorId = text(body, 'coordinator_id', { max: 64, label: 'người điều phối' }) || user.id;
-    const coordUser = await db.prepare('SELECT id, full_name FROM users WHERE id = ?').get(coordinatorId);
-    const maxStudents = intField(body, 'max_students', { min: 1, max: 2000, label: 'sĩ số tối đa' });
-    const status = oneOf(body, 'status', ['DRAFT', 'ACTIVE', 'COMPLETED'], { fallback: 'ACTIVE', label: 'trạng thái' });
-    const id = `coh_${crypto.randomBytes(5).toString('hex')}`;
-    const now = nowIso();
-
-    await tx(db, async () => {
-      await db.prepare(
-        `INSERT INTO program_cohorts (
-           id, curriculum_id, code, title, academic_year, semester, start_date, end_date,
-           delivery_mode, location_note, coordinator_id, coordinator_name, max_students, department_id, status,
-           created_by, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(
-        id, curr.id, code, title, academicYear, semester, startDate, endDate,
-        deliveryMode, locationNote, coordUser?.id || user.id, coordUser?.full_name || user.full_name,
-        maxStudents, deptId, status, user.id, now, now
-      );
-      await logCohortAudit(db, id, 'COHORT_CREATED', null, { code, title, curriculum_id: curr.id }, user);
+    const requestedVerId = text(body, 'curriculum_version_id', { max: 64, label: 'phiên bản khung' }) || null;
+    const initMode = body.generate_classes ? 'CREATE_AND_INITIALIZE' : 'CREATE_COHORT_ONLY';
+    const res = await initializeOrGenerateCohortClasses(db, user, {
+      mode: initMode,
+      curriculumId: curr.id,
+      curriculumVersionId: requestedVerId,
+      body,
+      syncCohortRoster: syncCohortRosterToClasses,
     });
-    return [201, await cohortSummaryDto(db, await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(id))];
+    const createdRow = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(res.cohort_id);
+    return [201, {
+      ...await cohortSummaryDto(db, createdRow),
+      classes: res.classes,
+      sessions_created: res.sessions_created,
+      assignments_copied: res.assignments_copied,
+    }];
   });
 
   // Chi tiết 8 tab của Lớp khóa học
@@ -542,13 +573,7 @@ export function registerCurriculaAndCohortRoutes(route) {
       fail(403, 'OUT_OF_SCOPE', 'Bạn không có quyền truy cập lớp khóa học ngoài đơn vị/bộ môn.');
     }
 
-    const activeLinkedClasses = await db
-      .prepare(`SELECT * FROM subject_classes WHERE cohort_id = ? AND status NOT IN ('ARCHIVED','CANCELLED')`)
-      .all(cohort.id);
-    for (const sc of activeLinkedClasses) {
-      await ensureClassCohortRosterShared(db, sc, user);
-    }
-
+    const pinnedSnap = await getPinnedCurriculumSnapshot(db, cohort);
     const summary = await cohortSummaryDto(db, cohort);
     const studentsRaw = (await db
       .prepare(
@@ -574,13 +599,34 @@ export function registerCurriculaAndCohortRoutes(route) {
       )
       .all(cohort.id);
 
-    const curriculumSubjects = await db
-      .prepare(
-        `SELECT cs.*, c.code AS course_code, c.title AS course_title, c.instructor_id, c.instructor_name
-         FROM curriculum_subjects cs JOIN courses c ON c.id = cs.course_id
-         WHERE cs.curriculum_id = ? ORDER BY cs.semester_order, cs.sort_order`
-      )
-      .all(cohort.curriculum_id);
+    const curriculumSubjects = pinnedSnap?.snapshot?.subjects?.length
+      ? pinnedSnap.snapshot.subjects.map((s) => ({
+          id: s.id || `${pinnedSnap.versionRow.id}_${s.course_id}`,
+          curriculum_id: cohort.curriculum_id,
+          course_id: s.course_id,
+          course_code: s.course_code || s.code,
+          course_title: s.course_title || s.title,
+          course_version_id: s.course_version_id || null,
+          course_version_number: s.course_version_number || null,
+          course_version_label: s.course_version_label || null,
+          instructor_id: s.instructor_id || null,
+          instructor_name: s.instructor_name || '',
+          stage_id: s.stage_id || null,
+          semester_order: Number(s.semester_order || 1),
+          sort_order: Number(s.sort_order || 10),
+          planned_periods: Number(s.planned_periods ?? s.periods ?? 30),
+          planned_hours: Number(s.planned_hours ?? s.hours ?? 22.5),
+          is_mandatory: Boolean(s.is_mandatory ?? true),
+          prerequisite_course_ids: s.prerequisite_course_ids || [],
+          source: 'PINNED_SNAPSHOT',
+        }))
+      : (await db
+          .prepare(
+            `SELECT cs.*, c.code AS course_code, c.title AS course_title, c.instructor_id, c.instructor_name
+             FROM curriculum_subjects cs JOIN courses c ON c.id = cs.course_id
+             WHERE cs.curriculum_id = ? ORDER BY cs.semester_order, cs.sort_order`
+          )
+          .all(cohort.curriculum_id)).map((s) => ({ ...s, source: 'LEGACY_LIVE_FALLBACK' }));
 
     const linkedClassIds = linkedClasses.map((c) => c.id);
     const inCls = linkedClassIds.length ? linkedClassIds.map(() => '?').join(',') : "''";
@@ -714,6 +760,20 @@ export function registerCurriculaAndCohortRoutes(route) {
 
     return {
       ...summary,
+      pinned_curriculum_version: pinnedSnap
+        ? {
+            id: pinnedSnap.versionRow.id,
+            version_number: pinnedSnap.versionRow.version_number,
+            version_label: pinnedSnap.versionRow.version_label,
+            published_at: pinnedSnap.versionRow.published_at,
+            stages: pinnedSnap.snapshot.stages || [],
+            service_fees: pinnedSnap.snapshot.service_fees || [],
+            graduation_criteria: pinnedSnap.snapshot.graduation_criteria || {},
+            total_periods: pinnedSnap.snapshot.total_periods ?? null,
+            total_hours: pinnedSnap.snapshot.total_hours ?? null,
+            final_tuition_fee: pinnedSnap.snapshot.final_tuition_fee ?? summary.tuition_fee_snapshot,
+          }
+        : null,
       students: studentProgressRows,
       curriculum_subjects: curriculumSubjects,
       subject_classes: linkedClasses.map((c) => ({
@@ -727,9 +787,11 @@ export function registerCurriculaAndCohortRoutes(route) {
         instructor_name: c.instructor_name,
         delivery_mode: c.delivery_mode,
         status: c.status,
+        curriculum_version_id: c.curriculum_version_id || null,
+        version_pin_status: c.version_pin_status || (c.course_version_id ? 'PINNED' : 'LEGACY_NEEDS_REVIEW'),
         course_version_id: c.course_version_id || null,
         pinned_version_number: c.pinned_version_number || c.course_version_number || null,
-        pinned_version_label: c.pinned_version_label || (c.course_version_number ? `v${c.course_version_number}.0` : 'Đang dùng bản mới nhất'),
+        pinned_version_label: c.pinned_version_label || (c.course_version_number ? `v${c.course_version_number}.0` : (c.version_pin_status === 'LEGACY_LIVE_STUDIO' ? 'Dữ liệu trực tiếp Studio' : 'Chưa ghim phiên bản')),
         latest_version_number: c.latest_version_number || null,
         has_newer_version: Boolean(c.latest_version_number && c.course_version_number && Number(c.latest_version_number) > Number(c.course_version_number)),
         synced_students_count: c.synced_students_count || 0,
@@ -897,7 +959,8 @@ export function registerCurriculaAndCohortRoutes(route) {
     requireAdminOrStaff(user, cohort.department_id);
     const enr = await db.prepare(`SELECT * FROM cohort_enrollments WHERE cohort_id = ? AND student_id = ? AND status = 'ACTIVE'`).get(cohort.id, params.studentId);
     if (!enr) fail(404, 'ENROLLMENT_NOT_FOUND', 'Học viên không có trong danh sách đang học của lớp khóa học.');
-    const note = text(body || {}, 'note', { max: 500, label: 'lý do rời lớp' }) || 'Học viên rời lớp khóa học';
+    const rawNote = body?.note ?? body?.reason;
+    const note = (typeof rawNote === 'string' && rawNote.trim()) ? rawNote.trim().slice(0, 500) : 'Học viên rời lớp khóa học';
     const now = nowIso();
     let syncRes;
     await tx(db, async () => {
@@ -920,7 +983,8 @@ export function registerCurriculaAndCohortRoutes(route) {
     requireAdminOrStaff(user, dstCohort.department_id);
     const enr = await db.prepare(`SELECT * FROM cohort_enrollments WHERE cohort_id = ? AND student_id = ? AND status = 'ACTIVE'`).get(srcCohort.id, params.studentId);
     if (!enr) fail(404, 'ENROLLMENT_NOT_FOUND', 'Học viên không thuộc lớp khóa học nguồn.');
-    const note = text(body, 'note', { max: 500, label: 'ghi chú chuyển lớp' }) || `Chuyển sang ${dstCohort.code}`;
+    const rawTransferNote = body?.note ?? body?.reason;
+    const note = (typeof rawTransferNote === 'string' && rawTransferNote.trim()) ? rawTransferNote.trim().slice(0, 500) : `Chuyển sang ${dstCohort.code}`;
     const now = nowIso();
     let srcSync; let dstSync;
     await tx(db, async () => {
@@ -963,79 +1027,24 @@ export function registerCurriculaAndCohortRoutes(route) {
     return res;
   });
 
-  // Khởi tạo hàng loạt Lớp môn học từ Khung chương trình cho Lớp khóa học (gắn phiên bản Snapshot mới nhất nếu có)
+  // Khởi tạo hàng loạt Lớp môn học từ Snapshot Khung chương trình đã ghim của Lớp khóa học
   route('POST', '/cohorts/:id/generate-classes', async ({ db, user, body, params }) => {
     const cohort = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(params.id);
     if (!cohort) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy lớp khóa học.');
     requireAdminOrStaff(user, cohort.department_id);
-    const subjects = await db
-      .prepare(
-        `SELECT cs.*, c.code AS course_code, c.title AS course_title, c.subject AS subject_name,
-                c.instructor_id, c.instructor_name, c.department_id
-         FROM curriculum_subjects cs JOIN courses c ON c.id = cs.course_id
-         WHERE cs.curriculum_id = ? ORDER BY cs.semester_order, cs.sort_order`
-      )
-      .all(cohort.curriculum_id);
-    if (!subjects.length) fail(422, 'CURRICULUM_EMPTY', 'Khung chương trình chưa có môn học nào để mở lớp.');
-
-    const selectedCourseIds = Array.isArray(body?.course_ids) && body.course_ids.length
-      ? new Set(body.course_ids)
-      : null;
-
-    const created = [];
-    const skipped = [];
-    const now = nowIso();
-    let syncRes = { classes_synced: 0, added: 0, reactivated: 0, dropped: 0 };
-
-    await tx(db, async () => {
-      for (const s of subjects) {
-        if (selectedCourseIds && !selectedCourseIds.has(s.course_id)) continue;
-        const already = await db
-          .prepare(`SELECT id FROM subject_classes WHERE cohort_id = ? AND course_id = ? AND status NOT IN ('ARCHIVED','CANCELLED')`)
-          .get(cohort.id, s.course_id);
-        if (already) {
-          skipped.push({ course_id: s.course_id, course_code: s.course_code, reason: 'ALREADY_LINKED' });
-          continue;
-        }
-        const latestVer = await db
-          .prepare(`SELECT id, version_number FROM course_versions WHERE course_id = ? AND status = 'PUBLISHED' ORDER BY version_number DESC LIMIT 1`)
-          .get(s.course_id);
-        let codeCandidate = `${cohort.code.slice(0, 14)}-${s.course_code.slice(0, 14)}`.toUpperCase();
-        if (await db.prepare('SELECT 1 FROM subject_classes WHERE UPPER(code) = ?').get(codeCandidate)) {
-          codeCandidate = `${codeCandidate}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`.slice(0, 40);
-        }
-        const clsId = `sc_${crypto.randomBytes(5).toString('hex')}`;
-        const instrId = body?.instructor_overrides?.[s.course_id] || s.instructor_id;
-        const instrRow = await db.prepare('SELECT id, full_name FROM users WHERE id = ?').get(instrId);
-
-        await db.prepare(
-          `INSERT INTO subject_classes (
-             id, course_id, cohort_id, course_version_id, course_version_number,
-             code, title, subject, description, instructor_name, ta_names_json,
-             schedule_text, room, student_count, start_date, end_date, max_students, delivery_mode, status,
-             department_id, created_by, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, 0, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?)`
-        ).run(
-          clsId, s.course_id, cohort.id, latestVer?.id || null, latestVer?.version_number || null,
-          codeCandidate, `${s.course_title} – ${cohort.code}`, s.subject_name || s.course_title,
-          `Lớp môn học thuộc ${cohort.title}`, instrRow?.full_name || s.instructor_name || '',
-          cohort.semester || '', cohort.location_note || '',
-          cohort.start_date, cohort.end_date, cohort.max_students || null, cohort.delivery_mode || 'HYBRID',
-          cohort.department_id || s.department_id, user.id, now, now
-        );
-
-        if (instrRow) {
-          await db.prepare(
-            `INSERT INTO teaching_staff_assignments (id, subject_class_id, user_id, staff_role, permissions_json, is_active, assigned_by, created_at, updated_at)
-             VALUES (?, ?, ?, 'PRIMARY_INSTRUCTOR', '{"can_manage_materials":true,"can_take_attendance":true}', 1, ?, ?, ?)`
-          ).run(crypto.randomUUID(), clsId, instrRow.id, user.id, now, now);
-        }
-        created.push({ id: clsId, code: codeCandidate, course_id: s.course_id, course_version_id: latestVer?.id || null });
-      }
-      syncRes = await syncCohortRosterToClasses(db, cohort.id, user);
-      await logCohortAudit(db, cohort.id, 'CLASSES_GENERATED', null, { created_count: created.length, sync: syncRes }, user);
+    const requestedVerId = text(body || {}, 'curriculum_version_id', { max: 64, label: 'phiên bản khung' }) || null;
+    const res = await initializeOrGenerateCohortClasses(db, user, {
+      mode: 'GENERATE_MISSING_CLASSES',
+      existingCohort: cohort,
+      curriculumVersionId: requestedVerId,
+      body: body || {},
+      syncCohortRoster: syncCohortRosterToClasses,
     });
-
-    return [201, { created, skipped, sync_summary: syncRes }];
+    return [201, {
+      created: res.classes,
+      skipped: res.skipped,
+      sync_summary: res.sync_summary,
+      curriculum_version_id: res.curriculum_version_id,
+    }];
   });
 }

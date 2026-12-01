@@ -73,7 +73,7 @@ export const CohortListPage: React.FC = () => {
           <select className="t-input t-select" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} aria-label="Lọc trạng thái khóa học">
             <option value="">Tất cả trạng thái</option>
             <option value="ACTIVE">Đang đào tạo</option>
-            <option value="PLANNING">Đang lập kế hoạch</option>
+            <option value="DRAFT">Bản nháp</option>
             <option value="COMPLETED">Đã hoàn thành</option>
             <option value="ARCHIVED">Đã lưu trữ</option>
           </select>
@@ -170,7 +170,7 @@ const CreateCohortModal: React.FC<{ onClose: () => void; onCreated: (c: CohortSu
 }) => {
   const toast = useToast();
   const push = (title: string, detail = '', tone: 'success' | 'error' | 'info' = 'info') => toast({ title, detail: detail || undefined, tone });
-  const curricula = useAsync(() => masterApi.listCurricula({ page_size: 100 }), []);
+  const curricula = useAsync(() => masterApi.listCurricula({ status: 'ACTIVE', page_size: 100 }), []);
   const [curriculumId, setCurriculumId] = useState('');
   const [code, setCode] = useState('');
   const [title, setTitle] = useState('');
@@ -183,13 +183,15 @@ const CreateCohortModal: React.FC<{ onClose: () => void; onCreated: (c: CohortSu
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const items: CurriculumItem[] = curricula.data?.items || [];
+  const items: CurriculumItem[] = (curricula.data?.items || []).filter(
+    (curr) => curr.status === 'ACTIVE' && (curr.lifecycle_status || 'PUBLISHED') === 'PUBLISHED'
+  );
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const targetCurrId = curriculumId || items[0]?.id;
     if (!targetCurrId) {
-      setErr('Cần có ít nhất 1 khung chương trình trước khi mở lớp khóa học.');
+      setErr('Cần có ít nhất 1 Khung chương trình ở trạng thái "Đã ban hành" trước khi mở lớp khóa học.');
       return;
     }
     setBusy(true);
@@ -230,14 +232,14 @@ const CreateCohortModal: React.FC<{ onClose: () => void; onCreated: (c: CohortSu
     >
       {curricula.loading && <Loading rows={2} />}
       {!curricula.loading && items.length === 0 ? (
-        <EmptyState title="Chưa có Khung chương trình" text="Hãy tạo Khung chương trình trước." />
+        <EmptyState title="Chưa có Khung chương trình Đã ban hành" text="Chỉ Khung chương trình ở trạng thái Đã ban hành mới được mở lớp khóa học." />
       ) : (
         <form id="cohort-create-form" className="t-form-grid" onSubmit={submit}>
-          <Field label="Khung chương trình áp dụng" required wide>
+          <Field label="Khung chương trình đã ban hành" required wide>
             <select className="t-input" value={curriculumId || items[0]?.id || ''} onChange={(e) => setCurriculumId(e.target.value)}>
               {items.map((curr) => (
                 <option key={curr.id} value={curr.id}>
-                  [{curr.code}] {curr.title} (v{curr.version})
+                  [{curr.code}] {curr.title} ({curr.version})
                 </option>
               ))}
             </select>
@@ -295,7 +297,7 @@ export const CohortDetailPage: React.FC = () => {
   const [transferReason, setTransferReason] = useState('');
   const [editingCohort, setEditingCohort] = useState(false);
   const [editTitle, setEditTitle] = useState('');
-  const [editStatus, setEditStatus] = useState<'PLANNING' | 'ACTIVE' | 'COMPLETED' | 'ARCHIVED'>('ACTIVE');
+  const [editStatus, setEditStatus] = useState<'DRAFT' | 'ACTIVE' | 'COMPLETED' | 'ARCHIVED'>('ACTIVE');
   const [editMaxStudents, setEditMaxStudents] = useState(35);
 
   if (detail.loading) return <div className="t-page"><Loading rows={6} /></div>;
@@ -358,7 +360,7 @@ export const CohortDetailPage: React.FC = () => {
             {c.title} <Badge kind="cohort" value={c.status} />
           </span>
         }
-        subtitle={`Khung: ${c.curriculum?.title || '—'} · ${c.academic_year || ''} · ${c.semester || ''} · Sĩ số thực ${c.statistics.distinct_active_students} học viên`}
+        subtitle={`Khung: ${c.curriculum?.title || '—'}${c.curriculum_version_label || c.pinned_curriculum_version?.version_label ? ` (${c.curriculum_version_label || c.pinned_curriculum_version?.version_label})` : ''} · ${c.academic_year || ''} · ${c.semester || ''} · Sĩ số thực ${c.statistics.distinct_active_students} học viên`}
         actions={
           c.capabilities.can_manage ? (
             <>
@@ -459,7 +461,18 @@ export const CohortDetailPage: React.FC = () => {
       )}
 
       {tab === 'curriculum' && (
-        <Card title="Môn học thuộc Khung chương trình">
+        <Card
+          title="Môn học thuộc Khung chương trình (Snapshot đã ghim)"
+          actions={
+            c.pinned_curriculum_version ? (
+              <span className="edu-code">
+                Phiên bản {c.pinned_curriculum_version.version_label}
+              </span>
+            ) : (
+              <span className="t-badge t-badge--warning">Dữ liệu cũ chưa ghim snapshot</span>
+            )
+          }
+        >
           <div className="t-table-wrap">
             <table className="t-table">
               <thead>
@@ -826,8 +839,8 @@ export const CohortDetailPage: React.FC = () => {
               <input className="t-input" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} required />
             </Field>
             <Field label="Trạng thái">
-              <select className="t-input" value={editStatus} onChange={(e) => setEditStatus(e.target.value as 'PLANNING' | 'ACTIVE' | 'COMPLETED' | 'ARCHIVED')}>
-                <option value="PLANNING">Đang lập kế hoạch</option>
+              <select className="t-input" value={editStatus} onChange={(e) => setEditStatus(e.target.value as 'DRAFT' | 'ACTIVE' | 'COMPLETED' | 'ARCHIVED')}>
+                <option value="DRAFT">Bản nháp</option>
                 <option value="ACTIVE">Đang đào tạo</option>
                 <option value="COMPLETED">Đã hoàn thành</option>
                 <option value="ARCHIVED">Đã lưu trữ</option>

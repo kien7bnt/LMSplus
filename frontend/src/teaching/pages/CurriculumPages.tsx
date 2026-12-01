@@ -8,7 +8,6 @@ import {
   Course,
   CurriculumDetail,
   CurriculumItem,
-  CurriculumStatus,
   masterApi,
   teachingApi,
 } from '../api';
@@ -30,6 +29,7 @@ import {
   fmtDate,
   fmtDateTime,
   fmtMoney,
+  label,
   useAsync,
   useDebounced,
   useToast,
@@ -200,7 +200,6 @@ const CreateCurriculumModal: React.FC<{ onClose: () => void; onCreated: (c: Curr
   const [title, setTitle] = useState('');
   const [version, setVersion] = useState('1.0');
   const [effectiveDate, setEffectiveDate] = useState('');
-  const status: CurriculumStatus = 'DRAFT';
   const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -215,7 +214,6 @@ const CreateCurriculumModal: React.FC<{ onClose: () => void; onCreated: (c: Curr
         title: title.trim(),
         version: version.trim() || '1.0',
         effective_date: effectiveDate || undefined,
-        status,
         description: description.trim(),
       });
       onCreated(created);
@@ -279,6 +277,22 @@ export const CurriculumDetailPage: React.FC = () => {
   if (detail.error) return <div className="t-page"><ErrorState error={detail.error} onRetry={detail.reload} /></div>;
   const c = detail.data!;
   const effLifecycle = c.lifecycle_status || (c.status === 'ACTIVE' ? 'PUBLISHED' : c.status === 'ARCHIVED' ? 'DEPRECATED' : 'DRAFT');
+  const isEditable = effLifecycle === 'DRAFT';
+  const canEdit = c.capabilities.can_manage && isEditable;
+  const [creatingDraft, setCreatingDraft] = useState(false);
+
+  const handleStartNewDraft = async () => {
+    setCreatingDraft(true);
+    try {
+      const r = await masterApi.transitionCurriculumLifecycle(c.id, { action: 'START_NEW_VERSION' });
+      push('Đã tạo phiên bản nháp mới', `Phiên bản ${r.version || ''} sẵn sàng chỉnh sửa; các khóa cũ giữ nguyên snapshot đã ban hành.`, 'success');
+      detail.reload();
+    } catch (ex) {
+      push('Không thể tạo phiên bản nháp', errMsg(ex), 'error');
+    } finally {
+      setCreatingDraft(false);
+    }
+  };
 
   return (
     <div className="t-page">
@@ -291,20 +305,39 @@ export const CurriculumDetailPage: React.FC = () => {
         subtitle={`Mã ${c.code} · Phiên bản ${c.version} · Hiệu lực ${fmtDate(c.effective_date)} · ${c.subjects.length} môn học`}
         actions={
           <>
-            {c.capabilities.can_manage && (
+            {canEdit && (
               <>
                 <Btn onClick={() => setEditingInfo(true)}>Sửa tên & mô tả</Btn>
                 <Btn onClick={() => setAddingSubject(true)}>+ Thêm môn học vào khung</Btn>
-                {effLifecycle === 'PUBLISHED' && (
-                  <Btn variant="primary" onClick={() => setOpeningWizard(true)}>
-                    <IconRocket size={15} /> Mở lớp khóa học từ khung này
-                  </Btn>
-                )}
+              </>
+            )}
+            {c.capabilities.can_manage && effLifecycle === 'PUBLISHED' && (
+              <>
+                <Btn loading={creatingDraft} onClick={handleStartNewDraft}>+ Mở phiên bản nháp mới</Btn>
+                <Btn variant="primary" onClick={() => setOpeningWizard(true)}>
+                  <IconRocket size={15} /> Mở lớp khóa học từ khung này
+                </Btn>
               </>
             )}
           </>
         }
       />
+
+      {!isEditable && (
+        <div className="m-semantic-notice" data-tone={effLifecycle === 'PENDING_APPROVAL' ? 'warning' : 'info'} role="status">
+          <div>
+            <strong>
+              {effLifecycle === 'PENDING_APPROVAL'
+                ? 'Khung chương trình đang chờ phê duyệt ban hành (tạm khóa chỉnh sửa).'
+                : effLifecycle === 'PUBLISHED'
+                  ? 'Khung chương trình đã ban hành bất biến (bảo vệ snapshot của các lớp khóa học).'
+                  : 'Khung chương trình đã ngừng áp dụng.'}
+            </strong>{' '}
+            {effLifecycle === 'PUBLISHED' && 'Khi cần cập nhật chương trình, vui lòng tạo phiên bản nháp mới thay vì sửa trực tiếp.'}
+            {effLifecycle === 'PENDING_APPROVAL' && 'Người có thẩm quyền có thể phê duyệt ban hành hoặc trả về bản nháp trong tab "Phiên bản & Ban hành".'}
+          </div>
+        </div>
+      )}
 
       <Tabs
         active={tab}
@@ -335,7 +368,7 @@ export const CurriculumDetailPage: React.FC = () => {
             <EmptyState
               title="Khung chương trình chưa có môn học"
               text="Hãy thêm các môn học hiện có vào khung để chuẩn bị mở Lớp khóa học."
-              action={c.capabilities.can_manage ? <Btn variant="primary" onClick={() => setAddingSubject(true)}>+ Thêm môn học</Btn> : undefined}
+              action={canEdit ? <Btn variant="primary" onClick={() => setAddingSubject(true)}>+ Thêm môn học</Btn> : undefined}
             />
           ) : (
             <div className="t-table-wrap">
@@ -370,7 +403,7 @@ export const CurriculumDetailPage: React.FC = () => {
                       <td className="t-nowrap">{s.is_mandatory ? 'Bắt buộc' : 'Tự chọn'}</td>
                       <td className="t-small">{s.note || '—'}</td>
                       <td className="actions">
-                        {c.capabilities.can_manage && (
+                        {canEdit && (
                           <div className="t-actions">
                             <Btn small variant="ghost" onClick={() => setRemovingItem({ id: s.id, title: s.course_title })}>
                               Gỡ môn
@@ -505,7 +538,6 @@ const EditCurriculumModal: React.FC<{ curr: CurriculumDetail; onClose: () => voi
 }) => {
   const [title, setTitle] = useState(curr.title);
   const [version, setVersion] = useState(curr.version);
-  const [status, setStatus] = useState<CurriculumStatus>(curr.status);
   const [description, setDescription] = useState(curr.description);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -515,7 +547,7 @@ const EditCurriculumModal: React.FC<{ curr: CurriculumDetail; onClose: () => voi
     setBusy(true);
     setErr(null);
     try {
-      await masterApi.updateCurriculum(curr.id, { title: title.trim(), version: version.trim(), status, description: description.trim() });
+      await masterApi.updateCurriculum(curr.id, { title: title.trim(), version: version.trim(), description: description.trim() });
       onSaved();
     } catch (ex) {
       setErr(errMsg(ex));
@@ -525,7 +557,7 @@ const EditCurriculumModal: React.FC<{ curr: CurriculumDetail; onClose: () => voi
 
   return (
     <Modal
-      title="Chỉnh sửa khung chương trình"
+      title="Chỉnh sửa thông tin bản nháp khung chương trình"
       onClose={onClose}
       footer={
         <>
@@ -538,15 +570,11 @@ const EditCurriculumModal: React.FC<{ curr: CurriculumDetail; onClose: () => voi
         <Field label="Tên khung chương trình" required wide>
           <input className="t-input" value={title} onChange={(e) => setTitle(e.target.value)} required />
         </Field>
-        <Field label="Phiên bản">
+        <Field label="Nhãn phiên bản nháp">
           <input className="t-input" value={version} onChange={(e) => setVersion(e.target.value)} />
         </Field>
-        <Field label="Trạng thái">
-          <select className="t-input" value={status} onChange={(e) => setStatus(e.target.value as CurriculumStatus)}>
-            <option value="ACTIVE">Đang áp dụng</option>
-            <option value="DRAFT">Bản nháp</option>
-            <option value="ARCHIVED">Đã lưu trữ</option>
-          </select>
+        <Field label="Trạng thái vòng đời">
+          <input className="t-input" value={label('lifecycleStatus', curr.lifecycle_status || 'DRAFT')} disabled />
         </Field>
         <Field label="Mô tả" wide>
           <textarea className="t-input" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />

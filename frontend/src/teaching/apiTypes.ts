@@ -1070,7 +1070,7 @@ export interface LearnLesson {
 
 
 export type CurriculumStatus = 'DRAFT' | 'ACTIVE' | 'ARCHIVED';
-export type CohortStatus = 'PLANNING' | 'ACTIVE' | 'COMPLETED' | 'ARCHIVED';
+export type CohortStatus = 'DRAFT' | 'ACTIVE' | 'COMPLETED' | 'ARCHIVED';
 export type ExamScopeType = 'COURSE' | 'TOPIC' | 'CHAPTER' | 'LESSON';
 export type ScoringPolicy = 'HIGHEST' | 'LATEST' | 'AVERAGE';
 export type AssignmentSubmissionType = 'ONLINE_DIRECT' | 'TEXT' | 'FILE' | 'LINK' | 'MIXED';
@@ -1088,6 +1088,9 @@ export interface CurriculumItem {
   department_id: string | null;
   status: CurriculumStatus;
   lifecycle_status?: 'DRAFT' | 'PENDING_APPROVAL' | 'PUBLISHED' | 'DEPRECATED';
+  is_editable?: boolean;
+  published_version_id?: string | null;
+  draft_source_version_id?: string | null;
   program_type?: 'INSTRUCTOR_LED' | 'SELF_PACED';
   delivery_mode?: DeliveryMode;
   standard_duration_text?: string;
@@ -1119,7 +1122,13 @@ export interface CohortSummary {
   id: string;
   code: string;
   title: string;
-  curriculum: { id: string; code: string; title: string; version: string } | null;
+  curriculum: { id: string; code: string; title: string; version: string; lifecycle_status?: LifecycleStatus } | null;
+  curriculum_version_id?: string | null;
+  curriculum_version_number?: number | null;
+  curriculum_version_label?: string | null;
+  version_pin_status?: 'PINNED' | 'BACKFILLED' | 'LEGACY_NEEDS_REVIEW';
+  tuition_fee_snapshot?: number;
+  pinned_version?: { id: string; version_number: number; version_label: string; status?: string; published_at?: string } | null;
   academic_year: string;
   semester: string;
   start_date: string | null;
@@ -1141,7 +1150,7 @@ export interface CurriculumDetail extends CurriculumItem {
   subjects: CurriculumSubjectItem[];
   cohorts: CohortSummary[];
   audit_logs: Array<{ id: string; action: string; actor_name: string; payload: Record<string, unknown>; created_at: string }>;
-  capabilities: { can_manage: boolean };
+  capabilities: { can_manage: boolean; is_editable?: boolean };
 }
 
 export interface CohortStudentProgressRow {
@@ -1160,6 +1169,17 @@ export interface CohortStudentProgressRow {
 }
 
 export interface CohortDetail extends CohortSummary {
+  pinned_curriculum_version?: {
+    id: string;
+    version_number: number;
+    version_label: string;
+    published_at: string;
+    stages?: CurriculumStageItem[];
+    service_fees?: CurriculumServiceFeeItem[];
+    total_periods?: number | null;
+    total_hours?: number | null;
+    final_tuition_fee?: number;
+  } | null;
   students: CohortStudentProgressRow[];
   curriculum_subjects: CurriculumSubjectItem[];
   subject_classes: Array<{
@@ -1889,6 +1909,9 @@ export interface CurriculumBlueprintData extends CurriculumStructureTotals {
     effective_date: string | null;
     status: CurriculumStatus;
     lifecycle_status: LifecycleStatus;
+    is_editable?: boolean;
+    published_version_id?: string | null;
+    draft_source_version_id?: string | null;
     program_type: 'INSTRUCTOR_LED' | 'SELF_PACED';
     delivery_mode: DeliveryMode;
     standard_duration_months: number;
@@ -1910,9 +1933,9 @@ export interface CurriculumBlueprintData extends CurriculumStructureTotals {
   session_plans_by_course: Record<string, SessionPlanItem[]>;
   certificate_templates: Array<{ id: string; code: string; title: string; issuer_name: string }>;
   candidate_courses: Array<{ id: string; code: string; title: string; reference_tuition_fee: number; theory_periods: number; practice_periods: number; lifecycle_status: LifecycleStatus }>;
-  versions: Array<{ id: string; version_number: number; version_label: string; changelog_note: string; published_by_name: string; published_at: string }>;
+  versions: Array<{ id: string; version_number: number; version_label: string; status?: string; changelog_note: string; published_by_name: string; published_at: string }>;
   audit_logs: Array<{ id: string; action_type: string; actor_name: string; payload: Record<string, unknown>; created_at: string }>;
-  capabilities: { can_manage: boolean };
+  capabilities: { can_manage: boolean; can_approve?: boolean; is_editable?: boolean };
 }
 
 export interface CurriculumVersionCompareData {

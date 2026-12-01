@@ -925,7 +925,7 @@ export async function buildCourseSnapshotPayload(db, courseId) {
     .prepare("SELECT id, session_order, title, duration_minutes, periods_count, delivery_mode, required_room_type, lesson_ids_json, note FROM session_plan_items WHERE scope_type = 'COURSE' AND course_id = ? ORDER BY session_order")
     .all(courseId);
   const assignmentTemplates = await db
-    .prepare('SELECT id, lesson_id, title, description, instructions, submission_type, max_score, max_attempts, allow_resubmit, relative_due_days, is_mandatory, attachments_json FROM assignment_bank_items WHERE course_id = ? AND deleted_at IS NULL ORDER BY created_at')
+    .prepare('SELECT id, topic_id, chapter_id, lesson_id, title, description, instructions, submission_type, max_score, max_attempts, allow_resubmit, relative_due_days, is_mandatory, attachments_json FROM assignment_bank_items WHERE course_id = ? AND deleted_at IS NULL ORDER BY created_at')
     .all(courseId);
 
   let outcomes = [];
@@ -1050,7 +1050,19 @@ export async function seedMasterLmsStarterData(db) {
       }
     }
 
-    // 2. Phát hành Snapshot v1 cho Tiếng Việt 5 (crs_tv5)
+    // 2. Phát hành Snapshot v1 cho Toán 5 (crs_toan5) và Tiếng Việt 5 (crs_tv5)
+    const toanSnap = await buildCourseSnapshotPayload(db, toanCourse.id);
+    await db.prepare(
+      `INSERT INTO course_versions (id, course_id, version_number, version_label, status, snapshot_json, changelog_note, published_by, published_by_name, published_at)
+       VALUES ('cv_toan5_v1', ?, 1, 'v2026.1', 'PUBLISHED', ?, 'Phát hành phiên bản chuẩn năm học 2026-2027', ?, ?, ?) ON CONFLICT DO NOTHING`
+    ).run(
+      toanCourse.id,
+      JSON.stringify(toanSnap),
+      gv1 ? gv1.id : (admin ? admin.id : 'admin'),
+      gv1 ? gv1.full_name : 'Giảng viên phụ trách',
+      now
+    );
+
     const tvSnap = await buildCourseSnapshotPayload(db, 'crs_tv5');
     await db.prepare(
       `INSERT INTO course_versions (id, course_id, version_number, version_label, status, snapshot_json, changelog_note, published_by, published_by_name, published_at)
@@ -1366,5 +1378,31 @@ Từ đồng nghĩa là những từ có nghĩa giống nhau hoặc gần giốn
 
     await db.prepare(`INSERT INTO app_meta (key, value) VALUES (?, '1') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`).run(MASTER_LMS_SEED_MARKER);
     await seedTrainingLifecycleStarterData(db);
+
+    // Liên kết phiên bản chuẩn cver_k5_v1 cho Khung, Lớp khóa học 5A1 và Lớp môn học
+    const seedVer = await db.prepare("SELECT id, version_number, version_label FROM curriculum_versions WHERE id = 'cver_k5_v1'").get();
+    const seedCurr = await db.prepare("SELECT final_tuition_fee FROM curricula WHERE id = 'curr_tieuhoc_k5'").get();
+    if (seedVer) {
+      await db.prepare("UPDATE curricula SET published_version_id = ? WHERE id = 'curr_tieuhoc_k5' AND published_version_id IS NULL").run(seedVer.id);
+      await db.prepare(
+        `UPDATE program_cohorts SET
+           curriculum_version_id = ?,
+           curriculum_version_number = ?,
+           curriculum_version_label = ?,
+           tuition_fee_snapshot = CASE WHEN tuition_fee_snapshot = 0 THEN ? ELSE tuition_fee_snapshot END,
+           version_pin_status = CASE WHEN curriculum_version_id IS NULL THEN 'BACKFILLED' ELSE version_pin_status END
+         WHERE id = 'coh_k5_5a1'`
+      ).run(seedVer.id, seedVer.version_number, seedVer.version_label, Number(seedCurr?.final_tuition_fee || 0));
+      await db.prepare(
+        `INSERT INTO cohort_audit_logs (id, cohort_id, action_type, payload_json, actor_id, actor_name, created_at)
+         VALUES ('cohlog_seed_k5_pin', 'coh_k5_5a1', 'CURRICULUM_VERSION_BACKFILLED', ?, 'system', 'Hệ thống LMSPLUS', ?) ON CONFLICT DO NOTHING`
+      ).run(JSON.stringify({ curriculum_version_id: seedVer.id, version_label: seedVer.version_label, evidence: 'single_baseline_published_version' }), now);
+      await db.prepare(
+        `UPDATE subject_classes SET curriculum_version_id = COALESCE(curriculum_version_id, ?), version_pin_status = 'LEGACY_LIVE_STUDIO' WHERE id = 'sc_toan5_5a1'`
+      ).run(seedVer.id);
+      await db.prepare(
+        `UPDATE subject_classes SET curriculum_version_id = COALESCE(curriculum_version_id, ?), version_pin_status = 'PINNED' WHERE id = 'sc_tv5_5a1'`
+      ).run(seedVer.id);
+    }
   });
 }
