@@ -43,7 +43,7 @@ if /I "%MODE%"=="UP" (
     exit /b !ERRORLEVEL!
 ) else if /I "%MODE%"=="DOWN" (
     set "DOWN_FILE=%~2"
-    if "%DOWN_FILE%"=="" set "DOWN_FILE=database\migrations\013_performance_indexes_down.sql"
+    if "%DOWN_FILE%"=="" set "DOWN_FILE=database\migrations\018_department_personnel_only_down.sql"
     echo [BACKUP BEFORE DOWN] Creating automatic JSON snapshot before rolling back !DOWN_FILE!... >> "%LOG_FILE%"
     node "scripts\backup-restore-pg.mjs" backup >> "%LOG_FILE%" 2>&1
     echo [ROLLING BACK DOWN] !DOWN_FILE! >> "%LOG_FILE%"

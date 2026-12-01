@@ -67,6 +67,9 @@ async function wouldCreateCycle(db, deptId, targetParentId) {
 
 export function registerDepartmentRoutes(route) {
   route('GET', '/departments', async ({ db, user, url }) => {
+    if (!isPersonnelRoles(user.roles)) {
+      fail(403, 'FORBIDDEN', 'Học viên không có quyền truy cập dữ liệu tổ chức và nhân sự Khoa/Bộ môn.');
+    }
     const activeOnly = url.searchParams.get('active_only') === '1';
     const q = (url.searchParams.get('q') || '').trim().toLowerCase();
     const myDepts = userDepartmentIds(user);
@@ -184,6 +187,9 @@ export function registerDepartmentRoutes(route) {
   });
 
   route('GET', '/departments/:id/summary', async ({ db, user, params }) => {
+    if (!isPersonnelRoles(user.roles)) {
+      fail(403, 'FORBIDDEN', 'Học viên không có quyền truy cập dữ liệu tổ chức và nhân sự Khoa/Bộ môn.');
+    }
     const dept = await db
       .prepare(
         `SELECT d.*, p.name AS parent_name, p.org_type AS parent_org_type,
@@ -466,6 +472,9 @@ export function registerDepartmentRoutes(route) {
   // =========================================================================
 
   route('GET', '/departments/:id/memberships', async ({ db, user, params }) => {
+    if (!isPersonnelRoles(user.roles)) {
+      fail(403, 'FORBIDDEN', 'Học viên không có quyền truy cập dữ liệu tổ chức và nhân sự Khoa/Bộ môn.');
+    }
     const dept = await db.prepare('SELECT id, name, code FROM departments WHERE id = ?').get(params.id);
     if (!dept) fail(404, 'DEPARTMENT_NOT_FOUND', 'Không tìm thấy đơn vị/bộ môn.');
     if (!isAdmin(user)) {
@@ -586,6 +595,9 @@ export function registerDepartmentRoutes(route) {
     const target = await db.prepare('SELECT id, code, full_name, department_id, roles_json FROM users WHERE id = ?').get(params.id);
     if (!target) fail(404, 'USER_NOT_FOUND', 'Không tìm thấy tài khoản.');
     if (!isAdmin(user) && user.id !== target.id) {
+      if (!isPersonnelRoles(user.roles)) {
+        fail(403, 'FORBIDDEN', 'Học viên không có quyền xem đơn vị công tác của nhân sự khác.');
+      }
       assertDepartmentScope(user, target.department_id, 'Bạn không có quyền xem đơn vị công tác của nhân sự khác.');
     }
     const items = await db

@@ -7,6 +7,7 @@ import { IconHelpCircle, IconMenu } from '../teaching/components/Icons';
 import { ThemeMode, UserRole } from '../types/elearning';
 import { GlobalSearchTrigger } from './GlobalSearch';
 import { NotificationDropdown } from './NotificationDropdown';
+import { TopNavBar } from './TopNavBar';
 import { UserProfileMenu } from './UserProfileMenu';
 
 interface TopHeaderProps {
@@ -14,8 +15,11 @@ interface TopHeaderProps {
   homePath: string;
   user: AuthenticatedUser;
   theme: ThemeMode;
-  sidebarExpandedOrMobileOpen: boolean;
-  onToggleSidebar: () => void;
+  pathname: string;
+  search: string;
+  flushHidden: boolean;
+  mobileDrawerOpen: boolean;
+  onToggleDrawer: () => void;
   onOpenSearch: () => void;
   onOpenHelp: () => void;
   notifications: NotificationItem[];
@@ -32,8 +36,11 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   homePath,
   user,
   theme,
-  sidebarExpandedOrMobileOpen,
-  onToggleSidebar,
+  pathname,
+  search,
+  flushHidden,
+  mobileDrawerOpen,
+  onToggleDrawer,
   onOpenSearch,
   onOpenHelp,
   notifications,
@@ -44,7 +51,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   onChangeTheme,
   onLogout,
 }) => {
-  void (user.roles as UserRole[]);
+  const roles = user.roles as UserRole[];
   const hourNow = new Date().getHours();
   const timeGreeting = hourNow < 12 ? 'Chào buổi sáng' : hourNow < 18 ? 'Chào buổi chiều' : 'Chào buổi tối';
 
@@ -54,10 +61,10 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
         <div className="saas-header__left">
           <button
             type="button"
-            className="saas-icon-btn"
+            className={`saas-icon-btn saas-menu-toggle${flushHidden ? ' is-flush-visible' : ''}`}
             aria-label="Đóng mở thanh điều hướng"
-            aria-expanded={sidebarExpandedOrMobileOpen}
-            onClick={onToggleSidebar}
+            aria-expanded={mobileDrawerOpen}
+            onClick={onToggleDrawer}
           >
             <IconMenu size={20} />
           </button>
@@ -105,6 +112,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
           />
         </div>
       </div>
+
+      <TopNavBar roles={roles} pathname={pathname} search={search} hidden={flushHidden} />
     </header>
   );
 };

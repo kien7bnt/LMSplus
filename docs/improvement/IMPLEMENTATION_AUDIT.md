@@ -376,3 +376,43 @@ Tạo `database/migrations/015_curriculum_snapshot_and_version_pinning_up.sql` &
   - `npm --prefix frontend run build`: **PASS** (`3.99s`, 0 lỗi).
   - `npm run audit:ui`: **PASS** (`Scanned 64 file(s) | Total Issues: 0`).
   - `npm test`: **15/15 suite — 181/181 case PASSED (0 FAILED)**.
+
+---
+
+## 10. Báo cáo Nghiệm thu Phase 5 – Thanh Menu Ngang Trên, Tích hợp Đầy đủ 13 Bước & Bảo mật RBAC (`feat/phase5-topnav-integration-verification`)
+
+### A. Tổng quan
+- **Phase đã thực hiện:** Phase 5 (`§4.16` Chuẩn hóa trải nghiệm điều hướng, `§4.17` Chuẩn hóa API & RBAC, `§4.18` Kiểm thử tích hợp toàn hệ thống & sẵn sàng vận hành).
+- **Mục tiêu:** Chuyển điều hướng chính sang **thanh menu ngang ở trên**, đồng bộ bộ công cụ PostgreSQL 18 (`010`..`018`), vá triệt để lỗ hổng RBAC phát hiện khi kiểm thử tích hợp và chạy kiểm chứng E2E 13 bước + trình duyệt đa vai trò.
+- **Trạng thái hoàn thành:** **PASS** (16/16 suites — 184/184 test cases, `audit:ui` 0 lỗi, `verify_system_and_sql` 0 lỗi, PostgreSQL 18 backup/verify/dry-run 97 bảng / 985 bản ghi, live UI verification đạt 100%).
+
+### B. Hiện trạng trước chỉnh sửa & Vấn đề phát hiện
+1. **Bố cục điều hướng:** Menu điều hướng dùng thanh dọc bên trái (`Sidebar` 245px/68px) chiếm chiều ngang màn hình làm việc; cần chuyển sang **thanh menu ngang ở trên** gọn, không lặp chức năng, giữ drawer cho màn hình nhỏ (`<= 1024px`) & `Lesson Studio`.
+2. **Công cụ DB & Packaging lạc hậu sau Phase 1–4:** `scripts/backup-restore-pg.mjs` chỉ liệt kê cứng `010`..`013` (bỏ sót bảng của `014`..`018`), `scripts/migrate-sqlite-to-pg.mjs` dùng regex `0[1-9][1-9]` bỏ sót `010`/migration tiếp theo, `2-migrate-db.bat` trỏ `DOWN` mặc định về `013`, `vercel.json` chỉ đóng gói `01*.sql`.
+3. **Lỗ hổng RBAC cấp Khoa/Bộ môn (phát hiện bởi `P5-03`):** `GET /departments`, `GET /departments/:id/summary`, `GET /departments/:id/memberships` và `GET /users/:id/memberships` trong `backend/organization/departments.mjs` thiếu kiểm tra `isPersonnelRoles(user.roles)` nên tài khoản Học viên có gắn `department_id = 'khoi_5'` vẫn đọc được tóm tắt học thuật & danh sách nhân sự bộ môn (`200 OK`).
+
+### C. Các thay đổi
+- **Giao diện Thanh Menu Ngang (`frontend/src/layout/` & `frontend/src/index.css`):**
+  - Thêm `TopNavEntry` & `getTopNavEntries(roles)` trong `navigationConfig.ts` từ nguồn duy nhất `getVisibleNavGroups(roles)`: Giảng viên/Quản trị hiển thị 6 link trực tiếp (`Tổng quan`, `Lịch giảng dạy`, `Môn học`, `Lớp môn học`, `Ngân hàng học liệu`, `Giờ giảng`) + 2 dropdown (`Chương trình`, `Tổ chức & Vận hành`, tự mở phẳng nếu vai trò chỉ có 1 mục con); Học viên hiển thị trực tiếp 5 link phẳng (`Trang học tập`, `Lịch học`, `Bài kiểm tra`, `Bài tập`, `Xin nghỉ phép`).
+  - Tạo `TopNavBar.tsx` (hỗ trợ ARIA `menu`/`menuitem`, đóng khi đổi route, click ngoài hoặc nhấn `Escape`, tự căn phải `.is-align-right` cho dropdown ngoài cùng).
+  - Cập nhật `TopHeader.tsx`, `AppLayout.tsx`, `Sidebar.tsx` (chế độ slide-over drawer ẩn trên desktop và chỉ mở ở `<= 1024px` hoặc màn hình flush studio) và `index.css` (100% biến theme semantic, không hardcode hex, touch target `>= 44px`).
+- **Bảo mật Backend (`backend/organization/departments.mjs`):**
+  - Chặn tài khoản ngoài nhóm Cán bộ & Giáo viên (`!isPersonnelRoles(user.roles)` -> `403 FORBIDDEN`) tại `GET /departments`, `GET /departments/:id/summary`, `GET /departments/:id/memberships` và nhánh xem đơn vị người khác của `GET /users/:id/memberships`.
+- **Công cụ PostgreSQL 18 & Kiểm thử (`scripts/`, `2-migrate-db.bat`, `vercel.json`, `tests/`, `package.json`):**
+  - Cập nhật `backup-restore-pg.mjs` (quét động `010` + `011+`), `migrate-sqlite-to-pg.mjs` (regex `01[1-9]|0[2-9]\d|...`), `2-migrate-db.bat` (mặc định rollback `018_department_personnel_only_down.sql`), `vercel.json` (`database/migrations/0*.sql`).
+  - Bổ sung `tests/phase5_full_lifecycle_integration_suite.mjs` (3 test blocks: kiểm tra 010..018, chuỗi 13 bước E2E từ tạo môn học đến khóa công chuyển tài chính, và kiểm soát RBAC/scope) vào `npm test`.
+
+### D. Kiểm thử (Kết quả đo thực tế)
+- `node scripts/backup-restore-pg.mjs backup` + `verify` + `restore --dry-run` trên PostgreSQL 18 live: **PASS** (**97 bảng, 985 bản ghi**, SHA-256 `5ff8e48b942f...`).
+- `npm --prefix frontend run build`: **PASS** (`✓ built in 3.90s`, 104 modules, entry `49.07 kB`, 0 cảnh báo > 500 kB, 0 lỗi TS/Vite).
+- `npm run audit:ui`: **PASS** (`Scanned 65 file(s) | Total Issues: 0 (P0 Critical: 0, P1 High: 0)`).
+- `node .agents/skills/ui-ux-standard/scripts/verify_system_and_sql.mjs`: **PASS** (`ALL CHECKS PASSED (0 errors)`).
+- `npm test`: **16/16 suites — 184/184 test cases PASSED (0 FAILED)**.
+- Trình duyệt trực tiếp (`http://127.0.0.1:5173`): Admin Desktop `1440x900` (Azure Light & Cinema Dark), Laptop `1280x800`, Mobile `390x844` (drawer 3 nhóm + touch target `>= 44px`), Student `1440x900` (5 link trực tiếp) — tất cả hiển thị trên 1 hàng (`height=44px`), không bọc dòng, không tràn ngang (`scrollWidth <= innerWidth`), `0` console error, `0` HTTP error.
+
+### E. Ảnh hưởng dữ liệu & Rollback
+- Không xóa/sửa bảng hay mất dữ liệu cũ; kiểm thử backup & dry-run restore chỉ đọc/kiểm chứng trên snapshot JSON tạm.
+- Rollback giao diện chỉ cần checkout commit trước của nhánh hoặc khôi phục layout `Sidebar`; rollback DB vẫn giữ đầy đủ `*_down.sql` (`011`..`018`).
+
+### F. Công việc tiếp theo
+- Rà soát `docs/improvement/PRODUCTION_CHECKLIST.md`, nạp các biến môi trường Production (`LMSPLUS_JWT_SECRET`, `DATABASE_URL` kèm `PGSSLMODE=verify-full`, `LMSPLUS_ALLOWED_ORIGINS`, Cloud Storage token) trước khi hợp nhất nhánh PR và triển khai chính thức.

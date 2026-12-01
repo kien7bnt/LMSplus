@@ -5344,20 +5344,31 @@ textarea.t-input {
   position: sticky;
   top: 0;
   z-index: 45;
-  height: 64px;
+  height: auto;
+  min-height: 60px;
   background-color: var(--bg-glass-header);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border-subtle);
 }
 
 .saas-header__inner {
+  max-width: 1440px;
   width: 100%;
-  height: 100%;
-  padding: 0 20px;
+  height: 60px;
+  margin: 0 auto;
+  padding: 0 24px;
   display: grid;
   grid-template-columns: minmax(max-content, 1fr) minmax(180px, 440px) minmax(max-content, 1fr);
   align-items: center;
   gap: 16px;
+}
+
+.saas-icon-btn.saas-menu-toggle {
+  display: none;
+}
+
+.saas-icon-btn.saas-menu-toggle.is-flush-visible {
+  display: inline-flex;
 }
 
 .saas-header__left {
@@ -5404,6 +5415,9 @@ textarea.t-input {
 
 .saas-icon-btn:focus-visible,
 .saas-search-trigger:focus-visible,
+.saas-topnav__link:focus-visible,
+.saas-topnav__trigger:focus-visible,
+.saas-topnav__dropdown-item:focus-visible,
 .saas-sidebar-item:focus-visible,
 .saas-sidebar-subitem:focus-visible,
 .saas-sidebar-expand-btn:focus-visible,
@@ -5697,7 +5711,145 @@ textarea.t-input {
   background: var(--bg-surface-subtle);
 }
 
-/* Shell Body & Collapsible Sidebar (245px / 68px) */
+/* Horizontal Top Navigation Bar (Desktop > 1024px) */
+.saas-topnav {
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.saas-topnav__inner {
+  max-width: 1440px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 0 20px;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.saas-topnav__link,
+.saas-topnav__trigger {
+  position: relative;
+  min-height: 44px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
+  text-decoration: none;
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  transition: background-color 150ms var(--ease-standard), color 150ms var(--ease-standard);
+}
+
+.saas-topnav__link:hover,
+.saas-topnav__trigger:hover,
+.saas-topnav__trigger.is-open {
+  background: var(--bg-surface-subtle);
+  color: var(--text-primary);
+}
+
+.saas-topnav__link.is-active,
+.saas-topnav__trigger.is-active {
+  background: var(--brand-tint);
+  color: var(--brand-ink, var(--brand-primary));
+  font-weight: 600;
+}
+
+.saas-topnav__link.is-active::after,
+.saas-topnav__trigger.is-active::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 2px;
+  border-radius: var(--radius-pill);
+  background: var(--brand-primary);
+}
+
+.saas-topnav__chevron {
+  transition: transform 150ms var(--ease-standard);
+}
+
+.saas-topnav__trigger.is-open .saas-topnav__chevron {
+  transform: rotate(180deg);
+}
+
+.saas-topnav__menu {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.saas-topnav__dropdown {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 230px;
+  padding: 6px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-floating);
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.saas-topnav__dropdown.is-align-right {
+  left: auto;
+  right: 0;
+}
+
+.saas-topnav__dropdown-item {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 150ms var(--ease-standard), color 150ms var(--ease-standard);
+}
+
+.saas-topnav__dropdown-item:hover {
+  background: var(--bg-surface-subtle);
+  color: var(--text-primary);
+}
+
+.saas-topnav__dropdown-item.is-active {
+  background: var(--brand-tint);
+  color: var(--brand-ink, var(--brand-primary));
+  font-weight: 600;
+}
+
+@media (max-width: 1220px) {
+  .saas-topnav__inner {
+    padding: 0 16px;
+    gap: 2px;
+  }
+  .saas-topnav__link,
+  .saas-topnav__trigger {
+    padding: 0 9px;
+    font-size: 13px;
+    gap: 5px;
+  }
+}
+
+/* Shell Body & Responsive Slide-over Drawer */
 .saas-shell-body {
   display: flex;
   flex: 1;
@@ -5705,25 +5857,31 @@ textarea.t-input {
   width: 100%;
 }
 
-.saas-sidebar {
-  width: 245px;
+.saas-sidebar,
+.saas-sidebar--drawer {
+  position: fixed;
+  left: 0;
+  top: var(--app-header-h, 60px);
+  width: 280px;
+  height: calc(100dvh - var(--app-header-h, 60px));
+  z-index: 65;
   flex-shrink: 0;
   background: var(--bg-surface);
   border-right: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-floating);
   display: flex;
   flex-direction: column;
-  position: sticky;
-  top: var(--app-header-h, 64px);
-  height: calc(100dvh - var(--app-header-h, 64px));
-  transition: width 180ms var(--ease-standard);
+  transform: translateX(-100%);
+  pointer-events: none;
+  visibility: hidden;
+  transition: transform 200ms var(--ease-standard), visibility 200ms var(--ease-standard);
 }
 
-.saas-sidebar.is-hidden {
-  display: none;
-}
-
-.saas-sidebar.is-rail {
-  width: 68px;
+.saas-sidebar--drawer.is-mobile-open,
+.saas-sidebar.is-mobile-open {
+  transform: translateX(0);
+  pointer-events: auto;
+  visibility: visible;
 }
 
 .saas-sidebar-scroll {
@@ -5755,7 +5913,12 @@ textarea.t-input {
 }
 
 .saas-sidebar-mobile-head {
-  display: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .saas-sidebar-group {
@@ -6005,7 +6168,11 @@ textarea.t-input {
 }
 
 .saas-sidebar-backdrop {
-  display: none;
+  display: block;
+  position: fixed;
+  inset: var(--app-header-h, 60px) 0 0 0;
+  background: var(--overlay-scrim);
+  z-index: 60;
 }
 
 /* Content Column & Unified Breadcrumb */
@@ -6094,6 +6261,12 @@ textarea.t-input {
 }
 
 @media (max-width: 1024px) {
+  .saas-topnav {
+    display: none;
+  }
+  .saas-icon-btn.saas-menu-toggle {
+    display: inline-flex;
+  }
   .saas-sidebar-item,
   .saas-sidebar-subitem,
   .saas-sidebar-group__header {
@@ -6113,53 +6286,6 @@ textarea.t-input {
   .user-menu-trigger {
     padding: 4px 10px 4px 4px;
     gap: 6px;
-  }
-  .saas-sidebar,
-  .saas-sidebar.is-rail {
-    position: fixed;
-    left: 0;
-    top: var(--app-header-h, 64px);
-    width: 280px;
-    height: calc(100dvh - var(--app-header-h, 64px));
-    z-index: 65;
-    box-shadow: var(--shadow-floating);
-    transform: translateX(-100%);
-    transition: transform 200ms var(--ease-standard);
-  }
-  .saas-sidebar.is-rail .saas-sidebar-scroll {
-    align-items: stretch;
-    padding: 12px 10px;
-  }
-  .saas-sidebar.is-rail .saas-sidebar-row {
-    justify-content: flex-start;
-  }
-  .saas-sidebar.is-rail .saas-sidebar-item {
-    flex: 1;
-    width: auto;
-    padding: 0 10px;
-    justify-content: flex-start;
-  }
-  .saas-sidebar.is-rail .saas-sidebar-item__label {
-    display: inline;
-  }
-  .saas-sidebar-mobile-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 10px 12px;
-    border-bottom: 1px solid var(--border-subtle);
-  }
-  .saas-sidebar.is-mobile-open {
-    display: flex;
-    transform: translateX(0);
-  }
-  .saas-sidebar-backdrop {
-    display: block;
-    position: fixed;
-    inset: var(--app-header-h, 64px) 0 0 0;
-    background: var(--overlay-scrim);
-    z-index: 60;
   }
 }
 
@@ -6500,7 +6626,7 @@ button:hover .bento-card {
   text-overflow: ellipsis;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 1180px) {
   .saas-header-greeting {
     display: none;
   }

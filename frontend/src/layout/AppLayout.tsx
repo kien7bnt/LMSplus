@@ -10,16 +10,6 @@ import { HelpCenterModal } from './HelpCenterModal';
 import { Sidebar } from './Sidebar';
 import { TopHeader } from './TopHeader';
 
-const SIDEBAR_STORAGE_KEY = 'lmsplus_sidebar_collapsed_v1';
-
-function readInitialSidebarCollapsed(): boolean {
-  try {
-    return localStorage.getItem(SIDEBAR_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
 interface AppLayoutProps {
   user: AuthenticatedUser;
   theme: ThemeMode;
@@ -47,7 +37,6 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
 }) => {
   const location = useLocation();
   const headerRef = useRef<HTMLElement>(null);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(readInitialSidebarCollapsed);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -73,15 +62,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
       ro?.disconnect();
       window.removeEventListener('resize', syncHeaderHeight);
     };
-  }, [user.id]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarCollapsed ? '1' : '0');
-    } catch {
-      // ignore storage errors
-    }
-  }, [sidebarCollapsed]);
+  }, [user.id, isFlushWorkspace]);
 
   useEffect(() => {
     setMobileOpen(false);
@@ -100,14 +81,6 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
     return () => window.removeEventListener('keydown', onGlobalKey);
   }, [mobileOpen]);
 
-  const handleToggleSidebar = () => {
-    if (typeof window !== 'undefined' && window.innerWidth <= 900) {
-      setMobileOpen((v) => !v);
-    } else {
-      setSidebarCollapsed((v) => !v);
-    }
-  };
-
   return (
     <BreadcrumbProvider>
       <div className="saas-app-shell">
@@ -116,8 +89,11 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
           homePath={homePath}
           user={user}
           theme={theme}
-          sidebarExpandedOrMobileOpen={mobileOpen || (!sidebarCollapsed && !isFlushWorkspace)}
-          onToggleSidebar={handleToggleSidebar}
+          pathname={location.pathname}
+          search={location.search}
+          flushHidden={isFlushWorkspace}
+          mobileDrawerOpen={mobileOpen}
+          onToggleDrawer={() => setMobileOpen((v) => !v)}
           onOpenSearch={() => setSearchOpen(true)}
           onOpenHelp={() => setHelpOpen(true)}
           notifications={notifications}
@@ -134,9 +110,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
             roles={roles}
             pathname={location.pathname}
             search={location.search}
-            collapsed={sidebarCollapsed}
             mobileOpen={mobileOpen}
-            flushHidden={isFlushWorkspace}
             onCloseMobile={() => setMobileOpen(false)}
           />
 

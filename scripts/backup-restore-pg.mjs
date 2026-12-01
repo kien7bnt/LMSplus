@@ -25,17 +25,22 @@ const getArg = (prefix) => {
   return hit ? hit.slice(prefix.length) : null;
 };
 
-const SCHEMA_ORDER = [
-  'database/migrations/010_postgres18_live_schema.sql',
-  'database/migrations/011_security_departments_and_lms_v2_up.sql',
-  'database/migrations/012_rubrics_appeals_storage_up.sql',
-  'database/migrations/013_performance_indexes_up.sql',
-];
+function getSchemaOrder() {
+  const migrationsDir = path.join(ROOT_DIR, 'database', 'migrations');
+  const upFiles = fs.existsSync(migrationsDir)
+    ? fs
+        .readdirSync(migrationsDir)
+        .filter((f) => /^(01[1-9]|0[2-9]\d|[1-9]\d{2,})_.*_up\.sql$/i.test(f))
+        .sort()
+        .map((f) => `database/migrations/${f}`)
+    : [];
+  return ['database/migrations/010_postgres18_live_schema.sql', ...upFiles];
+}
 
 function collectTableOrder() {
   const ordered = [];
   const seen = new Set();
-  for (const rel of SCHEMA_ORDER) {
+  for (const rel of getSchemaOrder()) {
     const p = path.join(ROOT_DIR, rel);
     if (!fs.existsSync(p)) continue;
     const sql = fs.readFileSync(p, 'utf8');

@@ -34,7 +34,7 @@ if (!fs.existsSync(schemaPath)) {
 // Gom tất cả migration gia tăng từ 011 trở đi (*_up.sql) theo thứ tự tự nhiên
 const incrementalUps = fs
   .readdirSync(migrationsDir)
-  .filter((f) => /^(0[1-9][1-9]|[1-9]\d{2,})_.*_up\.sql$/i.test(f))
+  .filter((f) => /^(01[1-9]|0[2-9]\d|[1-9]\d{2,})_.*_up\.sql$/i.test(f))
   .sort();
 
 const schemaSql = fs.readFileSync(schemaPath, 'utf8');

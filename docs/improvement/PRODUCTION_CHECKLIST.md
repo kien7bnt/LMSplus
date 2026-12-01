@@ -23,8 +23,8 @@
 
 ## 2. Cơ sở dữ liệu PostgreSQL 18 & Migration
 
-- [x] **Schema chuẩn hóa:** Tổng cộng **84 bảng** và **3 incremental migration** (`011_security_departments_and_lms_v2_up.sql`, `012_rubrics_appeals_storage_up.sql`, `013_performance_indexes_up.sql`) kèm file `_down.sql` có `BEGIN/COMMIT`.
-- [x] **Vercel Serverless Packaging Sync:** `vercel.json` (`includeFiles`) đã bao gồm đủ `010`, `011`, `012` và `013`.
+- [x] **Schema chuẩn hóa:** Tổng cộng **97 bảng** quản lý qua snapshot nền `010` (80 bảng / 43 index) và **8 incremental migrations** (`011`..`018` `*_up.sql` / `*_down.sql`) có transaction `BEGIN/COMMIT`.
+- [x] **Vercel & Tooling Packaging Sync:** `vercel.json` (`includeFiles` gồm `database/migrations/0*.sql`), `scripts/backup-restore-pg.mjs`, `scripts/migrate-sqlite-to-pg.mjs` và `2-migrate-db.bat` đều đồng bộ tự động quét đầy đủ `010`..`018+`.
 - [ ] **Cấu hình `DATABASE_URL` Production (Neon / Supabase / Managed PG 18):**
   - Đặt `LMSPLUS_DB_CLIENT=postgres`, `DATABASE_URL=...`, `PGSSLMODE=verify-full` (hoặc `require` tùy nhà cung cấp TLS)
   - Đặt `DB_POOL_MAX=25` (hoặc cân chỉnh theo giới hạn connection của gói DB / PgBouncer)

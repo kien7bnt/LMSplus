@@ -485,3 +485,79 @@ export function resolveBreadcrumbs(
 
   return crumbs;
 }
+
+export type TopNavEntry =
+  | { type: 'link'; id: string; item: NavItemConfig }
+  | { type: 'menu'; id: string; label: string; icon: NavIconKey; items: NavItemConfig[] };
+
+const TOP_DIRECT_IDS = [
+  'teaching-dashboard',
+  'teaching-schedule',
+  'teaching-courses',
+  'teaching-classes',
+  'teaching-banks',
+  'teaching-hours',
+] as const;
+
+const TOP_PROGRAM_IDS = ['teaching-curricula', 'teaching-cohorts'] as const;
+const TOP_OPERATIONS_IDS = [
+  'teaching-timetable',
+  'teaching-leave',
+  'admin-departments',
+  'admin-accounts',
+] as const;
+
+function pushGroupOrSingleLink(
+  entries: TopNavEntry[],
+  id: string,
+  label: string,
+  icon: NavIconKey,
+  items: NavItemConfig[]
+): void {
+  if (items.length === 1) {
+    entries.push({ type: 'link', id: items[0].id, item: items[0] });
+  } else if (items.length >= 2) {
+    entries.push({ type: 'menu', id, label, icon, items });
+  }
+}
+
+/** Chuyển cấu hình điều hướng theo RBAC sang thanh menu ngang gọn trên desktop (không trùng lặp). */
+export function getTopNavEntries(roles: UserRole[]): TopNavEntry[] {
+  const hasStudent = roles.includes('STUDENT');
+  const isStudentOnly = hasStudent && roles.every((r) => r === 'STUDENT');
+  const visibleGroups = getVisibleNavGroups(roles);
+
+  if (isStudentOnly) {
+    return visibleGroups.flatMap((g) => g.items).map((item) => ({
+      type: 'link' as const,
+      id: item.id,
+      item,
+    }));
+  }
+
+  const byId = new Map<string, NavItemConfig>();
+  for (const group of visibleGroups) {
+    for (const item of group.items) {
+      byId.set(item.id, item);
+    }
+  }
+
+  const entries: TopNavEntry[] = [];
+  for (const id of TOP_DIRECT_IDS) {
+    const item = byId.get(id);
+    if (item) entries.push({ type: 'link', id: item.id, item });
+  }
+
+  const programItems = TOP_PROGRAM_IDS.map((id) => byId.get(id)).filter((x): x is NavItemConfig => Boolean(x));
+  pushGroupOrSingleLink(entries, 'top-menu-programs', 'Chương trình', 'curricula', programItems);
+
+  const opsItems = TOP_OPERATIONS_IDS.map((id) => byId.get(id)).filter((x): x is NavItemConfig => Boolean(x));
+  pushGroupOrSingleLink(entries, 'top-menu-operations', 'Tổ chức & Vận hành', 'departments', opsItems);
+
+  const studentPortal = visibleGroups.find((g) => g.id === 'learn-portal');
+  if (studentPortal && studentPortal.items.length > 0) {
+    pushGroupOrSingleLink(entries, 'top-menu-student', 'Học viên', 'learn', studentPortal.items);
+  }
+
+  return entries;
+}
