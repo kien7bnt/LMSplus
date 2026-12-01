@@ -259,8 +259,11 @@ await t('1.2-CURRICULUM', 'Khung chương trình: Phí dịch vụ + Học phí 
     code: 'FS-2026',
     title: 'Lập trình viên Fullstack Chuyên nghiệp',
     description: 'Đào tạo thực chiến Python & Database.',
-    status: 'DRAFT',
+    // Even a legacy ACTIVE request must not bypass the publish workflow.
+    status: 'ACTIVE',
   }), 201);
+  assert.equal(curr.status, 'DRAFT');
+  assert.equal(curr.lifecycle_status, 'DRAFT');
   fsCurrId = curr.id;
 
   // Thử mở lớp ngay khi Khung đang DRAFT -> Bắt buộc bị chặn 422 CURRICULUM_NOT_PUBLISHED!
