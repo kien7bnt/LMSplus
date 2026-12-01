@@ -1192,7 +1192,7 @@ export const CreateIndependentAssetModal: React.FC<{
         payload.submission_type = 'ONLINE_DIRECT';
         payload.max_score = Number(maxScore) || 10;
       } else {
-        payload.title = title.trim() || file?.name || 'Tài nguyên học liệu mới';
+        payload.title = title.trim() || file?.name || 'Tài liệu học tập mới';
         if (resMode === 'UPLOAD') {
           if (!file) {
             setErr('Vui lòng chọn tệp tài liệu.');
@@ -1401,7 +1401,7 @@ export const CreateIndependentAssetModal: React.FC<{
         {!isQuestion && assetKind !== 'ASSIGNMENT' && (
           <>
             <div className="t-field t-field--wide">
-              <span className="t-field__label">Nguồn tài nguyên</span>
+              <span className="t-field__label">Nguồn tài liệu</span>
               <div className="bento-segmented" role="tablist">
                 <button type="button" role="tab" aria-selected={resMode === 'LINK'} className={`bento-seg-btn ${resMode === 'LINK' ? 'is-active' : ''}`} onClick={() => setResMode('LINK')}>
                   Đường dẫn URL

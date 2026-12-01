@@ -7,7 +7,7 @@ import { apiRequest, apiDownload } from '../api/elearningClient';
 
 const T = '/api/v1/teaching';
 
-import type { CourseStatus, ClassStatus, ClassOrigin, DeliveryMode, AttendanceStatus, LessonStatus, CompletionRule, QuestionType, MarkerBehavior, QuizKind, Paged, AttendancePolicy, TeachingMe, Course, OutlineLesson, EnrollmentSource, CourseTopicSummary, OutlineChapter, CourseDetail, CourseStats, BlockType, BlockDisplayConfig, LessonBlock, QuestionOptionSpec, QuestionSpec, QuestionBankItem, VideoQuizMarker, StudentVideoMarker, VideoWatchProgress, QuizBlockState, MarkerSubmitResult, QuizSubmitResult, LessonEditorData, Resource, StudioCourseData, StudioClassData, StudioClassLessonData, LessonVersionItem, VideoLinkValidation, ClassQuizAnalytics, YouTubeCheck, StaffMember, SessionSummary, VirtualProviderType, VirtualAttendanceStatus, VirtualSyncStatus, VirtualRoomSummary, VirtualProviderConfig, VirtualParticipantSession, VirtualMergedInterval, VirtualAttendanceRow, VirtualAttendanceRules, VirtualSessionDetail, VirtualJoinResult, VirtualAttendanceHistory, ClassCapabilities, ClassSummary, ClassDetail, RosterStudent, EnrollResult, AttendanceRow, AttendanceSheet, AttendanceHistoryItem, AttendanceStats, QrState, Dashboard, LearnClass, LearnClassDetail, LearnLesson, CurriculumStatus, CohortStatus, ExamScopeType, ScoringPolicy, AssignmentSubmissionType, LeaveRequestStatus, LeaveReasonCategory, ForumCategory, CurriculumItem, CurriculumSubjectItem, CohortSummary, CurriculumDetail, CohortStudentProgressRow, CohortDetail, ContentTreeLesson, ContentTreeChapter, ContentTreeTopic, CourseVersionSummary, WikiPageItem, WikiPageDetail, BankTreeCourse, BankQuestionRow, AssignmentBankItem, BankResourceItem, ClassExamItem, StudentExamItem, RubricItem, RubricScoreItem, GradeAppealItem, ClassAssignmentItem, AssignmentSubmissionRow, StudentAssignmentItem, LeaveRequestItem, ForumInfo, ForumThreadItem, ForumReplyItem, NotificationItem, StudentOverviewData, ExamAttemptDetail, LifecycleStatus, RoomType, AssessmentSourceType, AssessmentComponentItem, SessionPlanItem, CourseTrainingProfile, CourseSyllabusData, CourseVersionCompareData, CurriculumStageItem, CurriculumStructureSubject, CurriculumServiceFeeItem, CurriculumStructureTotals, CurriculumBlueprintData, CurriculumVersionCompareData, CampusItem, ClassroomItem, ShiftPresetItem, AcademicHolidayItem, InstructorAvailabilityItem, FacilitiesOverview, TimetableSessionItem, UnscheduledSessionItem, TimetableGridData, TimetableSlotHint, TimetableAuditReport, InstructorQuotaRow, TeachingHoursAnalytics, TeachingTimesheetItem, TeachingTimesheetLineItem, DepartmentMembershipItem, CourseOwnershipData, CourseOwnershipTransferItem, CourseDepartmentRelationItem, CourseCloItem, CurriculumPloItem, PloCloMatrixData, PloCloMappingItem, PloCloCoverageData, BloomLevel, BankScope, AssetKind, AssetWorkflowStatus, ShareMode, AssetPermissionRole, ResourceRole, WorkflowLevelDef, WorkflowConfigItem, ResourceAssetItem, ResourceAssetDetail, ExamBlueprintRule, ExamBlueprintItem, ExamBlueprintPreview, ExamPaperSetItem, ExamPaperSetDetail, CourseExamTemplateItem } from './apiTypes';
+import type { CourseStatus, ClassStatus, ClassOrigin, DeliveryMode, AttendanceStatus, LessonStatus, CompletionRule, QuestionType, MarkerBehavior, QuizKind, Paged, AttendancePolicy, TeachingMe, Course, OutlineLesson, EnrollmentSource, CourseTopicSummary, OutlineChapter, CourseDetail, CourseStats, BlockType, BlockDisplayConfig, LessonBlock, QuestionOptionSpec, QuestionSpec, QuestionBankItem, VideoQuizMarker, StudentVideoMarker, VideoWatchProgress, QuizBlockState, MarkerSubmitResult, QuizSubmitResult, LessonEditorData, Resource, StudioCourseData, StudioClassData, StudioClassLessonData, LessonVersionItem, VideoLinkValidation, ClassQuizAnalytics, YouTubeCheck, StaffMember, SessionSummary, VirtualProviderType, VirtualAttendanceStatus, VirtualSyncStatus, VirtualRoomSummary, VirtualProviderConfig, VirtualParticipantSession, VirtualMergedInterval, VirtualAttendanceRow, VirtualAttendanceRules, VirtualSessionDetail, VirtualJoinResult, VirtualAttendanceHistory, ClassCapabilities, ClassSummary, ClassDetail, RosterStudent, EnrollResult, AttendanceRow, AttendanceSheet, AttendanceHistoryItem, AttendanceStats, QrState, Dashboard, LearnClass, LearnClassDetail, LearnLesson, CurriculumStatus, CohortStatus, ExamScopeType, ScoringPolicy, AssignmentSubmissionType, LeaveRequestStatus, LeaveReasonCategory, ForumCategory, CurriculumItem, CurriculumSubjectItem, CohortSummary, CurriculumDetail, CohortStudentProgressRow, CohortDetail, ContentTreeLesson, ContentTreeChapter, ContentTreeTopic, CourseVersionSummary, WikiPageItem, WikiPageDetail, BankTreeCourse, BankQuestionRow, AssignmentBankItem, BankResourceItem, ClassExamItem, StudentExamItem, RubricItem, RubricScoreItem, GradeAppealItem, ClassAssignmentItem, AssignmentSubmissionRow, StudentAssignmentItem, LeaveRequestItem, ForumInfo, ForumThreadItem, ForumReplyItem, NotificationItem, StudentOverviewData, ExamAttemptDetail, LifecycleStatus, RoomType, AssessmentSourceType, AssessmentComponentItem, SessionPlanItem, CourseTrainingProfile, CourseSyllabusData, CourseVersionCompareData, CurriculumStageItem, CurriculumStructureSubject, CurriculumServiceFeeItem, CurriculumStructureTotals, CurriculumBlueprintData, CurriculumVersionCompareData, CampusItem, ClassroomItem, ShiftPresetItem, AcademicHolidayItem, InstructorAvailabilityItem, FacilitiesOverview, TimetableSessionItem, UnscheduledSessionItem, TimetableGridData, TimetableSlotHint, TimetableAuditReport, InstructorQuotaRow, TeachingHoursAnalytics, TeachingTimesheetItem, TeachingTimesheetLineItem, DepartmentMembershipItem, CourseOwnershipData, CourseOwnershipTransferItem, CourseDepartmentRelationItem, CourseCloItem, CurriculumPloItem, PloCloMatrixData, PloCloMappingItem, PloCloCoverageData, BloomLevel, BankScope, AssetKind, AssetWorkflowStatus, ShareMode, AssetPermissionRole, ResourceRole, WorkflowLevelDef, WorkflowConfigItem, ResourceAssetItem, ResourceAssetDetail, ExamBankInventory, ExamMatrix2DConfig, ExamBlueprintValidationResult, ExamBlueprintRule, ExamBlueprintItem, ExamBlueprintPreview, ExamPaperSetItem, ExamPaperSetDetail, ExamPaperVariantItem, ExamPaperVariantDetail, PaperSetOverlapSimulation, DuplicateQuestionScanResult, CourseExamTemplateItem } from './apiTypes';
 export * from './apiTypes';
 
 const qs = (params: Record<string, string | number | boolean | undefined | null>) => {
@@ -564,7 +564,8 @@ export const masterApi = {
     get<{ items: WikiPageItem[] }>(`/learn/classes/${classId}/wiki${qs(p)}`),
 
   // 3 Ngân hàng học liệu đồng bộ theo nút lá & phân scope Teaching Bank / Exam Bank
-  getBanksTree: (course_id?: string) => get<{ courses: BankTreeCourse[] }>(`/banks/tree${qs({ course_id })}`),
+  getBanksTree: (course_id?: string, bank_scope?: BankScope) =>
+    get<{ bank_scope?: string; courses: BankTreeCourse[] }>(`/banks/tree${qs({ course_id, bank_scope })}`),
   listQuestionBank: (p: {
     course_id?: string;
     topic_id?: string;
@@ -574,19 +575,44 @@ export const masterApi = {
     question_type?: string;
     difficulty?: string;
     bank_scope?: BankScope | 'ALL';
-    workflow_status?: AssetWorkflowStatus;
+    workflow_status?: AssetWorkflowStatus | '';
+    calibration_status?: 'all' | 'calibrated' | 'uncalibrated';
     clo_id?: string;
     bloom_level?: BloomLevel;
     only_official?: boolean | number;
     page?: number;
     page_size?: number;
   } = {}) =>
-    get<Paged<BankQuestionRow>>(`/banks/questions${qs(p)}`),
+    get<Paged<BankQuestionRow> & { stats?: import('./apiTypes').QuestionBankStats }>(`/banks/questions${qs(p)}`),
   createQuestionBankItem: (body: Record<string, unknown>) => send<BankQuestionRow>('POST', '/banks/questions', body),
   updateQuestionBankItem: (id: string, body: Record<string, unknown>) => send<BankQuestionRow>('PATCH', `/banks/questions/${id}`, body),
   deleteQuestionBankItem: (id: string) => send<{ deleted_id: string }>('DELETE', `/banks/questions/${id}`),
-  importQuestionBank: (body: { lesson_id?: string; course_id?: string; node_level?: string; bank_scope?: BankScope; items: Array<Record<string, unknown>> }) =>
-    send<{ imported_count: number; lesson_id: string | null }>('POST', '/banks/questions/import', body),
+  importQuestionBank: (body: {
+    lesson_id?: string;
+    course_id?: string;
+    topic_id?: string;
+    chapter_id?: string;
+    clo_id?: string;
+    node_level?: string;
+    bank_scope?: BankScope;
+    items: Array<Record<string, unknown>>;
+  }) =>
+    send<{ imported_count: number; lesson_id: string | null; bank_scope: BankScope; ids: string[] }>('POST', '/banks/questions/import', body),
+  checkDuplicateQuestions: (body: {
+    prompt: string;
+    course_id?: string;
+    bank_scope?: BankScope | 'ALL';
+    threshold?: number;
+    exclude_id?: string;
+  }) => send<DuplicateQuestionScanResult>('POST', '/banks/questions/check-duplicates', body),
+  bulkActionQuestions: (body: {
+    ids: string[];
+    action: 'delete' | 'set_difficulty' | 'submit_review' | 'move_curriculum';
+    difficulty?: 'EASY' | 'MEDIUM' | 'HARD' | 'VERY_HARD';
+    topic_id?: string | null;
+    chapter_id?: string | null;
+    lesson_id?: string | null;
+  }) => send<{ action: string; affected_count: number; skipped: Array<{ id: string; reason: string }> }>('POST', '/banks/questions/bulk-action', body),
   exportQuestionBank: (p: { course_id?: string; topic_id?: string; chapter_id?: string; lesson_id?: string; bank_scope?: BankScope | 'ALL' } = {}) =>
     get<{ exported_at: string; total: number; items: Array<Record<string, unknown>> }>(`/banks/questions/export${qs(p)}`),
 
@@ -1175,19 +1201,38 @@ export const masterApi = {
     body: { action: 'SUBMIT_REVIEW' | 'APPROVE_STEP' | 'PUBLISH_OFFICIAL' | 'RETURN_REVISION' | 'ARCHIVE'; comment?: string }
   ) => send<ResourceAssetDetail>('POST', `/assets/${assetId}/workflow`, body),
 
+  getExamBankInventory: (courseId: string) =>
+    get<ExamBankInventory>(`/exam-bank/inventory${qs({ course_id: courseId })}`),
   listExamBlueprints: (courseId?: string) => get<{ items: ExamBlueprintItem[] }>(`/exam-bank/blueprints${qs({ course_id: courseId })}`),
+  validateExamBlueprint: (body: {
+    course_id: string;
+    title?: string;
+    duration_minutes?: number;
+    matrix_config?: ExamMatrix2DConfig;
+    rules?: ExamBlueprintRule[];
+  }) => send<ExamBlueprintValidationResult>('POST', '/exam-bank/blueprints/validate', body),
   createExamBlueprint: (body: {
     course_id: string;
     code?: string;
     title: string;
     description?: string;
     duration_minutes?: number;
-    rules: ExamBlueprintRule[];
+    matrix_config?: ExamMatrix2DConfig;
+    rules?: ExamBlueprintRule[];
   }) => send<ExamBlueprintItem>('POST', '/exam-bank/blueprints', body),
+  updateExamBlueprint: (blueprintId: string, body: {
+    title?: string;
+    description?: string;
+    duration_minutes?: number;
+    matrix_config?: ExamMatrix2DConfig;
+    rules?: ExamBlueprintRule[];
+  }) => send<ExamBlueprintItem>('PATCH', `/exam-bank/blueprints/${blueprintId}`, body),
+  deleteExamBlueprint: (blueprintId: string) =>
+    send<{ deleted_id: string }>('DELETE', `/exam-bank/blueprints/${blueprintId}`),
   previewGenerateExamBlueprint: (blueprintId: string) =>
     send<ExamBlueprintPreview>('POST', `/exam-bank/blueprints/${blueprintId}/preview-generate`, {}),
 
-  // Bộ đề kiểm tra (Exam Paper Sets) & Mẫu đề cấp Môn học (Course Exam Templates)
+  // Bộ đề kiểm tra (Exam Paper Sets), Sinh Mã đề & Mẫu đề cấp Môn học
   listPaperSets: (p: { course_id?: string; workflow_status?: AssetWorkflowStatus | ''; only_official?: boolean | number } = {}) =>
     get<{ items: ExamPaperSetItem[] }>(`/exam-bank/paper-sets${qs(p)}`),
   getPaperSet: (paperSetId: string) => get<ExamPaperSetDetail>(`/exam-bank/paper-sets/${paperSetId}`),
@@ -1205,14 +1250,43 @@ export const masterApi = {
   createPaperSetFromBlueprint: (blueprintId: string, body: { code?: string; title?: string; pass_score_pct?: number; shuffle_questions?: boolean } = {}) =>
     send<ExamPaperSetDetail>('POST', `/exam-bank/blueprints/${blueprintId}/create-paper-set`, body),
   deletePaperSet: (paperSetId: string) => send<{ deleted_id: string }>('DELETE', `/exam-bank/paper-sets/${paperSetId}`),
+  listPaperSetVariants: (paperSetId: string) =>
+    get<{ paper_set_id: string; items: ExamPaperVariantItem[] }>(`/exam-bank/paper-sets/${paperSetId}/variants`),
+  getPaperSetVariant: (paperSetId: string, variantId: string) =>
+    get<ExamPaperVariantDetail>(`/exam-bank/paper-sets/${paperSetId}/variants/${variantId}`),
+  generatePaperSetVariants: (paperSetId: string, body: {
+    variant_count: number;
+    code_prefix?: string;
+    shuffle_questions?: boolean;
+    shuffle_options?: boolean;
+    questions_per_variant?: number;
+    max_overlap?: number;
+  }) => send<{ paper_set_id: string; items: ExamPaperVariantItem[] }>('POST', `/exam-bank/paper-sets/${paperSetId}/variants/generate`, body),
+  simulatePaperSetOverlap: (paperSetId: string, body: {
+    student_count: number;
+    questions_per_instance: number;
+    max_question_overlap: number;
+  }) => send<PaperSetOverlapSimulation>('POST', `/exam-bank/paper-sets/${paperSetId}/simulate-overlap`, body),
 
-  listCourseExamTemplates: (courseId: string, p: { lesson_id?: string } = {}) =>
+  listBankExamTemplates: (p: {
+    course_id?: string;
+    topic_id?: string;
+    chapter_id?: string;
+    lesson_id?: string;
+    bank_scope?: BankScope | 'ALL';
+    scope_type?: ExamScopeType;
+    q?: string;
+    page?: number;
+    page_size?: number;
+  } = {}) => get<Paged<CourseExamTemplateItem>>(`/banks/exam-templates${qs(p)}`),
+  listCourseExamTemplates: (courseId: string, p: { lesson_id?: string; bank_scope?: BankScope | 'ALL' } = {}) =>
     get<{ items: CourseExamTemplateItem[] }>(`/courses/${courseId}/exam-templates${qs(p)}`),
   createCourseExamTemplate: (
     courseId: string,
     body: {
       title: string;
       description?: string;
+      bank_scope?: BankScope;
       scope_type?: ExamScopeType;
       topic_id?: string | null;
       chapter_id?: string | null;
@@ -1234,8 +1308,17 @@ export const masterApi = {
     body: Partial<{
       title: string;
       description: string;
+      scope_type: ExamScopeType;
+      topic_id: string | null;
+      chapter_id: string | null;
+      lesson_id: string | null;
+      paper_set_id: string | null;
+      blueprint_id: string | null;
+      question_ids: string[];
       time_limit_minutes: number;
       max_attempts: number;
+      shuffle_questions: boolean;
+      scoring_policy: ScoringPolicy;
       pass_score_pct: number;
       is_mandatory: boolean;
     }>

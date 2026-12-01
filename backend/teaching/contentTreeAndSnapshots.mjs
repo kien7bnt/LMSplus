@@ -36,7 +36,7 @@ function slugify(str) {
     .slice(0, 140) || `trang-${crypto.randomBytes(3).toString('hex')}`;
 }
 
-export async function buildCourseTree(db, courseId, { publishedOnly = false } = {}) {
+export async function buildCourseTree(db, courseId, { publishedOnly = false, bankScope = null } = {}) {
   await ensureCourseTopicsBackfill(db, courseId);
   const topics = await db
     .prepare(
@@ -58,22 +58,37 @@ export async function buildCourseTree(db, courseId, { publishedOnly = false } = 
     )
     .all(courseId);
 
-  // Thống kê nhanh 3 ngân hàng & Wiki tại từng bài học lá
+  const scopeClause = bankScope ? "AND COALESCE(bank_scope, 'TEACHING_BANK') = ?" : '';
+  const scopeParams = bankScope ? [courseId, bankScope] : [courseId];
+
+  // Thống kê nhanh 3 ngân hàng & Wiki tại từng bài học lá (và cấp chương/chủ đề cho câu hỏi độc lập)
   const qCounts = Object.fromEntries(
-    (await db.prepare('SELECT lesson_id, COUNT(*) n FROM question_bank_items WHERE course_id = ? AND lesson_id IS NOT NULL AND deleted_at IS NULL GROUP BY lesson_id')
-      .all(courseId)).map((r) => [r.lesson_id, r.n])
+    (await db.prepare(`SELECT lesson_id, COUNT(*) n FROM question_bank_items WHERE course_id = ? ${scopeClause} AND lesson_id IS NOT NULL AND deleted_at IS NULL GROUP BY lesson_id`)
+      .all(...scopeParams)).map((r) => [r.lesson_id, Number(r.n || 0)])
+  );
+  const qChapterExtra = Object.fromEntries(
+    (await db.prepare(`SELECT chapter_id, COUNT(*) n FROM question_bank_items WHERE course_id = ? ${scopeClause} AND lesson_id IS NULL AND chapter_id IS NOT NULL AND deleted_at IS NULL GROUP BY chapter_id`)
+      .all(...scopeParams)).map((r) => [r.chapter_id, Number(r.n || 0)])
+  );
+  const qTopicExtra = Object.fromEntries(
+    (await db.prepare(`SELECT topic_id, COUNT(*) n FROM question_bank_items WHERE course_id = ? ${scopeClause} AND lesson_id IS NULL AND chapter_id IS NULL AND topic_id IS NOT NULL AND deleted_at IS NULL GROUP BY topic_id`)
+      .all(...scopeParams)).map((r) => [r.topic_id, Number(r.n || 0)])
   );
   const aCounts = Object.fromEntries(
-    (await db.prepare('SELECT lesson_id, COUNT(*) n FROM assignment_bank_items WHERE course_id = ? AND lesson_id IS NOT NULL AND deleted_at IS NULL GROUP BY lesson_id')
-      .all(courseId)).map((r) => [r.lesson_id, r.n])
+    (await db.prepare(`SELECT lesson_id, COUNT(*) n FROM assignment_bank_items WHERE course_id = ? ${scopeClause} AND lesson_id IS NOT NULL AND deleted_at IS NULL GROUP BY lesson_id`)
+      .all(...scopeParams)).map((r) => [r.lesson_id, Number(r.n || 0)])
+  );
+  const aChapterExtra = Object.fromEntries(
+    (await db.prepare(`SELECT chapter_id, COUNT(*) n FROM assignment_bank_items WHERE course_id = ? ${scopeClause} AND lesson_id IS NULL AND chapter_id IS NOT NULL AND deleted_at IS NULL GROUP BY chapter_id`)
+      .all(...scopeParams)).map((r) => [r.chapter_id, Number(r.n || 0)])
   );
   const rCounts = Object.fromEntries(
-    (await db.prepare('SELECT lesson_id, COUNT(*) n FROM learning_resources WHERE course_id = ? AND lesson_id IS NOT NULL AND deleted_at IS NULL GROUP BY lesson_id')
-      .all(courseId)).map((r) => [r.lesson_id, r.n])
+    (await db.prepare(`SELECT lesson_id, COUNT(*) n FROM learning_resources WHERE course_id = ? ${scopeClause} AND lesson_id IS NOT NULL AND deleted_at IS NULL GROUP BY lesson_id`)
+      .all(...scopeParams)).map((r) => [r.lesson_id, Number(r.n || 0)])
   );
   const wCounts = Object.fromEntries(
     (await db.prepare('SELECT lesson_id, COUNT(*) n FROM course_wiki_pages WHERE course_id = ? AND lesson_id IS NOT NULL AND deleted_at IS NULL GROUP BY lesson_id')
-      .all(courseId)).map((r) => [r.lesson_id, r.n])
+      .all(courseId)).map((r) => [r.lesson_id, Number(r.n || 0)])
   );
 
   const lessonsByCh = {};
@@ -108,8 +123,8 @@ export async function buildCourseTree(db, courseId, { publishedOnly = false } = 
       status: ch.status,
       sort_order: ch.sort_order,
       lessons: chLessons,
-      questions_count: chLessons.reduce((s, l) => s + l.questions_count, 0),
-      assignments_count: chLessons.reduce((s, l) => s + l.assignments_count, 0),
+      questions_count: chLessons.reduce((s, l) => s + l.questions_count, 0) + (qChapterExtra[ch.id] || 0),
+      assignments_count: chLessons.reduce((s, l) => s + l.assignments_count, 0) + (aChapterExtra[ch.id] || 0),
       resources_count: chLessons.reduce((s, l) => s + l.resources_count, 0),
     };
     const tid = ch.topic_id || (topics[0]?.id || 'unassigned');
@@ -127,7 +142,7 @@ export async function buildCourseTree(db, courseId, { publishedOnly = false } = 
       sort_order: t.sort_order,
       status: t.status,
       chapters: tChaps,
-      questions_count: tChaps.reduce((s, c) => s + c.questions_count, 0),
+      questions_count: tChaps.reduce((s, c) => s + c.questions_count, 0) + (qTopicExtra[t.id] || 0),
       assignments_count: tChaps.reduce((s, c) => s + c.assignments_count, 0),
       resources_count: tChaps.reduce((s, c) => s + c.resources_count, 0),
     };

@@ -235,7 +235,185 @@ export async function assertCourseAssetsOfficialForPublish(db, courseId) {
   }
 }
 
-export async function selectOfficialQuestionsForBlueprint(db, bp, course) {
+export function getQuestionFormat(questionType) {
+  return String(questionType || '').toUpperCase() === 'SHORT_ANSWER' ? 'ESSAY' : 'OBJECTIVE';
+}
+
+export function seededShuffle(list, seedStr) {
+  const arr = [...list];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const hash = crypto.createHash('sha256').update(`${seedStr}:${i}`).digest();
+    const num = hash.readUInt32BE(0);
+    const j = num % (i + 1);
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+export function sampleAntiCollisionSubset(poolIds, count, existingSets = [], maxOverlap = 0.5, seedPrefix = 'pool') {
+  const k = Math.min(Math.max(1, count), poolIds.length);
+  if (k >= poolIds.length || existingSets.length === 0) {
+    return {
+      ids: seededShuffle(poolIds, `${seedPrefix}:0`).slice(0, k),
+      maxOverlapObserved: existingSets.length > 0 ? 1 : 0,
+      satisfied: existingSets.length === 0 || maxOverlap >= 1,
+    };
+  }
+  let bestIds = null;
+  let bestMaxOverlap = Number.POSITIVE_INFINITY;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const picked = seededShuffle(poolIds, `${seedPrefix}:${attempt}`).slice(0, k);
+    const pickedSet = new Set(picked);
+    let maxSeen = 0;
+    for (const prevSet of existingSets) {
+      let common = 0;
+      for (const id of pickedSet) {
+        if (prevSet.has(id)) common++;
+      }
+      const ratio = common / k;
+      if (ratio > maxSeen) maxSeen = ratio;
+    }
+    if (maxSeen <= maxOverlap) {
+      return { ids: picked, maxOverlapObserved: maxSeen, satisfied: true };
+    }
+    if (maxSeen < bestMaxOverlap) {
+      bestMaxOverlap = maxSeen;
+      bestIds = picked;
+    }
+  }
+  return {
+    ids: bestIds || seededShuffle(poolIds, `${seedPrefix}:fallback`).slice(0, k),
+    maxOverlapObserved: bestMaxOverlap,
+    satisfied: false,
+  };
+}
+
+const QUESTION_TYPE_LABELS = {
+  SINGLE_CHOICE: 'Trắc nghiệm',
+  MULTIPLE_CHOICE: 'Trắc nghiệm nhiều đáp án',
+  TRUE_FALSE: 'Đúng / Sai',
+  FILL_BLANK: 'Điền khuyết',
+  SHORT_ANSWER: 'Tự luận',
+};
+
+const DIFFICULTY_LABELS_VI = {
+  EASY: 'Dễ',
+  MEDIUM: 'Trung bình',
+  HARD: 'Khó',
+  VERY_HARD: 'Rất khó',
+};
+
+export function compileMatrixConfigToRules(matrixConfig) {
+  if (!matrixConfig || typeof matrixConfig !== 'object') {
+    return [];
+  }
+
+  // Hỗ trợ định dạng Wizard 4 bước (Mục / Phần -> Chương -> Lát cắt Loại × Độ khó × Điểm)
+  if (Array.isArray(matrixConfig.sections) && matrixConfig.sections.length > 0) {
+    const rules = [];
+    for (const sec of matrixConfig.sections) {
+      if (!sec || typeof sec !== 'object') continue;
+      const secName = String(sec.name || '').trim();
+      const targetPoints = Math.max(0, Number(sec.target_points || 0));
+      const autoMcq = sec.auto_distribute_mcq !== false;
+      const chapters = Array.isArray(sec.chapters) ? sec.chapters : [];
+
+      let essayFixedPoints = 0;
+      let mcqCount = 0;
+      for (const ch of chapters) {
+        const slices = Array.isArray(ch?.slices) ? ch.slices : [];
+        for (const sl of slices) {
+          const cnt = Math.max(0, Math.round(Number(sl?.selected_count || 0)));
+          if (cnt <= 0) continue;
+          const fmt = sl?.question_format === 'ESSAY' || getQuestionFormat(sl?.question_type) === 'ESSAY' ? 'ESSAY' : 'OBJECTIVE';
+          const defScore = Math.max(0.05, Number(sl?.default_score || (fmt === 'ESSAY' ? 1.0 : 0.25)));
+          if (fmt === 'ESSAY') essayFixedPoints += cnt * defScore;
+          else mcqCount += cnt;
+        }
+      }
+      const remainingForMcq = Math.max(0, targetPoints - essayFixedPoints);
+      const autoMcqPoint = autoMcq && mcqCount > 0 ? Math.max(0.05, Math.round((remainingForMcq / mcqCount) * 100) / 100) : null;
+
+      for (const ch of chapters) {
+        if (!ch || typeof ch !== 'object') continue;
+        const rawChapterId = ch.chapter_id ? String(ch.chapter_id).trim() : null;
+        const isGeneral = rawChapterId === '__GENERAL__';
+        const chapterId = rawChapterId && !isGeneral ? rawChapterId : null;
+        const topicId = ch.topic_id ? String(ch.topic_id).trim() : null;
+        const chName = String(ch.chapter_name || 'Nội dung chung môn học').trim();
+        const slices = Array.isArray(ch.slices) ? ch.slices : [];
+
+        for (const sl of slices) {
+          const cnt = Math.max(0, Math.round(Number(sl?.selected_count || 0)));
+          if (cnt <= 0) continue;
+          const fmt = sl?.question_format === 'ESSAY' || getQuestionFormat(sl?.question_type) === 'ESSAY' ? 'ESSAY' : 'OBJECTIVE';
+          const defScore = Math.max(0.05, Number(sl?.default_score || (fmt === 'ESSAY' ? 1.0 : 0.25)));
+          const effPts = fmt === 'OBJECTIVE' && autoMcqPoint !== null ? autoMcqPoint : defScore;
+          const diff = QUESTION_DIFFICULTIES.includes(sl?.difficulty) ? sl.difficulty : null;
+
+          rules.push({
+            section_name: secName,
+            topic_id: isGeneral ? null : topicId,
+            chapter_id: chapterId,
+            general_only: isGeneral ? true : undefined,
+            clo_id: null,
+            row_label: secName ? `${secName} --- ${chName}` : chName,
+            bloom_level: null,
+            difficulty: diff,
+            question_type: sl?.question_type ? String(sl.question_type).trim() : null,
+            question_format: fmt,
+            default_score: Math.round(defScore * 100) / 100,
+            question_count: Math.min(100, cnt),
+            points_per_question: Math.min(100, Math.max(0.05, Math.round(effPts * 100) / 100)),
+          });
+        }
+      }
+    }
+    return rules;
+  }
+
+  if (!Array.isArray(matrixConfig.rows)) {
+    return [];
+  }
+  const pointsPerCell = matrixConfig.points_per_cell && typeof matrixConfig.points_per_cell === 'object'
+    ? matrixConfig.points_per_cell
+    : {};
+  const rules = [];
+  for (const row of matrixConfig.rows) {
+    if (!row || typeof row !== 'object') continue;
+    const topicId = row.topic_id ? String(row.topic_id).trim() : null;
+    const chapterId = row.chapter_id ? String(row.chapter_id).trim() : null;
+    const cloId = row.clo_id ? String(row.clo_id).trim() : null;
+    const rowLabel = String(row.label || row.title || '').trim();
+    const cells = row.cells && typeof row.cells === 'object' ? row.cells : {};
+
+    for (const diff of QUESTION_DIFFICULTIES) {
+      const diffCell = cells[diff] && typeof cells[diff] === 'object' ? cells[diff] : {};
+      for (const fmt of ['OBJECTIVE', 'ESSAY']) {
+        const count = Math.round(Number(diffCell[fmt] || 0));
+        if (count > 0) {
+          const defaultPts = fmt === 'ESSAY' ? 1.0 : 0.25;
+          const cfgPts = Number(pointsPerCell?.[diff]?.[fmt] ?? row?.points?.[diff]?.[fmt] ?? defaultPts);
+          const pts = Number.isFinite(cfgPts) && cfgPts > 0 ? Math.round(cfgPts * 100) / 100 : defaultPts;
+          rules.push({
+            topic_id: topicId,
+            chapter_id: chapterId,
+            clo_id: cloId,
+            row_label: rowLabel,
+            bloom_level: null,
+            difficulty: diff,
+            question_format: fmt,
+            question_count: Math.min(100, count),
+            points_per_question: Math.min(100, Math.max(0.05, pts)),
+          });
+        }
+      }
+    }
+  }
+  return rules;
+}
+
+export async function selectOfficialQuestionsForBlueprint(db, bp, course, { dryRun = false } = {}) {
   const wf = await resolveWorkflowConfig(db, {
     bankScope: 'EXAM_BANK',
     assetKind: 'EXAM_QUESTION',
@@ -243,13 +421,30 @@ export async function selectOfficialQuestionsForBlueprint(db, bp, course) {
   });
   const onlyOfficial = wf.enforce_official_for_exam;
   const rules = safeJson(bp.rules_json, []);
-  const poolRows = await db
+  const rawPool = await db
     .prepare(
-      `SELECT * FROM question_bank_items
-       WHERE course_id = ? AND bank_scope = 'EXAM_BANK' AND deleted_at IS NULL
-         ${onlyOfficial ? "AND workflow_status = 'OFFICIAL'" : ''}`
+      `SELECT qb.*,
+              l.chapter_id AS lesson_chapter_id,
+              ch.topic_id AS chapter_topic_id,
+              ra.workflow_status AS asset_workflow_status
+       FROM question_bank_items qb
+       LEFT JOIN lessons l ON l.id = qb.lesson_id
+       LEFT JOIN chapters ch ON ch.id = COALESCE(l.chapter_id, qb.chapter_id)
+       LEFT JOIN resource_assets ra ON ra.id = qb.asset_id
+       WHERE qb.course_id = ? AND COALESCE(qb.bank_scope, 'TEACHING_BANK') = 'EXAM_BANK' AND qb.deleted_at IS NULL
+         ${onlyOfficial ? "AND COALESCE(ra.workflow_status, qb.workflow_status, 'DRAFT') = 'OFFICIAL'" : ''}`
     )
     .all(course.id);
+
+  const poolRows = rawPool
+    .map((q) => ({
+      ...q,
+      resolved_chapter_id: q.lesson_chapter_id || q.chapter_id || null,
+      resolved_topic_id: q.chapter_topic_id || q.topic_id || null,
+      question_format: getQuestionFormat(q.question_type),
+      _rand: crypto.randomInt(0, 10000),
+    }))
+    .sort((a, b) => Number(a.usage_count || 0) - Number(b.usage_count || 0) || a._rand - b._rand);
 
   const usedIds = new Set();
   const selected = [];
@@ -257,38 +452,56 @@ export async function selectOfficialQuestionsForBlueprint(db, bp, course) {
 
   for (let idx = 0; idx < rules.length; idx++) {
     const r = rules[idx];
+    const reqFmt = r.question_format ? String(r.question_format).toUpperCase() : null;
+    const needed = Math.max(1, Number(r.question_count || 1));
     const candidates = poolRows.filter((q) => {
       if (usedIds.has(q.id)) return false;
       if (r.clo_id && q.clo_id !== r.clo_id) return false;
+      if (r.general_only) {
+        if (q.resolved_chapter_id) return false;
+      } else if (r.chapter_id && q.resolved_chapter_id !== r.chapter_id) {
+        return false;
+      } else if (!r.chapter_id && r.topic_id && q.resolved_topic_id !== r.topic_id) {
+        return false;
+      }
       if (r.difficulty && q.difficulty !== r.difficulty) return false;
+      if (r.question_type && q.question_type !== r.question_type) return false;
+      if (reqFmt && q.question_format !== reqFmt) return false;
       return true;
     });
-    if (candidates.length < Number(r.question_count || 1)) {
+    if (candidates.length < needed) {
       gaps.push({
         rule_index: idx + 1,
-        required: Number(r.question_count || 1),
+        row_label: r.row_label || '',
+        required: needed,
         available_official: candidates.length,
         clo_id: r.clo_id || null,
+        topic_id: r.topic_id || null,
+        chapter_id: r.chapter_id || null,
         difficulty: r.difficulty || null,
+        question_format: reqFmt,
       });
     }
-    for (const q of candidates.slice(0, Number(r.question_count || 1))) {
+    for (const q of candidates.slice(0, needed)) {
       usedIds.add(q.id);
       selected.push({
         row: q,
         id: q.id,
         prompt: q.prompt,
         question_type: q.question_type,
+        question_format: q.question_format,
         difficulty: q.difficulty,
         bloom_level: q.bloom_level || null,
         clo_id: q.clo_id || null,
-        workflow_status: q.workflow_status,
+        topic_id: q.resolved_topic_id || null,
+        chapter_id: q.resolved_chapter_id || null,
+        workflow_status: q.asset_workflow_status || q.workflow_status,
         points: Number(r.points_per_question || q.points || 1),
       });
     }
   }
 
-  if (gaps.length > 0) {
+  if (gaps.length > 0 && !dryRun) {
     fail(
       422,
       'INSUFFICIENT_OFFICIAL_QUESTIONS',
@@ -303,6 +516,7 @@ export async function selectOfficialQuestionsForBlueprint(db, bp, course) {
     enforced_official_only: onlyOfficial,
     total_selected: selected.length,
     total_points: Math.round(selected.reduce((s, q) => s + q.points, 0) * 100) / 100,
+    gaps,
     questions: selected,
   };
 }
@@ -778,6 +992,7 @@ async function hydrateAssetDetail(db, user, asset) {
     const qb = await db.prepare('SELECT * FROM question_bank_items WHERE id = ?').get(asset.legacy_id);
     if (qb) {
       legacyData = {
+        question_id: qb.id,
         question_type: qb.question_type,
         prompt: qb.prompt,
         options: safeJson(qb.options_json, []),
@@ -785,6 +1000,14 @@ async function hydrateAssetDetail(db, user, asset) {
         points: Number(qb.points || 1),
         explanation: qb.explanation || '',
         difficulty: qb.difficulty || 'MEDIUM',
+        topic_id: qb.topic_id || null,
+        chapter_id: qb.chapter_id || null,
+        lesson_id: qb.lesson_id || null,
+        usage_count: Number(qb.usage_count || 0),
+        response_count: Number(qb.response_count || 0),
+        correct_count: Number(qb.correct_count || 0),
+        actual_difficulty: qb.actual_difficulty !== null && qb.actual_difficulty !== undefined ? Number(qb.actual_difficulty) : null,
+        last_calibrated_at: qb.last_calibrated_at || null,
       };
     }
   } else if (asset.legacy_table === 'assignment_bank_items' && asset.legacy_id) {
@@ -1112,22 +1335,32 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
         legacyTable = 'question_bank_items';
         legacyId = `qb_${crypto.randomBytes(5).toString('hex')}`;
         const firstLessonId = Array.isArray(body.lesson_links) && body.lesson_links[0]?.lesson_id ? body.lesson_links[0].lesson_id : (body.lesson_id || null);
+        let qTopicId = body.topic_id ? String(body.topic_id).trim() : null;
+        let qChapterId = body.chapter_id ? String(body.chapter_id).trim() : null;
+        if (firstLessonId) {
+          const resolved = await resolveLessonTreeIds(db, String(firstLessonId));
+          qTopicId = resolved?.topic?.id || qTopicId;
+          qChapterId = resolved?.chapter?.id || qChapterId;
+        } else if (qChapterId && !qTopicId) {
+          const chRow = await db.prepare('SELECT topic_id FROM chapters WHERE id = ?').get(qChapterId);
+          qTopicId = chRow?.topic_id || null;
+        }
         await db
           .prepare(
             `INSERT INTO question_bank_items (
-               id, course_id, lesson_id, subject, question_type, prompt, options_json, answer_key_json,
+               id, course_id, topic_id, chapter_id, lesson_id, subject, question_type, prompt, options_json, answer_key_json,
                points, explanation, correct_feedback, wrong_feedback, difficulty, tags_json,
                bank_scope, asset_id, workflow_status, clo_id, bloom_level, current_version,
                created_by, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, 1, ?, ?, ?)`
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, 1, ?, ?, ?)`
           )
           .run(
-            legacyId, courseId, firstLessonId, course?.subject || '', spec.question_type, spec.prompt,
+            legacyId, courseId, qTopicId, qChapterId, firstLessonId, course?.subject || '', spec.question_type, spec.prompt,
             JSON.stringify(spec.options || []), JSON.stringify(spec.answer_key || {}),
             spec.points, spec.explanation || '', spec.correct_feedback || '', spec.wrong_feedback || '',
             difficulty, JSON.stringify(tags), bankScope, assetId, cloId, bloomLevel, user.id, now, now
           );
-        snapshot = { ...spec, difficulty, clo_id: cloId, bloom_level: bloomLevel, tags };
+        snapshot = { ...spec, difficulty, clo_id: cloId, topic_id: qTopicId, chapter_id: qChapterId, bloom_level: bloomLevel, tags };
       } else if (assetKind === 'ASSIGNMENT') {
         title = text(body, 'title', { required: true, min: 3, max: 200, label: 'tên bài tập' });
         const instructions = text(body, 'instructions', { required: true, max: 10000, label: 'hướng dẫn làm bài' });
@@ -1817,8 +2050,283 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
   });
 
   // =========================================================================
-  // 5. EXAM BANK — MA TRẬN ĐỀ THI & SINH THỬ TỪ CÂU HỎI OFFICIAL (§4.11)
+  // 5. EXAM BANK — TỒN KHO, MA TRẬN ĐỀ THI 2D & SINH THỬ TỪ CÂU HỎI OFFICIAL
   // =========================================================================
+
+  function createEmptyGrid() {
+    return {
+      EASY: { OBJECTIVE: 0, ESSAY: 0, TOTAL: 0 },
+      MEDIUM: { OBJECTIVE: 0, ESSAY: 0, TOTAL: 0 },
+      HARD: { OBJECTIVE: 0, ESSAY: 0, TOTAL: 0 },
+      VERY_HARD: { OBJECTIVE: 0, ESSAY: 0, TOTAL: 0 },
+    };
+  }
+
+  function addQuestionToGrid(grid, difficulty, format) {
+    const d = QUESTION_DIFFICULTIES.includes(difficulty) ? difficulty : 'MEDIUM';
+    const f = format === 'ESSAY' ? 'ESSAY' : 'OBJECTIVE';
+    grid[d][f] += 1;
+    grid[d].TOTAL += 1;
+  }
+
+  route('GET', '/exam-bank/inventory', async ({ db, user, url }) => {
+    const courseId = (url.searchParams.get('course_id') || '').trim();
+    if (!courseId) fail(422, 'COURSE_REQUIRED', 'Vui lòng chọn môn học để thống kê tồn kho.');
+    const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(courseId);
+    if (!course) fail(404, 'COURSE_NOT_FOUND', 'Không tìm thấy môn học.');
+    if (!await canViewCourse(db, user, course)) fail(403, 'COURSE_ACCESS_DENIED', 'Bạn không có quyền truy cập môn học này.');
+
+    const [topics, chapters, clos, qRows] = await Promise.all([
+      db.prepare("SELECT id, code, title, sort_order FROM course_topics WHERE course_id = ? AND status <> 'ARCHIVED' ORDER BY sort_order, code, id").all(courseId),
+      db.prepare("SELECT id, topic_id, code, title, sort_order FROM chapters WHERE course_id = ? AND status <> 'ARCHIVED' ORDER BY sort_order, code, id").all(courseId),
+      db.prepare('SELECT id, code, title, sort_order FROM course_clos WHERE course_id = ? AND course_version_id IS NULL ORDER BY sort_order, code, id').all(courseId),
+      db.prepare(
+        `SELECT qb.id, qb.question_type, qb.difficulty, qb.points, qb.clo_id, qb.topic_id, qb.chapter_id,
+                l.chapter_id AS lesson_chapter_id, ch.topic_id AS chapter_topic_id,
+                COALESCE(ra.workflow_status, qb.workflow_status, 'DRAFT') AS eff_status
+         FROM question_bank_items qb
+         LEFT JOIN lessons l ON l.id = qb.lesson_id
+         LEFT JOIN chapters ch ON ch.id = COALESCE(l.chapter_id, qb.chapter_id)
+         LEFT JOIN resource_assets ra ON ra.id = qb.asset_id
+         WHERE qb.course_id = ? AND COALESCE(qb.bank_scope, 'TEACHING_BANK') = 'EXAM_BANK' AND qb.deleted_at IS NULL`
+      ).all(courseId),
+    ]);
+
+    const totalOfficialGrid = createEmptyGrid();
+    const totalAllGrid = createEmptyGrid();
+    const topicOfficialGrids = new Map(topics.map((t) => [t.id, createEmptyGrid()]));
+    const chapterOfficialGrids = new Map(chapters.map((c) => [c.id, createEmptyGrid()]));
+    const cloOfficialGrids = new Map(clos.map((c) => [c.id, createEmptyGrid()]));
+    const chapterSliceBuckets = new Map();
+
+    const addQuestionToSliceBucket = (bucketKey, q, fmt, diff) => {
+      let sliceMap = chapterSliceBuckets.get(bucketKey);
+      if (!sliceMap) {
+        sliceMap = new Map();
+        chapterSliceBuckets.set(bucketKey, sliceMap);
+      }
+      const score = Math.max(0.05, Math.round(Number(q.points || (fmt === 'ESSAY' ? 1.0 : 0.25)) * 100) / 100);
+      const qType = q.question_type || 'SINGLE_CHOICE';
+      const sliceKey = `${qType}__${diff}__${score}`;
+      let entry = sliceMap.get(sliceKey);
+      if (!entry) {
+        entry = {
+          slice_key: sliceKey,
+          question_type: qType,
+          type_label: QUESTION_TYPE_LABELS[qType] || qType,
+          question_format: fmt,
+          difficulty: diff,
+          difficulty_label: DIFFICULTY_LABELS_VI[diff] || diff,
+          default_score: score,
+          available_count: 0,
+          question_ids: [],
+          unit_label: 'Câu',
+        };
+        sliceMap.set(sliceKey, entry);
+      }
+      entry.available_count += 1;
+      entry.question_ids.push(q.id);
+    };
+
+    let totalOfficial = 0;
+    for (const q of qRows) {
+      const fmt = getQuestionFormat(q.question_type);
+      const diff = QUESTION_DIFFICULTIES.includes(q.difficulty) ? q.difficulty : 'MEDIUM';
+      addQuestionToGrid(totalAllGrid, diff, fmt);
+      if (q.eff_status === 'OFFICIAL') {
+        totalOfficial += 1;
+        addQuestionToGrid(totalOfficialGrid, diff, fmt);
+        const effCh = q.lesson_chapter_id || q.chapter_id || null;
+        const effTp = q.chapter_topic_id || q.topic_id || null;
+        if (effCh && chapterOfficialGrids.has(effCh)) addQuestionToGrid(chapterOfficialGrids.get(effCh), diff, fmt);
+        if (effTp && topicOfficialGrids.has(effTp)) addQuestionToGrid(topicOfficialGrids.get(effTp), diff, fmt);
+        if (q.clo_id && cloOfficialGrids.has(q.clo_id)) addQuestionToGrid(cloOfficialGrids.get(q.clo_id), diff, fmt);
+        addQuestionToSliceBucket(effCh || '__GENERAL__', q, fmt, diff);
+      }
+    }
+
+    const topicMapById = new Map(topics.map((t) => [t.id, t]));
+    const formatSlicesList = (bucketKey) => {
+      const sliceMap = chapterSliceBuckets.get(bucketKey);
+      if (!sliceMap) return [];
+      const diffOrder = { EASY: 1, MEDIUM: 2, HARD: 3, VERY_HARD: 4 };
+      return [...sliceMap.values()].sort((a, b) =>
+        a.type_label.localeCompare(b.type_label, 'vi') ||
+        (diffOrder[a.difficulty] || 9) - (diffOrder[b.difficulty] || 9) ||
+        a.default_score - b.default_score
+      );
+    };
+    const chapterSlices = chapters.map((ch) => {
+      const tp = ch.topic_id ? topicMapById.get(ch.topic_id) : null;
+      const slices = formatSlicesList(ch.id);
+      return {
+        chapter_id: ch.id,
+        chapter_code: ch.code || '',
+        chapter_name: ch.title,
+        topic_id: ch.topic_id || null,
+        topic_title: tp?.title || '',
+        total_questions: slices.reduce((s, sl) => s + sl.available_count, 0),
+        slices,
+      };
+    });
+    const generalSlices = formatSlicesList('__GENERAL__');
+    if (generalSlices.length > 0 || chapterSlices.length === 0) {
+      chapterSlices.push({
+        chapter_id: '__GENERAL__',
+        chapter_code: 'GENERAL',
+        chapter_name: 'Nội dung chung môn học',
+        topic_id: null,
+        topic_title: '',
+        total_questions: generalSlices.reduce((s, sl) => s + sl.available_count, 0),
+        slices: generalSlices,
+      });
+    }
+
+    const sumGrid = (g) => QUESTION_DIFFICULTIES.reduce((s, d) => s + g[d].TOTAL, 0);
+    const chByTopic = new Map();
+    for (const ch of chapters) {
+      const tid = ch.topic_id || '';
+      const arr = chByTopic.get(tid) || [];
+      const g = chapterOfficialGrids.get(ch.id) || createEmptyGrid();
+      arr.push({
+        id: ch.id,
+        code: ch.code,
+        title: ch.title,
+        total_official: sumGrid(g),
+        official_grid: g,
+      });
+      chByTopic.set(tid, arr);
+    }
+
+    return {
+      course_id: course.id,
+      course_code: course.code,
+      course_title: course.title,
+      total_all: qRows.length,
+      total_official: totalOfficial,
+      total_unofficial: Math.max(0, qRows.length - totalOfficial),
+      official_grid: totalOfficialGrid,
+      all_grid: totalAllGrid,
+      chapter_slices: chapterSlices,
+      topics: topics.map((t) => {
+        const g = topicOfficialGrids.get(t.id) || createEmptyGrid();
+        return {
+          id: t.id,
+          code: t.code,
+          title: t.title,
+          total_official: sumGrid(g),
+          official_grid: g,
+          chapters: chByTopic.get(t.id) || [],
+        };
+      }),
+      clos: clos.map((c) => {
+        const g = cloOfficialGrids.get(c.id) || createEmptyGrid();
+        return {
+          id: c.id,
+          code: c.code,
+          title: c.title || c.code,
+          total_official: sumGrid(g),
+          official_grid: g,
+        };
+      }),
+    };
+  });
+
+  function normalizeBlueprintRulesInput(body) {
+    const matrixConfig = body?.matrix_config && typeof body.matrix_config === 'object' ? body.matrix_config : null;
+    const compiled = matrixConfig ? compileMatrixConfigToRules(matrixConfig) : [];
+    const rawRules = compiled.length > 0 ? compiled : (Array.isArray(body?.rules) ? body.rules : []);
+    return {
+      matrixConfig: matrixConfig || {},
+      rules: rawRules.map((r) => ({
+        section_name: r.section_name ? String(r.section_name).trim().slice(0, 120) : undefined,
+        topic_id: r.topic_id ? String(r.topic_id).trim() : null,
+        chapter_id: r.chapter_id ? String(r.chapter_id).trim() : null,
+        general_only: r.general_only ? true : undefined,
+        clo_id: r.clo_id ? String(r.clo_id).trim() : null,
+        row_label: r.row_label ? String(r.row_label).trim().slice(0, 160) : '',
+        bloom_level: null,
+        difficulty: r.difficulty && QUESTION_DIFFICULTIES.includes(r.difficulty) ? r.difficulty : null,
+        question_type: r.question_type ? String(r.question_type).trim() : null,
+        question_format: r.question_format && ['OBJECTIVE', 'ESSAY'].includes(String(r.question_format).toUpperCase())
+          ? String(r.question_format).toUpperCase()
+          : null,
+        default_score: r.default_score !== undefined ? Math.max(0.05, Math.min(100, Math.round(Number(r.default_score) * 100) / 100)) : undefined,
+        question_count: Math.max(1, Math.min(100, Math.round(Number(r.question_count || 1)))),
+        points_per_question: Math.max(0.05, Math.min(100, Math.round(Number(r.points_per_question || 1) * 100) / 100)),
+      })),
+    };
+  }
+
+  route('POST', '/exam-bank/blueprints/validate', async ({ db, user, body }) => {
+    const courseId = text(body, 'course_id', { required: true, max: 64, label: 'môn học' });
+    const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(courseId);
+    if (!course) fail(404, 'COURSE_NOT_FOUND', 'Không tìm thấy môn học.');
+    if (!await canViewCourse(db, user, course)) fail(403, 'COURSE_ACCESS_DENIED', 'Bạn không có quyền kiểm tra ma trận môn học này.');
+
+    const { matrixConfig, rules } = normalizeBlueprintRulesInput(body);
+    const errors = [];
+    const warnings = [];
+    if (rules.length === 0) {
+      errors.push('Ma trận đề thi chưa có ô nào có số câu hỏi > 0.');
+    }
+
+    const totalQuestions = rules.reduce((s, r) => s + r.question_count, 0);
+    const totalPoints = Math.round(rules.reduce((s, r) => s + r.question_count * r.points_per_question, 0) * 100) / 100;
+    const scalePoints = Number(matrixConfig?.scale_points || 10);
+    if (rules.length > 0 && Math.abs(totalPoints - scalePoints) > 0.05) {
+      warnings.push(`Tổng điểm hiện tại là ${totalPoints}đ, khác thang điểm mục tiêu ${scalePoints}đ.`);
+    }
+
+    if (matrixConfig?.ratios && typeof matrixConfig.ratios === 'object') {
+      const ratioSum = QUESTION_DIFFICULTIES.reduce((s, d) => s + Number(matrixConfig.ratios[d] || 0), 0);
+      if (ratioSum > 0 && Math.abs(ratioSum - 100) > 0.1) {
+        warnings.push(`Tổng tỉ lệ % mục tiêu theo độ khó hiện là ${ratioSum}% (chuẩn là 100%).`);
+      }
+    }
+
+    const sim = rules.length > 0
+      ? await selectOfficialQuestionsForBlueprint(
+          db,
+          { id: 'preview_validate', title: body?.title || 'Kiểm tra ma trận', rules_json: JSON.stringify(rules) },
+          course,
+          { dryRun: true }
+        )
+      : { gaps: [], enforced_official_only: true };
+
+    for (const g of sim.gaps) {
+      const diffLabel = g.difficulty || 'Mọi độ khó';
+      const fmtLabel = g.question_format === 'ESSAY' ? 'Tự luận' : g.question_format === 'OBJECTIVE' ? 'Khách quan' : 'Mọi dạng';
+      const prefix = g.row_label ? `[${g.row_label}] ` : `Tiêu chí #${g.rule_index} `;
+      errors.push(`${prefix}${diffLabel} · ${fmtLabel}: cần ${g.required} câu Chính thức nhưng kho mới có ${g.available_official} câu.`);
+    }
+
+    const distDifficulty = { EASY: { count: 0, points: 0 }, MEDIUM: { count: 0, points: 0 }, HARD: { count: 0, points: 0 }, VERY_HARD: { count: 0, points: 0 } };
+    const distFormat = { OBJECTIVE: { count: 0, points: 0 }, ESSAY: { count: 0, points: 0 } };
+    for (const r of rules) {
+      const pts = Math.round(r.question_count * r.points_per_question * 100) / 100;
+      if (r.difficulty && distDifficulty[r.difficulty]) {
+        distDifficulty[r.difficulty].count += r.question_count;
+        distDifficulty[r.difficulty].points = Math.round((distDifficulty[r.difficulty].points + pts) * 100) / 100;
+      }
+      const fmt = r.question_format === 'ESSAY' ? 'ESSAY' : 'OBJECTIVE';
+      distFormat[fmt].count += r.question_count;
+      distFormat[fmt].points = Math.round((distFormat[fmt].points + pts) * 100) / 100;
+    }
+
+    return {
+      is_valid: errors.length === 0,
+      total_questions: totalQuestions,
+      total_points: totalPoints,
+      scale_points: scalePoints,
+      enforced_official_only: sim.enforced_official_only,
+      distribution_by_difficulty: distDifficulty,
+      distribution_by_format: distFormat,
+      cell_shortages: sim.gaps,
+      errors,
+      warnings,
+    };
+  });
 
   route('GET', '/exam-bank/blueprints', async ({ db, user, url }) => {
     const courseId = (url.searchParams.get('course_id') || '').trim();
@@ -1845,20 +2353,30 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
       )
       .all(...params);
 
-    const cloRows = await db.prepare('SELECT id, code, title FROM course_clos WHERE course_version_id IS NULL').all();
+    const [cloRows, topicRows, chapterRows] = await Promise.all([
+      db.prepare('SELECT id, code, title FROM course_clos WHERE course_version_id IS NULL').all(),
+      db.prepare('SELECT id, code, title FROM course_topics').all(),
+      db.prepare('SELECT id, code, title FROM chapters').all(),
+    ]);
     const cloMap = new Map(cloRows.map((c) => [c.id, c]));
+    const topicMap = new Map(topicRows.map((t) => [t.id, t]));
+    const chapterMap = new Map(chapterRows.map((ch) => [ch.id, ch]));
 
     return {
       items: rows.map((r) => {
         const rules = safeJson(r.rules_json, []).map((rule) => ({
           ...rule,
           clo_code: rule.clo_id ? cloMap.get(rule.clo_id)?.code || '' : '',
+          topic_title: rule.topic_id ? topicMap.get(rule.topic_id)?.title || '' : '',
+          chapter_title: rule.chapter_id ? chapterMap.get(rule.chapter_id)?.title || '' : '',
         }));
         return {
           ...r,
           workflow_status: r.asset_workflow_status || r.workflow_status || 'DRAFT',
           rules,
+          matrix_config: safeJson(r.matrix_config_json, {}),
           rules_json: undefined,
+          matrix_config_json: undefined,
         };
       }),
     };
@@ -1876,16 +2394,9 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
     const code = (body.code ? text(body, 'code', { max: 40 }) : `MT-${crypto.randomBytes(3).toString('hex')}`).toUpperCase();
     const description = text(body, 'description', { max: 1000, label: 'mô tả' }) || '';
     const durationMinutes = intField(body, 'duration_minutes', { min: 5, max: 300, fallback: 45, label: 'thời lượng (phút)' });
-    const rawRules = Array.isArray(body.rules) ? body.rules : [];
-    if (rawRules.length === 0) fail(422, 'VALIDATION_ERROR', 'Ma trận đề thi phải có ít nhất 1 dòng phân bổ CLO / Độ khó.');
+    const { matrixConfig, rules } = normalizeBlueprintRulesInput(body);
+    if (rules.length === 0) fail(422, 'VALIDATION_ERROR', 'Ma trận đề thi phải có ít nhất 1 dòng phân bổ câu hỏi.');
 
-    const rules = rawRules.map((r) => ({
-      clo_id: r.clo_id ? String(r.clo_id).trim() : null,
-      bloom_level: null,
-      difficulty: r.difficulty && QUESTION_DIFFICULTIES.includes(r.difficulty) ? r.difficulty : null,
-      question_count: Math.max(1, Math.min(100, Math.round(Number(r.question_count || 1)))),
-      points_per_question: Math.max(0.25, Math.min(100, Number(r.points_per_question || 1))),
-    }));
     const totalQuestions = rules.reduce((s, r) => s + r.question_count, 0);
     const totalPoints = Math.round(rules.reduce((s, r) => s + r.question_count * r.points_per_question, 0) * 100) / 100;
 
@@ -1910,14 +2421,14 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
            id, asset_id, version_number, version_label, content_snapshot_json, change_note,
            workflow_status, created_by, created_by_name, created_at
          ) VALUES (?, ?, 1, 'v1', ?, 'Khởi tạo ma trận đề thi', 'DRAFT', ?, ?, ?)`
-      ).run(verId, assetId, JSON.stringify({ code, title, duration_minutes: durationMinutes, rules }), user.id, user.full_name || '', now);
+      ).run(verId, assetId, JSON.stringify({ code, title, duration_minutes: durationMinutes, rules, matrix_config: matrixConfig }), user.id, user.full_name || '', now);
 
       await db.prepare(
         `INSERT INTO exam_blueprints (
            id, asset_id, course_id, code, title, description, duration_minutes, total_questions, total_points,
-           rules_json, workflow_status, created_by, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?)`
-      ).run(bpId, assetId, course.id, code, title, description, durationMinutes, totalQuestions, totalPoints, JSON.stringify(rules), user.id, now, now);
+           rules_json, matrix_config_json, workflow_status, created_by, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?)`
+      ).run(bpId, assetId, course.id, code, title, description, durationMinutes, totalQuestions, totalPoints, JSON.stringify(rules), JSON.stringify(matrixConfig), user.id, now, now);
 
       await db.prepare(
         `INSERT INTO resource_permissions (
@@ -1927,7 +2438,86 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
     });
 
     const created = await db.prepare('SELECT * FROM exam_blueprints WHERE id = ?').get(bpId);
-    return [201, { ...created, rules: safeJson(created.rules_json, []), rules_json: undefined }];
+    return [201, {
+      ...created,
+      rules: safeJson(created.rules_json, []),
+      matrix_config: safeJson(created.matrix_config_json, {}),
+      rules_json: undefined,
+      matrix_config_json: undefined,
+    }];
+  });
+
+  route('PATCH', '/exam-bank/blueprints/:id', async ({ db, user, body, params }) => {
+    const bp = await db.prepare('SELECT * FROM exam_blueprints WHERE id = ? AND deleted_at IS NULL').get(params.id);
+    if (!bp) fail(404, 'BLUEPRINT_NOT_FOUND', 'Không tìm thấy ma trận đề thi.');
+    const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(bp.course_id);
+    if (!course || !await canEditCourseDraft(db, user, course)) {
+      fail(403, 'BANK_EDIT_FORBIDDEN', 'Bạn không có quyền sửa ma trận đề thi này.');
+    }
+    const asset = bp.asset_id ? await db.prepare('SELECT * FROM resource_assets WHERE id = ?').get(bp.asset_id) : null;
+    const wfStatus = asset?.workflow_status || bp.workflow_status || 'DRAFT';
+    if (['REVIEW', 'APPROVED', 'OFFICIAL'].includes(wfStatus)) {
+      fail(409, 'ASSET_LOCKED_CREATE_NEW_VERSION', `Ma trận đang ở trạng thái "${wfStatus}", không thể sửa trực tiếp.`);
+    }
+
+    const title = body?.title !== undefined ? text(body, 'title', { required: true, min: 3, max: 200, label: 'tên ma trận' }) : bp.title;
+    const description = body?.description !== undefined ? text(body, 'description', { max: 1000, label: 'mô tả' }) : bp.description;
+    const durationMinutes = body?.duration_minutes !== undefined
+      ? intField(body, 'duration_minutes', { min: 5, max: 300, label: 'thời lượng (phút)' })
+      : Number(bp.duration_minutes || 45);
+    const hasRulesInput = body?.matrix_config !== undefined || body?.rules !== undefined;
+    const parsed = hasRulesInput
+      ? normalizeBlueprintRulesInput(body)
+      : { matrixConfig: safeJson(bp.matrix_config_json, {}), rules: safeJson(bp.rules_json, []) };
+    if (parsed.rules.length === 0) fail(422, 'VALIDATION_ERROR', 'Ma trận đề thi phải có ít nhất 1 ô/dòng câu hỏi.');
+
+    const totalQuestions = parsed.rules.reduce((s, r) => s + Number(r.question_count || 1), 0);
+    const totalPoints = Math.round(parsed.rules.reduce((s, r) => s + Number(r.question_count || 1) * Number(r.points_per_question || 1), 0) * 100) / 100;
+    const now = nowIso();
+
+    await tx(db, async () => {
+      await db.prepare(
+        `UPDATE exam_blueprints
+         SET title = ?, description = ?, duration_minutes = ?, total_questions = ?, total_points = ?,
+             rules_json = ?, matrix_config_json = ?, updated_at = ?
+         WHERE id = ?`
+      ).run(title, description, durationMinutes, totalQuestions, totalPoints, JSON.stringify(parsed.rules), JSON.stringify(parsed.matrixConfig), now, bp.id);
+
+      if (asset) {
+        await db.prepare('UPDATE resource_assets SET title = ?, description = ?, updated_at = ? WHERE id = ?')
+          .run(title, description, now, asset.id);
+        if (asset.latest_version_id) {
+          await db.prepare('UPDATE resource_asset_versions SET content_snapshot_json = ? WHERE id = ?')
+            .run(JSON.stringify({ code: bp.code, title, duration_minutes: durationMinutes, rules: parsed.rules, matrix_config: parsed.matrixConfig }), asset.latest_version_id);
+        }
+      }
+    });
+
+    const updated = await db.prepare('SELECT * FROM exam_blueprints WHERE id = ?').get(bp.id);
+    return {
+      ...updated,
+      rules: safeJson(updated.rules_json, []),
+      matrix_config: safeJson(updated.matrix_config_json, {}),
+      rules_json: undefined,
+      matrix_config_json: undefined,
+    };
+  });
+
+  route('DELETE', '/exam-bank/blueprints/:id', async ({ db, user, params }) => {
+    const bp = await db.prepare('SELECT * FROM exam_blueprints WHERE id = ? AND deleted_at IS NULL').get(params.id);
+    if (!bp) fail(404, 'BLUEPRINT_NOT_FOUND', 'Không tìm thấy ma trận đề thi.');
+    const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(bp.course_id);
+    if (!isAdmin(user) && (!course || !await canEditCourseDraft(db, user, course)) && bp.created_by !== user.id) {
+      fail(403, 'BANK_EDIT_FORBIDDEN', 'Bạn không có quyền xóa ma trận đề thi này.');
+    }
+    const now = nowIso();
+    await tx(db, async () => {
+      await db.prepare('UPDATE exam_blueprints SET deleted_at = ?, updated_at = ? WHERE id = ?').run(now, now, bp.id);
+      if (bp.asset_id) {
+        await db.prepare('UPDATE resource_assets SET deleted_at = ?, updated_at = ? WHERE id = ?').run(now, now, bp.asset_id);
+      }
+    });
+    return { deleted_id: bp.id };
   });
 
   route('POST', '/exam-bank/blueprints/:id/preview-generate', async ({ db, user, params }) => {
@@ -2084,7 +2674,8 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
         `SELECT ps.*, c.code AS course_code, c.title AS course_title,
                 bp.code AS blueprint_code, bp.title AS blueprint_title,
                 ra.workflow_status AS asset_workflow_status,
-                ra.current_approval_level, ra.required_approval_levels
+                ra.current_approval_level, ra.required_approval_levels,
+                (SELECT COUNT(*) FROM exam_paper_variants epv WHERE epv.paper_set_id = ps.id) AS variants_count
          FROM exam_paper_sets ps
          JOIN courses c ON c.id = ps.course_id
          LEFT JOIN exam_blueprints bp ON bp.id = ps.blueprint_id
@@ -2101,6 +2692,7 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
         workflow_status: r.asset_workflow_status || r.workflow_status || 'DRAFT',
         current_approval_level: Number(r.current_approval_level || 0),
         required_approval_levels: Number(r.required_approval_levels || 2),
+        variants_count: Number(r.variants_count || 0),
       })),
     };
   });
@@ -2264,5 +2856,293 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
       }
     });
     return { deleted_id: ps.id };
+  });
+
+  // =========================================================================
+  // 7. SINH MÃ ĐỀ THI (VARIANTS) & MÔ PHỎNG CHỐNG TRÙNG ĐỀ (ANTI-COLLISION)
+  // =========================================================================
+
+  route('GET', '/exam-bank/paper-sets/:id/variants', async ({ db, user, params }) => {
+    const ps = await db.prepare('SELECT * FROM exam_paper_sets WHERE id = ? AND deleted_at IS NULL').get(params.id);
+    if (!ps) fail(404, 'PAPER_SET_NOT_FOUND', 'Không tìm thấy Bộ đề kiểm tra.');
+    const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(ps.course_id);
+    if (!course || !await canViewCourse(db, user, course)) {
+      fail(403, 'COURSE_ACCESS_DENIED', 'Bạn không có quyền truy cập Bộ đề kiểm tra này.');
+    }
+    const rows = await db
+      .prepare('SELECT * FROM exam_paper_variants WHERE paper_set_id = ? ORDER BY variant_code ASC')
+      .all(ps.id);
+    return {
+      paper_set_id: ps.id,
+      items: rows.map((v) => ({
+        id: v.id,
+        paper_set_id: v.paper_set_id,
+        variant_code: v.variant_code,
+        seed: v.seed,
+        question_order: safeJson(v.question_order_json, []),
+        option_shuffles: safeJson(v.option_shuffles_json, {}),
+        total_questions: Number(v.total_questions || 0),
+        total_points: Number(v.total_points || 0),
+        created_at: v.created_at,
+      })),
+    };
+  });
+
+  route('GET', '/exam-bank/paper-sets/:id/variants/:variantId', async ({ db, user, params }) => {
+    const ps = await db.prepare('SELECT * FROM exam_paper_sets WHERE id = ? AND deleted_at IS NULL').get(params.id);
+    if (!ps) fail(404, 'PAPER_SET_NOT_FOUND', 'Không tìm thấy Bộ đề kiểm tra.');
+    const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(ps.course_id);
+    if (!course || !await canViewCourse(db, user, course)) {
+      fail(403, 'COURSE_ACCESS_DENIED', 'Bạn không có quyền truy cập mã đề này.');
+    }
+    const variant = await db
+      .prepare('SELECT * FROM exam_paper_variants WHERE id = ? AND paper_set_id = ?')
+      .get(params.variantId, ps.id);
+    if (!variant) fail(404, 'VARIANT_NOT_FOUND', 'Không tìm thấy mã đề thi.');
+
+    const psQs = await db
+      .prepare(
+        `SELECT psq.*, qb.prompt, qb.question_type, qb.difficulty, qb.options_json, qb.answer_key_json, qb.explanation
+         FROM exam_paper_set_questions psq
+         LEFT JOIN question_bank_items qb ON qb.id = psq.bank_question_id
+         WHERE psq.paper_set_id = ?
+         ORDER BY psq.sort_order, psq.id`
+      )
+      .all(ps.id);
+    const byQId = new Map(psQs.map((q) => [q.bank_question_id, q]));
+    const order = safeJson(variant.question_order_json, []);
+    const shuffles = safeJson(variant.option_shuffles_json, {});
+
+    const questions = order.map((qid, idx) => {
+      const row = byQId.get(qid);
+      const snap = row ? safeJson(row.question_snapshot_json, {}) : {};
+      const qType = row?.question_type || snap.question_type || 'SINGLE_CHOICE';
+      const prompt = row?.prompt || snap.prompt || '';
+      const rawOpts = row?.options_json ? safeJson(row.options_json, []) : (Array.isArray(snap.options) ? snap.options : []);
+      const optOrder = Array.isArray(shuffles[qid]) ? shuffles[qid] : null;
+      let orderedOpts = rawOpts;
+      if (optOrder && optOrder.length === rawOpts.length) {
+        const optMap = new Map(rawOpts.map((o) => [o.id, o]));
+        const reordered = optOrder.map((oid) => optMap.get(oid)).filter(Boolean);
+        if (reordered.length === rawOpts.length) orderedOpts = reordered;
+      }
+      const labeledOpts = orderedOpts.map((o, oIdx) => ({
+        id: o.id,
+        label: String.fromCharCode(65 + oIdx),
+        text: o.text,
+        is_correct: Boolean(o.is_correct),
+      }));
+      const correctLabels = labeledOpts.filter((o) => o.is_correct).map((o) => o.label);
+      return {
+        order_no: idx + 1,
+        bank_question_id: qid,
+        question_type: qType,
+        difficulty: row?.difficulty || snap.difficulty || 'MEDIUM',
+        points: Number(row?.points || snap.points || 1),
+        prompt,
+        options: labeledOpts,
+        correct_labels: correctLabels,
+        explanation: row?.explanation || snap.explanation || '',
+      };
+    });
+
+    return {
+      id: variant.id,
+      paper_set_id: ps.id,
+      paper_set_code: ps.code,
+      paper_set_title: ps.title,
+      course_code: course.code,
+      course_title: course.title,
+      duration_minutes: Number(ps.duration_minutes || 45),
+      variant_code: variant.variant_code,
+      total_questions: Number(variant.total_questions || questions.length),
+      total_points: Number(variant.total_points || 0),
+      option_shuffles: shuffles,
+      questions,
+    };
+  });
+
+  route('POST', '/exam-bank/paper-sets/:id/variants/generate', async ({ db, user, body, params }) => {
+    const ps = await db.prepare('SELECT * FROM exam_paper_sets WHERE id = ? AND deleted_at IS NULL').get(params.id);
+    if (!ps) fail(404, 'PAPER_SET_NOT_FOUND', 'Không tìm thấy Bộ đề kiểm tra.');
+    const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(ps.course_id);
+    if (!course || !await canEditCourseDraft(db, user, course)) {
+      fail(403, 'BANK_EDIT_FORBIDDEN', 'Bạn không có quyền sinh mã đề cho Bộ đề này.');
+    }
+
+    const asset = ps.asset_id ? await db.prepare('SELECT workflow_status FROM resource_assets WHERE id = ?').get(ps.asset_id) : null;
+    await assertOfficialExamAssetIfRequired(db, {
+      bankScope: ps.bank_scope || 'EXAM_BANK',
+      assetKind: 'EXAM_PAPER_SET',
+      workflowStatus: asset?.workflow_status || ps.workflow_status || 'DRAFT',
+      departmentId: course.department_id || null,
+      label: `Bộ đề "${ps.title}"`,
+    });
+
+    const psQs = await db
+      .prepare(
+        `SELECT psq.*, qb.question_type, qb.options_json
+         FROM exam_paper_set_questions psq
+         LEFT JOIN question_bank_items qb ON qb.id = psq.bank_question_id
+         WHERE psq.paper_set_id = ?
+         ORDER BY psq.sort_order, psq.id`
+      )
+      .all(ps.id);
+    if (psQs.length === 0) {
+      fail(422, 'PAPER_SET_EMPTY', 'Bộ đề chưa có câu hỏi để sinh mã đề.');
+    }
+
+    const variantCount = intField(body || {}, 'variant_count', { min: 1, max: 20, fallback: 4, label: 'số lượng mã đề' });
+    const codePrefix = (typeof body?.code_prefix === 'string' ? body.code_prefix.trim() : '10').replace(/[^A-Za-z0-9]/g, '').slice(0, 6) || '10';
+    const shuffleQuestions = body?.shuffle_questions === undefined ? true : Boolean(body.shuffle_questions);
+    const shuffleOptions = body?.shuffle_options === undefined ? true : Boolean(body.shuffle_options);
+    const maxOverlap = body?.max_overlap !== undefined ? Math.max(0.1, Math.min(1, Number(body.max_overlap) || 0.5)) : 0.5;
+    const rawPerVariant = body?.questions_per_variant;
+    const questionsPerVariant = rawPerVariant !== undefined && rawPerVariant !== null && rawPerVariant !== ''
+      ? Math.max(1, Math.min(psQs.length, Math.round(Number(rawPerVariant))))
+      : psQs.length;
+
+    const allQIds = psQs.map((q) => q.bank_question_id);
+    const qMetaById = new Map(
+      psQs.map((q) => {
+        const snap = safeJson(q.question_snapshot_json, {});
+        const opts = q.options_json ? safeJson(q.options_json, []) : (Array.isArray(snap.options) ? snap.options : []);
+        return [
+          q.bank_question_id,
+          {
+            points: Number(q.points || snap.points || 1),
+            question_type: q.question_type || snap.question_type || 'SINGLE_CHOICE',
+            options: opts,
+          },
+        ];
+      })
+    );
+
+    const existingSets = [];
+    const createdVariants = [];
+    const usedQSet = new Set();
+    const now = nowIso();
+
+    await tx(db, async () => {
+      await db.prepare('DELETE FROM exam_paper_variants WHERE paper_set_id = ?').run(ps.id);
+      for (let i = 1; i <= variantCount; i++) {
+        const variantCode = `${codePrefix}${i}`;
+        const seed = `${ps.id}_${variantCode}`;
+        let qOrder;
+        if (questionsPerVariant < allQIds.length) {
+          const picked = sampleAntiCollisionSubset(allQIds, questionsPerVariant, existingSets, maxOverlap, seed);
+          existingSets.push(new Set(picked.ids));
+          qOrder = shuffleQuestions ? seededShuffle(picked.ids, `${seed}_order`) : picked.ids;
+        } else {
+          qOrder = shuffleQuestions ? seededShuffle(allQIds, `${seed}_order`) : [...allQIds];
+        }
+
+        const optionShuffles = {};
+        let totalPoints = 0;
+        for (const qid of qOrder) {
+          usedQSet.add(qid);
+          const meta = qMetaById.get(qid);
+          totalPoints += Number(meta?.points || 1);
+          if (shuffleOptions && meta && ['SINGLE_CHOICE', 'MULTIPLE_CHOICE'].includes(meta.question_type) && meta.options.length > 1) {
+            optionShuffles[qid] = seededShuffle(meta.options.map((o) => o.id), `${seed}_opt_${qid}`);
+          }
+        }
+        totalPoints = Math.round(totalPoints * 100) / 100;
+        const vid = `epv_${crypto.randomBytes(5).toString('hex')}`;
+        await db.prepare(
+          `INSERT INTO exam_paper_variants (
+             id, paper_set_id, variant_code, seed, question_order_json, option_shuffles_json,
+             total_questions, total_points, created_by, created_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(vid, ps.id, variantCode, seed, JSON.stringify(qOrder), JSON.stringify(optionShuffles), qOrder.length, totalPoints, user.id, now);
+
+        createdVariants.push({
+          id: vid,
+          paper_set_id: ps.id,
+          variant_code: variantCode,
+          seed,
+          question_order: qOrder,
+          option_shuffles: optionShuffles,
+          total_questions: qOrder.length,
+          total_points: totalPoints,
+          created_at: now,
+        });
+      }
+
+      for (const qid of usedQSet) {
+        await db.prepare('UPDATE question_bank_items SET usage_count = COALESCE(usage_count, 0) + 1 WHERE id = ?').run(qid);
+      }
+    });
+
+    return [201, { paper_set_id: ps.id, items: createdVariants }];
+  });
+
+  route('POST', '/exam-bank/paper-sets/:id/simulate-overlap', async ({ db, user, body, params }) => {
+    const ps = await db.prepare('SELECT * FROM exam_paper_sets WHERE id = ? AND deleted_at IS NULL').get(params.id);
+    if (!ps) fail(404, 'PAPER_SET_NOT_FOUND', 'Không tìm thấy Bộ đề kiểm tra.');
+    const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(ps.course_id);
+    if (!course || !await canViewCourse(db, user, course)) {
+      fail(403, 'COURSE_ACCESS_DENIED', 'Bạn không có quyền truy cập Bộ đề kiểm tra này.');
+    }
+    const psQs = await db
+      .prepare('SELECT bank_question_id FROM exam_paper_set_questions WHERE paper_set_id = ? ORDER BY sort_order, id')
+      .all(ps.id);
+    if (psQs.length < 2) fail(422, 'POOL_TOO_SMALL', 'Bộ đề cần tối thiểu 2 câu hỏi để mô phỏng chống trùng lặp.');
+
+    const poolIds = psQs.map((q) => q.bank_question_id);
+    const studentCount = intField(body || {}, 'student_count', { min: 2, max: 60, fallback: 10, label: 'số học viên mô phỏng' });
+    const k = body?.questions_per_instance !== undefined
+      ? Math.max(1, Math.min(poolIds.length, Math.round(Number(body.questions_per_instance))))
+      : Math.max(1, Math.floor(poolIds.length * 0.6));
+    const maxOverlap = body?.max_question_overlap !== undefined
+      ? Math.max(0.1, Math.min(1, Number(body.max_question_overlap) || 0.5))
+      : 0.5;
+
+    const pickedSets = [];
+    for (let i = 0; i < studentCount; i++) {
+      const res = sampleAntiCollisionSubset(poolIds, k, pickedSets, maxOverlap, `sim_${ps.id}_${i}_${Date.now()}`);
+      pickedSets.push(new Set(res.ids));
+    }
+
+    let maxObs = 0;
+    let sumObs = 0;
+    let pairCount = 0;
+    let withinCount = 0;
+    const displayLimit = Math.min(studentCount, 20);
+    const matrix = Array.from({ length: displayLimit }, () => Array(displayLimit).fill(100));
+
+    for (let i = 0; i < studentCount; i++) {
+      for (let j = i + 1; j < studentCount; j++) {
+        let common = 0;
+        for (const id of pickedSets[i]) {
+          if (pickedSets[j].has(id)) common++;
+        }
+        const ratio = common / k;
+        const pct = Math.round(ratio * 1000) / 10;
+        if (ratio > maxObs) maxObs = ratio;
+        sumObs += ratio;
+        pairCount += 1;
+        if (ratio <= maxOverlap + 1e-6) withinCount += 1;
+        if (i < displayLimit && j < displayLimit) {
+          matrix[i][j] = pct;
+          matrix[j][i] = pct;
+        }
+      }
+    }
+
+    return {
+      paper_set_id: ps.id,
+      pool_size: poolIds.length,
+      questions_per_instance: k,
+      student_count: studentCount,
+      max_question_overlap: maxOverlap,
+      max_overlap_observed: Math.round(maxObs * 1000) / 1000,
+      average_overlap_observed: pairCount > 0 ? Math.round((sumObs / pairCount) * 1000) / 1000 : 0,
+      within_threshold_pairs: withinCount,
+      total_pairs: pairCount,
+      feasible_rate_pct: pairCount > 0 ? Math.round((withinCount / pairCount) * 1000) / 10 : 100,
+      display_count: displayLimit,
+      pairwise_matrix: matrix,
+    };
   });
 }

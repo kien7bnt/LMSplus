@@ -582,7 +582,7 @@ export const Modal: React.FC<{
       '[autofocus], input:not([type="hidden"]), textarea, select, button:not(.t-modal__close)'
     );
     if (first && (!ref.current?.contains(document.activeElement) || document.activeElement === ref.current)) {
-      first.focus();
+      first.focus({ preventScroll: true });
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onCloseRef.current();
@@ -590,7 +590,7 @@ export const Modal: React.FC<{
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
-      prev?.focus?.();
+      prev?.focus?.({ preventScroll: true });
     };
   }, []);
   return (
