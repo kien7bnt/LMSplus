@@ -90,6 +90,44 @@ check('010_postgres18_live_schema.sql hợp lệ cú pháp PostgreSQL 18 cho đ�
   }
 });
 
+check('Production bắt buộc PostgreSQL và từ chối SQLite fallback', () => {
+  const keys = [
+    'NODE_ENV', 'VERCEL_ENV', 'LMSPLUS_DB_CLIENT', 'LMSPLUS_DB_PATH',
+    'DATABASE_URL', 'POSTGRES_URL', 'PGHOST', 'PGDATABASE', 'PGUSER', 'PGPASSWORD',
+  ];
+  const prev = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
+  try {
+    process.env.NODE_ENV = 'production';
+    delete process.env.VERCEL_ENV;
+    delete process.env.LMSPLUS_DB_PATH;
+    delete process.env.DATABASE_URL;
+    delete process.env.POSTGRES_URL;
+    delete process.env.PGHOST;
+    process.env.LMSPLUS_DB_CLIENT = 'auto';
+    assert.throws(() => resolveDbMode(), /FATAL DATABASE.*Production yêu cầu/);
+
+    // A host name alone must not activate the development username/password defaults.
+    process.env.PGHOST = 'db.example';
+    assert.throws(() => resolveDbMode(), /FATAL DATABASE.*Production yêu cầu/);
+    delete process.env.PGHOST;
+
+    process.env.LMSPLUS_DB_CLIENT = 'sqlite';
+    assert.throws(() => resolveDbMode(), /FATAL DATABASE.*SQLite không được phép/);
+
+    process.env.LMSPLUS_DB_CLIENT = 'auto';
+    process.env.PGHOST = 'db.example';
+    process.env.PGDATABASE = 'lmsplus';
+    process.env.PGUSER = 'lmsplus';
+    process.env.PGPASSWORD = 'strong-production-password';
+    assert.equal(resolveDbMode(), 'postgres');
+  } finally {
+    for (const [k, v] of Object.entries(prev)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  }
+});
+
 // Kiểm tra luồng cold-start giống hệt Vercel (/health trước khi gọi initSchemaAndSeed)
 const tmpRoot = path.join(ROOT_DIR, 'tests', '.tmp');
 fs.mkdirSync(tmpRoot, { recursive: true });

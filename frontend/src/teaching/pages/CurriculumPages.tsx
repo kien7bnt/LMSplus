@@ -200,7 +200,7 @@ const CreateCurriculumModal: React.FC<{ onClose: () => void; onCreated: (c: Curr
   const [title, setTitle] = useState('');
   const [version, setVersion] = useState('1.0');
   const [effectiveDate, setEffectiveDate] = useState('');
-  const [status, setStatus] = useState<CurriculumStatus>('ACTIVE');
+  const status: CurriculumStatus = 'DRAFT';
   const [description, setDescription] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -251,11 +251,7 @@ const CreateCurriculumModal: React.FC<{ onClose: () => void; onCreated: (c: Curr
           <input type="date" className="t-input" value={effectiveDate} onChange={(e) => setEffectiveDate(e.target.value)} />
         </Field>
         <Field label="Trạng thái">
-          <select className="t-input" value={status} onChange={(e) => setStatus(e.target.value as CurriculumStatus)}>
-            <option value="ACTIVE">Đang áp dụng</option>
-            <option value="DRAFT">Bản nháp</option>
-            <option value="ARCHIVED">Đã lưu trữ</option>
-          </select>
+          <span className="t-muted">Bản nháp — cần gửi duyệt và ban hành trước khi mở lớp</span>
         </Field>
         <Field label="Mô tả tổng quan" wide>
           <textarea className="t-input" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={2000} />

@@ -172,6 +172,27 @@ export function convertQmarksToDollars(sql) {
 
 export function resolveDbMode() {
   const explicit = String(process.env.LMSPLUS_DB_CLIENT || 'auto').trim().toLowerCase();
+  const isProduction = process.env.NODE_ENV === 'production' || process.env.VERCEL_ENV === 'production';
+  const hasConnectionString = Boolean(
+    String(process.env.DATABASE_URL || process.env.POSTGRES_URL || '').trim()
+  );
+  const hasExplicitHostConfig = Boolean(
+    process.env.PGHOST && process.env.PGDATABASE && process.env.PGUSER && process.env.PGPASSWORD
+  );
+  const hasPostgresConfig = hasConnectionString || hasExplicitHostConfig;
+
+  // Production must never silently start against ephemeral/local SQLite.
+  // An explicit SQLite override is also rejected to avoid accidental data loss.
+  if (isProduction) {
+    if (explicit === 'sqlite') {
+      throw new Error('[FATAL DATABASE] SQLite không được phép sử dụng trong Production. Hãy cấu hình PostgreSQL.');
+    }
+    if (!hasPostgresConfig) {
+      throw new Error('[FATAL DATABASE] Production yêu cầu DATABASE_URL/POSTGRES_URL hoặc đầy đủ PGHOST, PGDATABASE, PGUSER, PGPASSWORD.');
+    }
+    return 'postgres';
+  }
+
   if (explicit === 'sqlite') return 'sqlite';
   if (explicit === 'postgres' || explicit === 'postgresql') return 'postgres';
 
@@ -179,9 +200,7 @@ export function resolveDbMode() {
   if (process.env.LMSPLUS_DB_PATH && !process.env.LMSPLUS_USE_PG_FOR_TESTS) {
     return 'sqlite';
   }
-  if (process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.PGHOST) {
-    return 'postgres';
-  }
+  if (hasPostgresConfig) return 'postgres';
   return 'sqlite';
 }
 

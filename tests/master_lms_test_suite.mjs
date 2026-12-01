@@ -120,6 +120,19 @@ await t('3TIER-LINKED', 'Tạo Khung CT -> Lớp khóa học -> Sinh lớp môn 
     201
   );
 
+  // A curriculum cannot be used to open cohorts until its version is formally published.
+  expectStatus(
+    await api('POST', `/curricula/${curr.id}/lifecycle`, STAFF, { action: 'SUBMIT_REVIEW' }),
+    200
+  );
+  expectStatus(
+    await api('POST', `/curricula/${curr.id}/lifecycle`, STAFF, {
+      action: 'APPROVE_PUBLISH',
+      version_label: 'v1.0',
+    }),
+    200
+  );
+
   const cohA = expectStatus(
     await api('POST', '/cohorts', STAFF, {
       curriculum_id: curr.id,
