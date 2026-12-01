@@ -256,13 +256,10 @@ export function registerCurriculaAndCohortRoutes(route) {
     const description = text(body, 'description', { max: 2000, label: 'mô tả' });
     const version = text(body, 'version', { max: 32, label: 'phiên bản' }) || '1.0';
     const effectiveDate = dateField(body, 'effective_date', { label: 'ngày hiệu lực' });
-    const status = oneOf(body, 'status', ['DRAFT', 'ACTIVE'], { fallback: 'ACTIVE', label: 'trạng thái' });
-    const lifecycleStatus = body.lifecycle_status
-      ? oneOf(body, 'lifecycle_status', ['DRAFT', 'PENDING_APPROVAL', 'PUBLISHED', 'DEPRECATED'], { fallback: 'PUBLISHED', label: 'trạng thái ban hành' })
-      : status === 'ACTIVE'
-        ? 'PUBLISHED'
-        : 'DRAFT';
-    const mappedStatus = lifecycleStatus === 'PUBLISHED' ? 'ACTIVE' : lifecycleStatus === 'DEPRECATED' ? 'ARCHIVED' : 'DRAFT';
+    // A new curriculum is always a draft. Publishing is only possible through
+    // the explicit SUBMIT_REVIEW -> APPROVE_PUBLISH lifecycle.
+    const lifecycleStatus = 'DRAFT';
+    const mappedStatus = 'DRAFT';
     const id = `curr_${crypto.randomBytes(5).toString('hex')}`;
     const now = nowIso();
 
