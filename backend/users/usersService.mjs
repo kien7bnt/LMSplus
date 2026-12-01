@@ -7,6 +7,7 @@
  */
 
 import crypto from 'node:crypto';
+import { appCache } from '../common/cache.mjs';
 import { fail, nowIso, text, tx } from '../teaching/http.mjs';
 import {
   isAdmin,
@@ -27,6 +28,8 @@ const VALID_ROLES = [
   'ADMIN',
   'SUPER_ADMIN',
 ];
+
+const isPersonnelRoles = (roles) => Array.isArray(roles) && roles.some((r) => r && r !== 'STUDENT');
 
 function formatUserDto(row) {
   return {
@@ -192,7 +195,7 @@ export function registerUsersRoutes(route) {
            VALUES (?, ?, ?, ?, ?, ?, ?, '[]', '[]', 1, 1)`
         )
         .run(id, code, email, fullName, pwdHash, JSON.stringify(roles), departmentId);
-      if (departmentId) {
+      if (departmentId && isPersonnelRoles(roles)) {
         const now = nowIso();
         await db
           .prepare(
@@ -203,6 +206,7 @@ export function registerUsersRoutes(route) {
       }
     });
 
+    appCache.invalidatePrefix(db, 'departments');
     log('INFO', `[users] created account ${code} (${roles.join(',')}) by ${user.id}`);
     const created = await db.prepare('SELECT id, code, email, full_name, roles_json, department_id, is_active, token_version FROM users WHERE id = ?').get(id);
     return [201, formatUserDto(created)];
@@ -241,10 +245,11 @@ export function registerUsersRoutes(route) {
       sets.push('code = ?');
       args.push(nextCode);
     }
-    if ('roles' in body || 'role' in body) {
-      const nextRoles = normalizeRolesInput(user, body);
+    const rolesChanged = 'roles' in body || 'role' in body;
+    const effectiveRoles = rolesChanged ? normalizeRolesInput(user, body) : targetRoles;
+    if (rolesChanged) {
       sets.push('roles_json = ?');
-      args.push(JSON.stringify(nextRoles));
+      args.push(JSON.stringify(effectiveRoles));
       mustRevokeSession = true;
     }
     if ('department_id' in body) {
@@ -280,16 +285,22 @@ export function registerUsersRoutes(route) {
       }
       await tx(db, async () => {
         await db.prepare(`UPDATE users SET ${sets.join(', ')} WHERE id = ?`).run(...args, target.id);
-        if ('department_id' in body) {
-          const nextDept = body.department_id ? String(body.department_id).trim() : null;
-          const now = nowIso();
+        const now = nowIso();
+        if (!isPersonnelRoles(effectiveRoles)) {
+          await db
+            .prepare('UPDATE department_memberships SET is_active = 0, updated_at = ? WHERE user_id = ? AND is_active = 1')
+            .run(now, target.id);
+        } else if ('department_id' in body || rolesChanged) {
+          const effectiveDept = 'department_id' in body
+            ? (body.department_id ? String(body.department_id).trim() : null)
+            : (target.department_id ? String(target.department_id).trim() : null);
           await db
             .prepare("UPDATE department_memberships SET membership_type = 'CONCURRENT', updated_at = ? WHERE user_id = ? AND membership_type = 'PRIMARY' AND is_active = 1")
             .run(now, target.id);
-          if (nextDept) {
+          if (effectiveDept) {
             const existingPair = await db
               .prepare('SELECT id FROM department_memberships WHERE user_id = ? AND department_id = ? AND is_active = 1')
-              .get(target.id, nextDept);
+              .get(target.id, effectiveDept);
             if (existingPair) {
               await db
                 .prepare("UPDATE department_memberships SET membership_type = 'PRIMARY', updated_at = ? WHERE id = ?")
@@ -300,7 +311,7 @@ export function registerUsersRoutes(route) {
                   `INSERT INTO department_memberships (id, user_id, department_id, membership_type, position_title, effective_from, is_active, assigned_by, created_at, updated_at)
                    VALUES (?, ?, ?, 'PRIMARY', '', ?, 1, ?, ?, ?)`
                 )
-                .run(`dm_${crypto.randomBytes(5).toString('hex')}`, target.id, nextDept, now.slice(0, 10), user.id, now, now);
+                .run(`dm_${crypto.randomBytes(5).toString('hex')}`, target.id, effectiveDept, now.slice(0, 10), user.id, now, now);
             }
           }
         }
@@ -308,6 +319,7 @@ export function registerUsersRoutes(route) {
           await db.prepare('UPDATE auth_refresh_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE user_id = ?').run(nowIso(), target.id);
         }
       });
+      appCache.invalidatePrefix(db, 'departments');
       log('INFO', `[users] updated ${target.id} (revoked=${mustRevokeSession}) by ${user.id}`);
     }
 
@@ -331,12 +343,17 @@ export function registerUsersRoutes(route) {
       fail(403, 'FORBIDDEN', 'Không có quyền vô hiệu hóa tài khoản SUPER_ADMIN.');
     }
 
+    const now = nowIso();
     await tx(db, async () => {
       await db
         .prepare('UPDATE users SET is_active = 0, token_version = COALESCE(token_version, 1) + 1 WHERE id = ?')
         .run(target.id);
-      await db.prepare('UPDATE auth_refresh_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE user_id = ?').run(nowIso(), target.id);
+      await db
+        .prepare('UPDATE department_memberships SET is_active = 0, updated_at = ? WHERE user_id = ? AND is_active = 1')
+        .run(now, target.id);
+      await db.prepare('UPDATE auth_refresh_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE user_id = ?').run(now, target.id);
     });
+    appCache.invalidatePrefix(db, 'departments');
     log('INFO', `[users] deactivated ${target.id} by ${user.id}`);
     return { deactivated_id: target.id, is_active: false };
   });

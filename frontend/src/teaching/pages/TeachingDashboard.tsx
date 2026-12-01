@@ -88,7 +88,6 @@ export const TeachingDashboard: React.FC = () => {
     ? Math.max(0, data.today_sessions.length - data.sessions_need_attendance.filter((s) => data.today_sessions.some((t) => t.id === s.id)).length)
     : 0;
   const todayTotal = data?.today_sessions.length || 0;
-  const attPct = todayTotal > 0 ? Math.round((todayDone / todayTotal) * 100) : 100;
   const unconfirmedCount = data?.logs_unconfirmed.length || 0;
   const sessionBasis = Math.max(todayTotal, data?.counts.classes || 0, unconfirmedCount);
   const logPct = unconfirmedCount === 0 ? 100 : Math.max(0, Math.round(((sessionBasis - unconfirmedCount) / Math.max(1, sessionBasis)) * 100));
@@ -101,10 +100,6 @@ export const TeachingDashboard: React.FC = () => {
       <div className="bento-context">
         <div className="bento-context__left">
           <h1>{roleHeaderLabel}</h1>
-          <span className="bento-muted">
-            Hôm nay, {fmtDate(new Date().toISOString())}
-            {deptSummary.data?.department?.name ? ` · ${deptSummary.data.department.name}` : ''}
-          </span>
         </div>
 
         <div className="bento-context__right">
@@ -153,7 +148,7 @@ export const TeachingDashboard: React.FC = () => {
         <div className="azure-dash-grid">
           <div className="azure-dash-main">
             <AzureWelcomeHero
-              greetingName={me.data?.user?.full_name || roleHeaderLabel}
+              eyebrow={isAdmin ? 'Điều hành đào tạo' : isHod ? 'Quản lý chuyên môn' : 'Công việc giảng dạy'}
               headline={
                 todayTotal > 0
                   ? `Hôm nay có ${todayTotal} buổi học đang vận hành (${todayDone}/${todayTotal} đã điểm danh)`
@@ -253,63 +248,6 @@ export const TeachingDashboard: React.FC = () => {
                   ) : (
                     data.upcoming_sessions.slice(0, 3).map((s) => <CompactDashRow key={s.id} s={s} mode="upcoming" />)
                   )
-                )}
-              </div>
-            </section>
-
-            <section className="bento-card" aria-label="Tiêu điểm vận hành">
-              <div className="bento-card__head">
-                <div>
-                  <h2>Tiêu điểm vận hành</h2>
-                  <span className="bento-muted">Tổng hợp trạng thái trong kỳ</span>
-                </div>
-                <Link className="bento-pill-action" to="/teaching/classes">
-                  Lớp học →
-                </Link>
-              </div>
-
-              <div className="bento-goal-list">
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                    <strong>Điểm danh hôm nay</strong>
-                    <span className="bento-muted tabular-nums">{todayDone}/{todayTotal || 1} ({attPct}%)</span>
-                  </div>
-                  <div className="bento-goal-track">
-                    <div className="bento-goal-fill" style={{ width: `${Math.max(4, attPct)}%`, backgroundColor: 'var(--accent-learning)' }} />
-                  </div>
-                </div>
-
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                    <strong>Xác nhận nhật ký</strong>
-                    <span className="bento-muted tabular-nums">{data.logs_unconfirmed.length} chờ xử lý</span>
-                  </div>
-                  <div className="bento-goal-track">
-                    <div className="bento-goal-fill" style={{ width: `${logPct}%`, backgroundColor: 'var(--brand-primary)' }} />
-                  </div>
-                </div>
-
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                    <strong>Chuyên cần ổn định</strong>
-                    <span className="bento-muted tabular-nums">{data.low_attendance.length} cần lưu ý</span>
-                  </div>
-                  <div className="bento-goal-track">
-                    <div className="bento-goal-fill" style={{ width: `${studentAlertPct}%`, backgroundColor: 'var(--accent-streak)' }} />
-                  </div>
-                </div>
-              </div>
-
-              <div className="bento-pill-actions">
-                <Link className="bento-pill-action" to="/teaching/cohorts">Khóa học</Link>
-                {(isAdmin || isStaff || isHod) && (
-                  <>
-                    <Link className="bento-pill-action" to="/teaching/timetable">Xếp TKB</Link>
-                    <Link className="bento-pill-action" to="/teaching/hours">Giờ dạy</Link>
-                  </>
-                )}
-                {me.data?.can_create_course && (
-                  <Link className="bento-pill-action bento-pill-action--primary" to="/teaching/courses?new=1">+ Giáo trình</Link>
                 )}
               </div>
             </section>

@@ -37,15 +37,15 @@ function formatViDateLabel(ymd: string): string {
 }
 
 export const AzureWelcomeHero: React.FC<{
-  greetingName: string;
+  eyebrow: string;
   headline: string;
   departmentLabel: string;
   periodLabel: string;
   hoursLabel: string;
-}> = ({ greetingName, headline, departmentLabel, periodLabel, hoursLabel }) => (
-  <section className="azure-hero-banner" aria-label="Chào mừng và tổng quan điều hành">
+}> = ({ eyebrow, headline, departmentLabel, periodLabel, hoursLabel }) => (
+  <section className="azure-hero-banner" aria-label="Tổng quan điều hành">
     <div className="azure-hero-banner__copy">
-      <span className="azure-hero-banner__eyebrow">Xin chào, {greetingName}</span>
+      <span className="azure-hero-banner__eyebrow">{eyebrow}</span>
       <h2 className="azure-hero-banner__headline">{headline}</h2>
       <div className="azure-hero-banner__meta">
         <span className="azure-hero-banner__meta-item">

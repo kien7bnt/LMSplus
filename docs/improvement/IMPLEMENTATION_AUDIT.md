@@ -342,3 +342,18 @@ Tạo `database/migrations/015_curriculum_snapshot_and_version_pinning_up.sql` &
   - `npm run audit:ui` (`impeccable_audit.mjs`): quét `64` file — `0` vấn đề (`P0: 0, P1: 0`).
   - `npm test`: **15/15 suite — 180/180 case PASSED (0 FAILED)**, bao gồm suite mới `tests/phase4_delivery_hours_azure_test_suite.mjs` (`[P4-01]`, `[P4-02]`, `[P4-03]`).
   - Kiểm thử trình duyệt thực tế (`http://localhost:5179`) trên Azure Light (`1440x900`), Cinema Dark (`1440x900`), Mobile (`390x844`) và không gian Học viên (`/learn`): 0 console error, 0 failed request, 0 tràn ngang.
+
+### 9.1. Tinh gọn Menu, Giảm Thao tác Thừa & Sửa Sai Số liệu Nhân sự Khoa/Bộ môn
+- **Sửa lỗi đếm và gán nhầm Học viên vào Nhân sự Khoa/Bộ môn:**
+  - `backend/organization/departments.mjs`: Loại trừ tài khoản chỉ mang vai trò `STUDENT` (`SQL_NON_STUDENT_USER` & `isPersonnelRoles`) tại `GET /departments` (trả thêm `summary.total_unique_staff` chống đếm trùng nhân sự kiêm nhiệm), `GET /departments/:id/summary` (kèm `department.active_classes_count`), `GET /departments/:id/memberships`, `DELETE /departments/:id`; chặn `STUDENT` làm Trưởng đơn vị (`POST/PATCH /departments`) và phân công nhân sự (`POST /departments/:id/memberships`, `PUT /users/:id/memberships`) với HTTP `422`.
+  - `backend/teaching/trainingLifecycleSchema.mjs`: Loại trừ `STUDENT` khỏi backfill `department_memberships` và vô hiệu hóa mềm các bản ghi backfill nhầm trước đây (`is_active = 0`).
+  - `backend/users/usersService.mjs`: Chỉ tạo/giữ `department_memberships` cho nhân sự (không tạo cho `STUDENT`), tự tắt membership khi chuyển tài khoản về `STUDENT` hoặc khóa tài khoản, đồng thời gọi `appCache.invalidatePrefix(db, 'departments')` sau `POST /users`, `PATCH /users/:id` và `DELETE /users/:id`.
+  - `frontend/src/teaching/pages/DepartmentsPage.tsx` & `AdminAccountsPage.tsx`: Lọc bỏ `STUDENT` khỏi danh sách chọn phân công nhân sự, dùng `summary.total_unique_staff` trên thẻ thống kê, hỗ trợ chọn dòng bảng trực tiếp (bỏ nút `"Hồ sơ ĐV"` thừa) và ẩn ô chọn Khoa/Bộ môn khi tạo/sửa `STUDENT`.
+- **Tinh gọn Menu & Giao diện Tổng quan:**
+  - `frontend/src/layout/navigationConfig.ts`, `Sidebar.tsx`, `SidebarGroup.tsx`, `SidebarItem.tsx`: Rút gọn menu giảng dạy thành **3 nhóm phẳng** (`Làm việc`, `Đào tạo`, `Vận hành & Tổ chức`, 12 mục) và học viên thành **2 nhóm phẳng**, bỏ submenu `?tab=` lồng nhau, bỏ nút thu/mở nhóm, bỏ ô tìm kiếm trùng lặp ở sidebar (giữ tìm kiếm `Ctrl K` trong `GlobalSearch.tsx` với shortcut sâu theo phân quyền) và ẩn breadcrumb ở `/teaching`, `/learn`.
+  - `frontend/src/teaching/pages/TeachingDashboard.tsx` & `AzureDashboardWidgets.tsx`: Loại bỏ lời chào/ngày lặp lại ở hero và bỏ thẻ `"Tiêu điểm vận hành"` trùng lặp.
+- **Xác minh sau tinh chỉnh cuối:**
+  - `npm --prefix frontend run build` (`tsc && vite build`): `7.84s` (0 lỗi).
+  - `npm run audit:ui`: Quét `64` file — `0` vấn đề (`P0: 0, P1: 0`).
+  - `npm test`: **15/15 suite — 181/181 case PASSED (0 FAILED)** (bao gồm `[P4-04-DEPT-STAFF-EXCLUDE-STUDENTS]`).
+  - Trình duyệt (`http://localhost:5179`): Đã xác minh `Tổ Toán – Khối 5` hiển thị **4 nhân sự** (thay vì 31), `Lớp đang hoạt động = 3`, dropdown phân công chỉ liệt kê nhân sự, menu phẳng 3 nhóm rõ ràng trên desktop `1440x900` và mobile `390x844` với 0 console error, 0 request lỗi, 0 tràn ngang.

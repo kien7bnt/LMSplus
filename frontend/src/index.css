@@ -5790,6 +5790,16 @@ textarea.t-input {
   background: var(--bg-surface-subtle);
 }
 
+.saas-sidebar-group__label {
+  padding: 10px 12px 4px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  user-select: none;
+}
+
 .saas-sidebar-group__divider {
   width: 28px;
   height: 1px;
@@ -6480,72 +6490,6 @@ button:hover .bento-card {
 /* ============================================================================
  * PHASE 4 — AZURE ACADEMIC SHELL, EXECUTIVE DASHBOARD & CALENDAR WORKSPACE
  * ============================================================================ */
-
-.saas-sidebar-search {
-  position: relative;
-  margin-bottom: 12px;
-}
-
-.saas-sidebar.is-rail .saas-sidebar-search {
-  display: none;
-}
-
-.saas-sidebar-search__icon {
-  position: absolute;
-  left: 12px;
-  top: 50%;
-  transform: translateY(-50%);
-  color: var(--text-muted);
-  pointer-events: none;
-  display: inline-flex;
-  align-items: center;
-}
-
-.saas-sidebar-search__input {
-  width: 100%;
-  min-height: 44px;
-  padding: 8px 36px 8px 36px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-subtle);
-  background: var(--bg-surface-subtle);
-  color: var(--text-primary);
-  font-size: 13.5px;
-  font-weight: 500;
-  transition: border-color var(--duration-fast) var(--ease-standard),
-              background-color var(--duration-fast) var(--ease-standard);
-}
-
-.saas-sidebar-search__input::placeholder {
-  color: var(--text-muted);
-}
-
-.saas-sidebar-search__input:focus-visible {
-  outline: 2px solid var(--border-focus);
-  outline-offset: 1px;
-  background: var(--bg-surface);
-}
-
-.saas-sidebar-search__clear {
-  position: absolute;
-  right: 0;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-sm);
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.saas-sidebar-search__clear:hover {
-  color: var(--text-primary);
-  background: var(--bg-surface-hover);
-}
 
 .saas-header-greeting {
   font-size: 15px;

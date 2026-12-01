@@ -670,6 +670,7 @@ export async function ensureTrainingLifecycleSchema(db) {
        FROM users u
        JOIN departments d ON d.id = u.department_id
        WHERE u.department_id IS NOT NULL AND u.department_id <> ''
+         AND REPLACE(COALESCE(u.roles_json, '[]'), ' ', '') NOT IN ('["STUDENT"]', '[]')
          AND NOT EXISTS (
            SELECT 1 FROM department_memberships dm WHERE dm.user_id = u.id AND dm.department_id = u.department_id AND dm.is_active = 1
          )
@@ -678,6 +679,17 @@ export async function ensureTrainingLifecycleSchema(db) {
          )
        ON CONFLICT DO NOTHING`
     ).run();
+
+    // Không xóa dữ liệu, chỉ tắt cờ hiệu lực cho bản ghi nhân sự đơn vị trước đây bị backfill nhầm từ học viên thuần túy
+    await db.prepare(
+      `UPDATE department_memberships
+       SET is_active = 0, updated_at = ?
+       WHERE is_active = 1
+         AND user_id IN (
+           SELECT id FROM users
+           WHERE REPLACE(COALESCE(roles_json, '[]'), ' ', '') IN ('["STUDENT"]', '[]')
+         )`
+    ).run(new Date().toISOString());
 
     await db.prepare(
       `INSERT INTO course_department_relations (

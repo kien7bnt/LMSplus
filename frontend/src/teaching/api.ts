@@ -137,7 +137,7 @@ export const teachingApi = {
 
   // Tổ chức / Khoa / Bộ môn
   listDepartments: (p: { q?: string; active_only?: 1 | 0 } = {}) =>
-    get<{ items: DepartmentItem[]; capabilities: { can_manage: boolean } }>(`/departments${qs(p)}`),
+    get<{ items: DepartmentItem[]; capabilities: { can_manage: boolean }; summary?: { total_unique_staff: number } }>(`/departments${qs(p)}`),
   getDepartmentSummary: (id: string) => get<DepartmentSummary>(`/departments/${id}/summary`),
   createDepartment: (body: { code: string; name: string; org_type?: DepartmentItem['org_type']; parent_id?: string | null; head_user_id?: string | null; description?: string }) =>
     send<DepartmentItem>('POST', '/departments', body),

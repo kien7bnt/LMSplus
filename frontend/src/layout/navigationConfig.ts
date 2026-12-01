@@ -59,8 +59,8 @@ const QUOTA_ADMIN_ROLES: UserRole[] = ['ADMIN', 'SUPER_ADMIN', 'ACADEMIC_STAFF']
  */
 export const TEACHING_NAV_GROUPS: NavGroupConfig[] = [
   {
-    id: 'overview',
-    title: 'Tổng quan',
+    id: 'workspace',
+    title: 'Làm việc',
     allowedRoles: TEACHING_ROLES,
     items: [
       {
@@ -74,29 +74,21 @@ export const TEACHING_NAV_GROUPS: NavGroupConfig[] = [
       {
         id: 'teaching-schedule',
         to: '/teaching/schedule',
-        label: 'Lịch & Thời khóa biểu',
+        label: 'Lịch giảng dạy',
         icon: 'schedule',
         keywords: ['lich giang day', 'thoi khoa bieu', 'lich day', 'schedule', 'phong hoc'],
       },
     ],
   },
   {
-    id: 'organization',
-    title: 'Tổ chức đào tạo',
+    id: 'training',
+    title: 'Đào tạo',
     allowedRoles: TEACHING_ROLES,
     items: [
       {
-        id: 'admin-departments',
-        to: '/admin/departments',
-        label: 'Khoa & Bộ môn',
-        icon: 'departments',
-        allowedRoles: GOVERNANCE_ROLES,
-        keywords: ['khoa', 'bo mon', 'don vi', 'truong bo mon', 'departments'],
-      },
-      {
         id: 'teaching-courses',
         to: '/teaching/courses',
-        label: 'Môn học & Giáo trình',
+        label: 'Môn học',
         icon: 'courses',
         keywords: ['mon hoc', 'giao trinh', 'de cuong', 'lesson studio', 'courses', 'khoa hoc'],
       },
@@ -121,118 +113,57 @@ export const TEACHING_NAV_GROUPS: NavGroupConfig[] = [
         to: '/teaching/classes',
         label: 'Lớp môn học',
         icon: 'classes',
-        keywords: ['lop mon hoc', 'diem danh', 'hoc vien', 'phong truc tuyen', 'zoom', 'meet', 'classes'],
-      },
-    ],
-  },
-  {
-    id: 'teaching-eval',
-    title: 'Giảng dạy & Đánh giá',
-    allowedRoles: TEACHING_ROLES,
-    items: [
-      {
-        id: 'teaching-timetable',
-        to: '/teaching/timetable',
-        label: 'Điều phối thời khóa biểu',
-        icon: 'timetable',
-        allowedRoles: GOVERNANCE_ROLES,
-        keywords: ['xep lich', 'thoi khoa bieu', 'co so', 'phong hoc', 'ngay le', 'timetable'],
-        children: [
-          {
-            id: 'teaching-timetable-board',
-            to: '/teaching/timetable?tab=board',
-            label: 'Bảng xếp lịch',
-            keywords: ['keo tha', 'xep tu dong', 'xung dot', 'cong bo tkb'],
-          },
-          {
-            id: 'teaching-timetable-facilities',
-            to: '/teaching/timetable?tab=facilities',
-            label: 'Cơ sở, Phòng & Lịch bận',
-            keywords: ['co so', 'phong hoc', 'ngay nghi le', 'lich ban giang vien'],
-          },
-        ],
+        keywords: ['lop mon hoc', 'diem danh', 'hoc vien', 'bai kiem tra', 'bai tap', 'bang diem', 'phong truc tuyen', 'classes'],
       },
       {
         id: 'teaching-banks',
         to: '/teaching/banks',
         label: 'Ngân hàng học liệu',
         icon: 'banks',
-        keywords: ['ngan hang cau hoi', 'bai tap', 'tai nguyen', 'hoc lieu', 'import json csv', 'banks'],
-        children: [
-          {
-            id: 'teaching-banks-questions',
-            to: '/teaching/banks?tab=questions',
-            label: 'Ngân hàng câu hỏi',
-            keywords: ['cau hoi', 'trac nghiem', 'tu luan', 'import'],
-          },
-          {
-            id: 'teaching-banks-assignments',
-            to: '/teaching/banks?tab=assignments',
-            label: 'Ngân hàng bài tập',
-            keywords: ['bai tap', 'rubric', 'tu luan'],
-          },
-          {
-            id: 'teaching-banks-resources',
-            to: '/teaching/banks?tab=resources',
-            label: 'Ngân hàng tài nguyên',
-            keywords: ['video', 'pdf', 'tai lieu', 'slide'],
-          },
-        ],
+        keywords: ['ngan hang cau hoi', 'de thi', 'bai tap', 'tai nguyen', 'hoc lieu', 'banks'],
+      },
+    ],
+  },
+  {
+    id: 'operations',
+    title: 'Vận hành & Tổ chức',
+    allowedRoles: TEACHING_ROLES,
+    items: [
+      {
+        id: 'teaching-timetable',
+        to: '/teaching/timetable',
+        label: 'Xếp thời khóa biểu',
+        icon: 'timetable',
+        allowedRoles: GOVERNANCE_ROLES,
+        keywords: ['xep lich', 'thoi khoa bieu', 'co so', 'phong hoc', 'ngay le', 'timetable'],
       },
       {
-        id: 'teaching-assessment',
-        to: '/teaching/classes?focus=assessment',
-        label: 'Kiểm tra, Bài tập & Điểm',
-        icon: 'assessment',
-        keywords: ['bai kiem tra', 'de thi', 'bai tap', 'bang diem', 'rubric', 'phuc khao', 'exam', 'gradebook'],
+        id: 'teaching-hours',
+        to: '/teaching/hours',
+        label: 'Giờ giảng',
+        icon: 'hours',
+        keywords: ['gio day', 'gio giang', 'dinh muc', 'bang cong', 'tai chinh', 'timesheets'],
       },
       {
         id: 'teaching-leave',
         to: '/teaching/leave-requests',
-        label: 'Duyệt đơn xin nghỉ',
+        label: 'Đơn xin nghỉ',
         icon: 'leave',
         allowedRoles: LEAVE_REVIEW_ROLES,
         keywords: ['don xin nghi', 'phep', 'vang co phep', 'leave'],
       },
       {
-        id: 'teaching-hours',
-        to: '/teaching/hours',
-        label: 'Giờ dạy & Định mức',
-        icon: 'hours',
-        keywords: ['gio day', 'dinh muc', 'bang cong', 'tai chinh', 'timesheets'],
-        children: [
-          {
-            id: 'teaching-hours-analytics',
-            to: '/teaching/hours?tab=analytics',
-            label: 'Thống kê giờ dạy',
-            keywords: ['buoi day thuc te', 'day thay', 'thong ke'],
-          },
-          {
-            id: 'teaching-hours-timesheets',
-            to: '/teaching/hours?tab=timesheets',
-            label: 'Chốt bảng giờ giảng',
-            keywords: ['bang cong thang', 'xuat csv tai chinh', 'khoa so'],
-          },
-          {
-            id: 'teaching-hours-quotas',
-            to: '/teaching/hours?tab=quotas',
-            label: 'Định mức giờ giảng',
-            allowedRoles: QUOTA_ADMIN_ROLES,
-            keywords: ['dinh muc', 'so phut mot tiet', 'quota'],
-          },
-        ],
+        id: 'admin-departments',
+        to: '/admin/departments',
+        label: 'Khoa & Bộ môn',
+        icon: 'departments',
+        allowedRoles: GOVERNANCE_ROLES,
+        keywords: ['khoa', 'bo mon', 'don vi', 'truong bo mon', 'departments'],
       },
-    ],
-  },
-  {
-    id: 'admin',
-    title: 'Quản trị hệ thống',
-    allowedRoles: GOVERNANCE_ROLES,
-    items: [
       {
         id: 'admin-accounts',
         to: '/admin/accounts',
-        label: 'Tài khoản & Phân quyền',
+        label: 'Tài khoản & Quyền',
         icon: 'accounts',
         allowedRoles: GOVERNANCE_ROLES,
         keywords: ['tai khoan', 'phan quyen', 'vai tro rbac', 'nhan su bo mon', 'khoa tai khoan', 'users'],
@@ -244,12 +175,12 @@ export const TEACHING_NAV_GROUPS: NavGroupConfig[] = [
 export const STUDENT_NAV_GROUPS: NavGroupConfig[] = [
   {
     id: 'learn-overview',
-    title: 'Tổng quan',
+    title: 'Học tập',
     items: [
       {
         id: 'learn-home',
         to: '/learn',
-        label: 'Không gian học tập',
+        label: 'Trang học tập',
         icon: 'learn',
         end: true,
         keywords: ['hoc tap', 'lop cua toi', 'tien do', 'diem danh'],
@@ -257,7 +188,7 @@ export const STUDENT_NAV_GROUPS: NavGroupConfig[] = [
       {
         id: 'learn-schedule',
         to: '/learn/schedule',
-        label: 'Lịch học của tôi',
+        label: 'Lịch học',
         icon: 'schedule',
         keywords: ['lich hoc', 'phong hoc truc tuyen', 'thoi khoa bieu'],
       },
@@ -265,7 +196,7 @@ export const STUDENT_NAV_GROUPS: NavGroupConfig[] = [
   },
   {
     id: 'learn-study',
-    title: 'Đánh giá & Thủ tục',
+    title: 'Đánh giá',
     items: [
       {
         id: 'learn-exams',
@@ -277,14 +208,14 @@ export const STUDENT_NAV_GROUPS: NavGroupConfig[] = [
       {
         id: 'learn-assignments',
         to: '/learn/assignments',
-        label: 'Bài tập được giao',
+        label: 'Bài tập',
         icon: 'courses',
         keywords: ['nop bai', 'bai tap', 'rubric', 'tai tep'],
       },
       {
         id: 'learn-leave',
         to: '/learn/leave-requests',
-        label: 'Đơn xin nghỉ phép',
+        label: 'Xin nghỉ phép',
         icon: 'leave',
         keywords: ['xin nghi', 'vang co phep'],
       },
@@ -363,15 +294,78 @@ export function isNavChildActive(child: NavChildItem, pathname: string, search: 
   return true;
 }
 
-export function isNavItemActive(item: NavItemConfig, pathname: string, search: string): boolean {
-  const focusAssessment = isFocusAssessmentRoute(pathname, search);
-  if (item.id === 'teaching-assessment') return focusAssessment;
-  if (item.id === 'teaching-classes') return pathname.startsWith('/teaching/classes') && !focusAssessment;
-
+export function isNavItemActive(item: NavItemConfig, pathname: string, _search: string): boolean {
   const basePath = item.to.split('?')[0];
   if (item.end) return pathname === basePath;
   return pathname === basePath || pathname.startsWith(`${basePath}/`);
 }
+
+interface SearchShortcutSeed {
+  id: string;
+  to: string;
+  label: string;
+  groupTitle: string;
+  icon: NavIconKey;
+  keywords: string[];
+  allowedRoles?: UserRole[];
+}
+
+const EXTRA_SEARCH_SHORTCUTS: SearchShortcutSeed[] = [
+  {
+    id: 'shortcut-assessment',
+    to: '/teaching/classes?focus=assessment',
+    label: 'Kiểm tra, Bài tập & Điểm',
+    groupTitle: 'Đào tạo',
+    icon: 'assessment',
+    allowedRoles: TEACHING_ROLES,
+    keywords: ['kiem tra', 'bai tap', 'bang diem', 'phuc khao', 'exam', 'gradebook'],
+  },
+  {
+    id: 'shortcut-exam-bank',
+    to: '/teaching/banks?scope=EXAM_BANK',
+    label: 'Kho Đề thi & Ma trận đề',
+    groupTitle: 'Đào tạo',
+    icon: 'banks',
+    allowedRoles: TEACHING_ROLES,
+    keywords: ['kho de thi', 'exam bank', 'ma tran de', 'ngan hang de'],
+  },
+  {
+    id: 'shortcut-banks-questions',
+    to: '/teaching/banks?tab=questions',
+    label: 'Ngân hàng học liệu → Ngân hàng câu hỏi',
+    groupTitle: 'Đào tạo',
+    icon: 'banks',
+    allowedRoles: TEACHING_ROLES,
+    keywords: ['cau hoi', 'trac nghiem', 'tu luan', 'import'],
+  },
+  {
+    id: 'shortcut-timetable-facilities',
+    to: '/teaching/timetable?tab=facilities',
+    label: 'Xếp thời khóa biểu → Cơ sở, Phòng & Lịch bận',
+    groupTitle: 'Vận hành & Tổ chức',
+    icon: 'timetable',
+    allowedRoles: GOVERNANCE_ROLES,
+    keywords: ['co so', 'phong hoc', 'ngay nghi le', 'lich ban giang vien'],
+  },
+  {
+    id: 'shortcut-hours-timesheets',
+    to: '/teaching/hours?tab=timesheets',
+    label: 'Giờ giảng → Chốt bảng giờ giảng',
+    groupTitle: 'Vận hành & Tổ chức',
+    icon: 'hours',
+    allowedRoles: TEACHING_ROLES,
+    keywords: ['bang cong thang', 'xuat csv tai chinh', 'khoa so'],
+  },
+  {
+    id: 'shortcut-hours-quotas',
+    to: '/teaching/hours?tab=quotas',
+    label: 'Giờ giảng → Định mức giờ giảng',
+    groupTitle: 'Vận hành & Tổ chức',
+    icon: 'hours',
+    allowedRoles: QUOTA_ADMIN_ROLES,
+    keywords: ['dinh muc', 'so phut mot tiet', 'quota'],
+  },
+];
 
 export function getSearchableActions(roles: UserRole[]): SearchableActionItem[] {
   const groups = getVisibleNavGroups(roles);
@@ -386,23 +380,20 @@ export function getSearchableActions(roles: UserRole[]): SearchableActionItem[] 
         icon: item.icon,
         keywords: [...(item.keywords || []), item.label.toLowerCase(), g.title.toLowerCase()],
       });
-      if (item.children) {
-        for (const ch of item.children) {
-          items.push({
-            id: ch.id,
-            to: ch.to,
-            label: `${item.label} → ${ch.label}`,
-            groupTitle: g.title,
-            icon: item.icon,
-            keywords: [
-              ...(item.keywords || []),
-              ...(ch.keywords || []),
-              ch.label.toLowerCase(),
-              item.label.toLowerCase(),
-            ],
-          });
-        }
-      }
+    }
+  }
+  const isStudentOnly = roles.includes('STUDENT') && roles.every((r) => r === 'STUDENT');
+  if (!isStudentOnly) {
+    for (const sc of EXTRA_SEARCH_SHORTCUTS) {
+      if (!hasRoleIntersection(roles, sc.allowedRoles)) continue;
+      items.push({
+        id: sc.id,
+        to: sc.to,
+        label: sc.label,
+        groupTitle: sc.groupTitle,
+        icon: sc.icon,
+        keywords: [...sc.keywords, sc.label.toLowerCase(), sc.groupTitle.toLowerCase()],
+      });
     }
   }
   return items;
@@ -417,28 +408,24 @@ export function resolveBreadcrumbs(
   const isStudentOnly = roles.includes('STUDENT') && roles.every((r) => r === 'STUDENT');
   const isAdmin = roles.includes('ADMIN') || roles.includes('SUPER_ADMIN');
   const inStudentPortal = isStudentOnly || pathname.startsWith('/learn');
-  const accountsLabel = isAdmin ? 'Tài khoản & Phân quyền' : 'Nhân sự bộ môn';
+  const accountsLabel = isAdmin ? 'Tài khoản & Quyền' : 'Nhân sự bộ môn';
   const focusAssessment = isFocusAssessmentRoute(pathname, search);
   const sp = new URLSearchParams(search);
   const tab = sp.get('tab') || '';
 
   const crumbs: BreadcrumbCrumb[] = [
     {
-      label: inStudentPortal ? 'Không gian học tập' : 'Cổng đào tạo',
+      label: inStudentPortal ? 'Trang học tập' : 'Tổng quan',
       to: inStudentPortal ? '/learn' : '/teaching',
     },
   ];
 
-  if (pathname === '/teaching') {
-    crumbs.push({ label: 'Tổng quan' });
-    return crumbs;
-  }
-  if (pathname === '/learn') {
+  if (pathname === '/teaching' || pathname === '/learn') {
     return crumbs;
   }
 
   if (pathname.startsWith('/teaching/courses')) {
-    crumbs.push({ label: 'Môn học & Giáo trình', to: '/teaching/courses' });
+    crumbs.push({ label: 'Môn học', to: '/teaching/courses' });
   } else if (pathname.startsWith('/teaching/curricula')) {
     crumbs.push({ label: 'Khung chương trình', to: '/teaching/curricula' });
   } else if (pathname.startsWith('/teaching/cohorts')) {
@@ -453,16 +440,16 @@ export function resolveBreadcrumbs(
     else if (tab === 'resources') crumbs.push({ label: 'Ngân hàng tài nguyên' });
     else if (tab === 'questions') crumbs.push({ label: 'Ngân hàng câu hỏi' });
   } else if (pathname.startsWith('/teaching/timetable')) {
-    crumbs.push({ label: 'Điều phối thời khóa biểu', to: '/teaching/timetable' });
+    crumbs.push({ label: 'Xếp thời khóa biểu', to: '/teaching/timetable' });
     if (tab === 'facilities') crumbs.push({ label: 'Cơ sở, Phòng & Lịch bận' });
   } else if (pathname.startsWith('/teaching/schedule')) {
-    crumbs.push({ label: 'Lịch & Thời khóa biểu', to: '/teaching/schedule' });
+    crumbs.push({ label: 'Lịch giảng dạy', to: '/teaching/schedule' });
   } else if (pathname.startsWith('/teaching/hours')) {
-    crumbs.push({ label: 'Giờ dạy & Định mức', to: '/teaching/hours' });
+    crumbs.push({ label: 'Giờ giảng', to: '/teaching/hours' });
     if (tab === 'timesheets') crumbs.push({ label: 'Chốt bảng giờ giảng' });
     else if (tab === 'quotas') crumbs.push({ label: 'Định mức giờ giảng' });
   } else if (pathname.startsWith('/teaching/leave-requests')) {
-    crumbs.push({ label: 'Duyệt đơn xin nghỉ', to: '/teaching/leave-requests' });
+    crumbs.push({ label: 'Đơn xin nghỉ', to: '/teaching/leave-requests' });
   } else if (pathname.startsWith('/admin/departments')) {
     crumbs.push({ label: 'Khoa & Bộ môn', to: '/admin/departments' });
   } else if (pathname.startsWith('/admin/accounts')) {
@@ -470,13 +457,13 @@ export function resolveBreadcrumbs(
   } else if (pathname.startsWith('/learn/exams')) {
     crumbs.push({ label: 'Bài kiểm tra', to: '/learn/exams' });
   } else if (pathname.startsWith('/learn/assignments')) {
-    crumbs.push({ label: 'Bài tập được giao', to: '/learn/assignments' });
+    crumbs.push({ label: 'Bài tập', to: '/learn/assignments' });
   } else if (pathname.startsWith('/learn/schedule')) {
-    crumbs.push({ label: 'Lịch học của tôi', to: '/learn/schedule' });
+    crumbs.push({ label: 'Lịch học', to: '/learn/schedule' });
   } else if (pathname.startsWith('/learn/leave-requests')) {
-    crumbs.push({ label: 'Đơn xin nghỉ phép', to: '/learn/leave-requests' });
+    crumbs.push({ label: 'Xin nghỉ phép', to: '/learn/leave-requests' });
   } else if (pathname.startsWith('/learn/classes')) {
-    // chi tiết lớp học viên đi từ Không gian học tập -> extraTrail
+    // chi tiết lớp học viên đi từ Trang học tập -> extraTrail
   }
 
   for (const extra of extraTrail) {

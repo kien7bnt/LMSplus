@@ -93,7 +93,7 @@ export const DepartmentsPage: React.FC = () => {
     } catch {
       users = [];
     }
-    return { departments: deptRes.items || [], capabilities: deptRes.capabilities, users };
+    return { departments: deptRes.items || [], capabilities: deptRes.capabilities, summary: deptRes.summary, users };
   }, [showInactive, meReq.data?.user?.id]);
 
   const roles = meReq.data?.user?.roles || [];
@@ -119,6 +119,13 @@ export const DepartmentsPage: React.FC = () => {
     );
   }, [departments, q]);
 
+  const isPersonnel = (u: { roles?: string[] }) => (u.roles || []).some((r) => r && r !== 'STUDENT');
+
+  const staffCandidates = useMemo(
+    () => (dataReq.data?.users || []).filter(isPersonnel),
+    [dataReq.data]
+  );
+
   const headCandidates = useMemo(() => {
     const list = dataReq.data?.users || [];
     return list.filter((u) =>
@@ -139,9 +146,8 @@ export const DepartmentsPage: React.FC = () => {
   }, [departments, modalDept, orgType]);
 
   const openAssignModal = () => {
-    const allUsers = dataReq.data?.users || [];
     const existingIds = new Set((summaryReq.data?.members || []).map((m) => m.id));
-    const firstAvailable = allUsers.find((u) => !existingIds.has(u.id)) || allUsers[0];
+    const firstAvailable = staffCandidates.find((u) => !existingIds.has(u.id)) || staffCandidates[0];
     setAssignUserId(firstAvailable?.id || '');
     setAssignType('CONCURRENT');
     setAssignPosition('Giảng viên kiêm nhiệm');
@@ -282,7 +288,10 @@ export const DepartmentsPage: React.FC = () => {
         />
         <StatCard
           label="Nhân sự thuộc đơn vị"
-          value={departments.reduce((sum, d) => sum + Number(d.members_count || 0), 0)}
+          value={
+            dataReq.data?.summary?.total_unique_staff ??
+            departments.reduce((sum, d) => sum + Number(d.members_count || 0), 0)
+          }
         />
       </div>
 
@@ -317,14 +326,24 @@ export const DepartmentsPage: React.FC = () => {
                   const selected = d.id === activeId;
                   const parentName = d.parent_id ? deptMap.get(d.parent_id)?.name : undefined;
                   return (
-                    <tr key={d.id} style={selected ? { backgroundColor: 'var(--bg-surface-subtle)' } : undefined}>
+                    <tr
+                      key={d.id}
+                      onClick={() => setSelectedId(d.id)}
+                      style={{
+                        cursor: 'pointer',
+                        ...(selected ? { backgroundColor: 'var(--brand-tint)' } : {}),
+                      }}
+                    >
                       <td><span className="edu-code">{d.code}</span></td>
                       <td>
                         <button
                           type="button"
                           className="t-row-link"
                           style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left' }}
-                          onClick={() => setSelectedId(d.id)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedId(d.id);
+                          }}
                         >
                           {d.name}
                         </button>
@@ -341,14 +360,13 @@ export const DepartmentsPage: React.FC = () => {
                       </td>
                       <td className="actions">
                         <div className="t-actions">
-                          <Btn small variant={selected ? 'primary' : 'secondary'} onClick={() => setSelectedId(d.id)}>
-                            Hồ sơ ĐV
-                          </Btn>
-                          {canManage && (
+                          {canManage ? (
                             <>
-                              <Btn small onClick={() => openEdit(d)}>Sửa</Btn>
-                              <Btn small variant="danger" onClick={() => setDeleteTarget(d)}>Ngừng</Btn>
+                              <Btn small onClick={(e) => { e.stopPropagation(); openEdit(d); }}>Sửa</Btn>
+                              <Btn small variant="danger" onClick={(e) => { e.stopPropagation(); setDeleteTarget(d); }}>Ngừng</Btn>
                             </>
+                          ) : (
+                            selected && <span className="t-sub">Đang xem</span>
                           )}
                         </div>
                       </td>
@@ -694,7 +712,7 @@ export const DepartmentsPage: React.FC = () => {
           <form id="dept-assign-form" className="t-form-grid" onSubmit={submitAssignment}>
             <Field label="Nhân sự" required wide>
               <select className="t-input" value={assignUserId} onChange={(e) => setAssignUserId(e.target.value)} required>
-                {(dataReq.data?.users || []).map((u) => (
+                {staffCandidates.map((u) => (
                   <option key={u.id} value={u.id}>
                     {u.full_name} ({u.code} · {u.roles.map((r) => ROLE_LABELS[r] || r).join(', ')})
                   </option>

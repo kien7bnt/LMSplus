@@ -82,11 +82,12 @@ export const AdminAccountsPage: React.FC = () => {
   };
 
   const openEdit = (u: ManagedUserItem) => {
+    const firstRole = (u.roles?.[0] as UserRole) || 'STUDENT';
     setFullName(u.full_name);
     setEmail(u.email);
     setCode(u.code);
-    setRole((u.roles?.[0] as UserRole) || 'STUDENT');
-    setDepartmentId(u.department_id || '');
+    setRole(firstRole);
+    setDepartmentId(firstRole === 'STUDENT' ? '' : u.department_id || '');
     setIsActive(u.is_active);
     setPassword('');
     setFormErr(null);
@@ -101,6 +102,7 @@ export const AdminAccountsPage: React.FC = () => {
       return;
     }
     setBusy(true);
+    const effectiveDept = role === 'STUDENT' ? null : (departmentId || null);
     try {
       if (modalUser === 'new') {
         if (password.length < 6) {
@@ -113,7 +115,7 @@ export const AdminAccountsPage: React.FC = () => {
           email: email.trim(),
           code: code.trim() || undefined,
           roles: [role],
-          department_id: departmentId || null,
+          department_id: effectiveDept,
           password,
         });
         toast({ tone: 'success', title: 'Đã tạo tài khoản người dùng mới' });
@@ -123,7 +125,7 @@ export const AdminAccountsPage: React.FC = () => {
           email: email.trim(),
           code: code.trim(),
           roles: [role],
-          department_id: departmentId || null,
+          department_id: effectiveDept,
           is_active: isActive,
           password: password.trim() || undefined,
         });
@@ -256,7 +258,13 @@ export const AdminAccountsPage: React.FC = () => {
                             {u.roles.map((r) => ROLE_DISPLAY_LABELS[r as UserRole] || r).join(', ')}
                           </Tone>
                         </td>
-                        <td>{u.department_id ? deptMap.get(u.department_id) || u.department_id : 'Toàn hệ thống / Chưa gán'}</td>
+                        <td>
+                          {u.roles.length > 0 && u.roles.every((r) => r === 'STUDENT')
+                            ? 'Học viên (theo lớp)'
+                            : u.department_id
+                              ? deptMap.get(u.department_id) || u.department_id
+                              : 'Toàn hệ thống / Chưa gán'}
+                        </td>
                         <td>
                           <Tone tone={u.is_active ? 'success' : 'danger'}>
                             {u.is_active ? 'Đang hoạt động' : 'Đã vô hiệu'}
@@ -316,7 +324,15 @@ export const AdminAccountsPage: React.FC = () => {
               <input className="t-input tabular-nums" value={code} onChange={(e) => setCode(e.target.value)} />
             </Field>
             <Field label="Vai trò RBAC" required>
-              <select className="t-input" value={role} onChange={(e) => setRole(e.target.value as UserRole)}>
+              <select
+                className="t-input"
+                value={role}
+                onChange={(e) => {
+                  const nextRole = e.target.value as UserRole;
+                  setRole(nextRole);
+                  if (nextRole === 'STUDENT') setDepartmentId('');
+                }}
+              >
                 {ROLES.map((r) => (
                   <option key={r} value={r}>
                     {ROLE_DISPLAY_LABELS[r]}
@@ -324,16 +340,24 @@ export const AdminAccountsPage: React.FC = () => {
                 ))}
               </select>
             </Field>
-            <Field label="Đơn vị / Khoa / Bộ môn" wide>
-              <select className="t-input" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
-                <option value="">-- Không giới hạn / Chưa gắn đơn vị --</option>
-                {(dataReq.data?.departments || []).map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name} ({d.code})
-                  </option>
-                ))}
-              </select>
-            </Field>
+            {role === 'STUDENT' ? (
+              <div style={{ gridColumn: '1 / -1' }}>
+                <p className="t-sub" style={{ margin: 0 }}>
+                  Học viên được quản lý theo Lớp khóa học &amp; Lớp môn học, không gắn vào nhân sự bộ môn.
+                </p>
+              </div>
+            ) : (
+              <Field label="Đơn vị / Khoa / Bộ môn" wide>
+                <select className="t-input" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
+                  <option value="">-- Không giới hạn / Chưa gắn đơn vị --</option>
+                  {(dataReq.data?.departments || []).map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name} ({d.code})
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
             {modalUser !== 'new' && (
               <Field label="Trạng thái hoạt động" wide>
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: 'pointer' }}>

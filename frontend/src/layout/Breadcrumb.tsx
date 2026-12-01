@@ -10,7 +10,9 @@ export const Breadcrumb: React.FC<{ roles: UserRole[] }> = ({ roles }) => {
   const { trail } = useBreadcrumbContext();
   const crumbs = resolveBreadcrumbs(location.pathname, location.search, roles, trail);
 
-  if (crumbs.length === 0) return null;
+  if (crumbs.length === 0 || location.pathname === '/teaching' || location.pathname === '/learn') {
+    return null;
+  }
 
   return (
     <nav className="saas-breadcrumb" aria-label="Đường dẫn trang hiện tại">

@@ -290,6 +290,73 @@ await t('P4-03-DASHBOARD-REAL-ANALYTICS', 'GET /dashboard trả về số liệu
   );
 });
 
+await t('P4-04-DEPT-STAFF-EXCLUDE-STUDENTS', 'Nhân sự Khoa/Bộ môn loại trừ Học viên thuần túy, chặn gán Học viên làm nhân sự & làm mới cache tức thời', async () => {
+  const deptList = expectStatus(await api('GET', '/departments', ADMIN), 200);
+  const khoi5 = (deptList.items || []).find((d) => d.id === 'khoi_5');
+  assert.ok(khoi5, 'Phải có đơn vị khoi_5 trong seed');
+  assert.equal(khoi5.members_count, 4, `khoi_5 chỉ có 4 nhân sự thực tế (không cộng 27 học viên thành 31), nhận được ${khoi5.members_count}`);
+  assert.ok(khoi5.active_classes_count >= 2, `khoi_5 phải có >= 2 lớp đang hoạt động, nhận được ${khoi5.active_classes_count}`);
+  assert.ok(deptList.summary && typeof deptList.summary.total_unique_staff === 'number', 'GET /departments phải trả summary.total_unique_staff');
+
+  const khoi5Summary = expectStatus(await api('GET', '/departments/khoi_5/summary', ADMIN), 200);
+  assert.equal(khoi5Summary.members.length, 4, 'GET /departments/khoi_5/summary chỉ liệt kê 4 nhân sự');
+  assert.ok(
+    khoi5Summary.members.every((m) => Array.isArray(m.roles) && m.roles.some((r) => r !== 'STUDENT')),
+    'Danh sách nhân sự đơn vị không được chứa tài khoản chỉ có vai trò STUDENT'
+  );
+  assert.ok((khoi5Summary.department?.active_classes_count ?? 0) >= 2, 'Summary bộ môn phải trả active_classes_count chính xác');
+
+  const seededStudentId = '22222222-2222-2222-2222-222222222222';
+  expectStatus(await api('POST', `/departments/${deptAId}/memberships`, ADMIN, {
+    user_id: seededStudentId,
+    membership_type: 'CONCURRENT',
+    position_title: 'Thử gán học viên',
+  }), 422, 'STUDENT_NOT_DEPARTMENT_STAFF');
+
+  expectStatus(await api('PUT', `/users/${seededStudentId}/memberships`, ADMIN, {
+    items: [{ department_id: deptAId, membership_type: 'PRIMARY' }],
+  }), 422, 'STUDENT_NOT_DEPARTMENT_STAFF');
+
+  expectStatus(await api('PATCH', `/departments/${deptAId}`, ADMIN, {
+    head_user_id: seededStudentId,
+  }), 422, 'INVALID_DEPARTMENT_HEAD');
+
+  const beforeList = expectStatus(await api('GET', '/departments', ADMIN), 200);
+  const deptABefore = beforeList.items.find((d) => d.id === deptAId);
+  const countBefore = Number(deptABefore?.members_count || 0);
+
+  // Tạo tài khoản Học viên thuần túy gắn department_id = deptAId -> KHÔNG tăng members_count & KHÔNG tạo membership
+  const stuCreated = expectStatus(await api('POST', '/users', ADMIN, {
+    code: 'HS-P4-TEST',
+    email: 'hs.p4.excl@lmsplus.edu.vn',
+    full_name: 'Học viên kiểm thử loại trừ',
+    roles: ['STUDENT'],
+    department_id: deptAId,
+    password: 'Password@2026!',
+  }), 201);
+  const stuDm = await db.prepare('SELECT id FROM department_memberships WHERE user_id = ? AND is_active = 1').get(stuCreated.id);
+  assert.equal(stuDm, undefined, 'Không tạo department_memberships cho Học viên thuần túy');
+
+  const afterStuList = expectStatus(await api('GET', '/departments', ADMIN), 200);
+  assert.equal(afterStuList.items.find((d) => d.id === deptAId)?.members_count, countBefore, 'Tạo STUDENT không làm tăng nhân sự đơn vị');
+
+  // Tạo và vô hiệu hóa 1 Giảng viên thật trong deptAId -> members_count tăng 1 rồi giảm 1 ngay lập tức
+  const gvCreated = expectStatus(await api('POST', '/users', ADMIN, {
+    code: 'GV-P4-CACHE',
+    email: 'gv.p4.cache@lmsplus.edu.vn',
+    full_name: 'Giảng viên kiểm thử cache',
+    roles: ['INSTRUCTOR'],
+    department_id: deptAId,
+    password: 'Password@2026!',
+  }), 201);
+  const afterGvCreate = expectStatus(await api('GET', '/departments', ADMIN), 200);
+  assert.equal(afterGvCreate.items.find((d) => d.id === deptAId)?.members_count, countBefore + 1, 'Tạo INSTRUCTOR tăng members_count ngay lập tức');
+
+  expectStatus(await api('DELETE', `/users/${gvCreated.id}`, ADMIN), 200);
+  const afterGvDelete = expectStatus(await api('GET', '/departments', ADMIN), 200);
+  assert.equal(afterGvDelete.items.find((d) => d.id === deptAId)?.members_count, countBefore, 'Vô hiệu hóa INSTRUCTOR giảm members_count ngay lập tức');
+});
+
 await db.close();
 fs.rmSync(process.env.LMSPLUS_DB_PATH, { force: true });
 fs.rmSync(process.env.LMSPLUS_UPLOADS_DIR, { recursive: true, force: true });
