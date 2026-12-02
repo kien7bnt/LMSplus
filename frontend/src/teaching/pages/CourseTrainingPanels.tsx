@@ -61,14 +61,23 @@ type EditableClo = {
 // 1.1.1, 1.1.2 & 1.1.3 — HỒ SƠ ĐÀO TẠO MÔN HỌC (CLO, TIÊN QUYẾT, THỜI LƯỢNG, ĐẦU ĐIỂM)
 // ============================================================================
 
+const formatVndInput = (val: number): string => {
+  if (!Number.isFinite(val) || val <= 0) return '';
+  return String(Math.round(val)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+};
+
+const parseVndInput = (raw: string): number => {
+  const digits = raw.replace(/\D/g, '');
+  return digits ? Number(digits) : 0;
+};
+
 export const CourseTrainingProfileSection: React.FC<{
   courseId: string;
   onChanged?: () => void;
-  examTemplatesSlot?: React.ReactNode;
-}> = ({ courseId, onChanged, examTemplatesSlot }) => {
+}> = ({ courseId, onChanged }) => {
   const toast = useToast();
   const req = useAsync(() => masterApi.getCourseTrainingProfile(courseId), [courseId]);
-  const [activeTab, setActiveTab] = useState<'info' | 'clo' | 'prereq' | 'assessment' | 'exams'>('info');
+  const [activeTab, setActiveTab] = useState<'info' | 'clo' | 'prereq' | 'assessment'>('info');
 
   const [clos, setClos] = useState<EditableClo[]>([]);
   const [newOutcome, setNewOutcome] = useState('');
@@ -82,8 +91,10 @@ export const CourseTrainingProfileSection: React.FC<{
   const [roomTypes, setRoomTypes] = useState<RoomType[]>(['THEORY_ROOM']);
   const [gradingScale, setGradingScale] = useState(10);
   const [passScore, setPassScore] = useState(5);
+  const [enableAttendanceCond, setEnableAttendanceCond] = useState(true);
   const [minAttendancePct, setMinAttendancePct] = useState(70);
   const [requireMandatoryAsg, setRequireMandatoryAsg] = useState(true);
+  const [minAssignmentPct, setMinAssignmentPct] = useState(100);
   const [examExtraNote, setExamExtraNote] = useState('');
 
   const [prereqIds, setPrereqIds] = useState<string[]>([]);
@@ -129,8 +140,11 @@ export const CourseTrainingProfileSection: React.FC<{
     );
     setGradingScale(c.grading_scale || 10);
     setPassScore(c.pass_score ?? 5);
-    setMinAttendancePct(c.exam_conditions?.min_attendance_pct ?? 70);
+    const attPct = c.exam_conditions?.min_attendance_pct ?? 70;
+    setEnableAttendanceCond(attPct > 0);
+    setMinAttendancePct(attPct > 0 ? attPct : 70);
     setRequireMandatoryAsg(c.exam_conditions?.require_all_mandatory_assignments ?? true);
+    setMinAssignmentPct(c.exam_conditions?.min_assignment_pct ?? 100);
     setExamExtraNote(c.exam_conditions?.extra_note || '');
     setPrereqIds(req.data.prerequisites.map((p) => p.prerequisite_course_id));
     setComponents(
@@ -202,8 +216,9 @@ export const CourseTrainingProfileSection: React.FC<{
       grading_scale: gradingScale,
       pass_score: passScore,
       exam_conditions: {
-        min_attendance_pct: minAttendancePct,
+        min_attendance_pct: enableAttendanceCond ? minAttendancePct : 0,
         require_all_mandatory_assignments: requireMandatoryAsg,
+        min_assignment_pct: requireMandatoryAsg ? minAssignmentPct : 0,
         extra_note: examExtraNote,
       },
     };
@@ -326,20 +341,29 @@ export const CourseTrainingProfileSection: React.FC<{
         onChange={(v) => setActiveTab(v as typeof activeTab)}
         tabs={[
           { id: 'info', label: 'Thông tin' },
-          { id: 'clo', label: 'Chuẩn đầu ra (CLO)', badge: clos.length },
           { id: 'prereq', label: 'Môn tiên quyết', badge: prereqIds.length },
-          { id: 'assessment', label: 'Đầu điểm & Trọng số', badge: components.length },
-          ...(examTemplatesSlot ? [{ id: 'exams', label: 'Mẫu bài kiểm tra' }] : []),
+          { id: 'clo', label: 'Chuẩn đầu ra (CLO)', badge: clos.length },
+          { id: 'assessment', label: 'Đánh giá & Điều kiện đạt', badge: components.length },
         ]}
       />
 
       {/* 1.1.1 & 1.1.2: Thông tin thời lượng, loại phòng học & điều kiện đạt môn */}
       {activeTab === 'info' && (
-      <Card title="Thông tin">
+      <Card 
+        title="Thông tin thời lượng, loại phòng học"
+        actions={isDraftEditable && <Btn small variant="primary" loading={savingProfile} onClick={saveProfile}>Lưu thông tin</Btn>}>
         <form onSubmit={saveProfile} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           <div className="t-form-grid">
             <Field label="Học phí tham khảo (VNĐ)" hint="Dùng để tính tổng học phí mặc định của Khung chương trình">
-              <input className="t-input tabular-nums" type="number" min={0} step={50000} value={tuitionFee} onChange={(e) => setTuitionFee(Number(e.target.value))} disabled={!isDraftEditable} />
+              <input
+                className="t-input tabular-nums"
+                type="text"
+                inputMode="numeric"
+                value={formatVndInput(tuitionFee)}
+                onChange={(e) => setTuitionFee(parseVndInput(e.target.value))}
+                placeholder="VD: 1.500.000"
+                disabled={!isDraftEditable}
+              />
             </Field>
             <Field label="Số phút / 1 tiết chuẩn" hint={`Tổng quy đổi toàn môn: ${totalAllPeriods} tiết`}>
               <input className="t-input tabular-nums" type="number" min={15} max={120} value={minsPerPeriod} onChange={(e) => setMinsPerPeriod(Number(e.target.value))} disabled={!isDraftEditable} />
@@ -364,28 +388,58 @@ export const CourseTrainingProfileSection: React.FC<{
                 ariaLabel="Loại phòng học yêu cầu"
               />
             </Field>
-            <Field label="Chuyên cần tối thiểu dự thi (%)">
-              <input className="t-input tabular-nums" type="number" min={0} max={100} value={minAttendancePct} onChange={(e) => setMinAttendancePct(Number(e.target.value))} disabled={!isDraftEditable} />
-            </Field>
-            <Field label="Điều kiện bài tập bắt buộc">
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: isDraftEditable ? 'pointer' : 'default' }}>
-                <input type="checkbox" checked={requireMandatoryAsg} onChange={(e) => setRequireMandatoryAsg(e.target.checked)} disabled={!isDraftEditable} />
-                <span>Phải nộp đủ 100% bài tập bắt buộc trước khi thi cuối môn</span>
-              </label>
-            </Field>
-            <Field label="Ghi chú điều kiện dự thi bổ sung" wide>
-              <input className="t-input" value={examExtraNote} onChange={(e) => setExamExtraNote(e.target.value)} disabled={!isDraftEditable} placeholder="VD: Không vi phạm quy chế phòng Lab..." />
-            </Field>
           </div>
-
-          {isDraftEditable && (
-            <div>
-              <Btn type="submit" variant="primary" loading={savingProfile}>
-                Lưu thông tin đào tạo
-              </Btn>
-            </div>
-          )}
         </form>
+      </Card>
+      )}
+
+      {/* 1.1.1: Môn tiên quyết (Chống vòng lặp DAG) */}
+      {activeTab === 'prereq' && (
+      <Card
+        title="Môn tiên quyết (Kiểm tra tự động chống vòng lặp phụ thuộc)"
+        actions={isDraftEditable && <Btn small variant="primary" loading={savingPrereq} onClick={savePrereqs}>Lưu môn tiên quyết</Btn>}
+      >
+        <p className="t-sub" style={{ marginTop: 0 }}>
+          Chọn các môn học viên bắt buộc phải hoàn thành trước khi học môn này. Khi xếp vào Khung chương trình, hệ thống sẽ tự động cảnh báo nếu môn tiên quyết thiếu hoặc xếp sau môn này.
+        </p>
+        {req.data.candidate_courses.length === 0 ? (
+          <EmptyState title="Chưa có môn học khác trong hệ thống để chọn làm tiên quyết" />
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
+            {req.data.candidate_courses.map((cand) => {
+              const checked = prereqIds.includes(cand.id);
+              return (
+                <label
+                  key={cand.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 12,
+                    padding: '12px 12px',
+                    minHeight: 44,
+                    borderRadius: 'var(--radius-md)',
+                    border: `1px solid ${checked ? 'var(--brand-primary)' : 'var(--border-subtle)'}`,
+                    backgroundColor: checked ? 'var(--brand-tint)' : 'var(--bg-surface)',
+                    cursor: isDraftEditable ? 'pointer' : 'default',
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    disabled={!isDraftEditable}
+                    onChange={(e) =>
+                      setPrereqIds((prev) => (e.target.checked ? [...prev, cand.id] : prev.filter((x) => x !== cand.id)))
+                    }
+                  />
+                  <div style={{ minWidth: 0 }}>
+                    <strong style={{ display: 'block', fontSize: 13 }}>{cand.code} — {cand.title}</strong>
+                    <span className="t-sub" style={{ margin: 0 }}>{label('lifecycleStatus', cand.lifecycle_status)}</span>
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+        )}
       </Card>
       )}
 
@@ -545,61 +599,12 @@ export const CourseTrainingProfileSection: React.FC<{
         )}
       </Card>
       )}
-
-      {/* 1.1.1: Môn tiên quyết (Chống vòng lặp DAG) */}
-      {activeTab === 'prereq' && (
-      <Card
-        title="Môn tiên quyết (Kiểm tra tự động chống vòng lặp phụ thuộc)"
-        actions={isDraftEditable && <Btn small variant="primary" loading={savingPrereq} onClick={savePrereqs}>Lưu môn tiên quyết</Btn>}
-      >
-        <p className="t-sub" style={{ marginTop: 0 }}>
-          Chọn các môn học viên bắt buộc phải hoàn thành trước khi học môn này. Khi xếp vào Khung chương trình, hệ thống sẽ tự động cảnh báo nếu môn tiên quyết thiếu hoặc xếp sau môn này.
-        </p>
-        {req.data.candidate_courses.length === 0 ? (
-          <EmptyState title="Chưa có môn học khác trong hệ thống để chọn làm tiên quyết" />
-        ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
-            {req.data.candidate_courses.map((cand) => {
-              const checked = prereqIds.includes(cand.id);
-              return (
-                <label
-                  key={cand.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 12,
-                    padding: '12px 12px',
-                    minHeight: 44,
-                    borderRadius: 'var(--radius-md)',
-                    border: `1px solid ${checked ? 'var(--brand-primary)' : 'var(--border-subtle)'}`,
-                    backgroundColor: checked ? 'var(--brand-tint)' : 'var(--bg-surface)',
-                    cursor: isDraftEditable ? 'pointer' : 'default',
-                  }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    disabled={!isDraftEditable}
-                    onChange={(e) =>
-                      setPrereqIds((prev) => (e.target.checked ? [...prev, cand.id] : prev.filter((x) => x !== cand.id)))
-                    }
-                  />
-                  <div style={{ minWidth: 0 }}>
-                    <strong style={{ display: 'block', fontSize: 13 }}>{cand.code} — {cand.title}</strong>
-                    <span className="t-sub" style={{ margin: 0 }}>{label('lifecycleStatus', cand.lifecycle_status)}</span>
-                  </div>
-                </label>
-              );
-            })}
-          </div>
-        )}
-      </Card>
-      )}
-
-      {/* 1.1.3: Đầu điểm & Trọng số (Tổng = 100%) */}
+      
+      {/* 1.1.3: Đánh giá, Đầu điểm & Điều kiện đạt môn */}
       {activeTab === 'assessment' && (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <Card
-        title="Cấu trúc Đầu điểm & Trọng số đánh giá (Tổng bắt buộc = 100%)"
+        title="Đầu điểm & Trọng số đánh giá (Tổng bắt buộc = 100%)"
         actions={
           <div className="t-actions">
             <Tone tone={Math.abs(weightSum - 100) < 0.01 ? 'success' : 'danger'}>
@@ -619,7 +624,7 @@ export const CourseTrainingProfileSection: React.FC<{
                   + Thêm đầu điểm
                 </Btn>
                 <Btn small variant="primary" loading={savingAssess} onClick={saveAssessment}>
-                  Lưu bảng đầu điểm
+                  Lưu cấu hình đánh giá
                 </Btn>
               </>
             )}
@@ -627,32 +632,6 @@ export const CourseTrainingProfileSection: React.FC<{
         }
         padded={false}
       >
-        <div 
-        style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', flexWrap: 'wrap', alignItems: 'start', gap: 16,}}>
-          <Field label="Điểm đạt môn" hint={`Theo thang điểm ${gradingScale}`}>
-            <input
-              className="t-input tabular-nums"
-              type="number"
-              step="0.1"
-              min={0}
-              max={gradingScale}
-              aria-label="Điểm đạt môn"
-              value={passScore}
-              onChange={(e) => setPassScore(Number(e.target.value))}
-              disabled={!isDraftEditable}
-            />
-          </Field>
-          <Field label="Thang điểm áp dụng" asDiv>
-            <SearchableSelect
-              value={String(gradingScale)}
-              onChange={(val) => setGradingScale(Number(val) || 10)}
-              options={GRADING_SCALE_OPTIONS}
-              searchable={false}
-              disabled={!isDraftEditable}
-              ariaLabel="Thang điểm môn học"
-            />
-          </Field>
-        </div>
         <div className="t-table-wrap">
           <table className="t-table">
             <thead>
@@ -753,9 +732,142 @@ export const CourseTrainingProfileSection: React.FC<{
           </table>
         </div>
       </Card>
-      )}
 
-      {activeTab === 'exams' && examTemplatesSlot}
+      <Card
+        title="Điều kiện dự thi"
+        actions={isDraftEditable && (
+          <Btn small variant="primary" loading={savingAssess} onClick={saveAssessment}>
+            Lưu điều kiện dự thi
+          </Btn>
+        )}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                padding: '12px 16px',
+                minHeight: 56,
+                borderRadius: 'var(--radius-md)',
+                border: `1px solid ${enableAttendanceCond ? 'var(--brand-primary)' : 'var(--border-subtle)'}`,
+                backgroundColor: enableAttendanceCond ? 'var(--brand-tint)' : 'var(--bg-surface)',
+              }}
+            >
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 10, cursor: isDraftEditable ? 'pointer' : 'default', flex: 1 }}>
+                <input
+                  type="checkbox"
+                  checked={enableAttendanceCond}
+                  disabled={!isDraftEditable}
+                  onChange={(e) => setEnableAttendanceCond(e.target.checked)}
+                />
+                <span style={{ fontWeight: 500, fontSize: 14 }}>Chuyên cần tối thiểu dự thi</span>
+              </label>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                <input
+                  className="t-input tabular-nums"
+                  style={{ width: 84, textAlign: 'right' }}
+                  type="number"
+                  min={0}
+                  max={100}
+                  aria-label="Phần trăm chuyên cần tối thiểu dự thi"
+                  value={minAttendancePct}
+                  disabled={!isDraftEditable || !enableAttendanceCond}
+                  onChange={(e) => setMinAttendancePct(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+                />
+                <span className="t-sub" style={{ margin: 0, fontWeight: 600 }}>%</span>
+              </div>
+            </div>
+
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                padding: '12px 16px',
+                minHeight: 56,
+                borderRadius: 'var(--radius-md)',
+                border: `1px solid ${requireMandatoryAsg ? 'var(--brand-primary)' : 'var(--border-subtle)'}`,
+                backgroundColor: requireMandatoryAsg ? 'var(--brand-tint)' : 'var(--bg-surface)',
+              }}
+            >
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 10, cursor: isDraftEditable ? 'pointer' : 'default', flex: 1 }}>
+                <input
+                  type="checkbox"
+                  checked={requireMandatoryAsg}
+                  disabled={!isDraftEditable}
+                  onChange={(e) => setRequireMandatoryAsg(e.target.checked)}
+                />
+                <span style={{ fontWeight: 500, fontSize: 14 }}>Điều kiện % nộp bài tập bắt buộc</span>
+              </label>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                <input
+                  className="t-input tabular-nums"
+                  style={{ width: 84, textAlign: 'right' }}
+                  type="number"
+                  min={0}
+                  max={100}
+                  aria-label="Phần trăm nộp bài tập bắt buộc"
+                  value={minAssignmentPct}
+                  disabled={!isDraftEditable || !requireMandatoryAsg}
+                  onChange={(e) => setMinAssignmentPct(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+                />
+                <span className="t-sub" style={{ margin: 0, fontWeight: 600 }}>%</span>
+              </div>
+            </div>
+          </div>
+
+          <Field label="Điều kiện dự thi bổ sung" wide>
+            <input
+              className="t-input"
+              value={examExtraNote}
+              onChange={(e) => setExamExtraNote(e.target.value)}
+              disabled={!isDraftEditable}
+              placeholder="VD: Không vi phạm quy chế phòng Lab, hoàn thành đồ án giữa kỳ..."
+            />
+          </Field>
+        </div>
+      </Card>
+
+      <Card
+        title="Điểm đạt môn & Thang điểm"
+        actions={isDraftEditable && (
+          <Btn small variant="primary" loading={savingAssess} onClick={saveAssessment}>
+            Lưu thang điểm
+          </Btn>
+        )}
+      >
+        <div className="t-form-grid">
+          <Field label="Điểm đạt môn" hint={`Giá trị hợp lệ từ 0 đến ${gradingScale}`}>
+            <input
+              className="t-input tabular-nums"
+              type="number"
+              step="0.1"
+              min={0}
+              max={gradingScale}
+              aria-label="Điểm đạt môn"
+              value={passScore}
+              onChange={(e) => setPassScore(Number(e.target.value))}
+              disabled={!isDraftEditable}
+            />
+          </Field>
+          <Field label="Thang điểm áp dụng" asDiv>
+            <SearchableSelect
+              value={String(gradingScale)}
+              onChange={(val) => setGradingScale(Number(val) || 10)}
+              options={GRADING_SCALE_OPTIONS}
+              searchable={false}
+              disabled={!isDraftEditable}
+              ariaLabel="Thang điểm môn học"
+            />
+          </Field>
+        </div>
+      </Card>
+      </div>
+      )}
     </div>
   );
 };
