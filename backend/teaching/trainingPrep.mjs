@@ -280,6 +280,7 @@ export function registerTrainingPrepRoutes(route) {
       ? {
           min_attendance_pct: Math.max(0, Math.min(100, Number(body.exam_conditions.min_attendance_pct ?? prevExamCond.min_attendance_pct ?? 70))),
           require_all_mandatory_assignments: Boolean(body.exam_conditions.require_all_mandatory_assignments ?? prevExamCond.require_all_mandatory_assignments ?? true),
+          min_assignment_pct: Math.max(0, Math.min(100, Number(body.exam_conditions.min_assignment_pct ?? prevExamCond.min_assignment_pct ?? 100))),
           extra_note: String(body.exam_conditions.extra_note ?? prevExamCond.extra_note ?? '').slice(0, 500),
           required_room_types: finalRoomTypes,
         }

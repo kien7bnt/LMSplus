@@ -240,7 +240,6 @@ export const CourseFormModal: React.FC<{
             label="Giảng viên phụ trách biên soạn"
             required
             error={errors.instructor_id}
-            hint="Giảng viên đầu tiên được chọn là giảng viên phụ trách chính"
             wide
             asDiv
           >
@@ -272,7 +271,6 @@ export const CourseFormModal: React.FC<{
 
         <Field
           label="Chuẩn đầu ra chung của môn học"
-          hint="Mô tả tổng quát chuẩn đầu ra của môn học (độc lập với danh sách CLO chi tiết)"
           error={errors.objectives}
           wide
         >

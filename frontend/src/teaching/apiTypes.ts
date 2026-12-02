@@ -1966,7 +1966,7 @@ export interface CourseTrainingProfile {
     required_room_types?: RoomType[];
     grading_scale: number;
     pass_score: number;
-    exam_conditions: { min_attendance_pct: number; require_all_mandatory_assignments: boolean; extra_note?: string };
+    exam_conditions: { min_attendance_pct: number; require_all_mandatory_assignments: boolean; min_assignment_pct?: number; extra_note?: string };
     lifecycle_status: LifecycleStatus;
     version_code: string;
   };

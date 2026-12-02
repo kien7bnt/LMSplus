@@ -250,14 +250,30 @@ export function registerCurriculaAndCohortRoutes(route) {
     }
     const status = url.searchParams.get('status');
     if (status && status !== 'ALL') {
-      where.push('status = ?');
-      params.push(status);
+      if (status === 'DRAFT') {
+        where.push("(lifecycle_status = 'DRAFT' OR (lifecycle_status IS NULL AND status = 'DRAFT'))");
+      } else if (status === 'PENDING_APPROVAL') {
+        where.push("lifecycle_status = 'PENDING_APPROVAL'");
+      } else if (status === 'PUBLISHED' || status === 'ACTIVE') {
+        where.push("(lifecycle_status = 'PUBLISHED' OR (lifecycle_status IS NULL AND status = 'ACTIVE'))");
+      } else if (status === 'DEPRECATED' || status === 'ARCHIVED') {
+        where.push("(lifecycle_status = 'DEPRECATED' OR status = 'ARCHIVED')");
+      } else {
+        where.push('status = ?');
+        params.push(status);
+      }
     } else if (!status) {
-      where.push("status <> 'ARCHIVED'");
+      where.push("status <> 'ARCHIVED' AND COALESCE(lifecycle_status, 'DRAFT') <> 'DEPRECATED'");
     }
+    const sortMap = {
+      updated_desc: 'updated_at DESC',
+      updated_asc: 'updated_at ASC',
+      title_asc: 'LOWER(title) ASC, title ASC',
+    };
+    const order = sortMap[url.searchParams.get('sort')] || sortMap.updated_desc;
     const whereSql = where.join(' AND ');
     const total = (await db.prepare(`SELECT COUNT(*) n FROM curricula WHERE ${whereSql}`).get(...params)).n;
-    const rows = await db.prepare(`SELECT * FROM curricula WHERE ${whereSql} ORDER BY updated_at DESC LIMIT ? OFFSET ?`).all(...params, size, offset);
+    const rows = await db.prepare(`SELECT * FROM curricula WHERE ${whereSql} ORDER BY ${order} LIMIT ? OFFSET ?`).all(...params, size, offset);
     return {
       items: await mapAsync(rows, async (r) => await curriculumDto(db, r)),
       page,

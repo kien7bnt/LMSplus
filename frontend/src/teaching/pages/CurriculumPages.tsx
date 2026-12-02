@@ -1,7 +1,7 @@
 /**
  * Cấp 1 — Quản lý Khung chương trình (Curricula) & Môn học trực thuộc.
  */
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useBreadcrumbTrail } from '../../layout/BreadcrumbContext';
 import {
@@ -24,7 +24,6 @@ import {
   PageHeader,
   Pagination,
   SearchInput,
-  Tabs,
   errMsg,
   fmtDate,
   fmtDateTime,
@@ -36,7 +35,30 @@ import {
 } from '../ui';
 import { CohortInitializeWizardModal, CurriculumBlueprintWorkspace } from './CurriculumBlueprintPanels';
 import { CurriculumPloMatrixPanel } from './CurriculumPloMatrixPanel';
-import { IconRocket } from '../components/Icons';
+import { IconRocket, IconTrash } from '../components/Icons';
+import { SearchableSelect, SelectOption } from '../components/SearchableSelect';
+
+const CURRICULUM_STATUS_OPTIONS: SelectOption[] = [
+  { value: '', label: 'Đang sử dụng (trừ ngừng áp dụng)' },
+  { value: 'DRAFT', label: 'Bản nháp' },
+  { value: 'PENDING_APPROVAL', label: 'Chờ phê duyệt' },
+  { value: 'PUBLISHED', label: 'Đã ban hành' },
+  { value: 'DEPRECATED', label: 'Ngừng áp dụng' },
+  { value: 'ALL', label: 'Tất cả trạng thái' },
+];
+
+const CURRICULUM_SORT_OPTIONS: SelectOption[] = [
+  { value: 'updated_desc', label: 'Thứ tự mới nhất' },
+  { value: 'updated_asc', label: 'Thứ tự cũ nhất' },
+  { value: 'title_asc', label: 'Thứ tự A → Z' },
+];
+
+const IconEye: React.FC<{ size?: number }> = ({ size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);
 
 export const CurriculumListPage: React.FC = () => {
   const nav = useNavigate();
@@ -45,14 +67,27 @@ export const CurriculumListPage: React.FC = () => {
   const [q, setQ] = useState('');
   const dq = useDebounced(q);
   const [status, setStatus] = useState('');
+  const [sort, setSort] = useState('updated_desc');
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<CurriculumItem | null>(null);
 
   const list = useAsync(
-    () => masterApi.listCurricula({ q: dq, status, page, page_size: 20 }),
-    [dq, status, page]
+    () => masterApi.listCurricula({ q: dq, status, sort, page, page_size: 20 }),
+    [dq, status, sort, page]
   );
+
+  const sortedItems = useMemo(() => {
+    const items = [...(list.data?.items || [])];
+    if (sort === 'updated_asc') {
+      items.sort((a, b) => String(a.updated_at || '').localeCompare(String(b.updated_at || '')));
+    } else if (sort === 'title_asc') {
+      items.sort((a, b) => a.title.localeCompare(b.title, 'vi', { sensitivity: 'base' }));
+    } else {
+      items.sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+    }
+    return items;
+  }, [list.data?.items, sort]);
 
   return (
     <div className="t-page">
@@ -66,68 +101,83 @@ export const CurriculumListPage: React.FC = () => {
         }
       />
 
-      <Card>
-        <div className="t-toolbar">
-          <SearchInput
-            value={q}
-            onChange={(v) => { setQ(v); setPage(1); }}
-            placeholder="Tìm theo mã hoặc tên khung chương trình…"
-          />
-          <select
-            className="t-input t-select"
-            aria-label="Lọc trạng thái khung chương trình"
-            value={status}
-            onChange={(e) => { setStatus(e.target.value); setPage(1); }}
-          >
-            <option value="">Tất cả trạng thái</option>
-            <option value="ACTIVE">Đang áp dụng</option>
-            <option value="DRAFT">Bản nháp</option>
-            <option value="ARCHIVED">Đã lưu trữ</option>
-          </select>
-        </div>
+      <div className="t-curriculum-toolbar">
+        <SearchInput
+          value={q}
+          onChange={(v) => { setQ(v); setPage(1); }}
+          placeholder="Tìm theo mã hoặc tên khung chương trình..."
+          label="Tìm kiếm khung chương trình"
+        />
+        <SearchableSelect
+          value={status}
+          onChange={(val) => { setStatus(val); setPage(1); }}
+          options={CURRICULUM_STATUS_OPTIONS}
+          searchable={false}
+          placeholder="Trạng thái"
+          ariaLabel="Lọc trạng thái khung chương trình"
+        />
+        <SearchableSelect
+          value={sort}
+          onChange={(val) => { setSort(val); setPage(1); }}
+          options={CURRICULUM_SORT_OPTIONS}
+          searchable={false}
+          placeholder="Sắp xếp theo"
+          ariaLabel="Sắp xếp danh sách khung chương trình"
+        />
+      </div>
 
-        {list.loading && <Loading rows={4} />}
-        {list.error && <ErrorState error={list.error} onRetry={list.reload} />}
-        {list.data && list.data.items.length === 0 && (
-          <EmptyState
-            title="Chưa có khung chương trình nào"
-            text="Hãy tạo khung chương trình đầu tiên để gắn các môn học và triển khai lớp khóa học."
-            action={
+      {list.loading && !list.data && <Loading rows={4} />}
+      {list.error && <ErrorState error={list.error} onRetry={list.reload} />}
+      {list.data && sortedItems.length === 0 && (
+        <EmptyState
+          title={dq || status ? 'Không có khung chương trình phù hợp bộ lọc' : 'Chưa có khung chương trình nào'}
+          text={dq || status ? 'Thử đổi từ khóa hoặc chọn trạng thái khác.' : 'Hãy tạo khung chương trình đầu tiên để gắn các môn học và triển khai lớp khóa học.'}
+          action={
+            !(dq || status) ? (
               <Btn variant="primary" onClick={() => setCreating(true)}>
-                Tạo khung chương trình
+                + Tạo khung chương trình
               </Btn>
-            }
-          />
-        )}
-        {list.data && list.data.items.length > 0 && (
-          <>
-            <div className="t-table-wrap">
-              <table className="t-table">
-                <thead>
-                  <tr>
-                    <th>Mã khung</th>
-                    <th>Tên khung chương trình</th>
-                    <th>Phiên bản</th>
-                    <th>Số môn học</th>
-                    <th>Khóa đang dùng</th>
-                    <th>Trạng thái</th>
-                    <th>Cập nhật</th>
-                    <th className="actions">Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {list.data.items.map((c: CurriculumItem) => (
+            ) : undefined
+          }
+        />
+      )}
+      {list.data && sortedItems.length > 0 && (
+        <>
+          <div className="t-card t-card--flush t-table-wrap" aria-busy={list.loading}>
+            <table className="t-table t-course-table">
+              <thead>
+                <tr>
+                  <th>Mã khung</th>
+                  <th>Tên khung chương trình</th>
+                  <th>Phiên bản</th>
+                  <th className="t-num-col">Số môn học</th>
+                  <th className="t-num-col">Khóa đang dùng</th>
+                  <th>Trạng thái</th>
+                  <th>Cập nhật</th>
+                  <th className="t-actions-col">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sortedItems.map((c: CurriculumItem) => {
+                  const canDelete = c.cohorts_count === 0;
+                  return (
                     <tr key={c.id}>
-                      <td><code>{c.code}</code></td>
                       <td>
-                        <Link to={`/teaching/curricula/${c.id}`} className="t-row-link">
+                        <span className="t-code-pill">{c.code}</span>
+                      </td>
+                      <td>
+                        <Link to={`/teaching/curricula/${c.id}`} className="t-course-table__link">
                           <strong>{c.title}</strong>
                         </Link>
                         {c.description && <div className="t-muted t-small">{c.description}</div>}
                       </td>
-                      <td className="tabular-nums">{String(c.version || '').startsWith('v') ? c.version : `v${c.version}`}</td>
-                      <td className="tabular-nums t-nowrap">{c.subjects_count} môn</td>
-                      <td className="tabular-nums t-nowrap">{c.cohorts_count} khóa</td>
+                      <td>
+                        <span className="t-version-pill tabular-nums">
+                          {String(c.version || '').startsWith('v') ? c.version : `v${c.version}`}
+                        </span>
+                      </td>
+                      <td className="t-num-col tabular-nums">{c.subjects_count}</td>
+                      <td className="t-num-col tabular-nums">{c.cohorts_count}</td>
                       <td>
                         <Badge kind="lifecycleStatus" value={c.lifecycle_status || (c.status === 'ACTIVE' ? 'PUBLISHED' : c.status === 'ARCHIVED' ? 'DEPRECATED' : 'DRAFT')} />
                         {typeof c.final_tuition_fee === 'number' && c.final_tuition_fee > 0 && (
@@ -135,27 +185,38 @@ export const CurriculumListPage: React.FC = () => {
                         )}
                       </td>
                       <td className="tabular-nums t-nowrap">{fmtDate(c.updated_at)}</td>
-                      <td className="actions">
-                        <div className="t-actions">
-                          <Btn small onClick={() => nav(`/teaching/curricula/${c.id}`)}>
-                            Chi tiết
-                          </Btn>
-                          {c.cohorts_count === 0 && (
-                            <Btn small variant="danger" onClick={() => setDeleteTarget(c)}>
-                              Xóa
-                            </Btn>
-                          )}
+                      <td className="t-actions-col">
+                        <div className="t-course-row-actions">
+                          <button
+                            type="button"
+                            className="t-icon-action"
+                            onClick={() => nav(`/teaching/curricula/${c.id}`)}
+                            aria-label={`Xem chi tiết ${c.title}`}
+                            title="Xem chi tiết khung chương trình"
+                          >
+                            <IconEye size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            className="t-icon-action t-icon-action--danger"
+                            disabled={!canDelete}
+                            onClick={() => setDeleteTarget(c)}
+                            aria-label={`Xóa khung chương trình ${c.title}`}
+                            title={canDelete ? 'Xóa khung chương trình' : 'Không thể xóa khung đang được khóa học sử dụng'}
+                          >
+                            <IconTrash size={16} />
+                          </button>
                         </div>
                       </td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <Pagination page={page} pageSize={list.data.page_size} total={list.data.total} onChange={setPage} />
-          </>
-        )}
-      </Card>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <Pagination page={page} pageSize={list.data.page_size} total={list.data.total} onChange={setPage} />
+        </>
+      )}
 
       {creating && (
         <CreateCurriculumModal
@@ -340,148 +401,157 @@ export const CurriculumDetailPage: React.FC = () => {
         </div>
       )}
 
-      <Tabs
-        active={tab}
-        onChange={setTab}
-        tabs={[
-          { id: 'overview', label: 'Học phí, Dịch vụ & Tốt nghiệp' },
-          { id: 'structure', label: 'Giai đoạn & Tiên quyết', badge: c.subjects.length },
-          { id: 'plo-matrix', label: 'Chuẩn đầu ra & Ma trận PLO–CLO' },
-          { id: 'sessions', label: 'Chia buổi học' },
-          { id: 'lifecycle', label: 'Phiên bản & Ban hành' },
-          { id: 'subjects', label: 'Danh sách môn học', badge: c.subjects.length },
-          { id: 'cohorts', label: 'Khóa học áp dụng', badge: c.cohorts.length },
-          { id: 'audit', label: 'Lịch sử', badge: c.audit_logs.length },
-        ]}
-      />
+      <div className="t-split">
+        <nav className="t-sidenav" aria-label="Mục quản lý khung chương trình">
+          {[
+            { id: 'overview', label: 'Học phí, Dịch vụ & Tốt nghiệp' },
+            { id: 'structure', label: 'Giai đoạn & Tiên quyết', count: c.subjects.length },
+            { id: 'subjects', label: 'Danh sách môn học', count: c.subjects.length },
+            { id: 'plo-matrix', label: 'Chuẩn đầu ra & Ma trận PLO–CLO' },
+            { id: 'sessions', label: 'Chia buổi học' },
+            { id: 'cohorts', label: 'Khóa học áp dụng', count: c.cohorts.length },
+            { id: 'audit', label: 'Lịch sử', count: c.audit_logs.length },
+            { id: 'lifecycle', label: 'Phiên bản & Ban hành' },
+          ].map((s) => (
+            <button key={s.id} type="button" aria-current={tab === s.id} onClick={() => setTab(s.id)}>
+              {s.label}
+              <span className="t-sub tabular-nums" style={{ margin: 0 }}>
+                {s.count !== undefined ? s.count : ''}
+              </span>
+            </button>
+          ))}
+        </nav>
 
-      {(tab === 'overview' || tab === 'structure' || tab === 'sessions' || tab === 'lifecycle') && (
-        <CurriculumBlueprintWorkspace
-          curriculumId={c.id}
-          section={tab}
-          onChanged={detail.reload}
-          onOpenAddSubject={() => setAddingSubject(true)}
-        />
-      )}
-
-      {tab === 'plo-matrix' && (
-        <CurriculumPloMatrixPanel curriculumId={c.id} onChanged={detail.reload} />
-      )}
-
-      {tab === 'subjects' && (
-        <Card title="Cấu trúc môn học theo học kỳ">
-          {c.subjects.length === 0 ? (
-            <EmptyState
-              title="Khung chương trình chưa có môn học"
-              text="Hãy thêm các môn học hiện có vào khung để chuẩn bị mở Lớp khóa học."
-              action={canEdit ? <Btn variant="primary" onClick={() => setAddingSubject(true)}>+ Thêm môn học</Btn> : undefined}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 24, minWidth: 0 }}>
+          {(tab === 'overview' || tab === 'structure' || tab === 'sessions' || tab === 'lifecycle') && (
+            <CurriculumBlueprintWorkspace
+              curriculumId={c.id}
+              section={tab}
+              onChanged={detail.reload}
+              onOpenAddSubject={() => setAddingSubject(true)}
             />
-          ) : (
-            <div className="t-table-wrap">
-              <table className="t-table">
-                <thead>
-                  <tr>
-                    <th>Học kỳ</th>
-                    <th>Mã môn</th>
-                    <th>Môn học</th>
-                    <th>Phiên bản mới nhất</th>
-                    <th>Số tiết dự kiến</th>
-                    <th>Số giờ</th>
-                    <th>Loại</th>
-                    <th>Ghi chú</th>
-                    <th className="actions">Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {c.subjects.map((s) => (
-                    <tr key={s.id}>
-                      <td className="tabular-nums t-nowrap">HK {s.semester_order}</td>
-                      <td><code>{s.course_code}</code></td>
-                      <td>
-                        <Link to={`/teaching/courses/${s.course_id}`} className="t-row-link">
-                          <strong>{s.course_title}</strong>
-                        </Link>
-                        <div className="t-muted t-small">GV: {s.instructor_name}</div>
-                      </td>
-                      <td className="tabular-nums t-nowrap">{s.latest_version_number ? `v${s.latest_version_number}.0` : 'Bản nháp'}</td>
-                      <td className="tabular-nums t-nowrap">{s.planned_periods} tiết</td>
-                      <td className="tabular-nums t-nowrap">{s.planned_hours} giờ</td>
-                      <td className="t-nowrap">{s.is_mandatory ? 'Bắt buộc' : 'Tự chọn'}</td>
-                      <td className="t-small">{s.note || '—'}</td>
-                      <td className="actions">
-                        {canEdit && (
-                          <div className="t-actions">
-                            <Btn small variant="ghost" onClick={() => setRemovingItem({ id: s.id, title: s.course_title })}>
-                              Gỡ môn
-                            </Btn>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
           )}
-        </Card>
-      )}
 
-      {tab === 'cohorts' && (
-        <Card
-          title="Các Khóa học đang áp dụng khung chương trình này"
-          actions={<Link className="t-btn t-btn--secondary t-btn--small" to="/teaching/cohorts">Quản lý khóa học</Link>}
-        >
-          {c.cohorts.length === 0 ? (
-            <EmptyState title="Chưa có khóa học nào" text="Tạo một khóa học mới từ mục Khóa học và chọn khung chương trình này." />
-          ) : (
-            <div className="t-table-wrap">
-              <table className="t-table">
-                <thead>
-                  <tr>
-                    <th>Mã khóa</th>
-                    <th>Tên khóa học</th>
-                    <th>Niên khóa / Kỳ</th>
-                    <th>Học viên thực tế</th>
-                    <th>Số môn học</th>
-                    <th>Trạng thái</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {c.cohorts.map((ch) => (
-                    <tr key={ch.id}>
-                      <td><code>{ch.code}</code></td>
-                      <td><Link to={`/teaching/cohorts/${ch.id}`} className="t-row-link"><strong>{ch.title}</strong></Link></td>
-                      <td>{ch.academic_year || '—'} · {ch.semester || '—'}</td>
-                      <td className="tabular-nums">{ch.active_students_count}</td>
-                      <td className="tabular-nums">{ch.subject_classes_count}</td>
-                      <td><Badge kind="cohort" value={ch.status} /></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+          {tab === 'plo-matrix' && (
+            <CurriculumPloMatrixPanel curriculumId={c.id} onChanged={detail.reload} />
           )}
-        </Card>
-      )}
 
-      {tab === 'audit' && (
-        <Card title="Nhật ký chỉnh sửa khung chương trình">
-          {c.audit_logs.length === 0 ? (
-            <EmptyState title="Chưa có nhật ký thay đổi" />
-          ) : (
-            <ul className="t-list">
-              {c.audit_logs.map((log) => (
-                <li key={log.id} className="t-list-item">
-                  <div>
-                    <strong>{log.action}</strong>
-                    <div className="t-muted t-small">Thực hiện bởi {log.actor_name} · {fmtDateTime(log.created_at)}</div>
-                  </div>
-                </li>
-              ))}
-            </ul>
+          {tab === 'subjects' && (
+            <Card title="Cấu trúc môn học theo học kỳ">
+              {c.subjects.length === 0 ? (
+                <EmptyState
+                  title="Khung chương trình chưa có môn học"
+                  text="Hãy thêm các môn học hiện có vào khung để chuẩn bị mở Lớp khóa học."
+                  action={canEdit ? <Btn variant="primary" onClick={() => setAddingSubject(true)}>+ Thêm môn học</Btn> : undefined}
+                />
+              ) : (
+                <div className="t-table-wrap">
+                  <table className="t-table">
+                    <thead>
+                      <tr>
+                        <th>Học kỳ</th>
+                        <th>Mã môn</th>
+                        <th>Môn học</th>
+                        <th>Phiên bản mới nhất</th>
+                        <th>Số tiết dự kiến</th>
+                        <th>Số giờ</th>
+                        <th>Loại</th>
+                        <th>Ghi chú</th>
+                        <th className="actions">Thao tác</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {c.subjects.map((s) => (
+                        <tr key={s.id}>
+                          <td className="tabular-nums t-nowrap">HK {s.semester_order}</td>
+                          <td><span className="t-code-pill">{s.course_code}</span></td>
+                          <td>
+                            <Link to={`/teaching/courses/${s.course_id}`} className="t-row-link">
+                              <strong>{s.course_title}</strong>
+                            </Link>
+                            <div className="t-muted t-small">GV: {s.instructor_name}</div>
+                          </td>
+                          <td className="tabular-nums t-nowrap">{s.latest_version_number ? `v${s.latest_version_number}.0` : 'Bản nháp'}</td>
+                          <td className="tabular-nums t-nowrap">{s.planned_periods} tiết</td>
+                          <td className="tabular-nums t-nowrap">{s.planned_hours} giờ</td>
+                          <td className="t-nowrap">{s.is_mandatory ? 'Bắt buộc' : 'Tự chọn'}</td>
+                          <td className="t-small">{s.note || '—'}</td>
+                          <td className="actions">
+                            {canEdit && (
+                              <div className="t-actions">
+                                <Btn small variant="ghost" onClick={() => setRemovingItem({ id: s.id, title: s.course_title })}>
+                                  Gỡ môn
+                                </Btn>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
           )}
-        </Card>
-      )}
+
+          {tab === 'cohorts' && (
+            <Card
+              title="Các Khóa học đang áp dụng khung chương trình này"
+              actions={<Link className="t-btn t-btn--secondary t-btn--small" to="/teaching/cohorts">Quản lý khóa học</Link>}
+            >
+              {c.cohorts.length === 0 ? (
+                <EmptyState title="Chưa có khóa học nào" text="Tạo một khóa học mới từ mục Khóa học và chọn khung chương trình này." />
+              ) : (
+                <div className="t-table-wrap">
+                  <table className="t-table">
+                    <thead>
+                      <tr>
+                        <th>Mã khóa</th>
+                        <th>Tên khóa học</th>
+                        <th>Niên khóa / Kỳ</th>
+                        <th>Học viên thực tế</th>
+                        <th>Số môn học</th>
+                        <th>Trạng thái</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {c.cohorts.map((ch) => (
+                        <tr key={ch.id}>
+                          <td><span className="t-code-pill">{ch.code}</span></td>
+                          <td><Link to={`/teaching/cohorts/${ch.id}`} className="t-row-link"><strong>{ch.title}</strong></Link></td>
+                          <td>{ch.academic_year || '—'} · {ch.semester || '—'}</td>
+                          <td className="tabular-nums">{ch.active_students_count}</td>
+                          <td className="tabular-nums">{ch.subject_classes_count}</td>
+                          <td><Badge kind="cohort" value={ch.status} /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
+          )}
+
+          {tab === 'audit' && (
+            <Card title="Nhật ký chỉnh sửa khung chương trình">
+              {c.audit_logs.length === 0 ? (
+                <EmptyState title="Chưa có nhật ký thay đổi" />
+              ) : (
+                <ul className="t-list">
+                  {c.audit_logs.map((log) => (
+                    <li key={log.id} className="t-list-item">
+                      <div>
+                        <strong>{log.action}</strong>
+                        <div className="t-muted t-small">Thực hiện bởi {log.actor_name} · {fmtDateTime(log.created_at)}</div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+          )}
+        </div>
+      </div>
 
       {editingInfo && (
         <EditCurriculumModal
@@ -606,16 +676,56 @@ const AddSubjectModal: React.FC<{ curriculum: CurriculumDetail; onClose: () => v
   const [courseId, setCourseId] = useState('');
   const [semesterOrder, setSemesterOrder] = useState(1);
   const [plannedPeriods, setPlannedPeriods] = useState(30);
-  const [plannedHours, setPlannedHours] = useState(45);
+  const [minutesPerPeriod, setMinutesPerPeriod] = useState(45);
+  const [loadingProfile, setLoadingProfile] = useState(false);
   const [isMandatory, setIsMandatory] = useState(true);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  const selectedCourseId = courseId || availableCourses[0]?.id || '';
+
+  useEffect(() => {
+    if (!selectedCourseId) return;
+    let cancelled = false;
+    setLoadingProfile(true);
+    masterApi
+      .getCourseTrainingProfile(selectedCourseId)
+      .then((res) => {
+        if (cancelled) return;
+        const c = res.course;
+        const classPeriods = Number(c.theory_periods || 0) + Number(c.practice_periods || 0);
+        const periods = classPeriods > 0 ? classPeriods : Number(c.total_periods || 30);
+        const mins = Number(c.minutes_per_period || 45);
+        setPlannedPeriods(periods > 0 ? periods : 30);
+        setMinutesPerPeriod(mins > 0 ? mins : 45);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setPlannedPeriods(30);
+        setMinutesPerPeriod(45);
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingProfile(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedCourseId]);
+
+  const computedHours = useMemo(
+    () => Math.round(((Math.max(0, Number(plannedPeriods) || 0) * Math.max(1, minutesPerPeriod)) / 60) * 10) / 10,
+    [plannedPeriods, minutesPerPeriod]
+  );
+
+  const courseOptions = useMemo<SelectOption[]>(
+    () => availableCourses.map((c) => ({ value: c.id, code: c.code, label: c.title })),
+    [availableCourses]
+  );
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targetId = courseId || availableCourses[0]?.id || '';
-    if (!targetId) {
+    if (!selectedCourseId) {
       setErr('Vui lòng chọn một môn học.');
       return;
     }
@@ -623,10 +733,10 @@ const AddSubjectModal: React.FC<{ curriculum: CurriculumDetail; onClose: () => v
     setErr(null);
     try {
       await masterApi.addCurriculumSubject(curriculum.id, {
-        course_id: targetId,
+        course_id: selectedCourseId,
         semester_order: Number(semesterOrder) || 1,
         planned_periods: Number(plannedPeriods) || 30,
-        planned_hours: Number(plannedHours) || 45,
+        planned_hours: computedHours,
         is_mandatory: isMandatory,
         note: note.trim(),
       });
@@ -644,7 +754,7 @@ const AddSubjectModal: React.FC<{ curriculum: CurriculumDetail; onClose: () => v
       footer={
         <>
           <Btn variant="ghost" onClick={onClose} disabled={busy}>Hủy</Btn>
-          <Btn variant="primary" type="submit" form="curr-add-subj" loading={busy} disabled={availableCourses.length === 0}>
+          <Btn variant="primary" type="submit" form="curr-add-subj" loading={busy} disabled={availableCourses.length === 0 || loadingProfile}>
             Thêm vào khung
           </Btn>
         </>
@@ -655,29 +765,51 @@ const AddSubjectModal: React.FC<{ curriculum: CurriculumDetail; onClose: () => v
         <EmptyState title="Không còn môn học chưa gắn" text="Tất cả môn học hiện có đã nằm trong khung chương trình này." />
       ) : (
         <form id="curr-add-subj" className="t-form-grid" onSubmit={submit}>
-          <Field label="Chọn môn học" required wide>
-            <select className="t-input" value={courseId || availableCourses[0]?.id || ''} onChange={(e) => setCourseId(e.target.value)}>
-              {availableCourses.map((c) => (
-                <option key={c.id} value={c.id}>
-                  [{c.code}] {c.title}
-                </option>
-              ))}
-            </select>
+          <Field label="Chọn môn học" required wide asDiv>
+            <SearchableSelect
+              value={selectedCourseId}
+              onChange={(val) => setCourseId(val)}
+              options={courseOptions}
+              placeholder="Chọn môn học..."
+              searchPlaceholder="Tìm theo mã hoặc tên môn học..."
+              ariaLabel="Chọn môn học"
+            />
           </Field>
           <Field label="Học kỳ / Đợt">
-            <input type="number" min={1} max={12} className="t-input" value={semesterOrder} onChange={(e) => setSemesterOrder(Number(e.target.value))} />
+            <input type="number" min={1} max={12} className="t-input tabular-nums" value={semesterOrder} onChange={(e) => setSemesterOrder(Number(e.target.value))} />
           </Field>
-          <Field label="Loại môn học">
-            <select className="t-input" value={isMandatory ? '1' : '0'} onChange={(e) => setIsMandatory(e.target.value === '1')}>
-              <option value="1">Bắt buộc</option>
-              <option value="0">Tự chọn</option>
-            </select>
+          <Field label="Loại môn học" asDiv>
+            <SearchableSelect
+              value={isMandatory ? '1' : '0'}
+              onChange={(val) => setIsMandatory(val === '1')}
+              options={[
+                { value: '1', label: 'Bắt buộc' },
+                { value: '0', label: 'Tự chọn' },
+              ]}
+              searchable={false}
+              ariaLabel="Loại môn học"
+            />
           </Field>
-          <Field label="Số tiết dự kiến">
-            <input type="number" min={1} max={500} className="t-input" value={plannedPeriods} onChange={(e) => setPlannedPeriods(Number(e.target.value))} />
+          <Field label="Số tiết dự kiến" hint={loadingProfile ? 'Đang lấy định mức từ môn học...' : `Tự động lấy từ môn học (${minutesPerPeriod} phút/tiết) — có thể điều chỉnh`}>
+            <input
+              type="number"
+              min={1}
+              max={500}
+              className="t-input tabular-nums"
+              value={plannedPeriods}
+              onChange={(e) => setPlannedPeriods(Number(e.target.value))}
+              disabled={loadingProfile}
+            />
           </Field>
-          <Field label="Số giờ học">
-            <input type="number" min={1} max={500} className="t-input" value={plannedHours} onChange={(e) => setPlannedHours(Number(e.target.value))} />
+          <Field label="Số giờ học" hint="Tự động quy đổi theo số tiết dự kiến (chỉ xem)">
+            <input
+              type="text"
+              className="t-input tabular-nums"
+              value={loadingProfile ? 'Đang tính...' : `${computedHours} giờ`}
+              readOnly
+              disabled
+              aria-label="Số giờ học (chỉ xem)"
+            />
           </Field>
           <Field label="Ghi chú" wide>
             <input className="t-input" value={note} onChange={(e) => setNote(e.target.value)} maxLength={300} />
