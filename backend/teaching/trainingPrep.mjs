@@ -668,6 +668,7 @@ export function registerTrainingPrepRoutes(route) {
       idPrefix: 'cver_',
       strictPublishedLessons: false,
       updateLifecycle: true,
+      requireOfficialAssets: false,
     });
 
     return {

@@ -19,6 +19,7 @@ import {
   Field,
   Loading,
   Modal,
+  Tabs,
   Tone,
   errMsg,
   fmtDateTime,
@@ -64,6 +65,16 @@ const IconPrereq: React.FC<{ size?: number }> = ({ size = 15 }) => (
   </svg>
 );
 
+const formatVndInput = (val: number): string => {
+  if (!Number.isFinite(val) || val <= 0) return '';
+  return String(Math.round(val)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+};
+
+const parseVndInput = (raw: string): number => {
+  const digits = raw.replace(/\D/g, '');
+  return digits ? Number(digits) : 0;
+};
+
 const WEEKDAY_LABELS = [
   { v: 1, l: 'T2' },
   { v: 2, l: 'T3' },
@@ -86,6 +97,7 @@ export const CurriculumBlueprintWorkspace: React.FC<{
 }> = ({ curriculumId, section, onChanged, onOpenAddSubject }) => {
   const toast = useToast();
   const req = useAsync(() => masterApi.getCurriculumBlueprint(curriculumId), [curriculumId]);
+  const [overviewSubTab, setOverviewSubTab] = useState<'general' | 'tuition' | 'graduation'>('general');
 
   const [programType, setProgramType] = useState<'INSTRUCTOR_LED' | 'SELF_PACED'>('INSTRUCTOR_LED');
   const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>('HYBRID');
@@ -326,7 +338,7 @@ export const CurriculumBlueprintWorkspace: React.FC<{
 
   if (section === 'overview') {
     return (
-      <form onSubmit={saveOverviewAndGraduation} style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+      <form onSubmit={saveOverviewAndGraduation} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
         <div className="t-stats">
           <div className="t-stat">
             <span className="t-stat__label">Loại khung & Hình thức</span>
@@ -350,195 +362,220 @@ export const CurriculumBlueprintWorkspace: React.FC<{
           </div>
         </div>
 
+        <Tabs
+          tabs={[
+            { id: 'general', label: 'Thông tin chung & Đầu vào' },
+            { id: 'tuition', label: 'Dịch vụ & Học phí', badge: fees.length },
+            { id: 'graduation', label: 'Điều kiện tốt nghiệp' },
+          ]}
+          active={overviewSubTab}
+          onChange={(id) => setOverviewSubTab(id as 'general' | 'tuition' | 'graduation')}
+        />
+
         {/* 1.2.1 Thông tin chung */}
-        <Card title="Thông tin chung & Đối tượng đầu vào">
-          <div className="t-form-grid">
-            <Field label="Loại khung chương trình">
-              <select className="t-input" value={programType} onChange={(e) => setProgramType(e.target.value as 'INSTRUCTOR_LED' | 'SELF_PACED')} disabled={!canManage}>
-                <option value="INSTRUCTOR_LED">Có lớp & Có giảng viên hướng dẫn</option>
-                <option value="SELF_PACED">Tự học trực tuyến (Self-paced)</option>
-              </select>
-            </Field>
-            <Field label="Hình thức tổ chức">
-              <select className="t-input" value={deliveryMode} onChange={(e) => setDeliveryMode(e.target.value as DeliveryMode)} disabled={!canManage}>
-                <option value="OFFLINE">Trực tiếp tại cơ sở</option>
-                <option value="ONLINE">Trực tuyến 100%</option>
-                <option value="HYBRID">Kết hợp (Hybrid)</option>
-              </select>
-            </Field>
-            <Field label="Số tháng đào tạo chuẩn">
-              <input className="t-input tabular-nums" type="number" step="0.5" min={0.5} max={60} value={durationMonths} onChange={(e) => setDurationMonths(Number(e.target.value))} disabled={!canManage} />
-            </Field>
-            <Field label="Nhãn thời gian đào tạo chuẩn">
-              <input className="t-input" value={durationText} onChange={(e) => setDurationText(e.target.value)} disabled={!canManage} placeholder="VD: 6 tháng (3 buổi/tuần)" />
-            </Field>
-            <Field label="Đối tượng đầu vào" wide>
-              <input className="t-input" value={targetAudience} onChange={(e) => setTargetAudience(e.target.value)} disabled={!canManage} placeholder="VD: Sinh viên năm 1-4, người đi làm trái ngành..." />
-            </Field>
-            <Field label="Điều kiện đầu vào" wide>
-              <textarea className="t-input" rows={2} value={entryReq} onChange={(e) => setEntryReq(e.target.value)} disabled={!canManage} placeholder="VD: Vượt qua bài kiểm tra tư duy logic đầu vào hoặc có máy tính cá nhân..." />
-            </Field>
-          </div>
-        </Card>
+        {overviewSubTab === 'general' && (
+          <Card title="Thông tin chung & Đối tượng đầu vào">
+            <div className="t-form-grid">
+              <Field label="Loại khung chương trình">
+                <select className="t-input" value={programType} onChange={(e) => setProgramType(e.target.value as 'INSTRUCTOR_LED' | 'SELF_PACED')} disabled={!canManage}>
+                  <option value="INSTRUCTOR_LED">Có lớp & Có giảng viên hướng dẫn</option>
+                  <option value="SELF_PACED">Tự học trực tuyến (Self-paced)</option>
+                </select>
+              </Field>
+              <Field label="Hình thức tổ chức">
+                <select className="t-input" value={deliveryMode} onChange={(e) => setDeliveryMode(e.target.value as DeliveryMode)} disabled={!canManage}>
+                  <option value="OFFLINE">Trực tiếp tại cơ sở</option>
+                  <option value="ONLINE">Trực tuyến 100%</option>
+                  <option value="HYBRID">Kết hợp (Hybrid)</option>
+                </select>
+              </Field>
+              <Field label="Số tháng đào tạo chuẩn">
+                <input className="t-input tabular-nums" type="number" step="0.5" min={0.5} max={60} value={durationMonths} onChange={(e) => setDurationMonths(Number(e.target.value))} disabled={!canManage} />
+              </Field>
+              <Field label="Nhãn thời gian đào tạo chuẩn">
+                <input className="t-input" value={durationText} onChange={(e) => setDurationText(e.target.value)} disabled={!canManage} placeholder="VD: 6 tháng (3 buổi/tuần)" />
+              </Field>
+              <Field label="Đối tượng đầu vào" wide>
+                <input className="t-input" value={targetAudience} onChange={(e) => setTargetAudience(e.target.value)} disabled={!canManage} placeholder="VD: Sinh viên năm 1-4, người đi làm trái ngành..." />
+              </Field>
+              <Field label="Điều kiện đầu vào" wide>
+                <textarea className="t-input" rows={2} value={entryReq} onChange={(e) => setEntryReq(e.target.value)} disabled={!canManage} placeholder="VD: Vượt qua bài kiểm tra tư duy logic đầu vào hoặc có máy tính cá nhân..." />
+              </Field>
+            </div>
+          </Card>
+        )}
 
         {/* 1.2.2 Dịch vụ kèm theo & Học phí */}
-        <Card
-          title="Dịch vụ kèm theo & Học phí trọn gói"
-          actions={
-            canManage && (
-              <Btn
-                small
-                onClick={() =>
-                  setFees([
-                    ...fees,
-                    { code: `PHI-${fees.length + 1}`, title: 'Phí học liệu & tài khoản Lab', amount: 300000, is_mandatory: true },
-                  ])
-                }
-              >
-                + Thêm khoản phí dịch vụ
-              </Btn>
-            )
-          }
-        >
-          {fees.length === 0 ? (
-            <p className="t-sub">Chưa có phí dịch vụ kèm theo (VD: Phí học liệu, phí đồng phục, lệ phí cấp chứng chỉ).</p>
-          ) : (
-            <div className="t-table-wrap" style={{ marginBottom: 16 }}>
-              <table className="t-table">
-                <thead>
-                  <tr>
-                    <th>Mã phí</th>
-                    <th>Tên dịch vụ / khoản phí kèm theo</th>
-                    <th className="num">Mức phí (VNĐ)</th>
-                    <th>Tính vào học phí chuẩn</th>
-                    {canManage && <th className="actions">Thao tác</th>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {fees.map((f, idx) => (
-                    <tr key={idx}>
-                      <td style={{ width: 120 }}>
-                        <input
-                          className="t-input tabular-nums"
-                          aria-label={`Mã phí ${idx + 1}`}
-                          value={f.code}
-                          disabled={!canManage}
-                          onChange={(e) => {
-                            const next = [...fees];
-                            next[idx] = { ...f, code: e.target.value.toUpperCase() };
-                            setFees(next);
-                          }}
-                        />
-                      </td>
-                      <td>
-                        <input
-                          className="t-input"
-                          aria-label={`Tên dịch vụ ${idx + 1}`}
-                          value={f.title}
-                          disabled={!canManage}
-                          onChange={(e) => {
-                            const next = [...fees];
-                            next[idx] = { ...f, title: e.target.value };
-                            setFees(next);
-                          }}
-                        />
-                      </td>
-                      <td className="num" style={{ width: 180 }}>
-                        <input
-                          className="t-input tabular-nums"
-                          type="number"
-                          min={0}
-                          step={50000}
-                          aria-label={`Số tiền phí ${idx + 1}`}
-                          value={f.amount}
-                          disabled={!canManage}
-                          onChange={(e) => {
-                            const next = [...fees];
-                            next[idx] = { ...f, amount: Number(e.target.value) };
-                            setFees(next);
-                          }}
-                        />
-                      </td>
-                      <td>
-                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44 }}>
+        {overviewSubTab === 'tuition' && (
+          <Card
+            title="Dịch vụ kèm theo & Học phí trọn gói"
+            actions={
+              canManage && (
+                <Btn
+                  small
+                  onClick={() =>
+                    setFees([
+                      ...fees,
+                      { code: `PHI-${fees.length + 1}`, title: 'Phí học liệu & tài khoản Lab', amount: 300000, is_mandatory: true },
+                    ])
+                  }
+                >
+                  + Thêm khoản phí dịch vụ
+                </Btn>
+              )
+            }
+          >
+            {fees.length === 0 ? (
+              <p className="t-sub">Chưa có phí dịch vụ kèm theo (VD: Phí học liệu, phí đồng phục, lệ phí cấp chứng chỉ).</p>
+            ) : (
+              <div className="t-table-wrap" style={{ marginBottom: 16 }}>
+                <table className="t-table">
+                  <thead>
+                    <tr>
+                      <th>Mã phí</th>
+                      <th>Tên dịch vụ / khoản phí kèm theo</th>
+                      <th className="num">Mức phí (VNĐ)</th>
+                      <th>Tính vào học phí chuẩn</th>
+                      {canManage && <th className="actions">Thao tác</th>}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {fees.map((f, idx) => (
+                      <tr key={idx}>
+                        <td style={{ width: 120 }}>
                           <input
-                            type="checkbox"
-                            checked={f.is_mandatory}
+                            className="t-input tabular-nums"
+                            aria-label={`Mã phí ${idx + 1}`}
+                            value={f.code}
                             disabled={!canManage}
                             onChange={(e) => {
                               const next = [...fees];
-                              next[idx] = { ...f, is_mandatory: e.target.checked };
+                              next[idx] = { ...f, code: e.target.value.toUpperCase() };
                               setFees(next);
                             }}
                           />
-                          <span>{f.is_mandatory ? 'Bắt buộc' : 'Tùy chọn'}</span>
-                        </label>
-                      </td>
-                      {canManage && (
-                        <td className="actions">
-                          <Btn small variant="ghost" onClick={() => setFees(fees.filter((_, i) => i !== idx))}>Xóa</Btn>
                         </td>
-                      )}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          <div className="t-form-grid">
-            <Field label="Chế độ tính học phí toàn khung">
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: canManage ? 'pointer' : 'default' }}>
-                <input type="checkbox" checked={isOverridden} onChange={(e) => setIsOverridden(e.target.checked)} disabled={!canManage} />
-                <span>Chỉnh sửa học phí trọn gói thủ công (thay cho tổng tự động {fmtMoney(data.totals.auto_tuition_fee)})</span>
-              </label>
-            </Field>
-            {isOverridden && (
-              <Field label="Học phí áp dụng sau điều chỉnh (VNĐ)">
-                <input className="t-input tabular-nums" type="number" min={0} step={100000} value={manualTuition} onChange={(e) => setManualTuition(Number(e.target.value))} disabled={!canManage} />
-              </Field>
+                        <td>
+                          <input
+                            className="t-input"
+                            aria-label={`Tên dịch vụ ${idx + 1}`}
+                            value={f.title}
+                            disabled={!canManage}
+                            onChange={(e) => {
+                              const next = [...fees];
+                              next[idx] = { ...f, title: e.target.value };
+                              setFees(next);
+                            }}
+                          />
+                        </td>
+                        <td className="num" style={{ width: 180 }}>
+                          <input
+                            className="t-input tabular-nums"
+                            type="text"
+                            inputMode="numeric"
+                            style={{ textAlign: 'right' }}
+                            aria-label={`Số tiền phí ${idx + 1}`}
+                            value={formatVndInput(f.amount)}
+                            placeholder="0"
+                            disabled={!canManage}
+                            onChange={(e) => {
+                              const next = [...fees];
+                              next[idx] = { ...f, amount: parseVndInput(e.target.value) };
+                              setFees(next);
+                            }}
+                          />
+                        </td>
+                        <td>
+                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
+                            <input
+                              type="checkbox"
+                              checked={f.is_mandatory}
+                              disabled={!canManage}
+                              onChange={(e) => {
+                                const next = [...fees];
+                                next[idx] = { ...f, is_mandatory: e.target.checked };
+                                setFees(next);
+                              }}
+                            />
+                            <span>{f.is_mandatory ? 'Bắt buộc' : 'Tùy chọn'}</span>
+                          </label>
+                        </td>
+                        {canManage && (
+                          <td className="actions">
+                            <Btn small variant="ghost" onClick={() => setFees(fees.filter((_, i) => i !== idx))}>Xóa</Btn>
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
-          </div>
-        </Card>
+
+            <div className="t-form-grid">
+              <Field label="Chế độ tính học phí toàn khung">
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: canManage ? 'pointer' : 'default' }}>
+                  <input type="checkbox" checked={isOverridden} onChange={(e) => setIsOverridden(e.target.checked)} disabled={!canManage} />
+                  <span>Chỉnh sửa học phí trọn gói thủ công (thay cho tổng tự động {fmtMoney(data.totals.auto_tuition_fee)})</span>
+                </label>
+              </Field>
+              {isOverridden && (
+                <Field label="Học phí áp dụng sau điều chỉnh (VNĐ)">
+                  <input
+                    className="t-input tabular-nums"
+                    type="text"
+                    inputMode="numeric"
+                    value={formatVndInput(manualTuition)}
+                    placeholder="VD: 5.000.000"
+                    onChange={(e) => setManualTuition(parseVndInput(e.target.value))}
+                    disabled={!canManage}
+                  />
+                </Field>
+              )}
+            </div>
+          </Card>
+        )}
 
         {/* 1.2.5 Điều kiện tốt nghiệp & Mẫu chứng chỉ */}
-        <Card title="Điều kiện tốt nghiệp & Mẫu chứng nhận hoàn thành">
-          <div className="t-form-grid">
-            <Field label="Môn bắt buộc">
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
-                <input type="checkbox" checked={passAllMandatory} onChange={(e) => setPassAllMandatory(e.target.checked)} disabled={!canManage} />
-                <span>Phải đạt 100% các môn học bắt buộc trong khung</span>
-              </label>
-            </Field>
-            <Field label="Số môn tự chọn tối thiểu cần đạt">
-              <input className="t-input tabular-nums" type="number" min={0} max={20} value={minElectives} onChange={(e) => setMinElectives(Number(e.target.value))} disabled={!canManage} />
-            </Field>
-            <Field label="Điểm trung bình tích lũy tối thiểu (thang 10)">
-              <input className="t-input tabular-nums" type="number" step="0.1" min={0} max={10} value={minAvgScore} onChange={(e) => setMinAvgScore(Number(e.target.value))} disabled={!canManage} />
-            </Field>
-            <Field label="Chuyên cần tối thiểu toàn khóa (%)">
-              <input className="t-input tabular-nums" type="number" min={0} max={100} value={minAttendancePct} onChange={(e) => setMinAttendancePct(Number(e.target.value))} disabled={!canManage} />
-            </Field>
-            <Field label="Mẫu chứng nhận / chứng chỉ hoàn thành (Biểu mẫu)" wide>
-              <select className="t-input" value={certCode} onChange={(e) => setCertCode(e.target.value)} disabled={!canManage}>
-                {data.certificate_templates.map((tpl) => (
-                  <option key={tpl.id} value={tpl.code}>{tpl.code} — {tpl.title} ({tpl.issuer_name})</option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Điều kiện bổ sung (mỗi dòng 1 điều kiện — VD: Đạt dự án cuối khóa)" wide>
-              <textarea className="t-input" rows={3} value={extraReqsText} onChange={(e) => setExtraReqsText(e.target.value)} disabled={!canManage} placeholder="VD: Bảo vệ thành công đồ án tốt nghiệp Fullstack >= 7.0" />
-            </Field>
-          </div>
-
-          {canManage && (
-            <div style={{ marginTop: 16 }}>
-              <Btn type="submit" variant="primary" loading={busy}>
-                Lưu toàn bộ cấu hình Khung chương trình
-              </Btn>
+        {overviewSubTab === 'graduation' && (
+          <Card title="Điều kiện tốt nghiệp & Mẫu chứng nhận hoàn thành">
+            <div className="t-form-grid">
+              <Field label="Môn bắt buộc">
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
+                  <input type="checkbox" checked={passAllMandatory} onChange={(e) => setPassAllMandatory(e.target.checked)} disabled={!canManage} />
+                  <span>Phải đạt 100% các môn học bắt buộc trong khung</span>
+                </label>
+              </Field>
+              <Field label="Số môn tự chọn tối thiểu cần đạt">
+                <input className="t-input tabular-nums" type="number" min={0} max={20} value={minElectives} onChange={(e) => setMinElectives(Number(e.target.value))} disabled={!canManage} />
+              </Field>
+              <Field label="Điểm trung bình tích lũy tối thiểu (thang 10)">
+                <input className="t-input tabular-nums" type="number" step="0.1" min={0} max={10} value={minAvgScore} onChange={(e) => setMinAvgScore(Number(e.target.value))} disabled={!canManage} />
+              </Field>
+              <Field label="Chuyên cần tối thiểu toàn khóa (%)">
+                <input className="t-input tabular-nums" type="number" min={0} max={100} value={minAttendancePct} onChange={(e) => setMinAttendancePct(Number(e.target.value))} disabled={!canManage} />
+              </Field>
+              <Field label="Mẫu chứng nhận / chứng chỉ hoàn thành (Biểu mẫu)" wide>
+                <select className="t-input" value={certCode} onChange={(e) => setCertCode(e.target.value)} disabled={!canManage}>
+                  {data.certificate_templates.map((tpl) => (
+                    <option key={tpl.id} value={tpl.code}>{tpl.code} — {tpl.title} ({tpl.issuer_name})</option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Điều kiện bổ sung (mỗi dòng 1 điều kiện — VD: Đạt dự án cuối khóa)" wide>
+                <textarea className="t-input" rows={3} value={extraReqsText} onChange={(e) => setExtraReqsText(e.target.value)} disabled={!canManage} placeholder="VD: Bảo vệ thành công đồ án tốt nghiệp Fullstack >= 7.0" />
+              </Field>
             </div>
-          )}
-        </Card>
+          </Card>
+        )}
+
+        {canManage && (
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+            <Btn type="submit" variant="primary" loading={busy}>
+              Lưu toàn bộ cấu hình Khung chương trình
+            </Btn>
+          </div>
+        )}
       </form>
     );
   }
@@ -1050,6 +1087,20 @@ export const CurriculumBlueprintWorkspace: React.FC<{
   }
 
   if (section === 'sessions') {
+    const selectedSubject = subjects.find((s) => s.course_id === selectedCourseId) || null;
+    const theoryPeriods = Number(selectedSubject?.theory_periods ?? 0);
+    const practicePeriods = Number(selectedSubject?.practice_periods ?? 0);
+    const selfStudyPeriods = Number(selectedSubject?.self_study_periods ?? 0);
+    const minsPerPeriod = Math.max(15, Number(selectedSubject?.minutes_per_period || 45));
+    const plannedTotal = Number(
+      selectedSubject?.effective_periods ??
+        selectedSubject?.planned_periods ??
+        (theoryPeriods + practicePeriods)
+    );
+    const allocatedPeriods = Math.round(coursePlans.reduce((sum, sp) => sum + Number(sp.periods_count || 0), 0) * 10) / 10;
+    const allocatedMinutes = coursePlans.reduce((sum, sp) => sum + Number(sp.duration_minutes || 0), 0);
+    const diffPeriods = Math.round((allocatedPeriods - plannedTotal) * 10) / 10;
+
     return (
       <Card
         title="Chia buổi học theo từng môn trong Khung (Mặc định 1 buổi = 1 bài học)"
@@ -1075,6 +1126,45 @@ export const CurriculumBlueprintWorkspace: React.FC<{
                 </select>
               </Field>
             </div>
+
+            {selectedSubject && (
+              <div className="t-stats" style={{ marginBottom: 16 }}>
+                <div className="t-stat">
+                  <span className="t-stat__label">Lý thuyết dự kiến</span>
+                  <strong className="t-stat__value tabular-nums">{theoryPeriods} tiết</strong>
+                  <span className="t-stat__hint tabular-nums">{Math.round(((theoryPeriods * minsPerPeriod) / 60) * 10) / 10} giờ ({minsPerPeriod} phút/tiết)</span>
+                </div>
+                <div className="t-stat">
+                  <span className="t-stat__label">Thực hành dự kiến</span>
+                  <strong className="t-stat__value tabular-nums">{practicePeriods} tiết</strong>
+                  <span className="t-stat__hint tabular-nums">{Math.round(((practicePeriods * minsPerPeriod) / 60) * 10) / 10} giờ</span>
+                </div>
+                <div className="t-stat">
+                  <span className="t-stat__label">Tổng tiết dự kiến của môn</span>
+                  <strong className="t-stat__value tabular-nums">{plannedTotal} tiết</strong>
+                  <span className="t-stat__hint tabular-nums">
+                    LT {theoryPeriods} + TH {practicePeriods}
+                    {selfStudyPeriods > 0 ? ` · Tự học ${selfStudyPeriods}` : ''}
+                  </span>
+                </div>
+                <div className="t-stat">
+                  <span className="t-stat__label">Thực tế đã chia / Dự kiến</span>
+                  <strong className="t-stat__value tabular-nums">{allocatedPeriods} / {plannedTotal} tiết</strong>
+                  <span className="t-stat__hint" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <span className="tabular-nums">{coursePlans.length} buổi · {allocatedMinutes} phút</span>
+                    {coursePlans.length > 0 && (
+                      <Tone tone={diffPeriods === 0 ? 'success' : 'warning'}>
+                        {diffPeriods === 0
+                          ? 'Khớp dự kiến'
+                          : diffPeriods < 0
+                            ? `Thiếu ${Math.abs(diffPeriods)} tiết`
+                            : `Vượt ${diffPeriods} tiết`}
+                      </Tone>
+                    )}
+                  </span>
+                </div>
+              </div>
+            )}
 
             {coursePlans.length === 0 ? (
               <EmptyState
@@ -1123,7 +1213,7 @@ export const CurriculumBlueprintWorkspace: React.FC<{
                             onChange={(e) => {
                               const p = Number(e.target.value);
                               const next = [...coursePlans];
-                              next[idx] = { ...sp, periods_count: p, duration_minutes: Math.round(p * 45) };
+                              next[idx] = { ...sp, periods_count: p, duration_minutes: Math.round(p * minsPerPeriod) };
                               setCoursePlans(next);
                             }}
                           />
@@ -1168,6 +1258,28 @@ export const CurriculumBlueprintWorkspace: React.FC<{
                       </tr>
                     ))}
                   </tbody>
+                  <tfoot>
+                    <tr>
+                      <td colSpan={2}>
+                        <strong>Tổng cộng ({coursePlans.length} buổi)</strong>
+                      </td>
+                      <td className="num tabular-nums">
+                        <strong>{allocatedPeriods} / {plannedTotal} tiết</strong>
+                      </td>
+                      <td className="num tabular-nums">
+                        <strong>{allocatedMinutes} phút</strong>
+                      </td>
+                      <td colSpan={canManage ? 2 : 1}>
+                        <Tone tone={diffPeriods === 0 ? 'success' : 'warning'}>
+                          {diffPeriods === 0
+                            ? 'Khớp tổng số tiết dự kiến'
+                            : diffPeriods < 0
+                              ? `Còn thiếu ${Math.abs(diffPeriods)} tiết so với dự kiến`
+                              : `Vượt ${diffPeriods} tiết so với dự kiến`}
+                        </Tone>
+                      </td>
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
             )}

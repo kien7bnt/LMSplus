@@ -2050,6 +2050,10 @@ export interface CurriculumStructureSubject {
   planned_periods: number;
   effective_periods: number;
   effective_hours: number;
+  theory_periods?: number;
+  practice_periods?: number;
+  self_study_periods?: number;
+  minutes_per_period?: number;
   reference_tuition_fee: number;
   required_room_type: RoomType;
   is_mandatory: boolean;

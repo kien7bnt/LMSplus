@@ -412,7 +412,7 @@ export const CurriculumDetailPage: React.FC = () => {
       <div className="t-split">
         <nav className="t-sidenav" aria-label="Mục quản lý khung chương trình">
           {[
-            { id: 'overview', label: 'Học phí, Dịch vụ & Tốt nghiệp' },
+            { id: 'overview', label: 'Chi tiết khung chương trình' },
             { id: 'structure', label: 'Giai đoạn & Tiên quyết', count: c.subjects.length },
             { id: 'subjects', label: 'Danh sách môn học', count: c.subjects.length },
             { id: 'plo-matrix', label: 'Chuẩn đầu ra & Ma trận PLO–CLO' },
