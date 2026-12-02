@@ -509,9 +509,9 @@ export const masterApi = {
   updateCurriculum: (id: string, body: Partial<{ title: string; description: string; version: string; effective_date: string }>) =>
     send<CurriculumItem>('PATCH', `/curricula/${id}`, body),
   deleteCurriculum: (id: string) => send<{ deleted_id: string }>('DELETE', `/curricula/${id}`),
-  addCurriculumSubject: (id: string, body: { course_id: string; semester_order?: number; planned_periods?: number; planned_hours?: number; is_mandatory?: boolean; note?: string }) =>
+  addCurriculumSubject: (id: string, body: { course_id: string; stage_id?: string | null; semester_order?: number; planned_periods?: number; planned_hours?: number; is_mandatory?: boolean; note?: string }) =>
     send<unknown>('POST', `/curricula/${id}/subjects`, body),
-  updateCurriculumSubject: (id: string, itemId: string, body: Partial<{ semester_order: number; planned_periods: number; planned_hours: number; is_mandatory: boolean; note: string }>) =>
+  updateCurriculumSubject: (id: string, itemId: string, body: Partial<{ stage_id: string | null; semester_order: number; planned_periods: number; planned_hours: number; is_mandatory: boolean; note: string }>) =>
     send<unknown>('PATCH', `/curricula/${id}/subjects/${itemId}`, body),
   removeCurriculumSubject: (id: string, itemId: string) =>
     send<{ deleted_id: string }>('DELETE', `/curricula/${id}/subjects/${itemId}`),

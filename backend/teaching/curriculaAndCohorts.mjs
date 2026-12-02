@@ -330,13 +330,19 @@ export function registerCurriculaAndCohortRoutes(route) {
     if (!isAdmin(user) && !sameDept(user, curr.department_id)) {
       fail(403, 'OUT_OF_SCOPE', 'Bạn không có quyền xem khung chương trình ngoài đơn vị/bộ môn.');
     }
+    const stages = await db
+      .prepare('SELECT * FROM curriculum_stages WHERE curriculum_id = ? ORDER BY sort_order, id')
+      .all(curr.id);
     const subjects = await db
       .prepare(
         `SELECT cs.*, c.code AS course_code, c.title AS course_title, c.subject AS subject_name,
-                c.status AS course_status, c.instructor_name,
+                c.status AS course_status, c.instructor_name, c.department_name AS course_department_name,
+                c.version_code AS course_version_code,
+                st.code AS stage_code, st.title AS stage_title,
                 (SELECT MAX(version_number) FROM course_versions cv WHERE cv.course_id = c.id) AS latest_version_number
          FROM curriculum_subjects cs
          JOIN courses c ON c.id = cs.course_id
+         LEFT JOIN curriculum_stages st ON st.id = cs.stage_id
          WHERE cs.curriculum_id = ?
          ORDER BY cs.semester_order ASC, cs.sort_order ASC`
       )
@@ -351,6 +357,17 @@ export function registerCurriculaAndCohortRoutes(route) {
 
     return {
       ...await curriculumDto(db, curr),
+      stages: stages.map((st) => ({
+        id: st.id,
+        curriculum_id: st.curriculum_id,
+        code: st.code,
+        title: st.title,
+        stage_type: st.stage_type,
+        sort_order: Number(st.sort_order || 0),
+        subjects_count: subjects.filter((s) => s.stage_id === st.id).length,
+        total_periods: subjects.filter((s) => s.stage_id === st.id).reduce((sum, s) => sum + Number(s.planned_periods || 0), 0),
+        total_hours: Math.round(subjects.filter((s) => s.stage_id === st.id).reduce((sum, s) => sum + Number(s.planned_hours || 0), 0) * 10) / 10,
+      })),
       subjects: subjects.map((s) => ({
         id: s.id,
         course_id: s.course_id,
@@ -358,8 +375,13 @@ export function registerCurriculaAndCohortRoutes(route) {
         course_title: s.course_title,
         subject_name: s.subject_name || '',
         course_status: s.course_status,
+        course_version_code: s.course_version_code || 'v2026.1',
         instructor_name: s.instructor_name,
+        department_name: s.course_department_name || '',
         latest_version_number: s.latest_version_number || null,
+        stage_id: s.stage_id || null,
+        stage_code: s.stage_code || null,
+        stage_title: s.stage_title || null,
         semester_order: s.semester_order,
         sort_order: s.sort_order,
         planned_periods: s.planned_periods,
@@ -434,6 +456,11 @@ export function registerCurriculaAndCohortRoutes(route) {
     }
     const maxSort = (await db.prepare('SELECT COALESCE(MAX(sort_order), 0) m FROM curriculum_subjects WHERE curriculum_id = ?').get(curr.id)).m;
     const itemId = `cs_${crypto.randomBytes(5).toString('hex')}`;
+    let stageId = body.stage_id ? String(body.stage_id).trim() : null;
+    if (stageId) {
+      const validStage = await db.prepare('SELECT id FROM curriculum_stages WHERE id = ? AND curriculum_id = ?').get(stageId, curr.id);
+      if (!validStage) fail(404, 'STAGE_NOT_FOUND', 'Không tìm thấy nhóm/giai đoạn trong khung chương trình.');
+    }
     const sem = intField(body, 'semester_order', { min: 1, max: 12, label: 'học kỳ' }) ?? 1;
     const periods = intField(body, 'planned_periods', { min: 1, max: 1000, label: 'số tiết' }) ?? 30;
     const minsPerPeriod = Math.max(15, Number(course.minutes_per_period || 45));
@@ -445,13 +472,13 @@ export function registerCurriculaAndCohortRoutes(route) {
 
     await tx(db, async () => {
       await db.prepare(
-        `INSERT INTO curriculum_subjects (id, curriculum_id, course_id, semester_order, sort_order, planned_periods, planned_hours, is_mandatory, note, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(itemId, curr.id, course.id, sem, maxSort + 10, periods, hours, isMandatory, note, nowIso());
+        `INSERT INTO curriculum_subjects (id, curriculum_id, course_id, stage_id, semester_order, sort_order, planned_periods, planned_hours, is_mandatory, note, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(itemId, curr.id, course.id, stageId, sem, maxSort + 10, periods, hours, isMandatory, note, nowIso());
       await db.prepare('UPDATE curricula SET updated_at = ? WHERE id = ?').run(nowIso(), curr.id);
-      await logCurriculumAudit(db, curr.id, 'SUBJECT_ADDED', { course_id: course.id, course_code: course.code, semester_order: sem }, user);
+      await logCurriculumAudit(db, curr.id, 'SUBJECT_ADDED', { course_id: course.id, course_code: course.code, stage_id: stageId, semester_order: sem }, user);
     });
-    return [201, { id: itemId, curriculum_id: curr.id, course_id: course.id, semester_order: sem, sort_order: maxSort + 10, planned_periods: periods, planned_hours: hours }];
+    return [201, { id: itemId, curriculum_id: curr.id, course_id: course.id, stage_id: stageId, semester_order: sem, sort_order: maxSort + 10, planned_periods: periods, planned_hours: hours }];
   });
 
   route('PATCH', '/curricula/:id/subjects/:itemId', async ({ db, user, body, params }) => {
@@ -462,6 +489,14 @@ export function registerCurriculaAndCohortRoutes(route) {
     const item = await db.prepare('SELECT * FROM curriculum_subjects WHERE id = ? AND curriculum_id = ?').get(params.itemId, curr.id);
     if (!item) fail(404, 'CURRICULUM_SUBJECT_NOT_FOUND', 'Không tìm thấy môn học trong khung chương trình.');
     const f = {};
+    if ('stage_id' in body) {
+      const nextStageId = body.stage_id ? String(body.stage_id).trim() : null;
+      if (nextStageId) {
+        const validStage = await db.prepare('SELECT id FROM curriculum_stages WHERE id = ? AND curriculum_id = ?').get(nextStageId, curr.id);
+        if (!validStage) fail(404, 'STAGE_NOT_FOUND', 'Không tìm thấy nhóm/giai đoạn trong khung chương trình.');
+      }
+      f.stage_id = nextStageId;
+    }
     if ('semester_order' in body) f.semester_order = intField(body, 'semester_order', { min: 1, max: 12, required: true, label: 'học kỳ' });
     if ('sort_order' in body) f.sort_order = intField(body, 'sort_order', { min: 0, max: 10000, required: true, label: 'thứ tự' });
     if ('planned_periods' in body) f.planned_periods = intField(body, 'planned_periods', { min: 1, max: 1000, required: true, label: 'số tiết' });

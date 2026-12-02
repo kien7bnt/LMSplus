@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { IconCheck, IconChevronDown, IconSearch, IconX } from './Icons';
 
 export interface SelectOption {
@@ -14,6 +15,64 @@ function matchesOption(opt: SelectOption, query: string): boolean {
   if (!q) return true;
   const hay = `${opt.code || ''} ${opt.label} ${opt.sublabel || ''} ${opt.searchText || ''}`.toLowerCase();
   return hay.includes(q);
+}
+
+/** Tính toán vị trí fixed cho popover (portal ra document.body) để không bao giờ bị cắt bởi modal hoặc container overflow. */
+function usePortalPopoverPosition(
+  open: boolean,
+  triggerRef: React.RefObject<HTMLButtonElement | null>
+): React.CSSProperties | null {
+  const [style, setStyle] = useState<React.CSSProperties | null>(null);
+
+  const update = useCallback(() => {
+    const el = triggerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const gap = 4;
+    const estHeight = 300;
+    const spaceBelow = window.innerHeight - rect.bottom - gap - 12;
+    const spaceAbove = rect.top - gap - 12;
+    const openUp = spaceBelow < 210 && spaceAbove > spaceBelow;
+    const maxHeight = Math.max(160, Math.min(estHeight, openUp ? spaceAbove : spaceBelow));
+    const width = Math.max(rect.width, 240);
+    const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
+
+    if (openUp) {
+      setStyle({
+        position: 'fixed',
+        left,
+        bottom: window.innerHeight - rect.top + gap,
+        width,
+        maxHeight,
+        zIndex: 200,
+      });
+    } else {
+      setStyle({
+        position: 'fixed',
+        left,
+        top: rect.bottom + gap,
+        width,
+        maxHeight,
+        zIndex: 200,
+      });
+    }
+  }, [triggerRef]);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setStyle(null);
+      return undefined;
+    }
+    update();
+    window.addEventListener('resize', update);
+    window.addEventListener('scroll', update, true);
+    return () => {
+      window.removeEventListener('resize', update);
+      window.removeEventListener('scroll', update, true);
+    };
+  }, [open, update]);
+
+  return style;
 }
 
 /**
@@ -46,7 +105,10 @@ export const SearchableSelect: React.FC<{
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const wrapRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const portalStyle = usePortalPopoverPosition(open, triggerRef);
 
   const selected = useMemo(() => options.find((o) => o.value === value), [options, value]);
   const filtered = useMemo(() => (searchable ? options.filter((o) => matchesOption(o, query)) : options), [options, query, searchable]);
@@ -60,9 +122,9 @@ export const SearchableSelect: React.FC<{
       window.setTimeout(() => searchRef.current?.focus(), 0);
     }
     const onPointerDown = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
+      const target = e.target as Node;
+      if (wrapRef.current?.contains(target) || popoverRef.current?.contains(target)) return;
+      setOpen(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
@@ -78,6 +140,7 @@ export const SearchableSelect: React.FC<{
   return (
     <div ref={wrapRef} className={`t-select-box${open ? ' is-open' : ''}${disabled ? ' is-disabled' : ''} ${className}`}>
       <button
+        ref={triggerRef}
         type="button"
         className="t-select-trigger"
         disabled={disabled}
@@ -92,8 +155,14 @@ export const SearchableSelect: React.FC<{
         <IconChevronDown size={16} className="t-select-trigger__chevron" />
       </button>
 
-      {open && (
-        <div className="t-select-popover" role="listbox" aria-label={ariaLabel || placeholder}>
+      {open && portalStyle && createPortal(
+        <div
+          ref={popoverRef}
+          className="t-select-popover t-select-popover--portal"
+          style={portalStyle}
+          role="listbox"
+          aria-label={ariaLabel || placeholder}
+        >
           {searchable && (
             <div className="t-select-search">
               <input
@@ -137,7 +206,8 @@ export const SearchableSelect: React.FC<{
               })
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
@@ -172,7 +242,10 @@ export const MultiSearchSelect: React.FC<{
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const wrapRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const portalStyle = usePortalPopoverPosition(open, triggerRef);
 
   const selectedSet = useMemo(() => new Set(values), [values]);
   const selectedOptions = useMemo(() => options.filter((o) => selectedSet.has(o.value)), [options, selectedSet]);
@@ -187,9 +260,9 @@ export const MultiSearchSelect: React.FC<{
       window.setTimeout(() => searchRef.current?.focus(), 0);
     }
     const onPointerDown = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
+      const target = e.target as Node;
+      if (wrapRef.current?.contains(target) || popoverRef.current?.contains(target)) return;
+      setOpen(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
@@ -213,6 +286,7 @@ export const MultiSearchSelect: React.FC<{
   return (
     <div ref={wrapRef} className={`t-select-box${open ? ' is-open' : ''}${disabled ? ' is-disabled' : ''} ${className}`}>
       <button
+        ref={triggerRef}
         type="button"
         className="t-select-trigger"
         disabled={disabled}
@@ -251,8 +325,15 @@ export const MultiSearchSelect: React.FC<{
         </div>
       )}
 
-      {open && (
-        <div className="t-select-popover" role="listbox" aria-multiselectable="true" aria-label={ariaLabel || placeholder}>
+      {open && portalStyle && createPortal(
+        <div
+          ref={popoverRef}
+          className="t-select-popover t-select-popover--portal"
+          style={portalStyle}
+          role="listbox"
+          aria-multiselectable="true"
+          aria-label={ariaLabel || placeholder}
+        >
           {searchable && (
             <div className="t-select-search">
               <input
@@ -291,7 +372,8 @@ export const MultiSearchSelect: React.FC<{
               })
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
