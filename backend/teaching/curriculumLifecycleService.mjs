@@ -215,6 +215,7 @@ export async function computeCurriculumStructureAndTotals(db, curriculumId, { pe
     .prepare(
       `SELECT cs.*, c.code AS course_code, c.title AS course_title, c.subject AS subject_name,
               c.instructor_id, c.instructor_name, c.department_id AS course_department_id,
+              c.department_name AS course_department_name,
               c.reference_tuition_fee, c.theory_periods, c.practice_periods, c.self_study_periods,
               c.minutes_per_period, c.required_room_type, c.outcomes_json, c.exam_conditions_json,
               c.lifecycle_status AS course_lifecycle_status, c.version_code AS course_version_code

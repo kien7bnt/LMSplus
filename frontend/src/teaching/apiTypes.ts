@@ -1235,8 +1235,13 @@ export interface CurriculumSubjectItem {
   course_title: string;
   subject_name: string;
   course_status: CourseStatus;
+  course_version_code?: string;
   instructor_name: string;
+  department_name?: string;
   latest_version_number: number | null;
+  stage_id?: string | null;
+  stage_code?: string | null;
+  stage_title?: string | null;
   semester_order: number;
   sort_order: number;
   planned_periods: number;
@@ -1274,6 +1279,7 @@ export interface CohortSummary {
 }
 
 export interface CurriculumDetail extends CurriculumItem {
+  stages?: CurriculumStageItem[];
   subjects: CurriculumSubjectItem[];
   cohorts: CohortSummary[];
   audit_logs: Array<{ id: string; action: string; actor_name: string; payload: Record<string, unknown>; created_at: string }>;
@@ -2036,6 +2042,8 @@ export interface CurriculumStructureSubject {
   course_id: string;
   course_code: string;
   course_title: string;
+  instructor_name?: string;
+  course_department_name?: string;
   stage_id: string | null;
   semester_order: number;
   sort_order: number;

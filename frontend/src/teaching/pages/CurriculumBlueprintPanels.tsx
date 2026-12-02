@@ -28,7 +28,41 @@ import {
   useAsync,
   useToast,
 } from '../ui';
-import { IconBolt, IconCheck, IconRocket } from '../components/Icons';
+import { IconBolt, IconCheck, IconRocket, IconTrash } from '../components/Icons';
+import { MultiSearchSelect, SearchableSelect } from '../components/SearchableSelect';
+
+const STAGE_TYPE_LABELS: Record<'PHASE' | 'SEMESTER' | 'CUSTOM', string> = {
+  PHASE: 'Giai đoạn',
+  SEMESTER: 'Học kỳ',
+  CUSTOM: 'Tùy chỉnh',
+};
+
+const STAGE_TYPE_OPTIONS = [
+  { value: 'PHASE', label: 'Giai đoạn' },
+  { value: 'SEMESTER', label: 'Học kỳ' },
+  { value: 'CUSTOM', label: 'Tùy chỉnh' },
+];
+
+const IconEdit: React.FC<{ size?: number }> = ({ size = 15 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M12 20h9" />
+    <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+  </svg>
+);
+
+const IconSortOrder: React.FC<{ size?: number }> = ({ size = 15 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="m7 15 5 5 5-5" />
+    <path d="m7 9 5-5 5 5" />
+  </svg>
+);
+
+const IconPrereq: React.FC<{ size?: number }> = ({ size = 15 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+  </svg>
+);
 
 const WEEKDAY_LABELS = [
   { v: 1, l: 'T2' },
@@ -73,6 +107,23 @@ export const CurriculumBlueprintWorkspace: React.FC<{
   const [fees, setFees] = useState<CurriculumServiceFeeItem[]>([]);
   const [stages, setStages] = useState<Array<{ id?: string; code: string; title: string; stage_type: 'SEMESTER' | 'PHASE' | 'CUSTOM' }>>([]);
   const [subjects, setSubjects] = useState<CurriculumStructureSubject[]>([]);
+
+  const [addingStage, setAddingStage] = useState(false);
+  const [newStageDraft, setNewStageDraft] = useState<{ code: string; title: string; stage_type: 'SEMESTER' | 'PHASE' | 'CUSTOM' }>({
+    code: '',
+    title: '',
+    stage_type: 'PHASE',
+  });
+  const [editingStageIdx, setEditingStageIdx] = useState<number | null>(null);
+  const [editingStageDraft, setEditingStageDraft] = useState<{ id?: string; code: string; title: string; stage_type: 'SEMESTER' | 'PHASE' | 'CUSTOM' } | null>(null);
+  const [reorderMode, setReorderMode] = useState(false);
+  const [prereqModal, setPrereqModal] = useState<{
+    subjectId: string;
+    courseId: string;
+    courseCode: string;
+    courseTitle: string;
+    selectedIds: string[];
+  } | null>(null);
 
   const [selectedCourseId, setSelectedCourseId] = useState('');
   const [coursePlans, setCoursePlans] = useState<SessionPlanItem[]>([]);
@@ -179,16 +230,31 @@ export const CurriculumBlueprintWorkspace: React.FC<{
     }
   };
 
-  const saveStagesAndStructure = async () => {
+  const persistStagesList = async (nextStages: Array<{ id?: string; code: string; title: string; stage_type: 'SEMESTER' | 'PHASE' | 'CUSTOM' }>, successTitle: string) => {
     setBusy(true);
     try {
-      const stageRes = await masterApi.saveCurriculumStages(curriculumId, stages);
-      const validStageIds = new Set(stageRes.stages.map((s) => s.id));
+      await masterApi.saveCurriculumStages(curriculumId, nextStages);
+      toast({ tone: 'success', title: successTitle });
+      setAddingStage(false);
+      setEditingStageIdx(null);
+      setEditingStageDraft(null);
+      req.reload();
+      onChanged();
+    } catch (ex) {
+      toast({ tone: 'error', title: 'Không thể lưu nhóm / giai đoạn', detail: errMsg(ex) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const persistStructureSubjects = async (nextSubjects: CurriculumStructureSubject[], successTitle: string) => {
+    setBusy(true);
+    try {
       await masterApi.saveCurriculumStructure(
         curriculumId,
-        subjects.map((sub, idx) => ({
+        nextSubjects.map((sub, idx) => ({
           id: sub.id,
-          stage_id: sub.stage_id && validStageIds.has(sub.stage_id) ? sub.stage_id : stageRes.stages[0]?.id || null,
+          stage_id: sub.stage_id || null,
           semester_order: sub.semester_order || 1,
           sort_order: (idx + 1) * 10,
           planned_periods: sub.planned_periods,
@@ -197,11 +263,13 @@ export const CurriculumBlueprintWorkspace: React.FC<{
           note: sub.note,
         }))
       );
-      toast({ tone: 'success', title: 'Đã lưu cấu trúc giai đoạn & thứ tự môn học' });
+      toast({ tone: 'success', title: successTitle });
+      setReorderMode(false);
+      setPrereqModal(null);
       req.reload();
       onChanged();
     } catch (ex) {
-      toast({ tone: 'error', title: 'Không thể lưu cấu trúc môn', detail: errMsg(ex) });
+      toast({ tone: 'error', title: 'Không thể lưu cấu trúc môn học', detail: errMsg(ex) });
     } finally {
       setBusy(false);
     }
@@ -476,6 +544,36 @@ export const CurriculumBlueprintWorkspace: React.FC<{
   }
 
   if (section === 'structure') {
+    const stageById = new Map(data.stages.map((st) => [st.id, st]));
+    const courseById = new Map(subjects.map((sub) => [sub.course_id, sub]));
+
+    const handleAddStageSubmit = async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!newStageDraft.title.trim()) return;
+      const code = (newStageDraft.code.trim() || `GD${stages.length + 1}`).toUpperCase();
+      await persistStagesList(
+        [...stages, { code, title: newStageDraft.title.trim(), stage_type: newStageDraft.stage_type }],
+        'Đã thêm nhóm / giai đoạn mới'
+      );
+    };
+
+    const handleEditStageSubmit = async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (editingStageIdx === null || !editingStageDraft || !editingStageDraft.title.trim()) return;
+      const next = [...stages];
+      next[editingStageIdx] = {
+        ...editingStageDraft,
+        code: (editingStageDraft.code.trim() || `GD${editingStageIdx + 1}`).toUpperCase(),
+        title: editingStageDraft.title.trim(),
+      };
+      await persistStagesList(next, 'Đã cập nhật nhóm / giai đoạn');
+    };
+
+    const handleDeleteStage = async (idx: number) => {
+      const next = stages.filter((_, i) => i !== idx);
+      await persistStagesList(next, 'Đã xóa nhóm / giai đoạn');
+    };
+
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
         {data.prerequisite_warnings.length > 0 && (
@@ -495,81 +593,213 @@ export const CurriculumBlueprintWorkspace: React.FC<{
           title="Nhóm / Giai đoạn học tập (Học kỳ hoặc Đại cương – Chuyên ngành – Thực tập)"
           actions={
             canManage && (
-              <div className="t-actions">
-                <Btn
-                  small
-                  onClick={() =>
-                    setStages([
-                      ...stages,
-                      { code: `GD${stages.length + 1}`, title: `Giai đoạn ${stages.length + 1}`, stage_type: 'PHASE' },
-                    ])
-                  }
-                >
-                  + Thêm giai đoạn
-                </Btn>
-                <Btn small variant="primary" loading={busy} onClick={saveStagesAndStructure}>
-                  Lưu giai đoạn & thứ tự môn
-                </Btn>
-              </div>
+              <Btn
+                small
+                variant="primary"
+                onClick={() => {
+                  setEditingStageIdx(null);
+                  setEditingStageDraft(null);
+                  setNewStageDraft({
+                    code: `GD${stages.length + 1}`,
+                    title: '',
+                    stage_type: 'PHASE',
+                  });
+                  setAddingStage(true);
+                }}
+              >
+                + Thêm giai đoạn
+              </Btn>
             )
           }
         >
-          {stages.length === 0 ? (
-            <p className="t-sub">Chưa chia giai đoạn. Nhấn "+ Thêm giai đoạn" để chia theo Học kỳ hoặc Đại cương – Chuyên ngành – Thực tập.</p>
+          {canManage && addingStage && (
+            <form
+              onSubmit={handleAddStageSubmit}
+              style={{
+                marginBottom: 16,
+                padding: 16,
+                borderRadius: 'var(--radius-md)',
+                backgroundColor: 'var(--bg-surface-subtle)',
+                border: '1px solid var(--border-strong)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 12,
+              }}
+            >
+              <strong style={{ fontSize: 14 }}>Thêm nhóm / giai đoạn mới</strong>
+              <div className="t-form-grid">
+                <Field label="Mã giai đoạn" required>
+                  <input
+                    className="t-input tabular-nums"
+                    value={newStageDraft.code}
+                    maxLength={24}
+                    onChange={(e) => setNewStageDraft((p) => ({ ...p, code: e.target.value.toUpperCase() }))}
+                    placeholder="VD: GD1, HK1..."
+                    required
+                  />
+                </Field>
+                <Field label="Loại nhóm / giai đoạn" asDiv>
+                  <SearchableSelect
+                    value={newStageDraft.stage_type}
+                    onChange={(val) => setNewStageDraft((p) => ({ ...p, stage_type: val as 'SEMESTER' | 'PHASE' | 'CUSTOM' }))}
+                    options={STAGE_TYPE_OPTIONS}
+                    searchable={false}
+                    ariaLabel="Loại giai đoạn mới"
+                  />
+                </Field>
+                <Field label="Tên nhóm / giai đoạn" required wide>
+                  <input
+                    className="t-input"
+                    value={newStageDraft.title}
+                    maxLength={120}
+                    autoFocus
+                    onChange={(e) => setNewStageDraft((p) => ({ ...p, title: e.target.value }))}
+                    placeholder="VD: Giai đoạn 1 — Kiến thức nền tảng"
+                    required
+                  />
+                </Field>
+              </div>
+              <div className="t-actions">
+                <Btn type="submit" small variant="primary" loading={busy} disabled={!newStageDraft.title.trim()}>
+                  Lưu giai đoạn
+                </Btn>
+                <Btn type="button" small variant="ghost" disabled={busy} onClick={() => setAddingStage(false)}>
+                  Hủy
+                </Btn>
+              </div>
+            </form>
+          )}
+
+          {stages.length === 0 && !addingStage ? (
+            <p className="t-sub" style={{ margin: 0 }}>
+              Chưa chia giai đoạn. Nhấn &quot;+ Thêm giai đoạn&quot; để chia theo Học kỳ hoặc Đại cương – Chuyên ngành – Thực tập.
+            </p>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(270px, 1fr))', gap: 12 }}>
               {stages.map((st, idx) => {
                 const summary = data.stages.find((x) => x.id === st.id);
-                return (
-                  <div key={st.id || idx} style={{ padding: 12, borderRadius: 'var(--radius-md)', backgroundColor: 'var(--bg-surface-subtle)', border: '1px solid var(--border-subtle)' }}>
-                    <div style={{ display: 'flex', gap: 6, marginBottom: 8 }}>
+                const isEditingThis = editingStageIdx === idx && editingStageDraft !== null;
+
+                if (isEditingThis && editingStageDraft) {
+                  return (
+                    <form
+                      key={st.id || idx}
+                      onSubmit={handleEditStageSubmit}
+                      style={{
+                        padding: 16,
+                        borderRadius: 'var(--radius-md)',
+                        backgroundColor: 'var(--bg-surface)',
+                        border: '1px solid var(--brand-primary)',
+                        boxShadow: 'var(--shadow-card)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 10,
+                      }}
+                    >
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <input
+                          className="t-input tabular-nums"
+                          style={{ width: 92 }}
+                          aria-label="Mã giai đoạn"
+                          value={editingStageDraft.code}
+                          maxLength={24}
+                          onChange={(e) => setEditingStageDraft({ ...editingStageDraft, code: e.target.value.toUpperCase() })}
+                          required
+                        />
+                        <div style={{ flex: 1 }}>
+                          <SearchableSelect
+                            value={editingStageDraft.stage_type}
+                            onChange={(val) => setEditingStageDraft({ ...editingStageDraft, stage_type: val as 'SEMESTER' | 'PHASE' | 'CUSTOM' })}
+                            options={STAGE_TYPE_OPTIONS}
+                            searchable={false}
+                            ariaLabel="Loại giai đoạn"
+                          />
+                        </div>
+                      </div>
                       <input
-                        className="t-input tabular-nums"
-                        style={{ width: 84 }}
-                        aria-label={`Mã giai đoạn ${idx + 1}`}
-                        value={st.code}
-                        disabled={!canManage}
-                        onChange={(e) => {
-                          const next = [...stages];
-                          next[idx] = { ...st, code: e.target.value.toUpperCase() };
-                          setStages(next);
-                        }}
-                      />
-                      <select
                         className="t-input"
-                        aria-label={`Loại giai đoạn ${idx + 1}`}
-                        value={st.stage_type}
-                        disabled={!canManage}
-                        onChange={(e) => {
-                          const next = [...stages];
-                          next[idx] = { ...st, stage_type: e.target.value as 'SEMESTER' | 'PHASE' | 'CUSTOM' };
-                          setStages(next);
-                        }}
-                      >
-                        <option value="PHASE">Giai đoạn</option>
-                        <option value="SEMESTER">Học kỳ</option>
-                        <option value="CUSTOM">Tùy chỉnh</option>
-                      </select>
+                        aria-label="Tên giai đoạn"
+                        value={editingStageDraft.title}
+                        maxLength={120}
+                        autoFocus
+                        onChange={(e) => setEditingStageDraft({ ...editingStageDraft, title: e.target.value })}
+                        required
+                      />
+                      <div className="t-actions">
+                        <Btn type="submit" small variant="primary" loading={busy} disabled={!editingStageDraft.title.trim()}>
+                          Lưu
+                        </Btn>
+                        <Btn
+                          type="button"
+                          small
+                          variant="ghost"
+                          disabled={busy}
+                          onClick={() => {
+                            setEditingStageIdx(null);
+                            setEditingStageDraft(null);
+                          }}
+                        >
+                          Hủy
+                        </Btn>
+                      </div>
+                    </form>
+                  );
+                }
+
+                return (
+                  <div
+                    key={st.id || idx}
+                    style={{
+                      padding: 16,
+                      borderRadius: 'var(--radius-md)',
+                      backgroundColor: 'var(--bg-surface)',
+                      border: '1px solid var(--border-subtle)',
+                      boxShadow: 'var(--shadow-card)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <span className="t-code-pill">{st.code}</span>
+                        <span className="t-version-pill">{STAGE_TYPE_LABELS[st.stage_type] || st.stage_type}</span>
+                      </div>
                       {canManage && (
-                        <Btn small variant="ghost" onClick={() => setStages(stages.filter((_, i) => i !== idx))}>×</Btn>
+                        <div className="t-course-row-actions">
+                          <button
+                            type="button"
+                            className="t-icon-action"
+                            aria-label={`Sửa giai đoạn ${st.title}`}
+                            title="Sửa giai đoạn"
+                            onClick={() => {
+                              setAddingStage(false);
+                              setEditingStageIdx(idx);
+                              setEditingStageDraft({ ...st });
+                            }}
+                          >
+                            <IconEdit size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            className="t-icon-action t-icon-action--danger"
+                            aria-label={`Xóa giai đoạn ${st.title}`}
+                            title="Xóa giai đoạn"
+                            disabled={busy}
+                            onClick={() => handleDeleteStage(idx)}
+                          >
+                            <IconTrash size={15} />
+                          </button>
+                        </div>
                       )}
                     </div>
-                    <input
-                      className="t-input"
-                      aria-label={`Tên giai đoạn ${idx + 1}`}
-                      value={st.title}
-                      disabled={!canManage}
-                      onChange={(e) => {
-                        const next = [...stages];
-                        next[idx] = { ...st, title: e.target.value };
-                        setStages(next);
-                      }}
-                    />
-                    {summary && (
-                      <span className="t-sub tabular-nums" style={{ display: 'block', marginTop: 8 }}>
-                        Tổng nhóm: {summary.subjects_count} môn · {summary.total_periods} tiết ({summary.total_hours} giờ)
-                      </span>
-                    )}
+                    <strong style={{ fontSize: 15, color: 'var(--text-primary)', lineHeight: 1.35 }}>{st.title}</strong>
+                    <div className="t-sub tabular-nums" style={{ margin: 0 }}>
+                      {summary
+                        ? `${summary.subjects_count} môn · ${summary.total_periods} tiết (${summary.total_hours} giờ)`
+                        : '0 môn · 0 tiết'}
+                    </div>
                   </div>
                 );
               })}
@@ -582,166 +812,239 @@ export const CurriculumBlueprintWorkspace: React.FC<{
           actions={
             canManage && (
               <div className="t-actions">
-                {onOpenAddSubject && <Btn small onClick={onOpenAddSubject}>+ Thêm môn vào khung</Btn>}
-                <Btn small variant="primary" loading={busy} onClick={saveStagesAndStructure}>Lưu thứ tự & tiên quyết</Btn>
+                {reorderMode ? (
+                  <>
+                    <Btn
+                      small
+                      variant="ghost"
+                      disabled={busy}
+                      onClick={() => {
+                        setSubjects(data.subjects || []);
+                        setReorderMode(false);
+                      }}
+                    >
+                      Hủy
+                    </Btn>
+                    <Btn
+                      small
+                      variant="primary"
+                      loading={busy}
+                      onClick={() => persistStructureSubjects(subjects, 'Đã lưu thứ tự môn học trong khung')}
+                    >
+                      Lưu thứ tự
+                    </Btn>
+                  </>
+                ) : (
+                  <>
+                    {subjects.length > 1 && (
+                      <Btn small variant="secondary" onClick={() => setReorderMode(true)}>
+                        <IconSortOrder size={15} /> Sắp xếp thứ tự
+                      </Btn>
+                    )}
+                    {onOpenAddSubject && (
+                      <Btn small variant="primary" onClick={onOpenAddSubject}>
+                        + Thêm môn vào khung
+                      </Btn>
+                    )}
+                  </>
+                )}
               </div>
             )
           }
           padded={false}
         >
+          {reorderMode && (
+            <div className="t-notice" style={{ margin: '12px 16px 0' }}>
+              Đang ở chế độ <strong>Sắp xếp thứ tự</strong>: dùng nút <strong>↑ / ↓</strong> ở cột Thứ tự để thay đổi vị trí môn học, sau đó bấm <strong>Lưu thứ tự</strong>.
+            </div>
+          )}
           {subjects.length === 0 ? (
-            <EmptyState title="Chưa có môn học nào trong khung" />
+            <div style={{ padding: 24 }}>
+              <EmptyState title="Chưa có môn học nào trong khung" />
+            </div>
           ) : (
             <div className="t-table-wrap">
-              <table className="t-table">
+              <table className="t-table t-course-table" style={{ tableLayout: 'fixed', width: '100%' }}>
+                <colgroup>
+                  <col style={{ width: reorderMode ? '132px' : '76px' }} />
+                  <col style={{ width: '18%' }} />
+                  <col style={{ width: '28%' }} />
+                  <col style={{ width: '10%' }} />
+                  <col style={{ width: '11%' }} />
+                  <col style={{ width: 'auto' }} />
+                </colgroup>
                 <thead>
                   <tr>
-                    <th>Thứ tự</th>
+                    <th className="t-num-col">Thứ tự</th>
                     <th>Giai đoạn / Học kỳ</th>
                     <th>Môn học</th>
-                    <th className="num">Số tiết</th>
-                    <th className="num">Học phí môn</th>
-                    <th>Loại</th>
+                    <th className="t-num-col">Số tiết</th>
+                    <th className="t-num-col">Loại</th>
                     <th>Môn tiên quyết trong khung</th>
-                    {canManage && <th className="actions">Thao tác</th>}
                   </tr>
                 </thead>
                 <tbody>
-                  {subjects.map((sub, idx) => (
-                    <tr key={sub.id}>
-                      <td className="tabular-nums">#{idx + 1}</td>
-                      <td>
-                        <select
-                          className="t-input"
-                          aria-label={`Giai đoạn của ${sub.course_code}`}
-                          value={sub.stage_id || ''}
-                          disabled={!canManage}
-                          onChange={(e) => {
-                            const next = [...subjects];
-                            next[idx] = { ...sub, stage_id: e.target.value || null };
-                            setSubjects(next);
-                          }}
-                        >
-                          <option value="">-- Chưa gắn giai đoạn --</option>
-                          {data.stages.map((st) => (
-                            <option key={st.id} value={st.id}>{st.code} · {st.title}</option>
-                          ))}
-                        </select>
-                      </td>
-                      <td>
-                        <Link className="t-row-link" to={`/teaching/courses/${sub.course_id}`}>
-                          <strong>{sub.course_code} — {sub.course_title}</strong>
-                        </Link>
-                        <span className="t-sub">{label('roomType', sub.required_room_type)}</span>
-                      </td>
-                      <td className="num" style={{ width: 105 }}>
-                        <input
-                          className="t-input tabular-nums"
-                          type="number"
-                          min={1}
-                          aria-label={`Số tiết ${sub.course_code}`}
-                          value={sub.planned_periods}
-                          disabled={!canManage}
-                          onChange={(e) => {
-                            const next = [...subjects];
-                            next[idx] = { ...sub, planned_periods: Number(e.target.value) };
-                            setSubjects(next);
-                          }}
-                        />
-                      </td>
-                      <td className="num tabular-nums">{fmtMoney(sub.reference_tuition_fee)}</td>
-                      <td>
-                        <select
-                          className="t-input"
-                          aria-label={`Tính chất môn ${sub.course_code}`}
-                          value={sub.is_mandatory ? '1' : '0'}
-                          disabled={!canManage}
-                          onChange={(e) => {
-                            const next = [...subjects];
-                            next[idx] = { ...sub, is_mandatory: e.target.value === '1' };
-                            setSubjects(next);
-                          }}
-                        >
-                          <option value="1">Bắt buộc</option>
-                          <option value="0">Tự chọn</option>
-                        </select>
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                          {subjects
-                            .filter((other) => other.course_id !== sub.course_id)
-                            .map((other) => {
-                              const checked = (sub.prerequisite_course_ids || []).includes(other.course_id);
-                              return (
-                                <label
-                                  key={other.course_id}
-                                  style={{
-                                    display: 'inline-flex',
-                                    alignItems: 'center',
-                                    gap: 4,
-                                    padding: '2px 8px',
-                                    borderRadius: 'var(--radius-pill)',
-                                    border: `1px solid ${checked ? 'var(--brand-primary)' : 'var(--border-subtle)'}`,
-                                    backgroundColor: checked ? 'var(--brand-tint)' : 'var(--bg-surface)',
-                                    fontSize: 12,
+                  {subjects.map((sub, idx) => {
+                    const st = sub.stage_id ? stageById.get(sub.stage_id) : null;
+                    const stageLabel = st ? `${st.code} · ${st.title}` : `Học kỳ ${sub.semester_order}`;
+                    const prereqList = (sub.prerequisite_course_ids || [])
+                      .map((pid) => courseById.get(pid))
+                      .filter(Boolean) as CurriculumStructureSubject[];
+                    const otherCount = subjects.length - 1;
+
+                    return (
+                      <tr key={sub.id}>
+                        <td className="t-num-col tabular-nums">
+                          <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
+                            <strong>#{idx + 1}</strong>
+                            {canManage && reorderMode && (
+                              <>
+                                <button
+                                  type="button"
+                                  className="t-tree-icon-btn"
+                                  aria-label={`Chuyển môn ${sub.course_code} lên`}
+                                  title="Chuyển lên"
+                                  disabled={idx === 0}
+                                  onClick={() => {
+                                    const next = [...subjects];
+                                    [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                                    setSubjects(next);
                                   }}
                                 >
-                                  <input
-                                    type="checkbox"
-                                    checked={checked}
-                                    disabled={!canManage}
-                                    onChange={(e) => {
-                                      const nextIds = e.target.checked
-                                        ? [...(sub.prerequisite_course_ids || []), other.course_id]
-                                        : (sub.prerequisite_course_ids || []).filter((x) => x !== other.course_id);
-                                      const next = [...subjects];
-                                      next[idx] = { ...sub, prerequisite_course_ids: nextIds };
-                                      setSubjects(next);
-                                    }}
-                                  />
-                                  <span>{other.course_code}</span>
-                                </label>
-                              );
-                            })}
-                        </div>
-                      </td>
-                      {canManage && (
-                        <td className="actions">
-                          <div className="t-actions">
-                            <Btn
-                              small
-                              variant="ghost"
-                              disabled={idx === 0}
-                              onClick={() => {
-                                const next = [...subjects];
-                                [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
-                                setSubjects(next);
-                              }}
-                            >
-                              ↑
-                            </Btn>
-                            <Btn
-                              small
-                              variant="ghost"
-                              disabled={idx === subjects.length - 1}
-                              onClick={() => {
-                                const next = [...subjects];
-                                [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
-                                setSubjects(next);
-                              }}
-                            >
-                              ↓
-                            </Btn>
+                                  ↑
+                                </button>
+                                <button
+                                  type="button"
+                                  className="t-tree-icon-btn"
+                                  aria-label={`Chuyển môn ${sub.course_code} xuống`}
+                                  title="Chuyển xuống"
+                                  disabled={idx === subjects.length - 1}
+                                  onClick={() => {
+                                    const next = [...subjects];
+                                    [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+                                    setSubjects(next);
+                                  }}
+                                >
+                                  ↓
+                                </button>
+                              </>
+                            )}
                           </div>
                         </td>
-                      )}
-                    </tr>
-                  ))}
+                        <td>
+                          <strong>{stageLabel}</strong>
+                        </td>
+                        <td>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                              <span className="t-code-pill">{sub.course_code}</span>
+                              <Link className="t-course-table__link" to={`/teaching/courses/${sub.course_id}`}>
+                                <strong>{sub.course_title}</strong>
+                              </Link>
+                            </div>
+                            <div className="t-muted t-small">
+                              {sub.instructor_name || 'Chưa phân công'}
+                              {sub.course_department_name ? ` · ${sub.course_department_name}` : ''}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="t-num-col tabular-nums t-nowrap">{sub.planned_periods} tiết</td>
+                        <td className="t-num-col t-nowrap">{sub.is_mandatory ? 'Bắt buộc' : 'Tự chọn'}</td>
+                        <td>
+                          <div style={{width: '100%'}}>
+                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', flex: 1, minWidth: 0, justifyContent: 'center', alignItems: 'center' }}>
+                              {prereqList.length === 0 ? (
+                                <span className="t-muted t-small">Chưa có</span>
+                              ) : (
+                                prereqList.map((p) => (
+                                  <span key={p.course_id} className="t-code-pill" title={`${p.course_code} — ${p.course_title}`}>
+                                    {p.course_code} - {p.course_title}
+                                  </span>
+                                ))
+                              )}
+                            </div>
+                            {canManage && !reorderMode && (
+                              <button
+                                type="button"
+                                className="t-icon-action"
+                                style={{width: '100%', marginTop: '2px'}}
+                                disabled={otherCount <= 0}
+                                aria-label={`Gán môn tiên quyết cho ${sub.course_code}`}
+                                title={otherCount <= 0 ? 'Cần ít nhất 2 môn trong khung để gắn môn tiên quyết' : 'Gán / sửa môn tiên quyết'}
+                                onClick={() =>
+                                  setPrereqModal({
+                                    subjectId: sub.id,
+                                    courseId: sub.course_id,
+                                    courseCode: sub.course_code,
+                                    courseTitle: sub.course_title,
+                                    selectedIds: sub.prerequisite_course_ids || [],
+                                  })
+                                }
+                              >
+                                Gán / Sửa môn tiên quyết
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
           )}
         </Card>
+
+        {prereqModal && (
+          <Modal
+            title={`Chọn môn tiên quyết — ${prereqModal.courseCode}`}
+            onClose={() => setPrereqModal(null)}
+            width={560}
+            footer={
+              <>
+                <Btn variant="ghost" disabled={busy} onClick={() => setPrereqModal(null)}>
+                  Hủy
+                </Btn>
+                <Btn
+                  variant="primary"
+                  loading={busy}
+                  onClick={() => {
+                    const next = subjects.map((s) =>
+                      s.id === prereqModal.subjectId ? { ...s, prerequisite_course_ids: prereqModal.selectedIds } : s
+                    );
+                    setSubjects(next);
+                    persistStructureSubjects(next, 'Đã cập nhật môn tiên quyết trong khung');
+                  }}
+                >
+                  Lưu môn tiên quyết
+                </Btn>
+              </>
+            }
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <p className="t-sub" style={{ margin: 0 }}>
+                Chọn các môn học trong khung bắt buộc phải hoàn thành trước khi học <strong>{prereqModal.courseCode} — {prereqModal.courseTitle}</strong>.
+              </p>
+              <Field label="Môn tiên quyết trong khung" asDiv>
+                <MultiSearchSelect
+                  values={prereqModal.selectedIds}
+                  onChange={(vals) => setPrereqModal((prev) => (prev ? { ...prev, selectedIds: vals } : null))}
+                  options={subjects
+                    .filter((other) => other.course_id !== prereqModal.courseId)
+                    .map((other) => ({
+                      value: other.course_id,
+                      code: other.course_code,
+                      label: other.course_title,
+                    }))}
+                  placeholder="Chọn các môn tiên quyết..."
+                  searchPlaceholder="Tìm môn tiên quyết theo mã hoặc tên..."
+                  emptyText="Không có môn học khác phù hợp trong khung"
+                  ariaLabel="Chọn môn tiên quyết trong khung"
+                />
+              </Field>
+            </div>
+          </Modal>
+        )}
       </div>
     );
   }
