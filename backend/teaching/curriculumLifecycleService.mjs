@@ -1567,11 +1567,14 @@ export async function publishCourseVersionSnapshot(db, course, user, {
   idPrefix = 'cver_',
   strictPublishedLessons = false,
   updateLifecycle = true,
+  requireOfficialAssets = false,
 } = {}) {
   if (getEffectiveCourseLifecycle(course) === 'DEPRECATED') {
     fail(409, 'COURSE_DEPRECATED', 'Không thể phát hành phiên bản vì Môn học đã ngừng áp dụng.');
   }
-  await assertCourseAssetsOfficialForPublish(db, course.id);
+  if (requireOfficialAssets) {
+    await assertCourseAssetsOfficialForPublish(db, course.id);
+  }
   const comps = await db.prepare('SELECT weight_pct FROM course_assessment_components WHERE course_id = ?').all(course.id);
   if (comps.length > 0) {
     const sum = comps.reduce((s, c) => s + Number(c.weight_pct || 0), 0);

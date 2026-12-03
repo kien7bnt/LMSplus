@@ -103,7 +103,7 @@ export const TEACHING_NAV_GROUPS: NavGroupConfig[] = [
       {
         id: 'teaching-cohorts',
         to: '/teaching/cohorts',
-        label: 'Lớp khóa học',
+        label: 'Khóa học',
         icon: 'cohorts',
         allowedRoles: GOVERNANCE_ROLES,
         keywords: ['lop khoa hoc', 'khoa hoc', 'cohorts', 'nien khoa', 'tuyen sinh'],
@@ -437,7 +437,7 @@ export function resolveBreadcrumbs(
   } else if (pathname.startsWith('/teaching/curricula')) {
     crumbs.push({ label: 'Khung chương trình', to: '/teaching/curricula' });
   } else if (pathname.startsWith('/teaching/cohorts')) {
-    crumbs.push({ label: 'Lớp khóa học', to: '/teaching/cohorts' });
+    crumbs.push({ label: 'Khóa học', to: '/teaching/cohorts' });
   } else if (focusAssessment) {
     crumbs.push({ label: 'Kiểm tra, Bài tập & Điểm', to: '/teaching/classes?focus=assessment' });
   } else if (pathname.startsWith('/teaching/classes')) {
