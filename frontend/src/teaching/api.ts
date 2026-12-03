@@ -111,6 +111,57 @@ export interface ManagedUserItem {
   token_version: number;
 }
 
+export interface RbacPermissionDef {
+  key: string;
+  label: string;
+  description: string;
+}
+
+export interface RbacPermissionGroup {
+  key: string;
+  label: string;
+  description: string;
+  permissions: RbacPermissionDef[];
+}
+
+export interface RbacBaseTemplate {
+  key: string;
+  name: string;
+  data_scope_label: string;
+  default_permissions: string[];
+}
+
+export interface RbacRoleInfo {
+  key: string;
+  name: string;
+  summary: string;
+  data_scope_label: string;
+  tone: 'neutral' | 'success' | 'warning' | 'danger' | 'info';
+  is_system: boolean;
+  is_custom: boolean;
+  base_role_key: string | null;
+  base_role_name: string;
+  is_system_locked: boolean;
+  can_edit: boolean;
+  can_delete: boolean;
+  locked_permissions: string[];
+  default_permissions: string[];
+  permissions: string[];
+  user_count: number;
+  active_user_count: number;
+  updated_at: string | null;
+}
+
+export interface RbacMatrixResponse {
+  roles: RbacRoleInfo[];
+  permission_groups: RbacPermissionGroup[];
+  base_templates: RbacBaseTemplate[];
+  capabilities: {
+    can_manage: boolean;
+    can_manage_super_admin: boolean;
+  };
+}
+
 export interface VideoUploadOptions {
   file: File;
   courseId: string;
@@ -128,12 +179,35 @@ export const teachingApi = {
   users: (role: 'STUDENT' | 'INSTRUCTOR' | 'TEACHING_ASSISTANT', q = '') =>
     get<{ items: Array<{ id: string; code: string; full_name: string; email: string }> }>(`/users${qs({ role, q })}`),
   listUsers: (p: { role?: string; q?: string; department_id?: string; include_inactive?: 1 | 0 } = {}) =>
-    get<{ items: ManagedUserItem[]; total: number; capabilities: { can_create: boolean; can_manage: boolean } }>(`/users${qs(p)}`),
+    get<{ items: ManagedUserItem[]; total: number; role_labels?: Record<string, string>; capabilities: { can_create: boolean; can_manage: boolean } }>(`/users${qs(p)}`),
   createUser: (body: { full_name: string; email: string; code?: string; roles: string[]; department_id?: string | null; password: string }) =>
     send<ManagedUserItem>('POST', '/users', body),
   updateUser: (id: string, body: { full_name?: string; email?: string; code?: string; roles?: string[]; department_id?: string | null; is_active?: boolean; password?: string }) =>
     send<ManagedUserItem>('PATCH', `/users/${id}`, body),
   deleteUser: (id: string) => send<{ deactivated_id: string; is_active: boolean }>('DELETE', `/users/${id}`),
+  getRbacRoles: () => get<RbacMatrixResponse>('/rbac/roles'),
+  createCustomRole: (body: {
+    name: string;
+    summary?: string;
+    data_scope_label?: string;
+    base_role_key?: string | null;
+    tone?: RbacRoleInfo['tone'];
+    permissions?: string[];
+  }) => send<{ role: RbacRoleInfo }>('POST', '/rbac/roles', body),
+  updateCustomRole: (
+    roleKey: string,
+    body: {
+      name?: string;
+      summary?: string;
+      data_scope_label?: string;
+      base_role_key?: string | null;
+      tone?: RbacRoleInfo['tone'];
+    }
+  ) => send<{ role: RbacRoleInfo }>('PATCH', `/rbac/roles/${encodeURIComponent(roleKey)}`, body),
+  deleteCustomRole: (roleKey: string) =>
+    send<{ deleted_key: string }>('DELETE', `/rbac/roles/${encodeURIComponent(roleKey)}`),
+  updateRolePermissions: (roleKey: string, permissions: string[]) =>
+    send<{ role: RbacRoleInfo }>('PUT', `/rbac/roles/${encodeURIComponent(roleKey)}/permissions`, { permissions }),
 
   // Tổ chức / Khoa / Bộ môn
   listDepartments: (p: { q?: string; active_only?: 1 | 0 } = {}) =>

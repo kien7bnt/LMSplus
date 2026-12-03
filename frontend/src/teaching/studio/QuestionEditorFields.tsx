@@ -616,7 +616,7 @@ export const QuestionBankModal: React.FC<{
                   <div key={item.id} className="ls-bank-card">
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8, flex: '1 1 260px', minWidth: 0 }}>
                       <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                        <Tone tone="info">{QUESTION_TYPE_LABELS[item.question_type] || item.question_type}</Tone>
+                        <Tone tone="info">{QUESTION_TYPE_LABELS[item.question_type] || 'Câu hỏi'}</Tone>
                         <Tone
                           tone={
                             item.difficulty === 'VERY_HARD'

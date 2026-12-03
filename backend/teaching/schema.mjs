@@ -143,6 +143,31 @@ export async function ensureTeachingSchema(db) {
       user_agent TEXT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_refresh_tokens_user ON auth_refresh_tokens(user_id, revoked_at);
+
+    CREATE TABLE IF NOT EXISTS rbac_role_permissions (
+      role_code TEXT NOT NULL,
+      permission_key TEXT NOT NULL,
+      granted INTEGER NOT NULL DEFAULT 1,
+      updated_by TEXT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (role_code, permission_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_rbac_role_permissions_role ON rbac_role_permissions(role_code, granted);
+
+    CREATE TABLE IF NOT EXISTS rbac_roles (
+      role_code TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      summary TEXT NOT NULL DEFAULT '',
+      data_scope_label TEXT NOT NULL DEFAULT 'Theo đơn vị / phạm vi được giao',
+      base_role_key TEXT NULL,
+      tone TEXT NOT NULL DEFAULT 'info',
+      is_system INTEGER NOT NULL DEFAULT 0,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_by TEXT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_rbac_roles_active ON rbac_roles(is_active, is_system);
   `);
 
   await addColumn(db, 'users', 'token_version', 'INTEGER NOT NULL DEFAULT 1');

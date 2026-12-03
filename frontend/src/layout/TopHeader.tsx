@@ -47,7 +47,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   onChangeTheme,
   onLogout,
 }) => {
-  const roles = user.roles as UserRole[];
+  const roles = ((user.effective_roles && user.effective_roles.length > 0 ? user.effective_roles : user.roles) || []) as UserRole[];
 
   return (
     <header ref={headerRef} className="saas-header">

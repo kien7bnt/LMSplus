@@ -67,7 +67,9 @@ export interface Course {
   instructor_name: string;
   author_instructor_ids?: string[];
   author_instructors?: Array<{ id: string; code: string; full_name: string }>;
+  teaching_instructors?: Array<{ id: string; code: string; full_name: string }>;
   can_manage?: boolean;
+  can_delete?: boolean;
   department_id: string;
   department_name?: string;
   owner_department_id?: string | null;
@@ -135,7 +137,7 @@ export interface CourseDetail extends Course {
   outline: OutlineChapter[];
   classes: Array<{ id: string; code: string; title: string; status: ClassStatus; student_count: number }>;
   resources_count: number;
-  capabilities: { can_manage: boolean; can_edit_draft: boolean; can_duplicate: boolean };
+  capabilities: { can_manage: boolean; can_delete?: boolean; can_edit_draft: boolean; can_duplicate: boolean };
 }
 
 export interface CourseStats {

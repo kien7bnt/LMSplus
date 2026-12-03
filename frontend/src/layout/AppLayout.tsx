@@ -4,6 +4,7 @@ import { AuthenticatedUser } from '../api/elearningClient';
 import { NotificationItem } from '../teaching/api';
 import { ThemeMode, UserRole } from '../types/elearning';
 import { BreadcrumbProvider } from './BreadcrumbContext';
+import { AiAssistantWidget } from './AiAssistantWidget';
 import { GlobalSearchModal } from './GlobalSearch';
 import { HelpCenterModal } from './HelpCenterModal';
 import { Sidebar } from './Sidebar';
@@ -40,11 +41,14 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   const [searchOpen, setSearchOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
 
-  const roles = (user.roles || []) as UserRole[];
+  const roles = ((user.effective_roles && user.effective_roles.length > 0 ? user.effective_roles : user.roles) || []) as UserRole[];
+  const displayRoles = (user.roles || []) as UserRole[];
   const isStudentOnly = roles.includes('STUDENT') && roles.every((r) => r === 'STUDENT');
   const homePath = isStudentOnly ? '/learn' : '/teaching';
   const isFlushWorkspace =
     location.pathname.endsWith('/studio') || location.pathname.startsWith('/teaching/lessons/');
+  const isExamTakeMode =
+    location.pathname.startsWith('/learn/exams/') && location.pathname.endsWith('/take');
 
   useEffect(() => {
     const el = headerRef.current;
@@ -106,6 +110,8 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
         <div className="saas-shell-body">
           <Sidebar
             roles={roles}
+            displayRoles={displayRoles}
+            roleLabels={user.role_labels}
             pathname={location.pathname}
             search={location.search}
             mobileOpen={mobileOpen}
@@ -121,6 +127,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
 
         <GlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} roles={roles} />
         <HelpCenterModal open={helpOpen} onClose={() => setHelpOpen(false)} roles={roles} />
+        {!isExamTakeMode && <AiAssistantWidget />}
       </div>
     </BreadcrumbProvider>
   );

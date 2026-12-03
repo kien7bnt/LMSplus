@@ -962,7 +962,7 @@ export const RulesAndProvidersPanel: React.FC<{
                   <strong>{p.display_name}</strong>
                 </div>
                 <Tone tone={p.connection_status === 'CONNECTED' ? 'success' : 'warning'}>
-                  {PROVIDER_CONN_LABELS[p.connection_status] || p.connection_status}
+                  {PROVIDER_CONN_LABELS[p.connection_status] || 'Chưa cấu hình'}
                 </Tone>
               </div>
               <span className="t-sub tabular-nums">

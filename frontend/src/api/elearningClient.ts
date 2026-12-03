@@ -20,6 +20,9 @@ export interface AuthenticatedUser {
   email: string;
   full_name: string;
   roles: UserRole[];
+  effective_roles?: string[];
+  role_labels?: Record<string, string>;
+  permissions?: string[];
   department_id: string | null;
 }
 

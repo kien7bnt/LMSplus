@@ -8,6 +8,7 @@ import { Loading, useToast } from './teaching/ui';
 import { ThemeMode, UserRole } from './types/elearning';
 
 const AdminAccountsPage = lazy(() => import('./teaching/pages/AdminAccountsPage').then((m) => ({ default: m.AdminAccountsPage })));
+const RbacRolesPage = lazy(() => import('./teaching/pages/RbacRolesPage').then((m) => ({ default: m.RbacRolesPage })));
 const DepartmentsPage = lazy(() => import('./teaching/pages/DepartmentsPage').then((m) => ({ default: m.DepartmentsPage })));
 const AttendancePage = lazy(() => import('./teaching/pages/AttendancePage').then((m) => ({ default: m.AttendancePage })));
 const BanksPage = lazy(() => import('./teaching/pages/BanksPage').then((m) => ({ default: m.BanksPage })));
@@ -139,14 +140,15 @@ export const App: React.FC = () => {
         onAuthSuccess={(user, msg) => {
           setCurrentUser(user);
           toast({ tone: 'success', title: msg });
-          const studentOnly = user.roles.includes('STUDENT') && user.roles.every((r) => r === 'STUDENT');
+          const eff = (user.effective_roles && user.effective_roles.length > 0 ? user.effective_roles : user.roles) || [];
+          const studentOnly = eff.includes('STUDENT') && eff.every((r) => r === 'STUDENT');
           navigate(studentOnly ? '/learn' : '/teaching', { replace: true });
         }}
       />
     );
   }
 
-  const roles = currentUser.roles || [];
+  const roles = ((currentUser.effective_roles && currentUser.effective_roles.length > 0 ? currentUser.effective_roles : currentUser.roles) || []) as UserRole[];
   const isStudentOnly = roles.includes('STUDENT') && roles.every((r) => r === 'STUDENT');
   const isAdmin = roles.includes('ADMIN') || roles.includes('SUPER_ADMIN');
   const isStaff = roles.includes('ACADEMIC_STAFF');
@@ -235,6 +237,7 @@ export const App: React.FC = () => {
           {/* Quản trị hệ thống */}
           <Route path="/admin/departments" element={canViewGovernance ? <DepartmentsPage /> : <Navigate to={homePath} replace />} />
           <Route path="/admin/accounts" element={canViewGovernance ? <AdminAccountsPage /> : <Navigate to={homePath} replace />} />
+          <Route path="/admin/roles" element={canViewGovernance ? <RbacRolesPage /> : <Navigate to={homePath} replace />} />
 
           <Route path="*" element={<Navigate to={homePath} replace />} />
         </Routes>

@@ -533,7 +533,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
                 onOpenEdit={(item) => setEditingQuestion(item)}
                 onDeleteQuestion={(item) =>
                   setConfirmDelete({
-                    title: `Xóa câu hỏi "${item.asset_code || item.id}"?`,
+                    title: item.asset_code ? `Xóa câu hỏi "${item.asset_code}"?` : 'Xóa câu hỏi này?',
                     message: 'Câu hỏi sẽ bị xóa khỏi Ngân hàng Giảng dạy nếu chưa khóa quy trình.',
                     onConfirm: async () => {
                       try {
@@ -2065,7 +2065,7 @@ const CreateBankResourceModal: React.FC<{
         <Field label="Tên tài liệu" required wide>
           <input className="t-input" value={title} onChange={(e) => setTitle(e.target.value)} required />
         </Field>
-        <Field label="Phân loại tài liệu (Preset)">
+        <Field label="Phân loại tài liệu">
           <select className="t-input" value={usageType} onChange={(e) => setUsageType(e.target.value as 'MANDATORY' | 'REFERENCE')}>
             <option value="MANDATORY">Bắt buộc (Học tập chính quy)</option>
             <option value="REFERENCE">Tham khảo (Đọc thêm)</option>

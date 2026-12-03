@@ -19,7 +19,7 @@ import {
 } from './http.mjs';
 import {
   isAdmin, isStaff, isHeadOfDepartment, isInstructor, isStudent,
-  classScopeSql, assertDepartmentScope, sameDept, userDepartmentIds, safeJson,
+  classScopeSql, assertDepartmentScope, sameDept, userDepartmentIds, safeJson, isCourseAuthor,
 } from './scope.mjs';
 import { insertClassSession, vnDate, vnDateTime } from './schema.mjs';
 import { resolveRelativeAssignmentDueDates, getEffectiveSessionPlan } from './trainingPrep.mjs';
@@ -155,7 +155,7 @@ export async function evaluateCandidateConstraints(db, candidate, extraVirtualSe
     const assigned = await db
       .prepare('SELECT 1 FROM teaching_staff_assignments WHERE subject_class_id = ? AND user_id = ? AND is_active = 1')
       .get(cls.id, instructorId);
-    const isCourseOwner = course && course.instructor_id === instructorId;
+    const isCourseOwner = course && isCourseAuthor({ id: instructorId }, course);
     if (!assigned && !isCourseOwner) {
       conflicts.push({
         code: 'INSTRUCTOR_NOT_ASSIGNED',

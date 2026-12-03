@@ -101,6 +101,8 @@ await t('P5-01-MIGRATIONS-AND-BACKUP-DISCOVERY', 'Kiểm tra toàn bộ migratio
     'plo_clo_mappings',
     'resource_assets',
     'exam_blueprints',
+    'rbac_role_permissions',
+    'rbac_roles',
   ]) {
     assert.ok(discoveredTables.has(requiredTable), `Migration set phải chứa bảng ${requiredTable}`);
   }
@@ -398,6 +400,108 @@ await t('P5-03-RBAC-SCOPE-GUARDRAILS', 'Bảo vệ phân quyền JWT, chặn h�
   const deptList = expectStatus(await api('GET', '/departments', ADMIN), 200);
   const khoi5 = (deptList.items || []).find((d) => d.id === 'khoi_5');
   assert.ok(khoi5 && khoi5.members_count === 4, `khoi_5 chỉ đếm 4 cán bộ & giáo viên, nhận được ${khoi5?.members_count}`);
+});
+
+await t('P5-04-RBAC-ROLES-MATRIX', 'API Vai trò & Phân quyền (/rbac/roles): kiểm tra quyền truy cập, lưu bền vững và không lộ keycode', async () => {
+  expectStatus(await api('GET', '/rbac/roles', GV), 403);
+  expectStatus(await api('GET', '/rbac/roles', HS1), 403);
+
+  const staffView = expectStatus(await api('GET', '/rbac/roles', STAFF), 200);
+  assert.equal(staffView.capabilities?.can_manage, false);
+  assert.equal(staffView.roles?.length, 7);
+
+  const adminView = expectStatus(await api('GET', '/rbac/roles', ADMIN), 200);
+  assert.equal(adminView.capabilities?.can_manage, true);
+  const taRole = adminView.roles.find((r) => r.key === 'TEACHING_ASSISTANT');
+  assert.ok(taRole && taRole.name === 'Trợ giảng', 'Tên vai trò phải hiển thị tiếng Việt');
+
+  // Giáo vụ / Học viên / Giảng viên không được cập nhật ma trận phân quyền
+  expectStatus(await api('PUT', '/rbac/roles/TEACHING_ASSISTANT/permissions', STAFF, { permissions: ['courses.view'] }), 403);
+  expectStatus(await api('PUT', '/rbac/roles/TEACHING_ASSISTANT/permissions', GV, { permissions: ['courses.view'] }), 403);
+
+  // Admin cập nhật quyền cho Trợ giảng và kiểm tra lưu bền vững
+  const nextPerms = Array.from(new Set([...taRole.permissions, 'banks.materials.manage']));
+  const saved = expectStatus(
+    await api('PUT', '/rbac/roles/TEACHING_ASSISTANT/permissions', ADMIN, { permissions: nextPerms }),
+    200
+  );
+  assert.ok(saved.role?.permissions.includes('banks.materials.manage'));
+
+  const reloaded = expectStatus(await api('GET', '/rbac/roles', ADMIN), 200);
+  const taReloaded = reloaded.roles.find((r) => r.key === 'TEACHING_ASSISTANT');
+  assert.ok(taReloaded?.permissions.includes('banks.materials.manage'), 'Quyền vừa lưu phải được đọc lại từ DB');
+
+  // Khôi phục lại quyền ban đầu của Trợ giảng & kiểm tra khóa quyền cốt lõi trên ADMIN không lộ keycode
+  expectStatus(
+    await api('PUT', '/rbac/roles/TEACHING_ASSISTANT/permissions', ADMIN, { permissions: taRole.permissions }),
+    200
+  );
+  const lockCheck = await api('PUT', '/rbac/roles/ADMIN/permissions', ADMIN, { permissions: ['courses.view'] });
+  assert.equal(lockCheck.status, 422);
+  const errText = JSON.stringify(lockCheck.body || {});
+  assert.equal(/users\.roles\.manage|SUPER_ADMIN/.test(errText), false, `Lỗi trả về không được lộ keycode: ${errText}`);
+});
+
+await t('P5-05-RBAC-CUSTOM-ROLES', 'Vòng đời Vai trò tùy biến: tạo, sửa, gán tài khoản, đăng nhập kế thừa phạm vi & chặn xóa khi còn tài khoản', async () => {
+  expectStatus(await api('POST', '/rbac/roles', STAFF, { name: 'Hack Role' }), 403);
+  expectStatus(await api('POST', '/rbac/roles', GV, { name: 'Hack Role' }), 403);
+  expectStatus(await api('POST', '/rbac/roles', ADMIN, { name: 'Escalation Role', base_role_key: 'SUPER_ADMIN' }), 422);
+
+  const created = expectStatus(
+    await api('POST', '/rbac/roles', ADMIN, {
+      name: 'Chuyên viên Khảo thí',
+      summary: 'Chịu trách nhiệm tổng hợp ngân hàng đề thi và kiểm định.',
+      data_scope_label: 'Phạm vi khảo thí toàn trường',
+      base_role_key: 'ACADEMIC_STAFF',
+      tone: 'info',
+    }),
+    201
+  );
+  const customKey = created.role?.key;
+  assert.ok(customKey && created.role?.is_custom === true && created.role?.permissions.includes('banks.exams.manage'));
+
+  expectStatus(await api('POST', '/rbac/roles', ADMIN, { name: 'chuyên viên khảo thí' }), 409);
+
+  const patched = expectStatus(
+    await api('PATCH', `/rbac/roles/${customKey}`, ADMIN, { name: 'Chuyên viên Kiểm định', tone: 'success' }),
+    200
+  );
+  assert.equal(patched.role?.name, 'Chuyên viên Kiểm định');
+
+  expectStatus(await api('PATCH', '/rbac/roles/INSTRUCTOR', ADMIN, { name: 'Đổi tên hệ thống' }), 422);
+  expectStatus(await api('DELETE', '/rbac/roles/INSTRUCTOR', ADMIN), 422);
+
+  const customUser = expectStatus(
+    await api('POST', '/users', ADMIN, {
+      full_name: 'Trần Kiểm Định',
+      email: 'kiemdinh.custom@lmsplus.edu.vn',
+      roles: [customKey],
+      department_id: 'khoi_5',
+      password: 'Password123!',
+    }),
+    201
+  );
+  assert.deepEqual(customUser.roles, [customKey]);
+
+  const customLogin = await invokeApi('POST', '/api/v1/elearning/auth/login', {}, {
+    identifier: 'kiemdinh.custom@lmsplus.edu.vn',
+    password: 'Password123!',
+  });
+  assert.equal(customLogin.status, 200);
+  const loginUser = customLogin.body?.data?.user;
+  assert.equal(loginUser?.role_labels?.[customKey], 'Chuyên viên Kiểm định');
+  assert.ok(loginUser?.effective_roles?.includes('ACADEMIC_STAFF'));
+
+  const customHeaders = { authorization: `Bearer ${customLogin.body.data.access_token}` };
+  const viewByCustom = expectStatus(await api('GET', '/rbac/roles', customHeaders), 200);
+  assert.ok(viewByCustom.roles.some((r) => r.key === customKey && r.user_count === 1));
+
+  expectStatus(await api('DELETE', `/rbac/roles/${customKey}`, ADMIN), 409, 'ROLE_IN_USE');
+
+  expectStatus(await api('PATCH', `/users/${customUser.id}`, ADMIN, { roles: ['INSTRUCTOR'] }), 200);
+  expectStatus(await api('DELETE', `/rbac/roles/${customKey}`, ADMIN), 200);
+  const afterDel = expectStatus(await api('GET', '/rbac/roles', ADMIN), 200);
+  assert.equal(afterDel.roles.some((r) => r.key === customKey), false);
 });
 
 await db.close();

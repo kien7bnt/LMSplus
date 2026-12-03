@@ -706,11 +706,13 @@ await t('ASSESSMENT', 'Tạo bài kiểm tra hỗn hợp (trắc nghiệm + tự
 // ----------------------------------------------------------------------
 await t('LEAVE-ATT', 'Duyệt đơn nghỉ sync EXCUSED_ABSENCE nhưng tuyệt đối không ghi đè PRESENT/LATE + hủy đơn', async () => {
   const yestDate = new Date(Date.now() - 86400_000).toISOString().slice(0, 10);
+  const s1Date = new Date(Date.now() + 86400_000 * 2).toISOString().slice(0, 10);
+  const s3Date = new Date(Date.now() + 86400_000 * 4).toISOString().slice(0, 10);
   const s1 = expectStatus(
     await api('POST', '/classes/sc_toan5_5a1/sessions', GV, {
       title: 'Buổi nghỉ test 1 (chưa điểm danh)',
       delivery_mode: 'OFFLINE',
-      date: '2026-12-01',
+      date: s1Date,
       start_time: '08:00',
       end_time: '09:30',
     }),
@@ -730,13 +732,13 @@ await t('LEAVE-ATT', 'Duyệt đơn nghỉ sync EXCUSED_ABSENCE nhưng tuyệt �
     await api('POST', '/classes/sc_toan5_5a1/sessions', GV, {
       title: 'Buổi nghỉ test 3 (hủy đơn)',
       delivery_mode: 'OFFLINE',
-      date: '2026-12-03',
+      date: s3Date,
       start_time: '08:00',
       end_time: '09:30',
     }),
     201
   );
-  const sessList = expectStatus(await api('GET', `/classes/sc_toan5_5a1/sessions?from=${yestDate}&to=2026-12-05`, GV), 200).items;
+  const sessList = expectStatus(await api('GET', `/classes/sc_toan5_5a1/sessions?from=${yestDate}&to=${s3Date}`, GV), 200).items;
   const sess1 = sessList.find((x) => x.title.includes('test 1'));
   const sess2 = sessList.find((x) => x.title.includes('test 2'));
   const sess3 = sessList.find((x) => x.title.includes('test 3'));

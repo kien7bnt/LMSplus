@@ -743,7 +743,7 @@ const renderCoreBlock = (block: LessonBlock, ctx: RenderCtx): React.ReactNode =>
                 </Tone>
               )}
               {c.submission_type && (
-                <Tone tone="neutral">{SUBMISSION_TYPE_LABELS[c.submission_type] || c.submission_type}</Tone>
+                <Tone tone="neutral">{SUBMISSION_TYPE_LABELS[c.submission_type] || 'Bài nộp trực tuyến'}</Tone>
               )}
             </div>
           </div>

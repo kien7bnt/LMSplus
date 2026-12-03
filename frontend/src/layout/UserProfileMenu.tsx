@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AuthenticatedUser } from '../api/elearningClient';
-import { ROLE_DISPLAY_LABELS } from '../components/elearning/AuthPage';
+import { getRoleDisplayName } from '../components/elearning/AuthPage';
 import { IconChevronDown, IconLogOut } from '../teaching/components/Icons';
 import { Btn, ThemeSwitcher } from '../teaching/ui';
 import { ThemeMode, UserRole } from '../types/elearning';
@@ -40,8 +40,8 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({
   }, [open]);
 
   const roles = (user.roles || []) as UserRole[];
-  const primaryRole = ROLE_DISPLAY_LABELS[roles[0]] || 'Thành viên';
-  const allRolesLabel = roles.map((r) => ROLE_DISPLAY_LABELS[r] || r).join(' · ');
+  const primaryRole = getRoleDisplayName(roles[0], user.role_labels);
+  const allRolesLabel = roles.map((r) => getRoleDisplayName(r, user.role_labels)).join(' · ');
   const avatarChar = user.full_name.trim().split(/\s+/).pop()?.slice(0, 1).toUpperCase() || 'U';
 
   return (

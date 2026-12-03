@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
-import { ROLE_DISPLAY_LABELS } from '../../components/elearning/AuthPage';
-import { UserRole } from '../../types/elearning';
-import { ManagedUserItem, teachingApi } from '../api';
+import { useNavigate } from 'react-router-dom';
+import { getRoleDisplayName } from '../../components/elearning/AuthPage';
+import { ManagedUserItem, RbacRoleInfo, teachingApi } from '../api';
 import {
   Btn,
   Card,
@@ -20,7 +20,7 @@ import {
   useToast,
 } from '../ui';
 
-const ROLES: UserRole[] = [
+const DEFAULT_ROLE_KEYS = [
   'STUDENT',
   'INSTRUCTOR',
   'TEACHING_ASSISTANT',
@@ -32,6 +32,7 @@ const ROLES: UserRole[] = [
 const PAGE_SIZE = 10;
 
 export const AdminAccountsPage: React.FC = () => {
+  const navigate = useNavigate();
   const toast = useToast();
   const [q, setQ] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('');
@@ -44,7 +45,7 @@ export const AdminAccountsPage: React.FC = () => {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
-  const [role, setRole] = useState<UserRole>('STUDENT');
+  const [selectedRoles, setSelectedRoles] = useState<string[]>(['STUDENT']);
   const [departmentId, setDepartmentId] = useState<string>('');
   const [isActive, setIsActive] = useState(true);
   const [password, setPassword] = useState('');
@@ -52,16 +53,49 @@ export const AdminAccountsPage: React.FC = () => {
   const [formErr, setFormErr] = useState<string | null>(null);
 
   const dataReq = useAsync(async () => {
-    const [usersRes, deptRes] = await Promise.all([
+    const [usersRes, deptRes, rbacRes] = await Promise.all([
       teachingApi.listUsers({ include_inactive: 1 }),
       teachingApi.listDepartments(),
+      teachingApi.getRbacRoles().catch(() => null),
     ]);
     return {
       users: usersRes.items || [],
+      roleLabels: usersRes.role_labels || {},
       canManage: usersRes.capabilities?.can_manage ?? false,
       departments: deptRes.items || [],
+      rbacRoles: rbacRes?.roles || [],
     };
   }, []);
+
+  const assignableRoles: Array<Pick<RbacRoleInfo, 'key' | 'name' | 'is_custom' | 'base_role_key' | 'tone'>> = useMemo(() => {
+    if (dataReq.data?.rbacRoles && dataReq.data.rbacRoles.length > 0) {
+      return dataReq.data.rbacRoles;
+    }
+    return DEFAULT_ROLE_KEYS.map((key) => ({
+      key,
+      name: getRoleDisplayName(key, dataReq.data?.roleLabels),
+      is_custom: false,
+      base_role_key: null,
+      tone: 'neutral' as const,
+    }));
+  }, [dataReq.data?.rbacRoles, dataReq.data?.roleLabels]);
+
+  const roleLabelsMap = useMemo(() => {
+    const map: Record<string, string> = { ...(dataReq.data?.roleLabels || {}) };
+    assignableRoles.forEach((r) => {
+      map[r.key] = r.name;
+    });
+    return map;
+  }, [dataReq.data?.roleLabels, assignableRoles]);
+
+  const roleMetaMap = useMemo(
+    () => new Map(assignableRoles.map((r) => [r.key, r])),
+    [assignableRoles]
+  );
+
+  const isPureStudentRoles = (rolesList: string[]) =>
+    rolesList.length > 0 &&
+    rolesList.every((r) => r === 'STUDENT' || roleMetaMap.get(r)?.base_role_key === 'STUDENT');
 
   const deptMap = useMemo(() => {
     const m = new Map<string, string>();
@@ -73,7 +107,7 @@ export const AdminAccountsPage: React.FC = () => {
     setFullName('');
     setEmail('');
     setCode('');
-    setRole('STUDENT');
+    setSelectedRoles(['STUDENT']);
     setDepartmentId('');
     setIsActive(true);
     setPassword('');
@@ -82,16 +116,32 @@ export const AdminAccountsPage: React.FC = () => {
   };
 
   const openEdit = (u: ManagedUserItem) => {
-    const firstRole = (u.roles?.[0] as UserRole) || 'STUDENT';
+    const validKeys = new Set(assignableRoles.map((r) => r.key));
+    const initialRoles = (u.roles || []).filter((r) => validKeys.has(r));
+    const normalizedRoles = initialRoles.length > 0 ? initialRoles : ['STUDENT'];
+    const isPureStudent = isPureStudentRoles(normalizedRoles);
     setFullName(u.full_name);
     setEmail(u.email);
     setCode(u.code);
-    setRole(firstRole);
-    setDepartmentId(firstRole === 'STUDENT' ? '' : u.department_id || '');
+    setSelectedRoles(normalizedRoles);
+    setDepartmentId(isPureStudent ? '' : u.department_id || '');
     setIsActive(u.is_active);
     setPassword('');
     setFormErr(null);
     setModalUser(u);
+  };
+
+  const toggleFormRole = (targetRole: string) => {
+    setSelectedRoles((prev) => {
+      const exists = prev.includes(targetRole);
+      if (exists) {
+        if (prev.length <= 1) return prev;
+        const next = prev.filter((r) => r !== targetRole);
+        if (isPureStudentRoles(next)) setDepartmentId('');
+        return next;
+      }
+      return [...prev, targetRole];
+    });
   };
 
   const submitForm = async (e: React.FormEvent) => {
@@ -101,8 +151,13 @@ export const AdminAccountsPage: React.FC = () => {
       setFormErr('Vui lòng nhập đầy đủ họ tên và email.');
       return;
     }
+    if (selectedRoles.length === 0) {
+      setFormErr('Vui lòng chọn ít nhất một vai trò cho tài khoản.');
+      return;
+    }
     setBusy(true);
-    const effectiveDept = role === 'STUDENT' ? null : (departmentId || null);
+    const isPureStudent = isPureStudentRoles(selectedRoles);
+    const effectiveDept = isPureStudent ? null : (departmentId || null);
     try {
       if (modalUser === 'new') {
         if (password.length < 6) {
@@ -114,7 +169,7 @@ export const AdminAccountsPage: React.FC = () => {
           full_name: fullName.trim(),
           email: email.trim(),
           code: code.trim() || undefined,
-          roles: [role],
+          roles: selectedRoles,
           department_id: effectiveDept,
           password,
         });
@@ -124,12 +179,12 @@ export const AdminAccountsPage: React.FC = () => {
           full_name: fullName.trim(),
           email: email.trim(),
           code: code.trim(),
-          roles: [role],
+          roles: selectedRoles,
           department_id: effectiveDept,
           is_active: isActive,
           password: password.trim() || undefined,
         });
-        toast({ tone: 'success', title: 'Đã cập nhật thông tin & phân quyền tài khoản' });
+        toast({ tone: 'success', title: 'Đã cập nhật thông tin & vai trò tài khoản' });
       }
       setModalUser(null);
       dataReq.reload();
@@ -155,14 +210,19 @@ export const AdminAccountsPage: React.FC = () => {
   return (
     <div className="t-page">
       <PageHeader
-        title="Quản lý tài khoản & Phân quyền"
-        subtitle="Quản trị tài khoản theo vai trò RBAC, đơn vị/bộ môn và trạng thái phiên đăng nhập."
+        title="Tài khoản người dùng"
+        subtitle="Quản trị tài khoản theo vai trò, đơn vị/bộ môn và trạng thái phiên đăng nhập."
         actions={
-          canManage ? (
-            <Btn variant="primary" onClick={openCreate}>
-              + Tạo tài khoản
+          <div className="t-actions">
+            <Btn variant="secondary" onClick={() => navigate('/admin/roles')}>
+              Vai trò &amp; Phân quyền
             </Btn>
-          ) : null
+            {canManage && (
+              <Btn variant="primary" onClick={openCreate}>
+                + Tạo tài khoản
+              </Btn>
+            )}
+          </div>
         }
       />
 
@@ -189,9 +249,9 @@ export const AdminAccountsPage: React.FC = () => {
             aria-label="Lọc theo nhóm người dùng"
           >
             <option value="">Tất cả vai trò</option>
-            {ROLES.map((r) => (
-              <option key={r} value={r}>
-                {ROLE_DISPLAY_LABELS[r]}
+            {assignableRoles.map((r) => (
+              <option key={r.key} value={r.key}>
+                {r.is_custom ? `${r.name} (Tùy biến)` : r.name}
               </option>
             ))}
           </select>
@@ -241,7 +301,7 @@ export const AdminAccountsPage: React.FC = () => {
                       <th>Mã số</th>
                       <th>Họ và tên</th>
                       <th>Email</th>
-                      <th>Vai trò RBAC</th>
+                      <th>Vai trò</th>
                       <th>Đơn vị / Bộ môn</th>
                       <th>Trạng thái</th>
                       <th className="actions">Thao tác</th>
@@ -254,15 +314,19 @@ export const AdminAccountsPage: React.FC = () => {
                         <td><strong>{u.full_name}</strong></td>
                         <td style={{ overflowWrap: 'anywhere' }}>{u.email}</td>
                         <td>
-                          <Tone tone="neutral">
-                            {u.roles.map((r) => ROLE_DISPLAY_LABELS[r as UserRole] || r).join(', ')}
-                          </Tone>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                            {u.roles.map((r) => (
+                              <Tone key={r} tone={roleMetaMap.get(r)?.tone || 'neutral'}>
+                                {getRoleDisplayName(r, roleLabelsMap)}
+                              </Tone>
+                            ))}
+                          </div>
                         </td>
                         <td>
-                          {u.roles.length > 0 && u.roles.every((r) => r === 'STUDENT')
+                          {isPureStudentRoles(u.roles)
                             ? 'Học viên (theo lớp)'
                             : u.department_id
-                              ? deptMap.get(u.department_id) || u.department_id
+                              ? deptMap.get(u.department_id) || 'Đơn vị không xác định'
                               : 'Toàn hệ thống / Chưa gán'}
                         </td>
                         <td>
@@ -323,24 +387,32 @@ export const AdminAccountsPage: React.FC = () => {
             <Field label="Mã định danh" hint="Để trống nếu tạo mới để hệ thống tự cấp">
               <input className="t-input tabular-nums" value={code} onChange={(e) => setCode(e.target.value)} />
             </Field>
-            <Field label="Vai trò RBAC" required>
-              <select
-                className="t-input"
-                value={role}
-                onChange={(e) => {
-                  const nextRole = e.target.value as UserRole;
-                  setRole(nextRole);
-                  if (nextRole === 'STUDENT') setDepartmentId('');
-                }}
-              >
-                {ROLES.map((r) => (
-                  <option key={r} value={r}>
-                    {ROLE_DISPLAY_LABELS[r]}
-                  </option>
-                ))}
-              </select>
+            <Field label="Vai trò người dùng" hint="Có thể chọn nhiều vai trò kiêm nhiệm (tối thiểu 1)" required wide asDiv>
+              <div className="t-rbac-chip-grid" role="group" aria-label="Chọn vai trò cho tài khoản">
+                {assignableRoles.map((r) => {
+                  const checked = selectedRoles.includes(r.key);
+                  return (
+                    <label
+                      key={r.key}
+                      className={`t-rbac-role-check${checked ? ' is-checked' : ''}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleFormRole(r.key)}
+                      />
+                      <span style={{ flex: 1, minWidth: 0 }}>{r.name}</span>
+                      {r.is_custom && (
+                        <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 500 }}>
+                          Tùy biến
+                        </span>
+                      )}
+                    </label>
+                  );
+                })}
+              </div>
             </Field>
-            {role === 'STUDENT' ? (
+            {isPureStudentRoles(selectedRoles) ? (
               <div style={{ gridColumn: '1 / -1' }}>
                 <p className="t-sub" style={{ margin: 0 }}>
                   Học viên được quản lý theo Lớp khóa học &amp; Lớp môn học, không gắn vào nhân sự bộ môn.

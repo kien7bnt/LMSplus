@@ -722,7 +722,7 @@ export const ExamBankWorkspace: React.FC<{
 
       {deleteTarget && (
         <ConfirmDialog
-          title={`Xóa câu hỏi thi "${deleteTarget.asset_code || deleteTarget.id}"?`}
+          title={deleteTarget.asset_code ? `Xóa câu hỏi thi "${deleteTarget.asset_code}"?` : 'Xóa câu hỏi thi này?'}
           message="Câu hỏi sẽ bị xóa mềm khỏi Kho Đề thi."
           confirmLabel="Xác nhận xóa"
           danger

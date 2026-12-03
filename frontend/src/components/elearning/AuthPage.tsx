@@ -9,10 +9,34 @@ export const ROLE_DISPLAY_LABELS: Record<UserRole, string> = {
   INSTRUCTOR: 'Giảng viên',
   TEACHING_ASSISTANT: 'Trợ giảng',
   HEAD_OF_DEPARTMENT: 'Trưởng bộ môn',
-  ACADEMIC_STAFF: 'Giáo vụ',
-  ADMIN: 'Quản trị viên',
+  ACADEMIC_STAFF: 'Giáo vụ / Đào tạo',
+  ADMIN: 'Quản trị hệ thống',
   SUPER_ADMIN: 'Quản trị tối cao',
 };
+
+const EXTRA_ROLE_LABELS: Record<string, string> = {
+  ASSISTANT: 'Trợ giảng',
+  CONTENT_ADMIN: 'Quản trị nội dung',
+  FINANCE: 'Kế toán / Tài chính',
+  AUDITOR: 'Kiểm tra chất lượng',
+};
+
+/** Chuyển mã vai trò sang tên hiển thị tiếng Việt, không để lộ mã kỹ thuật thô. */
+export function getRoleDisplayName(
+  role?: string | null,
+  customLabels?: Record<string, string>
+): string {
+  if (!role) return 'Thành viên';
+  const raw = String(role).trim();
+  const normalized = raw.toUpperCase();
+  if (customLabels?.[raw]) return customLabels[raw];
+  if (customLabels?.[normalized]) return customLabels[normalized];
+  return (
+    (ROLE_DISPLAY_LABELS as Record<string, string>)[normalized] ||
+    EXTRA_ROLE_LABELS[normalized] ||
+    'Thành viên'
+  );
+}
 
 const SHOW_DEMO_ACCOUNTS = !import.meta.env.PROD || import.meta.env.VITE_SHOW_DEMO_ACCOUNTS === 'true';
 

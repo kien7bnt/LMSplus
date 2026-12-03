@@ -97,16 +97,18 @@ export const DepartmentsPage: React.FC = () => {
   const dataReq = useAsync(async () => {
     const deptRes = await teachingApi.listDepartments({ active_only: showInactive ? 0 : 1 });
     let users: ManagedUserItem[] = [];
+    let roleLabels: Record<string, string> = {};
     try {
       const roles = meReq.data?.user?.roles || [];
       if (roles.some((r) => ['SUPER_ADMIN', 'ADMIN', 'ACADEMIC_STAFF'].includes(r))) {
         const u = await teachingApi.listUsers({ include_inactive: 0 });
         users = u.items || [];
+        roleLabels = u.role_labels || {};
       }
     } catch {
       users = [];
     }
-    return { departments: deptRes.items || [], capabilities: deptRes.capabilities, summary: deptRes.summary, users };
+    return { departments: deptRes.items || [], capabilities: deptRes.capabilities, summary: deptRes.summary, users, roleLabels };
   }, [showInactive, meReq.data?.user?.id]);
 
   const roles = meReq.data?.user?.roles || [];
@@ -362,7 +364,7 @@ export const DepartmentsPage: React.FC = () => {
                         </button>
                         {parentName && <div className="t-sub">Trực thuộc: {parentName}</div>}
                       </td>
-                      <td>{ORG_TYPE_LABELS[d.org_type] || d.org_type}</td>
+                      <td>{ORG_TYPE_LABELS[d.org_type] || 'Đơn vị'}</td>
                       <td>{d.head_user_name || <span className="t-sub">Chưa bổ nhiệm</span>}</td>
                       <td className="num tabular-nums">{d.courses_count ?? 0}</td>
                       <td className="num tabular-nums">{d.members_count ?? 0}</td>
@@ -430,7 +432,7 @@ export const DepartmentsPage: React.FC = () => {
                       >
                         <span className="edu-code">{child.code}</span>
                         <span>{child.name}</span>
-                        <span className="t-sub">({ORG_TYPE_LABELS[child.org_type] || child.org_type})</span>
+                        <span className="t-sub">({ORG_TYPE_LABELS[child.org_type] || 'Đơn vị'})</span>
                       </button>
                     ))}
                   </div>
@@ -558,7 +560,7 @@ export const DepartmentsPage: React.FC = () => {
                           <th>Họ tên &amp; Email</th>
                           <th>Chức danh tại đơn vị</th>
                           <th>Phân công</th>
-                          <th>Vai trò hệ thống (RBAC)</th>
+                          <th>Vai trò hệ thống</th>
                           {canManage && <th className="actions">Thao tác</th>}
                         </tr>
                       </thead>
@@ -581,7 +583,7 @@ export const DepartmentsPage: React.FC = () => {
                               <td>
                                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                                   {(m.roles || []).map((r) => (
-                                    <span key={r} className="edu-code">{ROLE_LABELS[r] || r}</span>
+                                    <Tone key={r} tone="neutral">{ROLE_LABELS[r] || dataReq.data?.roleLabels?.[r] || 'Thành viên'}</Tone>
                                   ))}
                                 </div>
                               </td>
@@ -679,7 +681,7 @@ export const DepartmentsPage: React.FC = () => {
                 <option value="">-- Không có (Đơn vị gốc) --</option>
                 {parentCandidates.map((d) => (
                   <option key={d.id} value={d.id}>
-                    {d.code} — {d.name} ({ORG_TYPE_LABELS[d.org_type] || d.org_type})
+                    {d.code} — {d.name} ({ORG_TYPE_LABELS[d.org_type] || 'Đơn vị'})
                   </option>
                 ))}
               </select>
@@ -727,7 +729,7 @@ export const DepartmentsPage: React.FC = () => {
               <select className="t-input" value={assignUserId} onChange={(e) => setAssignUserId(e.target.value)} required>
                 {staffCandidates.map((u) => (
                   <option key={u.id} value={u.id}>
-                    {u.full_name} ({u.code} · {u.roles.map((r) => ROLE_LABELS[r] || r).join(', ')})
+                    {u.full_name} ({u.code} · {u.roles.map((r) => ROLE_LABELS[r] || dataReq.data?.roleLabels?.[r] || 'Thành viên').join(', ')})
                   </option>
                 ))}
               </select>
@@ -757,7 +759,7 @@ export const DepartmentsPage: React.FC = () => {
               <input type="date" className="t-input" value={assignTo} onChange={(e) => setAssignTo(e.target.value)} />
             </Field>
             <p className="t-sub t-field--wide" style={{ margin: 0 }}>
-              Lưu ý: Chức danh hành chính tại đơn vị không tự động nâng quyền quản trị RBAC của tài khoản.
+              Lưu ý: Chức danh hành chính tại đơn vị không tự động nâng quyền quản trị của tài khoản.
             </p>
             {assignErr && <p className="t-field__error t-field--wide" role="alert">{assignErr}</p>}
           </form>
