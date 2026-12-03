@@ -318,7 +318,6 @@ export const RbacRolesPage: React.FC = () => {
     <div className="t-page">
       <PageHeader
         title="Vai trò & Phân quyền"
-        subtitle="Quản lý vai trò mặc định, tạo vai trò tùy biến theo nghiệp vụ đơn vị và gán chi tiết quyền hạn."
         actions={
           <div className="t-actions">
             <Btn variant="secondary" onClick={() => navigate('/admin/accounts')}>

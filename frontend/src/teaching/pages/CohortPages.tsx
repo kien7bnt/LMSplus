@@ -41,7 +41,7 @@ import {
   useToast,
 } from '../ui';
 import { CohortInitializeWizardModal } from './CurriculumBlueprintPanels';
-import { IconCheck, IconRocket, IconTrash } from '../components/Icons';
+import { IconCheck, IconEdit, IconEye, IconRocket, IconTrash } from '../components/Icons';
 import { MultiSearchSelect, SearchableSelect, SelectOption } from '../components/SearchableSelect';
 
 const COHORT_STATUS_OPTIONS: SelectOption[] = [
@@ -71,20 +71,6 @@ const COHORT_STATUS_LABELS: Record<CohortStatus, string> = {
   COMPLETED: 'Đã hoàn thành',
   ARCHIVED: 'Đã lưu trữ',
 };
-
-const IconEye: React.FC<{ size?: number }> = ({ size = 16 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
-    <circle cx="12" cy="12" r="3" />
-  </svg>
-);
-
-const IconEdit: React.FC<{ size?: number }> = ({ size = 16 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M12 20h9" />
-    <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
-  </svg>
-);
 
 function getCohortTransitionState(status: CohortStatus, startDate: string | null, endDate: string | null) {
   const today = todayVn();
@@ -711,6 +697,9 @@ export const CohortDetailPage: React.FC = () => {
   const [busyAction, setBusyAction] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [creatingClass, setCreatingClass] = useState(false);
+  const [editingClass, setEditingClass] = useState<CohortDetail['subject_classes'][number] | null>(null);
+  const [openingClass, setOpeningClass] = useState<CohortDetail['subject_classes'][number] | null>(null);
+  const [deletingClass, setDeletingClass] = useState<CohortDetail['subject_classes'][number] | null>(null);
   const [withdrawTarget, setWithdrawTarget] = useState<CohortStudentProgressRow | null>(null);
   const [withdrawReason, setWithdrawReason] = useState('');
   const [transferTarget, setTransferTarget] = useState<CohortStudentProgressRow | null>(null);
@@ -990,32 +979,71 @@ export const CohortDetailPage: React.FC = () => {
                 <thead>
                   <tr>
                     <th>Mã lớp</th>
-                    <th>Môn học & Lớp môn</th>
+                    <th>Môn học &amp; Lớp môn</th>
                     <th>Phiên bản gắn (Snapshot)</th>
-                    <th>Theo khóa học</th>
-                    <th>Học bù / Bổ sung riêng</th>
-                    <th>Tổng sĩ số lớp</th>
+                    <th className="t-nowrap">Ngày bắt đầu</th>
+                    <th className="t-nowrap">Ngày kết thúc</th>
                     <th>Trạng thái</th>
+                    {c.capabilities.can_manage && <th className="t-actions-col">Thao tác</th>}
                   </tr>
                 </thead>
                 <tbody>
-                  {c.subject_classes.map((sc) => (
-                    <tr key={sc.id}>
-                      <td><code>{sc.code}</code></td>
-                      <td>
-                        <Link to={`/teaching/classes/${sc.id}`} className="t-row-link"><strong>{sc.title}</strong></Link>
-                        <div className="t-muted t-small">{sc.course_code} · GV: {sc.instructor_name}</div>
-                      </td>
-                      <td>
-                        <span className="edu-code">{sc.pinned_version_label}</span>
-                        {sc.has_newer_version && <div className="t-small t-muted">Đã có bản v{sc.latest_version_number}.0 mới hơn</div>}
-                      </td>
-                      <td className="tabular-nums">{sc.synced_students_count}</td>
-                      <td className="tabular-nums">{sc.extra_students_count}</td>
-                      <td className="tabular-nums"><strong>{sc.total_students_count}</strong></td>
-                      <td><Badge kind="class" value={sc.status} /></td>
-                    </tr>
-                  ))}
+                  {c.subject_classes.map((sc) => {
+                    const isDraft = sc.status === 'DRAFT';
+                    return (
+                      <tr key={sc.id}>
+                        <td><code>{sc.code}</code></td>
+                        <td>
+                          <Link to={`/teaching/classes/${sc.id}`} className="t-row-link"><strong>{sc.title}</strong></Link>
+                          <div className="t-muted t-small">{sc.course_code} · GV: {sc.instructor_name}</div>
+                        </td>
+                        <td>
+                          <span className="edu-code">{sc.pinned_version_label}</span>
+                          {sc.has_newer_version && <div className="t-small t-muted">Đã có bản v{sc.latest_version_number}.0 mới hơn</div>}
+                        </td>
+                        <td className="tabular-nums t-nowrap">{sc.start_date ? fmtDate(sc.start_date) : '—'}</td>
+                        <td className="tabular-nums t-nowrap">{sc.end_date ? fmtDate(sc.end_date) : '—'}</td>
+                        <td><Badge kind="class" value={sc.status} /></td>
+                        {c.capabilities.can_manage && (
+                          <td className="t-actions-col">
+                            <div className="t-actions" style={{ justifyContent: 'flex-end' }}>
+                              <button
+                                type="button"
+                                className="t-icon-btn"
+                                title="Sửa lớp môn học"
+                                aria-label={`Sửa lớp ${sc.code}`}
+                                onClick={() => setEditingClass(sc)}
+                              >
+                                <IconEdit size={16} />
+                              </button>
+                              {isDraft && (
+                                <button
+                                  type="button"
+                                  className="t-icon-btn"
+                                  title="Mở lớp (chuyển sang Đang học)"
+                                  aria-label={`Mở lớp ${sc.code}`}
+                                  onClick={() => setOpeningClass(sc)}
+                                >
+                                  <IconRocket size={16} />
+                                </button>
+                              )}
+                              {isDraft && (
+                                <button
+                                  type="button"
+                                  className="t-icon-btn t-icon-btn--danger"
+                                  title="Xóa lớp môn học nháp"
+                                  aria-label={`Xóa lớp ${sc.code}`}
+                                  onClick={() => setDeletingClass(sc)}
+                                >
+                                  <IconTrash size={16} />
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -1277,6 +1305,57 @@ export const CohortDetailPage: React.FC = () => {
           onSaved={() => {
             setEditingCohort(false);
             detail.reload();
+          }}
+        />
+      )}
+
+      {editingClass && (
+        <EditCohortSubjectClassModal
+          cohort={c}
+          subjectClass={editingClass}
+          onClose={() => setEditingClass(null)}
+          onSaved={() => {
+            setEditingClass(null);
+            detail.reload();
+          }}
+        />
+      )}
+
+      {openingClass && (
+        <ConfirmDialog
+          title={`Mở lớp môn học ${openingClass.code}?`}
+          message={`Lớp "${openingClass.title}" sẽ chuyển từ trạng thái Nháp sang Đang học và đồng bộ danh sách học viên của khóa ${c.code}.`}
+          confirmLabel="Mở lớp"
+          onCancel={() => setOpeningClass(null)}
+          onConfirm={async () => {
+            try {
+              await teachingApi.updateClass(openingClass.id, { status: 'ACTIVE' });
+              push('Đã mở lớp môn học', openingClass.title, 'success');
+              setOpeningClass(null);
+              detail.reload();
+            } catch (ex) {
+              push('Không thể mở lớp môn học', errMsg(ex), 'error');
+            }
+          }}
+        />
+      )}
+
+      {deletingClass && (
+        <ConfirmDialog
+          title={`Xóa lớp môn học nháp ${deletingClass.code}?`}
+          message={`Lớp "${deletingClass.title}" đang ở trạng thái Nháp sẽ bị xóa vĩnh viễn khỏi khóa học. Thao tác này không thể hoàn tác.`}
+          confirmLabel="Xóa lớp"
+          danger
+          onCancel={() => setDeletingClass(null)}
+          onConfirm={async () => {
+            try {
+              await teachingApi.deleteClass(deletingClass.id);
+              push('Đã xóa lớp môn học nháp', deletingClass.title, 'success');
+              setDeletingClass(null);
+              detail.reload();
+            } catch (ex) {
+              push('Không thể xóa lớp môn học', errMsg(ex), 'error');
+            }
           }}
         />
       )}
@@ -1648,6 +1727,142 @@ const CreateCohortClassModal: React.FC<{
           {err && <p className="t-field__error t-field--wide" role="alert">{err}</p>}
         </form>
       )}
+    </Modal>
+  );
+};
+
+const EditCohortSubjectClassModal: React.FC<{
+  cohort: CohortDetail;
+  subjectClass: CohortDetail['subject_classes'][number];
+  onClose: () => void;
+  onSaved: () => void;
+}> = ({ cohort, subjectClass, onClose, onSaved }) => {
+  const toast = useToast();
+  const push = (title: string, detail = '', tone: 'success' | 'error' | 'info' = 'info') =>
+    toast({ title, detail: detail || undefined, tone });
+  const instructorsReq = useAsync(() => teachingApi.users('INSTRUCTOR'), []);
+
+  const [code, setCode] = useState(subjectClass.code || '');
+  const [title, setTitle] = useState(subjectClass.title || '');
+  const [instructorId, setInstructorId] = useState(subjectClass.instructor_id || '');
+  const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>(subjectClass.delivery_mode || cohort.delivery_mode || 'HYBRID');
+  const [startDate, setStartDate] = useState(subjectClass.start_date || '');
+  const [endDate, setEndDate] = useState(subjectClass.end_date || '');
+  const [maxStudents, setMaxStudents] = useState(subjectClass.max_students ? String(subjectClass.max_students) : '');
+  const [room, setRoom] = useState(subjectClass.room || '');
+  const [scheduleText, setScheduleText] = useState(subjectClass.schedule_text || '');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const instructorOptions = useMemo<SelectOption[]>(
+    () =>
+      (instructorsReq.data?.items || []).map((ins) => ({
+        value: ins.id,
+        code: ins.code,
+        label: `${ins.full_name} (${ins.email})`,
+      })),
+    [instructorsReq.data?.items]
+  );
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setErr(null);
+    try {
+      await teachingApi.updateClass(subjectClass.id, {
+        code: code.trim().toUpperCase(),
+        title: title.trim(),
+        ...(instructorId ? { instructor_id: instructorId } : {}),
+        delivery_mode: deliveryMode,
+        start_date: startDate || null,
+        end_date: endDate || null,
+        max_students: maxStudents.trim() ? Number(maxStudents) : null,
+        room: room.trim(),
+        schedule_text: scheduleText.trim(),
+      });
+      push('Đã cập nhật lớp môn học', title.trim(), 'success');
+      onSaved();
+    } catch (ex) {
+      setErr(errMsg(ex));
+      push('Không thể cập nhật lớp môn học', errMsg(ex), 'error');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={`Chỉnh sửa lớp môn học — ${subjectClass.code}`}
+      onClose={onClose}
+      width={620}
+      footer={
+        <>
+          <Btn variant="ghost" onClick={onClose} disabled={busy}>Hủy</Btn>
+          <Btn variant="primary" type="submit" form="cohort-edit-class-form" loading={busy}>
+            Lưu thay đổi
+          </Btn>
+        </>
+      }
+    >
+      <form id="cohort-edit-class-form" className="t-form-grid" onSubmit={submit}>
+        <Field label="Mã lớp môn học" required>
+          <input
+            className="t-input"
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+            required
+            maxLength={40}
+          />
+        </Field>
+        <Field label="Hình thức đào tạo" asDiv>
+          <SearchableSelect
+            value={deliveryMode}
+            onChange={(val) => setDeliveryMode(val as DeliveryMode)}
+            options={DELIVERY_MODE_OPTIONS}
+            searchable={false}
+            ariaLabel="Hình thức đào tạo"
+          />
+        </Field>
+        <Field label="Tên lớp môn học" required wide>
+          <input
+            className="t-input"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            required
+            maxLength={200}
+          />
+        </Field>
+        <Field label="Giảng viên phụ trách" wide asDiv>
+          {instructorsReq.loading && !instructorsReq.data ? (
+            <Loading rows={1} />
+          ) : (
+            <SearchableSelect
+              value={instructorId}
+              onChange={setInstructorId}
+              options={instructorOptions}
+              placeholder={subjectClass.instructor_name || 'Chọn giảng viên...'}
+              searchPlaceholder="Tìm theo mã, họ tên hoặc email..."
+              emptyText="Chưa có giảng viên khả dụng"
+              ariaLabel="Giảng viên phụ trách"
+            />
+          )}
+        </Field>
+        <Field label="Ngày bắt đầu">
+          <input type="date" className="t-input tabular-nums" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+        </Field>
+        <Field label="Ngày kết thúc">
+          <input type="date" className="t-input tabular-nums" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+        </Field>
+        <Field label="Sĩ số tối đa">
+          <input type="number" min={1} max={1000} className="t-input tabular-nums" value={maxStudents} onChange={(e) => setMaxStudents(e.target.value)} placeholder="VD: 35" />
+        </Field>
+        <Field label="Phòng học / Link">
+          <input className="t-input" value={room} onChange={(e) => setRoom(e.target.value)} placeholder="VD: P.302 hoặc Google Meet" />
+        </Field>
+        <Field label="Lịch học dự kiến" wide>
+          <input className="t-input" value={scheduleText} onChange={(e) => setScheduleText(e.target.value)} placeholder="VD: Thứ 2 - 4 - 6 (18:30 - 20:30)" />
+        </Field>
+        {err && <p className="t-field__error t-field--wide" role="alert">{err}</p>}
+      </form>
     </Modal>
   );
 };

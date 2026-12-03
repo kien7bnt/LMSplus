@@ -36,7 +36,7 @@ import {
 } from '../ui';
 import { CohortInitializeWizardModal, CurriculumBlueprintWorkspace } from './CurriculumBlueprintPanels';
 import { CurriculumPloMatrixPanel } from './CurriculumPloMatrixPanel';
-import { IconRocket, IconTrash } from '../components/Icons';
+import { IconEdit, IconEye, IconRocket, IconTrash } from '../components/Icons';
 import { SearchableSelect, SelectOption } from '../components/SearchableSelect';
 
 const CURRICULUM_STATUS_OPTIONS: SelectOption[] = [
@@ -53,20 +53,6 @@ const CURRICULUM_SORT_OPTIONS: SelectOption[] = [
   { value: 'updated_asc', label: 'Thứ tự cũ nhất' },
   { value: 'title_asc', label: 'Thứ tự A → Z' },
 ];
-
-const IconEye: React.FC<{ size?: number }> = ({ size = 16 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
-    <circle cx="12" cy="12" r="3" />
-  </svg>
-);
-
-const IconEdit: React.FC<{ size?: number }> = ({ size = 16 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M12 20h9" />
-    <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
-  </svg>
-);
 
 export const CurriculumListPage: React.FC = () => {
   const nav = useNavigate();

@@ -55,6 +55,7 @@ export const ExamBankWorkspace: React.FC<{
   onRetryTree: () => void;
   selectedNode: BankTreeSelectedNode;
   onSelectNode: (node: BankTreeSelectedNode) => void;
+  hideCourseHeader?: boolean;
   editableCourseIds: Set<string>;
   reloadNonce: number;
   onReload: () => void;
@@ -71,6 +72,7 @@ export const ExamBankWorkspace: React.FC<{
   onRetryTree,
   selectedNode,
   onSelectNode,
+  hideCourseHeader = false,
   editableCourseIds,
   reloadNonce,
   onReload,
@@ -245,6 +247,7 @@ export const ExamBankWorkspace: React.FC<{
           loading={treeLoading}
           error={treeError}
           onRetry={onRetryTree}
+          hideCourseHeader={hideCourseHeader}
           onCollapseSidebar={() => setSidebarCollapsed(true)}
           selected={selectedNode}
           onSelect={(node) => {
@@ -597,6 +600,7 @@ export const ExamBankWorkspace: React.FC<{
             loading={treeLoading}
             error={treeError}
             onRetry={onRetryTree}
+            hideCourseHeader={hideCourseHeader}
             selected={selectedNode}
             onSelect={(node) => {
               onSelectNode(node);

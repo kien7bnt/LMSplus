@@ -659,6 +659,7 @@ export function registerCurriculaAndCohortRoutes(route) {
     const linkedClasses = await db
       .prepare(
         `SELECT sc.*, c.code AS course_code, c.title AS course_title,
+                (SELECT t.user_id FROM teaching_staff_assignments t WHERE t.subject_class_id = sc.id AND t.staff_role = 'PRIMARY_INSTRUCTOR' AND t.is_active = 1 LIMIT 1) AS instructor_id,
                 cv.version_number AS pinned_version_number, cv.version_label AS pinned_version_label,
                 (SELECT MAX(cv2.version_number) FROM course_versions cv2 WHERE cv2.course_id = sc.course_id) AS latest_version_number,
                 (SELECT COUNT(*) FROM class_enrollments e WHERE e.subject_class_id = sc.id AND e.status = 'ACTIVE' AND e.enrollment_source = 'COHORT_SYNCED') AS synced_students_count,
@@ -901,8 +902,14 @@ export function registerCurriculaAndCohortRoutes(route) {
         course_id: c.course_id,
         course_code: c.course_code || '',
         course_title: c.course_title || '',
+        instructor_id: c.instructor_id || null,
         instructor_name: c.instructor_name,
         delivery_mode: c.delivery_mode,
+        start_date: c.start_date || null,
+        end_date: c.end_date || null,
+        max_students: c.max_students ?? null,
+        room: c.room || '',
+        schedule_text: c.schedule_text || '',
         status: c.status,
         curriculum_version_id: c.curriculum_version_id || null,
         version_pin_status: c.version_pin_status || (c.course_version_id ? 'PINNED' : 'LEGACY_NEEDS_REVIEW'),

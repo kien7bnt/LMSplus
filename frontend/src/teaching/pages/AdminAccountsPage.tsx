@@ -18,6 +18,7 @@ import {
   useAsync,
   useToast,
 } from '../ui';
+import { IconEdit, IconLock, IconUnlock } from '../components/Icons';
 import { SearchableSelect, SelectOption } from '../components/SearchableSelect';
 
 const DEFAULT_ROLE_KEYS = [
@@ -42,27 +43,6 @@ const ACCOUNT_SORT_OPTIONS: SelectOption[] = [
   { value: 'name_asc', label: 'Tên A → Z' },
   { value: 'code_asc', label: 'Mã số A → Z' },
 ];
-
-const IconEdit: React.FC<{ size?: number }> = ({ size = 16 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M12 20h9" />
-    <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
-  </svg>
-);
-
-const IconLock: React.FC<{ size?: number }> = ({ size = 16 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-  </svg>
-);
-
-const IconUnlock: React.FC<{ size?: number }> = ({ size = 16 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-    <path d="M7 11V7a5 5 0 0 1 9.9-1" />
-  </svg>
-);
 
 const PAGE_SIZE = 10;
 
@@ -282,7 +262,6 @@ export const AdminAccountsPage: React.FC = () => {
     <div className="t-page">
       <PageHeader
         title="Tài khoản người dùng"
-        subtitle="Quản trị tài khoản theo vai trò, đơn vị và trạng thái phiên đăng nhập."
         actions={
           <div className="t-actions">
             <Btn variant="secondary" onClick={() => navigate('/admin/roles')}>

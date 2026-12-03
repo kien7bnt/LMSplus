@@ -22,6 +22,7 @@ interface BankFolderTreeSidebarProps {
   onRetry: () => void;
   selected: BankTreeSelectedNode;
   onSelect: (node: BankTreeSelectedNode) => void;
+  hideCourseHeader?: boolean;
   onCloseMobile?: () => void;
   onCollapseSidebar?: () => void;
   className?: string;
@@ -35,6 +36,7 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
   onRetry,
   selected,
   onSelect,
+  hideCourseHeader = false,
   onCloseMobile,
   onCollapseSidebar,
   className = '',
@@ -61,7 +63,7 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
   const allExpandableIds = useMemo(() => {
     const ids: string[] = [];
     for (const c of displayedCourses) {
-      ids.push(c.id);
+      if (!hideCourseHeader && !activeFocusedCourseId) ids.push(c.id);
       for (const tp of c.topics) {
         if (tp.chapters.length > 0) ids.push(tp.id);
         for (const ch of tp.chapters) {
@@ -70,12 +72,34 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
       }
     }
     return ids;
-  }, [displayedCourses]);
+  }, [displayedCourses, hideCourseHeader, activeFocusedCourseId]);
+
+  const nodeTags = useMemo(() => {
+    const topicTags = new Map<string, string>();
+    const chapterTags = new Map<string, string>();
+    const lessonTags = new Map<string, string>();
+    for (const crs of courses) {
+      let chapterSeq = 0;
+      crs.topics.forEach((tp, tpIdx) => {
+        topicTags.set(tp.id, `Chủ đề ${tpIdx + 1}`);
+        tp.chapters.forEach((ch) => {
+          chapterSeq += 1;
+          const chNum = chapterSeq;
+          chapterTags.set(ch.id, `Chương ${chNum}`);
+          ch.lessons.forEach((l, lIdx) => {
+            lessonTags.set(l.id, `Bài ${chNum}.${lIdx + 1}`);
+          });
+        });
+      });
+    }
+    return { topicTags, chapterTags, lessonTags };
+  }, [courses]);
 
   const isExpanded = (id: string, map = expanded) => {
     if (search.trim()) return true;
     if (id in map) return map[id];
     if (activeFocusedCourseId && id === activeFocusedCourseId) return true;
+    if (hideCourseHeader && courses[0]?.topics[0]?.id === id) return true;
     return courses[0]?.id === id;
   };
 
@@ -111,15 +135,18 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
         if (crsMatch) return crs;
         const matchedTopics = crs.topics
           .map((tp) => {
-            const tpMatch = tp.title.toLowerCase().includes(q) || tp.code.toLowerCase().includes(q);
+            const tpTag = (nodeTags.topicTags.get(tp.id) || '').toLowerCase();
+            const tpMatch = tp.title.toLowerCase().includes(q) || tp.code.toLowerCase().includes(q) || tpTag.includes(q);
             if (tpMatch) return tp;
             const matchedChapters = tp.chapters
               .map((ch) => {
-                const chMatch = ch.title.toLowerCase().includes(q) || ch.code.toLowerCase().includes(q);
+                const chTag = (nodeTags.chapterTags.get(ch.id) || '').toLowerCase();
+                const chMatch = ch.title.toLowerCase().includes(q) || ch.code.toLowerCase().includes(q) || chTag.includes(q);
                 if (chMatch) return ch;
-                const matchedLessons = ch.lessons.filter(
-                  (l) => l.title.toLowerCase().includes(q) || l.code.toLowerCase().includes(q)
-                );
+                const matchedLessons = ch.lessons.filter((l) => {
+                  const lTag = (nodeTags.lessonTags.get(l.id) || '').toLowerCase();
+                  return l.title.toLowerCase().includes(q) || l.code.toLowerCase().includes(q) || lTag.includes(q);
+                });
                 return matchedLessons.length > 0 ? { ...ch, lessons: matchedLessons } : null;
               })
               .filter(Boolean) as typeof tp.chapters;
@@ -129,7 +156,7 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
         return matchedTopics.length > 0 ? { ...crs, topics: matchedTopics } : null;
       })
       .filter(Boolean) as BankTreeCourse[];
-  }, [displayedCourses, search]);
+  }, [displayedCourses, search, nodeTags]);
 
   const selectAndClose = (node: BankTreeSelectedNode) => {
     onSelect(node);
@@ -157,7 +184,8 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
 
   const isRootActive =
     selected.level === 'ALL' ||
-    (Boolean(activeFocusedCourseId) && selected.level === 'COURSE' && selected.courseId === activeFocusedCourseId);
+    (Boolean(activeFocusedCourseId) && selected.level === 'COURSE' && selected.courseId === activeFocusedCourseId) ||
+    (hideCourseHeader && selected.level === 'COURSE');
 
   return (
     <aside className={`em-tree-card ${className}`} aria-label="Cây đề cương ngân hàng câu hỏi">
@@ -261,6 +289,11 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                 return;
               }
             }
+            if (hideCourseHeader && courses.length === 1) {
+              const crs = courses[0];
+              selectAndClose({ level: 'COURSE', courseId: crs.id, title: crs.title, canEdit: crs.can_edit });
+              return;
+            }
             selectAndClose({ level: 'ALL' });
           }}
         >
@@ -276,12 +309,13 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
           filteredCourses.map((crs) => {
             const crsOpen = isExpanded(crs.id);
             const crsActive = selected.level === 'COURSE' && selected.courseId === crs.id;
-            const showCourseHeader = !activeFocusedCourseId;
+            const showCourseHeader = !hideCourseHeader && !activeFocusedCourseId;
 
             const renderCourseTopics = () =>
               crs.topics.map((tp) => {
                 const tpOpen = isExpanded(tp.id);
                 const tpActive = selected.level === 'TOPIC' && selected.topicId === tp.id;
+                const tpTag = nodeTags.topicTags.get(tp.id);
                 return (
                   <div key={tp.id} className="em-tree-branch" style={{ paddingLeft: showCourseHeader ? 14 : 0 }}>
                     <div className="em-tree-row">
@@ -313,7 +347,10 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                           })
                         }
                       >
-                        <span className="em-tree-item__name">{tp.title}</span>
+                        <span className="em-tree-item__content">
+                          {tpTag && <span className="em-tree-tag em-tree-tag--topic">{tpTag}</span>}
+                          <span className="em-tree-item__name">{tp.title}</span>
+                        </span>
                         <span className="em-tree-count">{getCount(tp)}</span>
                       </button>
                     </div>
@@ -322,6 +359,7 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                       tp.chapters.map((ch) => {
                         const chOpen = isExpanded(ch.id);
                         const chActive = selected.level === 'CHAPTER' && selected.chapterId === ch.id;
+                        const chTag = nodeTags.chapterTags.get(ch.id);
                         return (
                           <div key={ch.id} className="em-tree-branch em-tree-indent">
                             <div className="em-tree-row">
@@ -354,7 +392,10 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                                   })
                                 }
                               >
-                                <span className="em-tree-item__name">{ch.title}</span>
+                                <span className="em-tree-item__content">
+                                  {chTag && <span className="em-tree-tag em-tree-tag--chapter">{chTag}</span>}
+                                  <span className="em-tree-item__name">{ch.title}</span>
+                                </span>
                                 <span className="em-tree-count">{getCount(ch)}</span>
                               </button>
                             </div>
@@ -362,6 +403,7 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                             {chOpen &&
                               ch.lessons.map((l) => {
                                 const lActive = selected.level === 'LESSON' && selected.lessonId === l.id;
+                                const lTag = nodeTags.lessonTags.get(l.id);
                                 return (
                                   <div key={l.id} className="em-tree-indent-leaf">
                                     <button
@@ -379,7 +421,10 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                                         })
                                       }
                                     >
-                                      <span className="em-tree-item__name">{l.title}</span>
+                                      <span className="em-tree-item__content">
+                                        {lTag && <span className="em-tree-tag em-tree-tag--lesson">{lTag}</span>}
+                                        <span className="em-tree-item__name">{l.title}</span>
+                                      </span>
                                       <span className="em-tree-count">{getCount(l)}</span>
                                     </button>
                                   </div>

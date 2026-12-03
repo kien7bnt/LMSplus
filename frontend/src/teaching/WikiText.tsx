@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { WikiPageItem } from './api';
+import { IconArrowRight, IconBook, IconX } from './components/Icons';
 import { LatexFormula, tokenizeMathSegments } from './components/LatexSupport';
 import { Btn, Modal, Tone, fmtDateTime } from './ui';
 
@@ -536,62 +537,6 @@ export const WikiReaderProvider: React.FC<{
   );
 };
 
-// Crisp SVG Book/Wiki Emblem (1.75px stroke, zero raw emojis)
-const WikiBookIcon: React.FC<{ size?: number }> = ({ size = 14 }) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth={1.75}
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-    className="ls-svg"
-  >
-    <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
-    <path d="M8 7h8" />
-    <path d="M8 11h6" />
-  </svg>
-);
-
-const WikiCloseIcon: React.FC = () => (
-  <svg
-    width={14}
-    height={14}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth={1.75}
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-    className="ls-svg"
-  >
-    <path d="M18 6L6 18" />
-    <path d="M6 6l12 12" />
-  </svg>
-);
-
-const WikiArrowRightIcon: React.FC = () => (
-  <svg
-    width={14}
-    height={14}
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth={1.75}
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-    className="ls-svg"
-  >
-    <path d="M5 12h14" />
-    <path d="M13 5l7 7-7 7" />
-  </svg>
-);
-
 export const WikiTermTrigger: React.FC<{
   label: string;
   matchedKey: string;
@@ -775,7 +720,7 @@ export const WikiTermTrigger: React.FC<{
           }
         }}
       >
-        {variant === 'chip' && <WikiBookIcon size={13} />}
+        {variant === 'chip' && <IconBook size={13} className="ls-svg" />}
         <span>{variant === 'chip' ? `#${matchedKey}` : label}</span>
       </button>
 
@@ -795,7 +740,7 @@ export const WikiTermTrigger: React.FC<{
             <div className="wiki-hovercard__head">
               <div className="wiki-hovercard__eyebrow">
                 <span className="wiki-emblem" aria-hidden="true">
-                  <WikiBookIcon size={13} />
+                  <IconBook size={13} className="ls-svg" />
                 </span>
                 <span>Wiki bài học</span>
                 {matchedKey && normVi(matchedKey) !== normVi(page.title) && (
@@ -812,7 +757,7 @@ export const WikiTermTrigger: React.FC<{
                   setPinned(false);
                 }}
               >
-                <WikiCloseIcon />
+                <IconX size={14} className="ls-svg" />
               </button>
             </div>
 
@@ -843,7 +788,7 @@ export const WikiTermTrigger: React.FC<{
                   onClick={handleOpenFull}
                 >
                   <span>Đọc toàn bộ</span>
-                  <WikiArrowRightIcon />
+                  <IconArrowRight size={14} className="ls-svg" />
                 </button>
               )}
             </div>

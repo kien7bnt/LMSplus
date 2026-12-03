@@ -451,6 +451,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
           onRetryTree={treeRes.reload}
           selectedNode={selected}
           onSelectNode={(n) => setSelected(n)}
+          hideCourseHeader={Boolean(embeddedCourseId)}
           editableCourseIds={editableCourseIds}
           reloadNonce={examReloadNonce}
           onReload={reloadAll}
@@ -477,6 +478,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
               loading={treeRes.loading}
               error={treeRes.error}
               onRetry={treeRes.reload}
+              hideCourseHeader={Boolean(embeddedCourseId)}
               onCollapseSidebar={() => setSidebarCollapsed(true)}
               selected={selected}
               onSelect={(node) => {
@@ -1011,6 +1013,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
             loading={treeRes.loading}
             error={treeRes.error}
             onRetry={treeRes.reload}
+            hideCourseHeader={Boolean(embeddedCourseId)}
             selected={selected}
             onSelect={(node) => {
               setSelected(node);

@@ -1,19 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Course, DepartmentItem, teachingApi } from '../api';
-import { IconTrash } from '../components/Icons';
+import { IconEdit, IconTrash } from '../components/Icons';
 import { SearchableSelect, SelectOption } from '../components/SearchableSelect';
 import {
   Badge, ConfirmDialog, EmptyState, ErrorState, Loading, PageHeader, Pagination, SearchInput, errMsg, fmtDate, useAsync, useDebounced, useToast,
 } from '../ui';
 import { CourseFormModal } from './CourseFormModal';
-
-const IconEdit: React.FC<{ size?: number }> = ({ size = 16 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M12 20h9" />
-    <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
-  </svg>
-);
 
 type ViewMode = 'card' | 'table';
 
@@ -53,6 +46,38 @@ function formatCourseInstructors(c: Course): { display: string; extraCount: numb
   if (allNames.length === 1) return { display: allNames[0], extraCount: 0, full };
   if (allNames.length === 2) return { display: `${allNames[0]}, ${allNames[1]}`, extraCount: 0, full };
   return { display: `${allNames[0]}, ${allNames[1]}`, extraCount: allNames.length - 2, full };
+}
+
+function getCourseDepartments(
+  c: Course,
+  deptNameById: Map<string, string>
+): { primary: string; coTeaching: string[]; tooltip: string } {
+  const rels = Array.isArray(c.department_relations) ? c.department_relations : [];
+  const ownerRel = rels.find((r) => r.relation_type === 'OWNER');
+  const primary =
+    c.department_name ||
+    ownerRel?.department_name ||
+    (c.department_id ? deptNameById.get(c.department_id) : '') ||
+    '';
+
+  const coSet = new Set<string>();
+  for (const r of rels) {
+    if (r.relation_type === 'CO_TEACHING') {
+      const name = r.department_name || (r.department_id ? deptNameById.get(r.department_id) : '') || '';
+      if (name && name !== primary) coSet.add(name);
+    }
+  }
+  if (coSet.size === 0 && Array.isArray(c.co_teaching_department_ids)) {
+    for (const id of c.co_teaching_department_ids) {
+      const name = deptNameById.get(id) || '';
+      if (name && name !== primary) coSet.add(name);
+    }
+  }
+  const coTeaching = Array.from(coSet);
+  const parts: string[] = [];
+  if (primary) parts.push(`Đơn vị chính: ${primary}`);
+  if (coTeaching.length > 0) parts.push(`Phối hợp giảng dạy: ${coTeaching.join(', ')}`);
+  return { primary, coTeaching, tooltip: parts.join(' · ') || 'Chưa phân đơn vị' };
 }
 
 export const CourseListPage: React.FC = () => {
@@ -98,6 +123,12 @@ export const CourseListPage: React.FC = () => {
       window.localStorage.setItem('lmsplus:courses-view', next);
     } catch { /* ignore */ }
   };
+
+  const deptNameById = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const d of depts) m.set(d.id, d.name);
+    return m;
+  }, [depts]);
 
   const deptOptions = useMemo<SelectOption[]>(
     () => [{ value: '', label: 'Tất cả đơn vị' }, ...depts.map((d) => ({ value: d.id, code: d.code, label: d.name }))],
@@ -247,6 +278,8 @@ export const CourseListPage: React.FC = () => {
             <div className="t-grid-3" aria-busy={loading}>
               {data.items.map((c) => {
                 const instr = formatCourseInstructors(c);
+                const deptInfo = getCourseDepartments(c, deptNameById);
+                const lifecycle = c.lifecycle_status || (c.status === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT');
                 const canDelete = c.classes_count === 0 && c.can_manage !== false && c.can_delete !== false;
                 return (
                   <article key={c.id} className="t-course-card t-course-card--framed">
@@ -255,14 +288,12 @@ export const CourseListPage: React.FC = () => {
                         <div className="t-course-card__badges">
                           <span className="t-code-pill">{c.code}</span>
                           <span className="t-version-pill tabular-nums">{c.version_code || 'v2026.1'}</span>
+                          <Badge kind="lifecycleStatus" value={lifecycle} />
                         </div>
                         <Badge kind="course" value={c.status} />
                       </div>
 
                       <h3 className="t-course-card__title">{c.title}</h3>
-                      {/* {c.description && (
-                        <p className="t-sub t-course-card__desc">{c.description}</p>
-                      )} */}
 
                       <div className="t-course-card__info">
                         <div className="t-course-card__info-row" title={instr.full}>
@@ -272,10 +303,16 @@ export const CourseListPage: React.FC = () => {
                             <span className="t-course-multi-badge tabular-nums">+{instr.extraCount}</span>
                           )}
                         </div>
-                        <div className="t-course-card__info-row">
-                          <span className="t-course-card__info-label">Đơn vị:</span>
-                          <span className="t-course-card__info-val">{c.department_name || 'Chưa phân đơn vị'}</span>
+                        <div className="t-course-card__info-row" title={deptInfo.tooltip}>
+                          <span className="t-dept-tag t-dept-tag--primary">Chính</span>
+                          <span className="t-course-card__info-val">{deptInfo.primary || 'Chưa phân đơn vị'}</span>
                         </div>
+                        {deptInfo.coTeaching.length > 0 && (
+                          <div className="t-course-card__info-row" title={deptInfo.tooltip}>
+                            <span className="t-dept-tag t-dept-tag--co">Phối hợp</span>
+                            <span className="t-course-card__info-val">{deptInfo.coTeaching.join(', ')}</span>
+                          </div>
+                        )}
                       </div>
 
                       <div className="t-course-card__metrics tabular-nums">
@@ -335,13 +372,15 @@ export const CourseListPage: React.FC = () => {
                     <th className="t-num-col">Bài</th>
                     <th className="t-num-col">Lớp sử dụng</th>
                     <th>Trạng thái</th>
-                    <th>Phiên bản</th>
+                    <th>Phiên bản &amp; Ban hành</th>
                     <th className="t-actions-col">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.items.map((c) => {
                     const instr = formatCourseInstructors(c);
+                    const deptInfo = getCourseDepartments(c, deptNameById);
+                    const lifecycle = c.lifecycle_status || (c.status === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT');
                     const canDelete = c.classes_count === 0 && c.can_manage !== false && c.can_delete !== false;
                     return (
                       <tr key={c.id}>
@@ -361,7 +400,24 @@ export const CourseListPage: React.FC = () => {
                             )}
                           </span>
                         </td>
-                        <td>{c.department_name || '—'}</td>
+                        <td title={deptInfo.tooltip}>
+                          {deptInfo.primary || deptInfo.coTeaching.length > 0 ? (
+                            <div className="t-dept-cell">
+                              {deptInfo.primary && (
+                                <div className="t-dept-line">
+                                  <span className="t-dept-tag t-dept-tag--primary">Chính</span>
+                                  <strong>{deptInfo.primary}</strong>
+                                </div>
+                              )}
+                              {deptInfo.coTeaching.length > 0 && (
+                                <div className="t-dept-line">
+                                  <span className="t-dept-tag t-dept-tag--co">Phối hợp</span>
+                                  <span className="t-muted t-small">{deptInfo.coTeaching.join(', ')}</span>
+                                </div>
+                              )}
+                            </div>
+                          ) : '—'}
+                        </td>
                         <td className="t-num-col tabular-nums">{c.chapters_count}</td>
                         <td className="t-num-col tabular-nums">{c.lessons_count}</td>
                         <td className="t-num-col tabular-nums">{c.classes_count}</td>
@@ -369,7 +425,10 @@ export const CourseListPage: React.FC = () => {
                           <Badge kind="course" value={c.status} />
                         </td>
                         <td>
-                          <span className="t-version-pill tabular-nums">{c.version_code || 'v2026.1'}</span>
+                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+                            <span className="t-version-pill tabular-nums">{c.version_code || 'v2026.1'}</span>
+                            <Badge kind="lifecycleStatus" value={lifecycle} />
+                          </div>
                         </td>
                         <td className="t-actions-col">
                           <div className="t-course-row-actions">

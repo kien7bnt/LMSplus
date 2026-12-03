@@ -670,6 +670,29 @@ export function registerClassRoutes(route) {
     return await classDto(db, await getClass(db, cls.id), user);
   });
 
+  route('DELETE', '/classes/:id', async ({ db, user, params, log }) => {
+    const { cls } = await requireClassAccess(db, user, params.id, 'can_manage_class');
+    if (cls.status !== 'DRAFT') {
+      fail(
+        409,
+        'CLASS_NOT_DRAFT',
+        'Chỉ có thể xóa lớp môn học ở trạng thái Nháp. Với lớp đã mở, hãy chuyển sang Hủy hoặc Lưu trữ.'
+      );
+    }
+    await tx(db, async () => {
+      await db.prepare('DELETE FROM class_enrollments WHERE subject_class_id = ?').run(cls.id);
+      await db.prepare('DELETE FROM teaching_staff_assignments WHERE subject_class_id = ?').run(cls.id);
+      await db.prepare('DELETE FROM sessions WHERE subject_class_id = ?').run(cls.id);
+      await db.prepare('DELETE FROM class_exams WHERE subject_class_id = ?').run(cls.id);
+      await db.prepare('DELETE FROM class_assignments WHERE subject_class_id = ?').run(cls.id);
+      await db.prepare('DELETE FROM class_lesson_customs WHERE subject_class_id = ?').run(cls.id);
+      await db.prepare('DELETE FROM class_lesson_blocks WHERE subject_class_id = ?').run(cls.id);
+      await db.prepare('DELETE FROM subject_classes WHERE id = ?').run(cls.id);
+    });
+    log('INFO', `[teaching] draft class ${cls.code} (${cls.id}) deleted by ${user.id}`);
+    return { deleted_id: cls.id };
+  });
+
   // ---------- Học viên
   route('GET', '/classes/:id/students', async ({ db, user, params, url }) => {
     const { cls, caps } = await requireClassAccess(db, user, params.id, 'can_view_roster');

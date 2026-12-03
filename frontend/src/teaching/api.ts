@@ -395,6 +395,7 @@ export const teachingApi = {
     send<ClassSummary>('POST', '/classes', body),
   updateClass: (id: string, body: Record<string, unknown> & { class_origin?: ClassOrigin; standalone_reason?: string }) =>
     send<ClassSummary>('PATCH', `/classes/${id}`, body),
+  deleteClass: (id: string) => send<{ deleted_id: string }>('DELETE', `/classes/${id}`),
   students: (id: string, p: { q?: string; status?: string }) =>
     get<{ items: RosterStudent[]; capabilities: ClassCapabilities }>(`/classes/${id}/students${qs(p)}`),
   addStudents: (id: string, students: string[], enrollment_source: EnrollmentSource = 'ACADEMIC_ASSIGNED') =>

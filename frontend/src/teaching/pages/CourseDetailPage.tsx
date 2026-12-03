@@ -13,7 +13,19 @@ import {
   teachingApi,
 } from '../api';
 import { Badge, Btn, Card, ConfirmDialog, EmptyState, ErrorState, Field, Loading, Modal, PageHeader, SmartImage, Tone, errMsg, fmtBytes, fmtDate, fmtDateTime, useAsync, useToast } from '../ui';
-import { IconChevronDown, IconChevronRight, IconTrash } from '../components/Icons';
+import {
+  IconArchiveBox,
+  IconBookOpen,
+  IconChevronDown,
+  IconChevronRight,
+  IconFolderTree,
+  IconLayers,
+  IconPencil,
+  IconPlus,
+  IconRestore,
+  IconSortOrder,
+  IconTrash,
+} from '../components/Icons';
 import { CourseFormModal } from './CourseFormModal';
 import {
   CourseLifecycleAndDiffPanel,
@@ -29,7 +41,7 @@ const SECTIONS: Array<{ id: Section; label: string }> = [
   { id: 'framework', label: 'Khung môn học' },
   { id: 'content', label: 'Đề cương' },
   { id: 'banks', label: 'Ngân hàng học liệu' },
-  { id: 'wiki', label: 'Wiki môn học' },
+  { id: 'wiki', label: 'Wiki thuật ngữ' },
   { id: 'classes', label: 'Lớp môn học sử dụng' },
   { id: 'versions', label: 'Phiên bản & Ban hành' },
 ];
@@ -43,64 +55,6 @@ function resolveSection(raw: string | null): Section {
   if (raw === 'classes') return 'classes';
   return 'info';
 }
-
-// ------------------------------------------------------------------ Outline icons (minimal tree UI)
-
-const IconLayers: React.FC<{ size?: number }> = ({ size = 16 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <polygon points="12 2 2 7 12 12 22 7 12 2" />
-    <polyline points="2 12 12 17 22 12" />
-    <polyline points="2 17 12 22 22 17" />
-  </svg>
-);
-
-const IconBookOpen: React.FC<{ size?: number }> = ({ size = 15 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z" />
-    <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z" />
-  </svg>
-);
-
-const IconFolderTree: React.FC<{ size?: number }> = ({ size = 16 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
-  </svg>
-);
-
-const IconPencil: React.FC<{ size?: number }> = ({ size = 15 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M12 20h9" />
-    <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
-  </svg>
-);
-
-const IconPlus: React.FC<{ size?: number }> = ({ size = 15 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M12 5v14M5 12h14" />
-  </svg>
-);
-
-const IconArchiveBox: React.FC<{ size?: number }> = ({ size = 15 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <rect x="2" y="4" width="20" height="5" rx="1" />
-    <path d="M4 9v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9" />
-    <path d="M10 13h4" />
-  </svg>
-);
-
-const IconRestore: React.FC<{ size?: number }> = ({ size = 15 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
-    <path d="M3 3v5h5" />
-  </svg>
-);
-
-const IconSortOrder: React.FC<{ size?: number }> = ({ size = 15 }) => (
-  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-    <path d="m7 15 5 5 5-5" />
-    <path d="m7 9 5-5 5 5" />
-  </svg>
-);
 
 // ------------------------------------------------------------------ Outline editor (minimal tree + toggleable reorder)
 
@@ -598,6 +552,12 @@ const OutlineEditor: React.FC<{ course: CourseDetail; onChanged: () => void; set
       title="Đề cương môn học"
       actions={
         <div className="t-actions">
+          <Link
+            to={`/teaching/courses/${course.id}/studio`}
+            className="t-btn t-btn--small t-btn--secondary"
+          >
+            Mở Lesson Studio
+          </Link>
           {canManage ? (
             <>
               <Btn

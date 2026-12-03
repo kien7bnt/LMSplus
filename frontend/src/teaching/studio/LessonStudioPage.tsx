@@ -87,8 +87,10 @@ import { VideoQuizTimelineEditor } from './VideoQuizTimelineEditor';
 
 import {
   ALLOWED_EMBED_HOST_HINTS, BLOCK_PALETTE_GROUPS, BLOCK_TYPE_NAMES, fileToBase64, formatChapterHeading,
-  formatLessonHeading, getBlockSummary, makeNewBlock, QUICK_PALETTE_ITEMS, SAVE_STATUS_LABELS, SaveStatus,
+  formatLessonHeading, getBlockSummary, makeNewBlock, SAVE_STATUS_LABELS, SaveStatus,
 } from './studioHelpers';
+
+const ALL_RIBBON_ITEMS = BLOCK_PALETTE_GROUPS.flatMap((grp) => grp.items);
 
 export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode: propMode }) => {
   const params = useParams();
@@ -165,9 +167,26 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
   const [videoSetupOpen, setVideoSetupOpen] = useState<Record<string, boolean>>({});
   const [inserterAt, setInserterAt] = useState<number | null>(null);
   const [inserterQuery, setInserterQuery] = useState<string>('');
-  const [showAllBottomPalette, setShowAllBottomPalette] = useState<boolean>(false);
+  const [blockOutlineOpen, setBlockOutlineOpen] = useState<boolean>(true);
+  const ribbonWrapRef = useRef<HTMLDivElement | null>(null);
+  const [ribbonHeight, setRibbonHeight] = useState<number>(0);
   const [dragBlockIdx, setDragBlockIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
+
+  // Quick-add modal for Lesson Linked Assets (Học liệu, Bài tập, Kiểm tra)
+  const [quickAssetModal, setQuickAssetModal] = useState<null | 'RESOURCE' | 'ASSIGNMENT' | 'EXAM'>(null);
+  const [qaTitle, setQaTitle] = useState('');
+  const [qaUrl, setQaUrl] = useState('');
+  const [qaUsage, setQaUsage] = useState<'MANDATORY' | 'REFERENCE'>('MANDATORY');
+  const [qaInstructions, setQaInstructions] = useState('');
+  const [qaSubType, setQaSubType] = useState<'MIXED' | 'FILE' | 'TEXT' | 'LINK'>('MIXED');
+  const [qaMaxScore, setQaMaxScore] = useState(10);
+  const [qaRelDueDays, setQaRelDueDays] = useState(7);
+  const [qaTimeLimit, setQaTimeLimit] = useState(30);
+  const [qaMaxAttempts, setQaMaxAttempts] = useState(1);
+  const [qaPassPct, setQaPassPct] = useState(50);
+  const [qaBusy, setQaBusy] = useState(false);
+  const [qaErr, setQaErr] = useState<string | null>(null);
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
@@ -283,6 +302,20 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
       : Boolean(classLesson?.capabilities.can_publish ?? classShell?.capabilities.can_publish_class_content);
 
   const canManageTree = studioMode === 'COURSE' && Boolean(courseShell?.capabilities.can_manage);
+
+  useEffect(() => {
+    const el = ribbonWrapRef.current;
+    if (!el) {
+      setRibbonHeight(0);
+      return;
+    }
+    const measure = () => setRibbonHeight(Math.ceil(el.getBoundingClientRect().height));
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [activeLessonId, lessonLoading, canEdit]);
 
   // Push snapshot to Undo/Redo stack
   const recordHistory = useCallback((nextBlocks: LessonBlock[], nextMarkers: VideoQuizMarker[]) => {
@@ -651,6 +684,18 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
     [blocks, selectedBlockId]
   );
 
+  const jumpToBlock = useCallback((blockId: string) => {
+    setCollapsedBlocks((prev) => (prev[blockId] ? { ...prev, [blockId]: false } : prev));
+    setSelectedBlockId(blockId);
+    setInspectorTab('block');
+    window.requestAnimationFrame(() => {
+      const el = document.getElementById(`ls-block-${blockId}`);
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    });
+  }, []);
+
   const insertBlock = (type: BlockType, insertAfterIndex?: number) => {
     const nb = makeNewBlock(type, resources);
     if (studioMode === 'CLASS') {
@@ -674,6 +719,9 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
     if (type === 'video') {
       setVideoSetupOpen((p) => ({ ...p, [nb.id]: true }));
     }
+    window.requestAnimationFrame(() => {
+      document.getElementById(`ls-block-${nb.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
   };
 
   const reorderBlock = (fromIndex: number, toIndex: number) => {
@@ -1135,6 +1183,101 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
     })).filter((g) => g.items.length > 0);
   })();
 
+  const openQuickAssetModal = (kind: 'RESOURCE' | 'ASSIGNMENT' | 'EXAM') => {
+    setQaTitle('');
+    setQaUrl('');
+    setQaUsage('MANDATORY');
+    setQaInstructions('');
+    setQaSubType('MIXED');
+    setQaMaxScore(10);
+    setQaRelDueDays(7);
+    setQaTimeLimit(30);
+    setQaMaxAttempts(1);
+    setQaPassPct(50);
+    setQaErr(null);
+    setQuickAssetModal(kind);
+  };
+
+  const submitQuickAsset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!quickAssetModal) return;
+    const courseRefId = studioMode === 'COURSE' ? courseLesson?.course?.id : classLesson?.course?.id;
+    const lessonRefId = studioMode === 'COURSE' ? courseLesson?.id : classLesson?.lesson?.id;
+    if (!courseRefId || !lessonRefId) return;
+    if (!qaTitle.trim()) {
+      setQaErr('Vui lòng nhập tiêu đề.');
+      return;
+    }
+    setQaBusy(true);
+    setQaErr(null);
+    try {
+      if (quickAssetModal === 'RESOURCE') {
+        if (!qaUrl.trim()) {
+          setQaErr('Vui lòng nhập đường dẫn tài liệu (URL).');
+          setQaBusy(false);
+          return;
+        }
+        await masterApi.createResourceBankItem({
+          course_id: courseRefId,
+          lesson_id: lessonRefId,
+          title: qaTitle.trim(),
+          url: qaUrl.trim(),
+          resource_type: 'LINK',
+          usage_type: qaUsage,
+        });
+        toast({ tone: 'success', title: 'Đã thêm học liệu gắn bài học' });
+      } else if (quickAssetModal === 'ASSIGNMENT') {
+        if (studioMode === 'COURSE') {
+          await masterApi.createAssignmentBankItem({
+            course_id: courseRefId,
+            lesson_id: lessonRefId,
+            title: qaTitle.trim(),
+            instructions: qaInstructions.trim() || 'Thực hiện theo yêu cầu bài học.',
+            submission_type: qaSubType,
+            max_score: qaMaxScore,
+            relative_due_days: qaRelDueDays,
+            is_mandatory: true,
+          });
+        } else {
+          await masterApi.createClassAssignment(routeClassId, {
+            lesson_id: lessonRefId,
+            title: qaTitle.trim(),
+            instructions: qaInstructions.trim() || 'Thực hiện theo yêu cầu bài học.',
+            submission_type: qaSubType,
+            max_score: qaMaxScore,
+          });
+        }
+        toast({ tone: 'success', title: 'Đã thêm bài tập gắn bài học' });
+      } else {
+        if (studioMode === 'COURSE') {
+          await masterApi.createCourseExamTemplate(courseRefId, {
+            lesson_id: lessonRefId,
+            title: qaTitle.trim(),
+            time_limit_minutes: qaTimeLimit,
+            max_attempts: qaMaxAttempts,
+            pass_score_pct: qaPassPct,
+            is_mandatory: true,
+          });
+        } else {
+          await masterApi.createClassExam(routeClassId, {
+            lesson_id: lessonRefId,
+            title: qaTitle.trim(),
+            time_limit_minutes: qaTimeLimit,
+            max_attempts: qaMaxAttempts,
+            status: 'DRAFT',
+          });
+        }
+        toast({ tone: 'success', title: 'Đã thêm bài kiểm tra gắn bài học' });
+      }
+      setQuickAssetModal(null);
+      await loadActiveLesson(activeLessonId);
+    } catch (ex) {
+      setQaErr(errMsg(ex));
+    } finally {
+      setQaBusy(false);
+    }
+  };
+
   const renderInlineInserter = (afterIndex: number) => {
     if (!canEdit) return null;
     const isOpen = inserterAt === afterIndex;
@@ -1355,20 +1498,6 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                       <div>
                         <strong>Wiki môn học ({wikiPages.length})</strong>
                         <span>Quản lý thẻ từ khóa tự động hiện trích dẫn kiểu Wikipedia</span>
-                      </div>
-                    </Link>
-                  )}
-                  {resolvedCourseId && (
-                    <Link
-                      to={`/teaching/banks?course_id=${resolvedCourseId}`}
-                      role="menuitem"
-                      className="ls-dropdown-item"
-                      onClick={() => setToolsMenuOpen(false)}
-                    >
-                      <IconLibrary size={15} />
-                      <div>
-                        <strong>Thư viện Học liệu</strong>
-                        <span>Quản lý câu hỏi, bài tập & tài nguyên của môn</span>
                       </div>
                     </Link>
                   )}
@@ -1902,8 +2031,111 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
               <ErrorState error={lessonError} onRetry={() => loadActiveLesson(activeLessonId)} />
             </div>
           ) : (
-            <div className="ls-canvas-inner">
-              {/* Lesson Header Card — Clean Editorial Surface */}
+            <div
+              className="ls-center-flow"
+              style={{ ['--ls-ribbon-h' as string]: `${ribbonHeight}px` }}
+            >
+              {/* Sticky Word-style Full-Width Block Ribbon */}
+              {canEdit && (
+                <div ref={ribbonWrapRef} className="ls-word-ribbon-wrap">
+                  <div className="ls-word-ribbon" role="toolbar" aria-label="Thanh chèn khối nội dung">
+                    <div className="ls-word-ribbon__row">
+                      {ALL_RIBBON_ITEMS.map((it) => (
+                        <button
+                          key={it.type}
+                          type="button"
+                          className="ls-word-ribbon__btn"
+                          title={`Chèn khối: ${it.label}`}
+                          onClick={() => insertBlock(it.type)}
+                        >
+                          <BlockTypeIcon type={it.type} size={15} />
+                          <span>{it.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className={`ls-editor-split ${blocks.length > 0 ? 'has-outline' : ''}`}>
+                {/* Vertical Left Block Order Navigator (Mục lục thứ tự các khối) */}
+                {blocks.length > 0 && (
+                  <aside className="ls-block-outline" aria-label="Mục lục thứ tự các khối nội dung">
+                    <div className="ls-block-outline__head">
+                      <button
+                        type="button"
+                        className="ls-block-outline__toggle"
+                        aria-expanded={blockOutlineOpen}
+                        onClick={() => setBlockOutlineOpen((v) => !v)}
+                      >
+                        {blockOutlineOpen ? <IconChevronDown size={15} /> : <IconChevronRight size={15} />}
+                        <span>Thứ tự khối ({blocks.length})</span>
+                      </button>
+                      <span className="t-sub" style={{ margin: 0, fontSize: 11 }}>
+                        Chọn khối để nhảy tới sửa
+                      </span>
+                    </div>
+                    {blockOutlineOpen && (
+                      <div className="ls-block-outline__list">
+                        {blocks.map((b, bi) => {
+                          const isActive = b.id === selectedBlockId;
+                          const mCount = markers.filter((m) => m.block_id === b.id).length;
+                          const typeLabel = BLOCK_TYPE_NAMES[b.block_type] || b.block_type;
+                          const summary = getBlockSummary(b, mCount);
+                          return (
+                            <div
+                              key={b.id}
+                              className={`ls-block-outline__item ${isActive ? 'is-active' : ''}`}
+                            >
+                              <button
+                                type="button"
+                                className="ls-block-outline__jump"
+                                onClick={() => jumpToBlock(b.id)}
+                                title={`Đi tới khối ${bi + 1}: ${typeLabel} — ${summary}`}
+                              >
+                                <span className="ls-block-outline__num tabular-nums">
+                                  {String(bi + 1).padStart(2, '0')}
+                                </span>
+                                <BlockTypeIcon type={b.block_type} size={14} />
+                                <span className="ls-block-outline__text">
+                                  <span className="ls-block-outline__type">{typeLabel}</span>
+                                  <span className="ls-block-outline__summary">{summary}</span>
+                                </span>
+                              </button>
+                              {canEdit && blocks.length > 1 && (
+                                <div className="ls-block-outline__moves">
+                                  <button
+                                    type="button"
+                                    className="ls-table-del-btn"
+                                    disabled={bi === 0}
+                                    onClick={() => moveBlock(bi, -1)}
+                                    aria-label={`Đưa khối ${bi + 1} lên trên`}
+                                    title="Đưa lên trên"
+                                  >
+                                    <IconArrowUp size={13} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="ls-table-del-btn"
+                                    disabled={bi === blocks.length - 1}
+                                    onClick={() => moveBlock(bi, 1)}
+                                    aria-label={`Đưa khối ${bi + 1} xuống dưới`}
+                                    title="Đưa xuống dưới"
+                                  >
+                                    <IconArrowDown size={13} />
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </aside>
+                )}
+
+                <div className="ls-canvas-inner">
+                  {/* Lesson Header Card — Clean Editorial Surface */}
               <div className="ls-lesson-hero">
                 {studioMode === 'COURSE' ? (
                   <>
@@ -2143,6 +2375,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                       return (
                         <React.Fragment key={b.id}>
                           <article
+                            id={`ls-block-${b.id}`}
                             className={`ls-block-card ${isSelected ? 'is-selected' : ''} ${
                               disp.hidden ? 'is-hidden' : ''
                             } ${isBlockCollapsed ? 'is-collapsed' : ''} ${
@@ -2796,73 +3029,125 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                           )}
 
                           {/* 7. TABLE */}
-                          {b.block_type === 'table' && (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                              <div className="t-table-wrap">
-                                <table className="t-table">
-                                  <tbody>
-                                    {(c.rows || []).map((row: string[], ri: number) => (
-                                      <tr key={ri}>
-                                        {row.map((cell, ci) => (
-                                          <td key={ci} style={{ padding: 4 }}>
-                                            <input
-                                              className="t-input"
-                                              style={{ minWidth: 112, fontWeight: c.has_header && ri === 0 ? 700 : 400 }}
-                                              disabled={!canEdit}
-                                              value={cell}
-                                              aria-label={`Hàng ${ri + 1} cột ${ci + 1}`}
-                                              onChange={(e) => {
-                                                const rows = (c.rows || []).map((r: string[], rIdx: number) =>
-                                                  rIdx === ri
-                                                    ? r.map((v, cIdx) => (cIdx === ci ? e.target.value : v))
-                                                    : r
-                                                );
-                                                updateBlockContent(b.id, { rows });
-                                              }}
-                                            />
-                                          </td>
-                                        ))}
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                </table>
-                              </div>
-                              {canEdit && (
-                                <div className="t-actions">
-                                  <Btn
-                                    small
-                                    variant="quiet"
-                                    onClick={() =>
-                                      updateBlockContent(b.id, {
-                                        rows: [...(c.rows || []), Array((c.rows?.[0] || ['']).length).fill('')],
-                                      })
-                                    }
-                                  >
-                                    + Thêm dòng
-                                  </Btn>
-                                  <Btn
-                                    small
-                                    variant="quiet"
-                                    onClick={() =>
-                                      updateBlockContent(b.id, {
-                                        rows: (c.rows || []).map((r: string[]) => [...r, '']),
-                                      })
-                                    }
-                                  >
-                                    + Thêm cột
-                                  </Btn>
-                                  <label className="ls-check-row">
-                                    <input
-                                      type="checkbox"
-                                      checked={Boolean(c.has_header)}
-                                      onChange={(e) => updateBlockContent(b.id, { has_header: e.target.checked })}
-                                    />
-                                    <span>Dòng đầu là tiêu đề cột</span>
-                                  </label>
+                          {b.block_type === 'table' && (() => {
+                            const tableRows: string[][] = Array.isArray(c.rows) && c.rows.length > 0 ? c.rows : [['']];
+                            const colCount = Math.max(1, tableRows[0]?.length || 1);
+                            const removeRow = (rowIdx: number) => {
+                              if (tableRows.length <= 1) return;
+                              updateBlockContent(b.id, { rows: tableRows.filter((_, i) => i !== rowIdx) });
+                            };
+                            const removeCol = (colIdx: number) => {
+                              if (colCount <= 1) return;
+                              updateBlockContent(b.id, {
+                                rows: tableRows.map((r) => r.filter((_, i) => i !== colIdx)),
+                              });
+                            };
+                            return (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                                <div className="t-table-wrap">
+                                  <table className="t-table">
+                                    {canEdit && (
+                                      <thead>
+                                        <tr>
+                                          {Array.from({ length: colCount }).map((_, ci) => (
+                                            <th key={ci} style={{ padding: '4px 6px', textAlign: 'center' }}>
+                                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                                <span className="t-sub tabular-nums" style={{ margin: 0 }}>Cột {ci + 1}</span>
+                                                <button
+                                                  type="button"
+                                                  className="ls-table-del-btn"
+                                                  disabled={colCount <= 1}
+                                                  onClick={() => removeCol(ci)}
+                                                  aria-label={`Xóa cột ${ci + 1}`}
+                                                  title={colCount <= 1 ? 'Bảng cần tối thiểu 1 cột' : `Xóa cột ${ci + 1}`}
+                                                >
+                                                  <IconX size={13} />
+                                                </button>
+                                              </div>
+                                            </th>
+                                          ))}
+                                          <th style={{ width: 44, padding: 4 }} aria-label="Xóa hàng" />
+                                        </tr>
+                                      </thead>
+                                    )}
+                                    <tbody>
+                                      {tableRows.map((row: string[], ri: number) => (
+                                        <tr key={ri}>
+                                          {row.map((cell, ci) => (
+                                            <td key={ci} style={{ padding: 4 }}>
+                                              <input
+                                                className="t-input"
+                                                style={{ minWidth: 112, fontWeight: c.has_header && ri === 0 ? 700 : 400 }}
+                                                disabled={!canEdit}
+                                                value={cell}
+                                                aria-label={`Hàng ${ri + 1} cột ${ci + 1}`}
+                                                onChange={(e) => {
+                                                  const rows = tableRows.map((r: string[], rIdx: number) =>
+                                                    rIdx === ri
+                                                      ? r.map((v, cIdx) => (cIdx === ci ? e.target.value : v))
+                                                      : r
+                                                  );
+                                                  updateBlockContent(b.id, { rows });
+                                                }}
+                                              />
+                                            </td>
+                                          ))}
+                                          {canEdit && (
+                                            <td style={{ padding: 4, textAlign: 'center', width: 44 }}>
+                                              <button
+                                                type="button"
+                                                className="ls-table-del-btn"
+                                                disabled={tableRows.length <= 1}
+                                                onClick={() => removeRow(ri)}
+                                                aria-label={`Xóa hàng ${ri + 1}`}
+                                                title={tableRows.length <= 1 ? 'Bảng cần tối thiểu 1 hàng' : `Xóa hàng ${ri + 1}`}
+                                              >
+                                                <IconX size={14} />
+                                              </button>
+                                            </td>
+                                          )}
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
                                 </div>
-                              )}
-                            </div>
-                          )}
+                                {canEdit && (
+                                  <div className="t-actions">
+                                    <Btn
+                                      small
+                                      variant="quiet"
+                                      onClick={() =>
+                                        updateBlockContent(b.id, {
+                                          rows: [...tableRows, Array(colCount).fill('')],
+                                        })
+                                      }
+                                    >
+                                      + Thêm dòng
+                                    </Btn>
+                                    <Btn
+                                      small
+                                      variant="quiet"
+                                      onClick={() =>
+                                        updateBlockContent(b.id, {
+                                          rows: tableRows.map((r: string[]) => [...r, '']),
+                                        })
+                                      }
+                                    >
+                                      + Thêm cột
+                                    </Btn>
+                                    <label className="ls-check-row">
+                                      <input
+                                        type="checkbox"
+                                        checked={Boolean(c.has_header)}
+                                        onChange={(e) => updateBlockContent(b.id, { has_header: e.target.checked })}
+                                      />
+                                      <span>Dòng đầu là tiêu đề cột</span>
+                                    </label>
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })()}
 
                           {/* 8. MATH */}
                           {b.block_type === 'math' && (
@@ -3374,64 +3659,6 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                 )}
               </div>
 
-              {/* Streamlined Quick-Insert Bar + Expandable Full Block Palette */}
-              {canEdit && (
-                <div className="ls-palette">
-                  <div className="ls-palette__quick-bar">
-                    <div className="ls-palette__quick-items">
-                      <span className="ls-palette__quick-label">Thêm nhanh</span>
-                      {QUICK_PALETTE_ITEMS.map((it) => (
-                        <button
-                          key={it.type}
-                          type="button"
-                          className="ls-palette-btn ls-palette-btn--quick"
-                          onClick={() => insertBlock(it.type, blocks.length - 1)}
-                        >
-                          <span className="ls-palette-btn__icon">
-                            <BlockTypeIcon type={it.type} size={15} />
-                          </span>
-                          <span>{it.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                    <button
-                      type="button"
-                      className="t-btn t-btn--small t-btn--quiet"
-                      aria-expanded={showAllBottomPalette}
-                      onClick={() => setShowAllBottomPalette((v) => !v)}
-                    >
-                      <span>{showAllBottomPalette ? 'Thu gọn danh mục' : 'Tất cả khối (15)'}</span>
-                      {showAllBottomPalette ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
-                    </button>
-                  </div>
-
-                  {showAllBottomPalette && (
-                    <div className="ls-palette-groups" style={{ marginTop: 16 }}>
-                      {BLOCK_PALETTE_GROUPS.map((grp) => (
-                        <div key={grp.group} className="ls-palette-group">
-                          <span className="ls-palette-group__title">{grp.group}</span>
-                          <div className="ls-palette-buttons">
-                            {grp.items.map((it) => (
-                              <button
-                                key={it.type}
-                                type="button"
-                                className="ls-palette-btn"
-                                onClick={() => insertBlock(it.type, blocks.length - 1)}
-                              >
-                                <span className="ls-palette-btn__icon">
-                                  <BlockTypeIcon type={it.type} size={15} />
-                                </span>
-                                <span>{it.label}</span>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
               {(() => {
                 const activeLinkedAssets = (studioMode === 'COURSE' ? courseLesson?.linked_assets : classLesson?.linked_assets) || [];
                 const activeLessonAssignments = (studioMode === 'COURSE' ? courseLesson?.lesson_assignments : classLesson?.lesson_assignments) || [];
@@ -3444,12 +3671,27 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                     title="Học liệu, Bài tập & Kiểm tra gắn bài học"
                     actions={
                       courseRefId && lessonRefId ? (
-                        <Link
-                          className="t-btn t-btn--small t-btn--secondary"
-                          to={`/teaching/banks?course_id=${courseRefId}&lesson_id=${lessonRefId}`}
-                        >
-                          Mở Ngân hàng học liệu
-                        </Link>
+                        <div className="t-actions">
+                          {canEdit && (
+                            <>
+                              <Btn small variant="secondary" onClick={() => openQuickAssetModal('RESOURCE')}>
+                                + Học liệu
+                              </Btn>
+                              <Btn small variant="secondary" onClick={() => openQuickAssetModal('ASSIGNMENT')}>
+                                + Bài tập
+                              </Btn>
+                              <Btn small variant="secondary" onClick={() => openQuickAssetModal('EXAM')}>
+                                + Kiểm tra
+                              </Btn>
+                            </>
+                          )}
+                          <Link
+                            className="t-btn t-btn--small t-btn--quiet"
+                            to={`/teaching/banks?course_id=${courseRefId}&lesson_id=${lessonRefId}`}
+                          >
+                            Mở Ngân hàng học liệu
+                          </Link>
+                        </div>
                       ) : undefined
                     }
                   >
@@ -3557,6 +3799,8 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                   </Card>
                 );
               })()}
+                </div>
+              </div>
             </div>
           )}
         </section>
@@ -4229,6 +4473,175 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
               : undefined
           }
         />
+      )}
+
+      {/* 6. Quick-Add Lesson Linked Resource / Assignment / Exam */}
+      {quickAssetModal && (
+        <Modal
+          title={
+            quickAssetModal === 'RESOURCE'
+              ? 'Thêm nhanh học liệu gắn bài học'
+              : quickAssetModal === 'ASSIGNMENT'
+                ? 'Thêm nhanh bài tập gắn bài học'
+                : 'Thêm nhanh bài kiểm tra gắn bài học'
+          }
+          onClose={() => !qaBusy && setQuickAssetModal(null)}
+          width={560}
+          footer={
+            <>
+              <Btn variant="ghost" onClick={() => setQuickAssetModal(null)} disabled={qaBusy}>
+                Hủy
+              </Btn>
+              <Btn variant="primary" type="submit" form="ls-quick-asset-form" loading={qaBusy}>
+                {quickAssetModal === 'RESOURCE'
+                  ? 'Thêm học liệu'
+                  : quickAssetModal === 'ASSIGNMENT'
+                    ? 'Thêm bài tập'
+                    : 'Thêm bài kiểm tra'}
+              </Btn>
+            </>
+          }
+        >
+          <form id="ls-quick-asset-form" className="t-form-grid" onSubmit={submitQuickAsset}>
+            <Field
+              label={
+                quickAssetModal === 'RESOURCE'
+                  ? 'Tên học liệu / tài liệu'
+                  : quickAssetModal === 'ASSIGNMENT'
+                    ? 'Tiêu đề bài tập'
+                    : 'Tiêu đề bài kiểm tra'
+              }
+              required
+              wide
+            >
+              <input
+                className="t-input"
+                value={qaTitle}
+                onChange={(e) => setQaTitle(e.target.value)}
+                placeholder={
+                  quickAssetModal === 'RESOURCE'
+                    ? 'VD: Slide bài giảng Chương 1 (PDF / Drive)'
+                    : quickAssetModal === 'ASSIGNMENT'
+                      ? 'VD: Bài tập thực hành viết truy vấn SQL'
+                      : 'VD: Kiểm tra nhanh 15 phút cuối bài'
+                }
+                required
+              />
+            </Field>
+
+            {quickAssetModal === 'RESOURCE' && (
+              <>
+                <Field label="Đường dẫn tài liệu (URL)" required wide>
+                  <input
+                    className="t-input"
+                    type="url"
+                    value={qaUrl}
+                    onChange={(e) => setQaUrl(e.target.value)}
+                    placeholder="https://..."
+                    required
+                  />
+                </Field>
+                <Field label="Phân loại học liệu" wide>
+                  <select
+                    className="t-input"
+                    value={qaUsage}
+                    onChange={(e) => setQaUsage(e.target.value as 'MANDATORY' | 'REFERENCE')}
+                  >
+                    <option value="MANDATORY">Bắt buộc</option>
+                    <option value="REFERENCE">Tham khảo</option>
+                  </select>
+                </Field>
+              </>
+            )}
+
+            {quickAssetModal === 'ASSIGNMENT' && (
+              <>
+                <Field label="Hướng dẫn làm bài" wide>
+                  <textarea
+                    className="t-input"
+                    rows={3}
+                    value={qaInstructions}
+                    onChange={(e) => setQaInstructions(e.target.value)}
+                    placeholder="Mô tả yêu cầu, sản phẩm cần nộp..."
+                  />
+                </Field>
+                <Field label="Hình thức nộp">
+                  <select
+                    className="t-input"
+                    value={qaSubType}
+                    onChange={(e) => setQaSubType(e.target.value as 'MIXED' | 'FILE' | 'TEXT' | 'LINK')}
+                  >
+                    <option value="MIXED">Hỗn hợp (File + Văn bản)</option>
+                    <option value="FILE">Nộp tệp đính kèm</option>
+                    <option value="TEXT">Nhập trực tiếp</option>
+                    <option value="LINK">Nộp liên kết</option>
+                  </select>
+                </Field>
+                <Field label="Thang điểm tối đa">
+                  <input
+                    className="t-input tabular-nums"
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={qaMaxScore}
+                    onChange={(e) => setQaMaxScore(Math.max(1, Number(e.target.value) || 10))}
+                  />
+                </Field>
+                {studioMode === 'COURSE' && (
+                  <Field label="Hạn nộp tương đối (số ngày sau buổi học)" wide>
+                    <input
+                      className="t-input tabular-nums"
+                      type="number"
+                      min={0}
+                      max={90}
+                      value={qaRelDueDays}
+                      onChange={(e) => setQaRelDueDays(Math.max(0, Number(e.target.value) || 0))}
+                    />
+                  </Field>
+                )}
+              </>
+            )}
+
+            {quickAssetModal === 'EXAM' && (
+              <>
+                <Field label="Thời lượng làm bài (phút)">
+                  <input
+                    className="t-input tabular-nums"
+                    type="number"
+                    min={5}
+                    max={240}
+                    value={qaTimeLimit}
+                    onChange={(e) => setQaTimeLimit(Math.max(5, Number(e.target.value) || 30))}
+                  />
+                </Field>
+                <Field label="Số lần làm tối đa">
+                  <input
+                    className="t-input tabular-nums"
+                    type="number"
+                    min={1}
+                    max={20}
+                    value={qaMaxAttempts}
+                    onChange={(e) => setQaMaxAttempts(Math.max(1, Number(e.target.value) || 1))}
+                  />
+                </Field>
+                {studioMode === 'COURSE' && (
+                  <Field label="Điểm đạt (%)" wide>
+                    <input
+                      className="t-input tabular-nums"
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={qaPassPct}
+                      onChange={(e) => setQaPassPct(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
+                    />
+                  </Field>
+                )}
+              </>
+            )}
+
+            {qaErr && <p className="t-field__error t-field--wide" role="alert">{qaErr}</p>}
+          </form>
+        </Modal>
       )}
 
       {/* 5. Tree Delete / Archive Confirmation */}

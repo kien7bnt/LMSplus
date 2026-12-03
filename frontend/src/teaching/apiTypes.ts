@@ -1332,8 +1332,14 @@ export interface CohortDetail extends CohortSummary {
     course_id: string;
     course_code: string;
     course_title: string;
+    instructor_id?: string | null;
     instructor_name: string;
     delivery_mode: DeliveryMode;
+    start_date: string | null;
+    end_date: string | null;
+    max_students?: number | null;
+    room?: string;
+    schedule_text?: string;
     status: ClassStatus;
     course_version_id: string | null;
     pinned_version_number: number | null;
