@@ -483,6 +483,107 @@ await t('P2-9-PLO-CLO-MATRIX-COVERAGE', 'PLO CRUD, Ma trận I/R/M theo phiên b
   assert.equal(v1MatrixFrozen.mappings.length, 3, 'Snapshot Ma trận của v1 phải giữ nguyên 3 ánh xạ');
 });
 
+await t('P2-11-MULTI-INSTRUCTOR', 'Nhiều giảng viên đồng biên soạn & đứng lớp: RBAC scope, tìm kiếm & bảo vệ quyền xóa', async () => {
+  const gvCo = expectStatus(await api('POST', '/users', ADMIN, {
+    code: 'GV-CO-P2',
+    email: 'gv.co.p2@lmsplus.edu.vn',
+    full_name: 'TS. Phạm Đồng Biên Soạn',
+    roles: ['INSTRUCTOR'],
+    department_id: 'khoi_5',
+    password: 'Password@2026!',
+  }), 201);
+  const gvCls = expectStatus(await api('POST', '/users', ADMIN, {
+    code: 'GV-CLS-P2',
+    email: 'gv.cls.p2@lmsplus.edu.vn',
+    full_name: 'ThS. Lê Đứng Lớp',
+    roles: ['INSTRUCTOR'],
+    department_id: deptKtpmId,
+    password: 'Password@2026!',
+  }), 201);
+  const GV_CO = await login('gv.co.p2@lmsplus.edu.vn', 'Password@2026!');
+  const GV_CLS = await login('gv.cls.p2@lmsplus.edu.vn', 'Password@2026!');
+
+  // Trưởng bộ môn có quyền chọn GV trong bộ môn mình quản lý
+  const hodMe = expectStatus(await api('GET', '/me', HOD_HEADERS), 200);
+  assert.equal(hodMe.can_pick_instructor, true);
+  const hodUsers = expectStatus(await api('GET', '/users?role=INSTRUCTOR', HOD_HEADERS), 200);
+  assert.ok(hodUsers.items.some((u) => u.id === gvUserId));
+  assert.ok(hodUsers.items.some((u) => u.id === gvCls.id));
+  assert.ok(!hodUsers.items.some((u) => u.id === gvCo.id));
+
+  // Tạo môn học với 2 giảng viên biên soạn (gvUserId chính + gvCo phụ)
+  const teamCourse = expectStatus(await api('POST', '/courses', ADMIN, {
+    code: 'CRS-P2-TEAM',
+    title: 'Môn học Đồng giảng dạy',
+    department_id: deptKtpmId,
+    author_instructor_ids: [gvUserId, gvCo.id],
+    status: 'DRAFT',
+  }), 201);
+  assert.deepEqual(teamCourse.author_instructor_ids, [gvUserId, gvCo.id]);
+
+  // GV đồng biên soạn (khác khoa) vẫn thấy môn ở danh sách & cây ngân hàng, xem chi tiết, sửa đề cương/nội dung
+  const coList = expectStatus(await api('GET', '/courses', GV_CO), 200);
+  assert.ok(coList.items.some((c) => c.id === teamCourse.id));
+  const coBankTree = expectStatus(await api('GET', '/banks/tree', GV_CO), 200);
+  assert.ok(coBankTree.courses.some((c) => c.id === teamCourse.id));
+
+  const coDetail = expectStatus(await api('GET', `/courses/${teamCourse.id}`, GV_CO), 200);
+  assert.equal(coDetail.capabilities.can_manage, true);
+  assert.equal(coDetail.capabilities.can_delete, false);
+
+  const chCo = expectStatus(await api('POST', `/courses/${teamCourse.id}/chapters`, GV_CO, { title: 'Chương 1 (Đồng biên soạn)' }), 201);
+  const lsCo = expectStatus(await api('POST', `/chapters/${chCo.id}/lessons`, GV_CO, { title: 'Bài 1', duration_minutes: 30 }), 201);
+  expectStatus(await api('PATCH', `/courses/${teamCourse.id}`, GV_CO, { description: 'Cập nhật bởi đồng giảng viên' }), 200);
+  const qCo = expectStatus(await api('POST', '/banks/questions', GV_CO, {
+    course_id: teamCourse.id,
+    lesson_id: lsCo.id,
+    bank_scope: 'TEACHING_BANK',
+    question_type: 'TRUE_FALSE',
+    prompt: 'Câu hỏi kiểm thử đồng biên soạn',
+    answer_key: { boolean_answer: true },
+    difficulty: 'MEDIUM',
+  }), 201);
+  if (qCo?.asset_id) {
+    expectStatus(await api('POST', `/assets/${qCo.asset_id}/workflow`, GV_CO, { action: 'SUBMIT_REVIEW', comment: 'Gửi duyệt' }), 200);
+    expectStatus(await api('POST', `/assets/${qCo.asset_id}/workflow`, ADMIN, { action: 'APPROVE_STEP', comment: 'Duyệt' }), 200);
+    expectStatus(await api('POST', `/assets/${qCo.asset_id}/workflow`, ADMIN, { action: 'PUBLISH_OFFICIAL', comment: 'Chính thức' }), 200);
+  }
+
+  // Đồng biên soạn không được thay đổi danh sách author hoặc xóa môn của GV chính
+  expectStatus(await api('PATCH', `/courses/${teamCourse.id}`, GV_CO, { author_instructor_ids: [gvCo.id] }), 403, 'COURSE_MANAGE_FORBIDDEN');
+  expectStatus(await api('DELETE', `/courses/${teamCourse.id}`, GV_CO), 403, 'COURSE_DELETE_FORBIDDEN');
+
+  // Xuất bản môn & tạo lớp giao cho GV_CLS đứng lớp (GV lớp thấy môn và xuất hiện trong teaching_instructors)
+  const lsCoDetail = expectStatus(await api('GET', `/lessons/${lsCo.id}`, GV_CO), 200);
+  expectStatus(await api('PUT', `/lessons/${lsCo.id}/content`, GV_CO, {
+    base_revision: lsCoDetail.revision,
+    blocks: [{ block_type: 'paragraph', content: { text: 'Nội dung bài 1 do giảng viên đồng biên soạn soạn thảo.' } }],
+  }), 200);
+  expectStatus(await api('POST', `/lessons/${lsCo.id}/publish`, GV_CO), 200);
+  expectStatus(await api('POST', `/courses/${teamCourse.id}/status`, GV_CO, { status: 'PUBLISHED' }), 200);
+  const teamCls = expectStatus(await api('POST', '/classes', ADMIN, {
+    code: 'CLS-TEAM-01',
+    title: 'Lớp đồng giảng dạy',
+    course_id: teamCourse.id,
+    instructor_id: gvCls.id,
+    start_date: '2026-10-01',
+    end_date: '2026-12-30',
+    class_origin: 'STANDALONE',
+    standalone_reason: 'Lớp kiểm thử giảng viên đứng lớp',
+    max_students: 35,
+  }), 201);
+  expectStatus(await api('POST', `/classes/${teamCls.id}/staff`, ADMIN, { user_id: gvCo.id, staff_role: 'CO_INSTRUCTOR' }), 201);
+
+  const byClsInstr = expectStatus(await api('GET', `/courses?instructor_id=${gvCls.id}`, ADMIN), 200);
+  const hit = byClsInstr.items.find((c) => c.id === teamCourse.id);
+  assert.ok(hit, 'Lọc theo GV đứng lớp phải tìm thấy môn học');
+  assert.ok(hit.teaching_instructors.some((u) => u.id === gvCls.id));
+  assert.ok(hit.teaching_instructors.some((u) => u.id === gvCo.id));
+
+  const clsView = expectStatus(await api('GET', `/courses/${teamCourse.id}`, GV_CLS), 200);
+  assert.equal(clsView.capabilities.can_manage, false);
+});
+
 await db.close();
 fs.rmSync(process.env.LMSPLUS_DB_PATH, { force: true });
 fs.rmSync(process.env.LMSPLUS_UPLOADS_DIR, { recursive: true, force: true });

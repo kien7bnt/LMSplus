@@ -6,8 +6,8 @@ import crypto from 'node:crypto';
 import { CLASS_STATUSES, DELIVERY_MODES, insertClassSession, vnIso, vnDate, vnDateTime } from './schema.mjs';
 import {
   canCreateClass, classCapabilities, classScopeSql, canViewCourse, courseScopeSql,
-  isAdmin, isStaff, isInstructor, isStudent, INSTRUCTOR_CAN_MANAGE_ROSTER, staffAssignments, safeJson,
-  userDepartmentIds,
+  isAdmin, isStaff, isHeadOfDepartment, isInstructor, isStudent, INSTRUCTOR_CAN_MANAGE_ROSTER,
+  staffAssignments, safeJson, userDepartmentIds, parseCourseAuthorIds,
 } from './scope.mjs';
 import {
   fail, pageParams, nowIso, nowVn, text, intField, oneOf, dateField, timeField, tx, publicUser,
@@ -43,7 +43,12 @@ async function resolveClassInstructor(db, user, instructorId, courseId = null) {
   if (!isAdmin(user)) {
     const allowedDepts = new Set(userDepartmentIds(user));
     if (courseId) {
-      const courseRow = await db.prepare('SELECT department_id FROM courses WHERE id = ?').get(courseId);
+      const courseRow = await db
+        .prepare('SELECT department_id, instructor_id, co_instructor_ids_json FROM courses WHERE id = ?')
+        .get(courseId);
+      if (courseRow && parseCourseAuthorIds(courseRow).includes(String(instructor.id))) {
+        return instructor;
+      }
       if (courseRow?.department_id) allowedDepts.add(courseRow.department_id);
       const relRows = await db
         .prepare('SELECT department_id FROM course_department_relations WHERE course_id = ? AND is_active = 1')
@@ -356,7 +361,7 @@ export function registerClassRoutes(route) {
     },
     can_create_course: canCreateClass(user),
     can_create_class: canCreateClass(user),
-    can_pick_instructor: isAdmin(user) || isStaff(user),
+    can_pick_instructor: isAdmin(user) || isStaff(user) || isHeadOfDepartment(user),
     instructor_can_manage_roster: INSTRUCTOR_CAN_MANAGE_ROSTER,
     attendance_policy: await getAttendancePolicy(db),
   }));
@@ -365,14 +370,25 @@ export function registerClassRoutes(route) {
   route('GET', '/users', async ({ db, user, url }) => {
     const role = url.searchParams.get('role');
     if (!['STUDENT', 'INSTRUCTOR', 'TEACHING_ASSISTANT'].includes(role)) fail(422, 'VALIDATION_ERROR', 'Vai trò tra cứu không hợp lệ.');
-    const allowed = isAdmin(user) || isStaff(user) || (role === 'STUDENT' && isInstructor(user) && INSTRUCTOR_CAN_MANAGE_ROSTER);
+    const allowed =
+      isAdmin(user) ||
+      isStaff(user) ||
+      (isHeadOfDepartment(user) && role !== 'STUDENT') ||
+      (role === 'STUDENT' && isInstructor(user) && INSTRUCTOR_CAN_MANAGE_ROSTER);
     if (!allowed) fail(403, 'USER_LOOKUP_FORBIDDEN', 'Bạn không có quyền tra cứu danh sách người dùng.');
     const q = (url.searchParams.get('q') || '').trim();
     const params = [`%"${role}"%`];
     let where = "LOWER(roles_json) LIKE LOWER(?)";
-    if (!isAdmin(user) && user.department_id) {
-      where += ' AND department_id = ?';
-      params.push(user.department_id);
+    if (!isAdmin(user)) {
+      const depts = userDepartmentIds(user);
+      if (isHeadOfDepartment(user) && depts.length === 0) {
+        fail(403, 'DEPARTMENT_SCOPE_REQUIRED', 'Tài khoản của bạn chưa được gán đơn vị/bộ môn phụ trách.');
+      }
+      if (depts.length > 0) {
+        const ph = depts.map(() => '?').join(',');
+        where += ` AND (department_id IN (${ph}) OR id IN (SELECT user_id FROM department_memberships WHERE department_id IN (${ph}) AND is_active = 1))`;
+        params.push(...depts, ...depts);
+      }
     }
     if (q) {
       where += " AND (LOWER(full_name) LIKE LOWER(?) OR LOWER(code) LIKE LOWER(?) OR LOWER(email) LIKE LOWER(?))";

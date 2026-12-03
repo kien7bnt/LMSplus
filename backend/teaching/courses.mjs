@@ -18,8 +18,8 @@ import { validateBlocks, normalizeSnapshot, BLOCK_SCHEMA_VERSION } from './block
 import { validateUploadMagicBytes } from '../common/security.mjs';
 import { createStorageAdapter } from '../storage/adapter.mjs';
 import {
-  canCreateCourse, canManageCourse, canEditCourseDraft, canViewCourse, courseScopeSql,
-  isAdmin, isStaff, isInstructor, safeJson, userDepartmentIds,
+  canCreateCourse, canDeleteCourse, canManageCourse, canEditCourseDraft, canViewCourse, courseScopeSql,
+  isAdmin, isStaff, isHeadOfDepartment, isInstructor, parseCourseAuthorIds, safeJson, sameDept, userDepartmentIds,
 } from './scope.mjs';
 import {
   fail, pageParams, nowIso, text, intField, oneOf, httpsUrlField, imageUrlField, tx, publicUser,
@@ -62,35 +62,16 @@ const COURSE_AGG = `
      WHERE ch.course_id = c.id AND ch.status <> 'ARCHIVED' AND l.publish_status <> 'ARCHIVED') AS lessons_count,
   (SELECT COUNT(*) FROM subject_classes sc WHERE sc.course_id = c.id AND sc.status NOT IN ('ARCHIVED','CANCELLED')) AS classes_count`;
 
-function parseCoInstructorIds(row) {
-  const raw = safeJson(row?.co_instructor_ids_json, []);
-  const ids = [];
-  const seen = new Set();
-  if (row?.instructor_id) {
-    seen.add(String(row.instructor_id));
-    ids.push(String(row.instructor_id));
-  }
-  if (Array.isArray(raw)) {
-    for (const item of raw) {
-      const id = String(item || '').trim();
-      if (id && !seen.has(id)) {
-        seen.add(id);
-        ids.push(id);
-      }
-    }
-  }
-  return ids;
-}
-
 function courseDto(row, deptRelations = [], authorInstructors = [], extra = {}) {
   const activeRels = Array.isArray(deptRelations) ? deptRelations : [];
   const ownerRel = activeRels.find((r) => r.relation_type === 'OWNER');
   const coTeachingIds = activeRels.filter((r) => r.relation_type === 'CO_TEACHING').map((r) => r.department_id);
   const consumerIds = activeRels.filter((r) => r.relation_type === 'CONSUMER').map((r) => r.department_id);
-  const authorIds = parseCoInstructorIds(row);
+  const authorIds = parseCourseAuthorIds(row);
   const authors = Array.isArray(authorInstructors) && authorInstructors.length > 0
     ? authorInstructors
     : (row.instructor_id ? [{ id: row.instructor_id, code: '', full_name: row.instructor_name || '' }] : []);
+  const teachingInstructors = Array.isArray(extra.teaching_instructors) ? extra.teaching_instructors : [];
   return {
     id: row.id,
     code: row.code,
@@ -107,7 +88,9 @@ function courseDto(row, deptRelations = [], authorInstructors = [], extra = {}) 
     instructor_name: row.instructor_name,
     author_instructor_ids: authorIds,
     author_instructors: authors,
+    teaching_instructors: teachingInstructors,
     ...(typeof extra.can_manage === 'boolean' ? { can_manage: extra.can_manage } : {}),
+    ...(typeof extra.can_delete === 'boolean' ? { can_delete: extra.can_delete } : {}),
     department_id: row.department_id,
     department_name: row.department_name || '',
     owner_department_id: ownerRel?.department_id || row.department_id || null,
@@ -129,12 +112,13 @@ function courseDto(row, deptRelations = [], authorInstructors = [], extra = {}) 
 async function loadCourseExtrasMap(db, rows) {
   const relsByCourse = new Map();
   const userById = new Map();
-  if (!Array.isArray(rows) || rows.length === 0) return { relsByCourse, userById };
+  const teachingByCourse = new Map();
+  if (!Array.isArray(rows) || rows.length === 0) return { relsByCourse, userById, teachingByCourse };
 
   const courseIds = rows.map((r) => r.id).filter(Boolean);
   if (courseIds.length > 0) {
+    const ph = courseIds.map(() => '?').join(',');
     try {
-      const ph = courseIds.map(() => '?').join(',');
       const relRows = await db
         .prepare(
           `SELECT cdr.id, cdr.course_id, cdr.department_id, cdr.relation_type, d.code AS department_code, d.name AS department_name, d.org_type
@@ -150,11 +134,36 @@ async function loadCourseExtrasMap(db, rows) {
         relsByCourse.set(r.course_id, arr);
       }
     } catch { /* ignore */ }
+    try {
+      const staffRows = await db
+        .prepare(
+          `SELECT sc.course_id, u.id, u.code, u.full_name, t.staff_role
+           FROM teaching_staff_assignments t
+           JOIN subject_classes sc ON sc.id = t.subject_class_id
+           JOIN users u ON u.id = t.user_id
+           WHERE sc.course_id IN (${ph})
+             AND sc.status NOT IN ('ARCHIVED', 'CANCELLED')
+             AND t.is_active = 1
+             AND t.staff_role IN ('PRIMARY_INSTRUCTOR', 'CO_INSTRUCTOR')
+           ORDER BY CASE t.staff_role WHEN 'PRIMARY_INSTRUCTOR' THEN 0 ELSE 1 END, u.full_name`
+        )
+        .all(...courseIds);
+      const seenPerCourse = new Map();
+      for (const s of staffRows) {
+        let seen = seenPerCourse.get(s.course_id);
+        if (!seen) { seen = new Set(); seenPerCourse.set(s.course_id, seen); }
+        if (seen.has(s.id)) continue;
+        seen.add(s.id);
+        const list = teachingByCourse.get(s.course_id) || [];
+        list.push({ id: s.id, code: s.code || '', full_name: s.full_name || '' });
+        teachingByCourse.set(s.course_id, list);
+      }
+    } catch { /* ignore */ }
   }
 
   const allUserIds = new Set();
   for (const r of rows) {
-    for (const uid of parseCoInstructorIds(r)) allUserIds.add(uid);
+    for (const uid of parseCourseAuthorIds(r)) allUserIds.add(uid);
   }
   if (allUserIds.size > 0) {
     try {
@@ -164,17 +173,19 @@ async function loadCourseExtrasMap(db, rows) {
       for (const u of uRows) userById.set(u.id, { id: u.id, code: u.code || '', full_name: u.full_name || '' });
     } catch { /* ignore */ }
   }
-  return { relsByCourse, userById };
+  return { relsByCourse, userById, teachingByCourse };
 }
 
 async function loadCourseDto(db, id) {
   const row = await db.prepare(`SELECT c.*, ${COURSE_AGG} FROM courses c WHERE c.id = ?`).get(id);
   if (!row) return null;
-  const { relsByCourse, userById } = await loadCourseExtrasMap(db, [row]);
-  const authors = parseCoInstructorIds(row)
+  const { relsByCourse, userById, teachingByCourse } = await loadCourseExtrasMap(db, [row]);
+  const authors = parseCourseAuthorIds(row)
     .map((uid) => userById.get(uid))
     .filter(Boolean);
-  return courseDto(row, relsByCourse.get(row.id) || [], authors);
+  return courseDto(row, relsByCourse.get(row.id) || [], authors, {
+    teaching_instructors: teachingByCourse.get(row.id) || [],
+  });
 }
 
 function readCourseFields(body, { partial }) {
@@ -215,16 +226,16 @@ async function userAllDepartmentIds(db, u) {
 }
 
 async function resolveInstructor(db, user, instructorId, allowedExtraDeptIds = []) {
-  if (isAdmin(user) || isStaff(user)) {
+  if (isAdmin(user) || isStaff(user) || isHeadOfDepartment(user)) {
     if (!instructorId) {
-      if (isInstructor(user)) return await db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+      if (isInstructor(user) || isHeadOfDepartment(user)) return await db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
       fail(422, 'VALIDATION_ERROR', 'Vui lòng chọn giảng viên phụ trách.', { field: 'instructor_id' });
     }
     const u = await db.prepare('SELECT * FROM users WHERE id = ?').get(instructorId);
     if (!u || !JSON.parse(u.roles_json).includes('INSTRUCTOR')) {
       fail(422, 'VALIDATION_ERROR', 'Giảng viên phụ trách không hợp lệ.', { field: 'instructor_id' });
     }
-    if (isStaff(user) && !isAdmin(user)) {
+    if (!isAdmin(user) && (isStaff(user) || isHeadOfDepartment(user))) {
       const staffScope = new Set([...userDepartmentIds(user), ...(allowedExtraDeptIds || []).map(String)]);
       const instrDepts = await userAllDepartmentIds(db, u);
       if (!instrDepts.some((d) => staffScope.has(d))) {
@@ -235,6 +246,27 @@ async function resolveInstructor(db, user, instructorId, allowedExtraDeptIds = [
   }
   // Giảng viên luôn là người phụ trách khóa học mình tạo.
   return await db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
+}
+
+async function resolveCoAuthorIds(db, user, primaryInstructorId, rawAuthorIds, allowedExtraDeptIds = []) {
+  const validatedAuthors = primaryInstructorId ? [primaryInstructorId] : [];
+  const checkDeptScope = !isAdmin(user) && (isStaff(user) || isHeadOfDepartment(user));
+  const allowedScope = new Set([...userDepartmentIds(user), ...(allowedExtraDeptIds || []).map(String).filter(Boolean)]);
+  for (const extraId of rawAuthorIds) {
+    if (!extraId || validatedAuthors.includes(extraId)) continue;
+    const extraUser = await db.prepare('SELECT id, department_id, roles_json FROM users WHERE id = ?').get(extraId);
+    if (!extraUser || !safeJson(extraUser.roles_json, []).includes('INSTRUCTOR')) {
+      fail(422, 'VALIDATION_ERROR', 'Danh sách giảng viên phụ trách biên soạn có tài khoản không hợp lệ.', { field: 'instructor_id' });
+    }
+    if (checkDeptScope && allowedScope.size > 0) {
+      const instrDepts = await userAllDepartmentIds(db, extraUser);
+      if (!instrDepts.some((d) => allowedScope.has(d))) {
+        fail(403, 'OUT_OF_SCOPE', 'Giảng viên đồng biên soạn không thuộc đơn vị bạn quản lý hoặc các Khoa phối hợp.');
+      }
+    }
+    validatedAuthors.push(extraUser.id);
+  }
+  return validatedAuthors;
 }
 
 async function normalizeSecondaryDeptIds(db, rawIds, ownerDeptId) {
@@ -407,8 +439,16 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
     }
     const instructorId = (url.searchParams.get('instructor_id') || '').trim();
     if (instructorId) {
-      where.push('(c.instructor_id = ? OR COALESCE(c.co_instructor_ids_json, \'[]\') LIKE ?)');
-      params.push(instructorId, `%"${instructorId}"%`);
+      const safeInstrId = instructorId.replace(/"/g, '');
+      where.push(
+        `(c.instructor_id = ? OR COALESCE(c.co_instructor_ids_json, '[]') LIKE ? OR EXISTS (
+          SELECT 1 FROM subject_classes sc
+          JOIN teaching_staff_assignments t ON t.subject_class_id = sc.id
+          WHERE sc.course_id = c.id AND sc.status NOT IN ('ARCHIVED','CANCELLED')
+            AND t.user_id = ? AND t.is_active = 1 AND t.staff_role IN ('PRIMARY_INSTRUCTOR','CO_INSTRUCTOR')
+        ))`
+      );
+      params.push(instructorId, `%"${safeInstrId}"%`, instructorId);
     }
     const status = url.searchParams.get('status');
     if (status && status !== 'ALL') {
@@ -428,11 +468,13 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
     const rows = await db
       .prepare(`SELECT c.*, ${COURSE_AGG} FROM courses c WHERE ${whereSql} ORDER BY ${order} LIMIT ? OFFSET ?`)
       .all(...params, size, offset);
-    const { relsByCourse, userById } = await loadCourseExtrasMap(db, rows);
+    const { relsByCourse, userById, teachingByCourse } = await loadCourseExtrasMap(db, rows);
     const items = rows.map((row) => {
-      const authors = parseCoInstructorIds(row).map((uid) => userById.get(uid)).filter(Boolean);
+      const authors = parseCourseAuthorIds(row).map((uid) => userById.get(uid)).filter(Boolean);
       return courseDto(row, relsByCourse.get(row.id) || [], authors, {
+        teaching_instructors: teachingByCourse.get(row.id) || [],
         can_manage: canManageCourse(db, user, row),
+        can_delete: canDeleteCourse(user, row),
       });
     });
     const subjects = (await db
@@ -464,15 +506,10 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
       : [];
     const primaryInstrId = body.instructor_id || rawAuthorIds[0] || '';
     const instructor = await resolveInstructor(db, user, primaryInstrId, allowedDeptsForInstr);
-    const validatedAuthorIds = [instructor.id];
-    for (const extraId of rawAuthorIds) {
-      if (extraId === instructor.id) continue;
-      const extraUser = await db.prepare('SELECT id, roles_json FROM users WHERE id = ?').get(extraId);
-      if (!extraUser || !safeJson(extraUser.roles_json, []).includes('INSTRUCTOR')) {
-        fail(422, 'VALIDATION_ERROR', 'Danh sách giảng viên phụ trách biên soạn có tài khoản không hợp lệ.', { field: 'instructor_id' });
-      }
-      validatedAuthorIds.push(extraUser.id);
-    }
+    const validatedAuthorIds = await resolveCoAuthorIds(db, user, instructor.id, rawAuthorIds, [
+      ...allowedDeptsForInstr,
+      instructor.department_id,
+    ]);
     const deptId = requestedDept || instructor.department_id || user.department_id || 'chua_phan_don_vi';
     const coTeachingIds = await normalizeSecondaryDeptIds(db, body.co_teaching_department_ids, deptId);
     const consumerIds = await normalizeSecondaryDeptIds(
@@ -550,6 +587,7 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
       resources_count: resources,
       capabilities: {
         can_manage: canManageCourse(db, user, course),
+        can_delete: canDeleteCourse(user, course),
         can_edit_draft: await canEditCourseDraft(db, user, course),
         can_duplicate: canCreateCourse(user),
       },
@@ -577,32 +615,41 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
       nextDeptId = dept.id;
     }
 
+    const canChangeAuthors =
+      isAdmin(user) ||
+      isStaff(user) ||
+      (isHeadOfDepartment(user) && sameDept(user, nextDeptId)) ||
+      (isInstructor(user) && String(course.instructor_id || '') === String(user.id));
     const rawAuthorIds = Array.isArray(body.author_instructor_ids)
       ? [...new Set(body.author_instructor_ids.map((x) => String(x || '').trim()).filter(Boolean))]
       : null;
     const requestedPrimaryId = body.instructor_id || (rawAuthorIds && rawAuthorIds[0]) || '';
+    const courseDeptRows = (requestedPrimaryId || rawAuthorIds !== null)
+      ? await db.prepare('SELECT department_id FROM course_department_relations WHERE course_id = ? AND is_active = 1').all(course.id)
+      : [];
+    const preCoIds = Array.isArray(body.co_teaching_department_ids) ? body.co_teaching_department_ids.map(String) : [];
+    const allowedCourseDepts = [nextDeptId, ...preCoIds, ...courseDeptRows.map((r) => r.department_id)];
     if (requestedPrimaryId && requestedPrimaryId !== course.instructor_id) {
-      if (!isAdmin(user) && !isStaff(user)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Chỉ Giáo vụ hoặc Quản trị viên được đổi giảng viên phụ trách.');
-      const courseDeptRows = await db
-        .prepare('SELECT department_id FROM course_department_relations WHERE course_id = ? AND is_active = 1')
-        .all(course.id);
-      const preCoIds = Array.isArray(body.co_teaching_department_ids) ? body.co_teaching_department_ids.map(String) : [];
-      const instr = await resolveInstructor(db, user, requestedPrimaryId, [nextDeptId, ...preCoIds, ...courseDeptRows.map((r) => r.department_id)]);
+      if (!isAdmin(user) && !isStaff(user) && !(isHeadOfDepartment(user) && sameDept(user, course.department_id))) {
+        fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Chỉ Giáo vụ, Trưởng bộ môn hoặc Quản trị viên được đổi giảng viên phụ trách.');
+      }
+      const instr = await resolveInstructor(db, user, requestedPrimaryId, allowedCourseDepts);
       f.instructor_id = instr.id;
       f.instructor_name = instr.full_name;
     }
     if (rawAuthorIds !== null) {
-      const primaryId = f.instructor_id || course.instructor_id;
-      const validatedAuthors = primaryId ? [primaryId] : [];
-      for (const extraId of rawAuthorIds) {
-        if (validatedAuthors.includes(extraId)) continue;
-        const extraUser = await db.prepare('SELECT id, roles_json FROM users WHERE id = ?').get(extraId);
-        if (!extraUser || !safeJson(extraUser.roles_json, []).includes('INSTRUCTOR')) {
-          fail(422, 'VALIDATION_ERROR', 'Danh sách giảng viên phụ trách biên soạn có tài khoản không hợp lệ.', { field: 'instructor_id' });
-        }
-        validatedAuthors.push(extraUser.id);
+      const existingAuthorIds = parseCourseAuthorIds(course);
+      const listChanged =
+        rawAuthorIds.length !== existingAuthorIds.length ||
+        rawAuthorIds.some((id, idx) => id !== existingAuthorIds[idx]);
+      if (listChanged && !canChangeAuthors) {
+        fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Chỉ giảng viên phụ trách chính, Giáo vụ, Trưởng bộ môn hoặc Quản trị viên được đổi danh sách đồng giảng dạy.');
       }
-      f.co_instructor_ids_json = JSON.stringify(validatedAuthors);
+      if (listChanged) {
+        const primaryId = f.instructor_id || course.instructor_id;
+        const validatedAuthors = await resolveCoAuthorIds(db, user, primaryId, rawAuthorIds, allowedCourseDepts);
+        f.co_instructor_ids_json = JSON.stringify(validatedAuthors);
+      }
     }
 
     const coTeachingIds = Array.isArray(body.co_teaching_department_ids)
@@ -644,7 +691,7 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
   // ---------- Xóa môn học (chỉ cho phép khi chưa có lớp học sử dụng)
   route('DELETE', '/courses/:id', async ({ db, user, params, log }) => {
     const course = await requireCourse(db, params.id);
-    if (!canManageCourse(db, user, course)) {
+    if (!canDeleteCourse(user, course)) {
       fail(403, 'COURSE_DELETE_FORBIDDEN', 'Bạn không có quyền xóa môn học này.');
     }
     const classUsage = await db

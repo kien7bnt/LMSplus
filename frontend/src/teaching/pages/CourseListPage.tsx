@@ -32,16 +32,27 @@ const SORT_OPTIONS: SelectOption[] = [
   { value: 'title_asc', label: 'Thứ tự A → Z' },
 ];
 
-function formatCourseInstructors(c: Course): { display: string; full: string } {
-  const list = Array.isArray(c.author_instructors) && c.author_instructors.length > 0
-    ? c.author_instructors.map((u) => u.full_name).filter(Boolean)
+function formatCourseInstructors(c: Course): { display: string; extraCount: number; full: string } {
+  const authors = Array.isArray(c.author_instructors) && c.author_instructors.length > 0
+    ? c.author_instructors.filter((u) => u?.full_name)
     : c.instructor_name
-      ? [c.instructor_name]
+      ? [{ id: c.instructor_id, code: '', full_name: c.instructor_name }]
       : [];
-  if (list.length === 0) return { display: 'Chưa phân công', full: 'Chưa phân công' };
-  const full = list.join(', ');
-  if (list.length === 1) return { display: list[0], full };
-  return { display: `${list[0]} (+${list.length - 1})`, full };
+  const authorIds = new Set(authors.map((u) => u.id).filter(Boolean));
+  const classTeachers = (Array.isArray(c.teaching_instructors) ? c.teaching_instructors : []).filter(
+    (u) => u?.full_name && (!u.id || !authorIds.has(u.id))
+  );
+  const allNames = [...authors, ...classTeachers].map((u) => u.full_name);
+  if (allNames.length === 0) return { display: 'Chưa phân công', extraCount: 0, full: 'Chưa phân công' };
+
+  const tooltipParts: string[] = [];
+  if (authors.length > 0) tooltipParts.push(`Phụ trách/Biên soạn: ${authors.map((u) => u.full_name).join(', ')}`);
+  if (classTeachers.length > 0) tooltipParts.push(`Đứng lớp: ${classTeachers.map((u) => u.full_name).join(', ')}`);
+  const full = tooltipParts.join(' · ') || allNames.join(', ');
+
+  if (allNames.length === 1) return { display: allNames[0], extraCount: 0, full };
+  if (allNames.length === 2) return { display: `${allNames[0]}, ${allNames[1]}`, extraCount: 0, full };
+  return { display: `${allNames[0]}, ${allNames[1]}`, extraCount: allNames.length - 2, full };
 }
 
 export const CourseListPage: React.FC = () => {
@@ -93,10 +104,20 @@ export const CourseListPage: React.FC = () => {
     [depts]
   );
 
-  const instructorOptions = useMemo<SelectOption[]>(
-    () => [{ value: '', label: 'Tất cả giảng viên' }, ...instructors.map((u) => ({ value: u.id, code: u.code, label: u.full_name }))],
-    [instructors]
-  );
+  const instructorOptions = useMemo<SelectOption[]>(() => {
+    const byId = new Map<string, { value: string; code?: string; label: string }>();
+    for (const u of instructors) {
+      if (u?.id) byId.set(u.id, { value: u.id, code: u.code, label: u.full_name });
+    }
+    for (const c of data?.items || []) {
+      for (const u of [...(c.author_instructors || []), ...(c.teaching_instructors || [])]) {
+        if (u?.id && !byId.has(u.id)) {
+          byId.set(u.id, { value: u.id, code: u.code, label: u.full_name });
+        }
+      }
+    }
+    return [{ value: '', label: 'Tất cả giảng viên' }, ...Array.from(byId.values())];
+  }, [instructors, data]);
 
   const showCreate = params.get('new') === '1';
   const closeCreate = () => {
@@ -226,7 +247,7 @@ export const CourseListPage: React.FC = () => {
             <div className="t-grid-3" aria-busy={loading}>
               {data.items.map((c) => {
                 const instr = formatCourseInstructors(c);
-                const canDelete = c.classes_count === 0 && c.can_manage !== false;
+                const canDelete = c.classes_count === 0 && c.can_manage !== false && c.can_delete !== false;
                 return (
                   <article key={c.id} className="t-course-card t-course-card--framed">
                     <Link to={`/teaching/courses/${c.id}`} className="t-course-card__main">
@@ -247,6 +268,9 @@ export const CourseListPage: React.FC = () => {
                         <div className="t-course-card__info-row" title={instr.full}>
                           <span className="t-course-card__info-label">Giảng viên:</span>
                           <span className="t-course-card__info-val">{instr.display}</span>
+                          {instr.extraCount > 0 && (
+                            <span className="t-course-multi-badge tabular-nums">+{instr.extraCount}</span>
+                          )}
                         </div>
                         <div className="t-course-card__info-row">
                           <span className="t-course-card__info-label">Đơn vị:</span>
@@ -285,7 +309,7 @@ export const CourseListPage: React.FC = () => {
                           title={
                             c.classes_count > 0
                               ? 'Không thể xóa môn học đã đưa vào sử dụng cho lớp học'
-                              : c.can_manage === false
+                              : (c.can_manage === false || c.can_delete === false)
                                 ? 'Bạn không có quyền xóa môn học này'
                                 : 'Xóa môn học'
                           }
@@ -318,7 +342,7 @@ export const CourseListPage: React.FC = () => {
                 <tbody>
                   {data.items.map((c) => {
                     const instr = formatCourseInstructors(c);
-                    const canDelete = c.classes_count === 0 && c.can_manage !== false;
+                    const canDelete = c.classes_count === 0 && c.can_manage !== false && c.can_delete !== false;
                     return (
                       <tr key={c.id}>
                         <td>
@@ -329,7 +353,14 @@ export const CourseListPage: React.FC = () => {
                             <strong>{c.title}</strong>
                           </Link>
                         </td>
-                        <td title={instr.full}>{instr.display}</td>
+                        <td title={instr.full}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <span>{instr.display}</span>
+                            {instr.extraCount > 0 && (
+                              <span className="t-course-multi-badge tabular-nums">+{instr.extraCount}</span>
+                            )}
+                          </span>
+                        </td>
                         <td>{c.department_name || '—'}</td>
                         <td className="t-num-col tabular-nums">{c.chapters_count}</td>
                         <td className="t-num-col tabular-nums">{c.lessons_count}</td>
@@ -361,7 +392,7 @@ export const CourseListPage: React.FC = () => {
                               title={
                                 c.classes_count > 0
                                   ? 'Không thể xóa môn học đã đưa vào sử dụng cho lớp học'
-                                  : c.can_manage === false
+                                  : (c.can_manage === false || c.can_delete === false)
                                     ? 'Bạn không có quyền xóa môn học này'
                                     : 'Xóa môn học'
                               }

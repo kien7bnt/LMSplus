@@ -220,7 +220,7 @@ export const CourseOwnershipPanel: React.FC<{ courseId: string; onChanged?: () =
                   {own.relations.map((rel) => (
                     <tr key={rel.id}>
                       <td><span className="edu-code">{rel.department_code || '—'}</span></td>
-                      <td><strong>{rel.department_name || rel.department_id}</strong></td>
+                      <td><strong>{rel.department_name || 'Đơn vị chuyên môn'}</strong></td>
                       <td><Tone tone={RELATION_TONE[rel.relation_type]}>{RELATION_LABEL[rel.relation_type]}</Tone></td>
                       <td>{rel.note || <span className="t-sub">—</span>}</td>
                     </tr>

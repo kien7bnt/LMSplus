@@ -17,7 +17,14 @@ import { fail, someAsync } from './http.mjs';
 /** Chính sách nghiệp vụ: mặc định chỉ Giáo vụ/Quản trị được thêm/bớt học viên. */
 export const INSTRUCTOR_CAN_MANAGE_ROSTER = process.env.LMSPLUS_INSTRUCTOR_CAN_MANAGE_ROSTER === 'true';
 
-export const has = (user, role) => Array.isArray(user?.roles) && user.roles.includes(role);
+export const has = (user, role) => {
+  const roleList = Array.isArray(user?.effective_roles)
+    ? user.effective_roles
+    : Array.isArray(user?.roles)
+      ? user.roles
+      : [];
+  return roleList.includes(role);
+};
 export const isSuperAdmin = (user) => has(user, 'SUPER_ADMIN');
 export const isAdmin = (user) => has(user, 'ADMIN') || isSuperAdmin(user);
 export const isStaff = (user) => has(user, 'ACADEMIC_STAFF');
@@ -118,15 +125,52 @@ export function safeJson(text, fallback) {
 
 // ----------------------------------------------------------------- Courses
 
+export function parseCourseAuthorIds(course) {
+  const out = [];
+  const seen = new Set();
+  if (course?.instructor_id) {
+    const id = String(course.instructor_id).trim();
+    if (id) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  const raw = Array.isArray(course?.author_instructor_ids)
+    ? course.author_instructor_ids
+    : safeJson(course?.co_instructor_ids_json, []);
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      const id = String(item || '').trim();
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        out.push(id);
+      }
+    }
+  }
+  return out;
+}
+
+export function isCourseAuthor(user, course) {
+  if (!user?.id || !course) return false;
+  return parseCourseAuthorIds(course).includes(String(user.id));
+}
+
 export function canCreateCourse(user) {
   return isAdmin(user) || isStaff(user) || isHeadOfDepartment(user) || isInstructor(user);
+}
+
+export function canDeleteCourse(user, course) {
+  if (!course) return false;
+  if (isAdmin(user)) return true;
+  if ((isStaff(user) || isHeadOfDepartment(user)) && sameDept(user, course.department_id)) return true;
+  return isInstructor(user) && String(course.instructor_id || '') === String(user?.id || '');
 }
 
 export function canManageCourse(db, user, course) {
   if (!course) return false;
   if (isAdmin(user)) return true;
   if ((isStaff(user) || isHeadOfDepartment(user)) && sameDept(user, course.department_id)) return true;
-  if (isInstructor(user) && course.instructor_id === user.id) return true;
+  if (isInstructor(user) && isCourseAuthor(user, course)) return true;
   return false;
 }
 
@@ -201,8 +245,9 @@ export function courseScopeSql(user) {
     }
   }
   if (isInstructor(user)) {
-    clauses.push('c.instructor_id = ?');
-    params.push(user.id);
+    const safeUid = String(user.id || '').replace(/"/g, '');
+    clauses.push("(c.instructor_id = ? OR COALESCE(c.co_instructor_ids_json, '[]') LIKE ?)");
+    params.push(user.id, `%"${safeUid}"%`);
   }
   clauses.push(`c.id IN (SELECT sc.course_id FROM subject_classes sc
                  JOIN teaching_staff_assignments t ON t.subject_class_id = sc.id

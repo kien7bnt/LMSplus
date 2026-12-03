@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { ROLE_DISPLAY_LABELS } from '../components/elearning/AuthPage';
+import { getRoleDisplayName } from '../components/elearning/AuthPage';
 import { IconX } from '../teaching/components/Icons';
 import { UserRole } from '../types/elearning';
 import { getVisibleNavGroups } from './navigationConfig';
@@ -7,6 +7,8 @@ import { SidebarGroup } from './SidebarGroup';
 
 interface SidebarProps {
   roles: UserRole[];
+  displayRoles?: UserRole[];
+  roleLabels?: Record<string, string>;
   pathname: string;
   search: string;
   mobileOpen: boolean;
@@ -15,13 +17,16 @@ interface SidebarProps {
 
 export const Sidebar: React.FC<SidebarProps> = ({
   roles,
+  displayRoles,
+  roleLabels,
   pathname,
   search,
   mobileOpen,
   onCloseMobile,
 }) => {
   const groups = useMemo(() => getVisibleNavGroups(roles), [roles]);
-  const roleLabel = roles.map((r) => ROLE_DISPLAY_LABELS[r] || r).join(' · ');
+  const shownRoles = displayRoles && displayRoles.length > 0 ? displayRoles : roles;
+  const roleLabel = shownRoles.map((r) => getRoleDisplayName(r, roleLabels)).join(' · ');
 
   return (
     <>

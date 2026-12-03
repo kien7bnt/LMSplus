@@ -326,7 +326,7 @@ export const StudentsTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
               />
             </div>
             {videoAnalyticsReq.data.items.length === 0 ? (
-              <EmptyState title="Chưa có dữ liệu xem video STRICT" text="Khi học viên xem video bài giảng trong lớp, các khoảng thời gian thực xem sẽ được ghi nhận tại đây." />
+              <EmptyState title="Chưa có dữ liệu xem video bài giảng" text="Khi học viên xem video bài giảng trong lớp, các khoảng thời gian thực xem sẽ được ghi nhận tại đây." />
             ) : (
               <div className="t-table-wrap">
                 <table className="t-table">

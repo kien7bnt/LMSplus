@@ -19,6 +19,7 @@ import {
   userDepartmentIds,
 } from '../teaching/scope.mjs';
 import { hashPasswordScrypt, isProductionRuntime, validatePasswordStrength } from '../common/security.mjs';
+import { loadCustomRoles, ROLE_CATALOG } from './rbacService.mjs';
 
 const VALID_ROLES = [
   'STUDENT',
@@ -43,7 +44,7 @@ function formatUserDto(row) {
   };
 }
 
-function normalizeRolesInput(user, body) {
+async function normalizeRolesInput(db, user, body) {
   const rawList = Array.isArray(body.roles)
     ? body.roles
     : typeof body.role === 'string' && body.role.trim()
@@ -52,16 +53,18 @@ function normalizeRolesInput(user, body) {
   if (!rawList || rawList.length === 0) {
     fail(422, 'VALIDATION_ERROR', 'Vui lòng chọn ít nhất một vai trò hợp lệ.', { field: 'roles' });
   }
+  const customRoles = await loadCustomRoles(db);
+  const customMap = new Map(customRoles.map((c) => [c.key, c]));
   const unique = [...new Set(rawList.map((r) => String(r).trim()).filter(Boolean))];
   for (const r of unique) {
-    if (!VALID_ROLES.includes(r)) {
-      fail(422, 'VALIDATION_ERROR', `Vai trò "${r}" không hợp lệ.`, { field: 'roles' });
+    if (!VALID_ROLES.includes(r) && !customMap.has(r)) {
+      fail(422, 'VALIDATION_ERROR', 'Phát hiện vai trò không hợp lệ hoặc không còn tồn tại.', { field: 'roles' });
     }
     if (r === 'SUPER_ADMIN' && !isSuperAdmin(user)) {
-      fail(403, 'FORBIDDEN', 'Chỉ Quản trị tối cao (SUPER_ADMIN) mới được cấp quyền SUPER_ADMIN.');
+      fail(403, 'FORBIDDEN', 'Chỉ Quản trị tối cao mới được cấp vai trò Quản trị tối cao.');
     }
   }
-  return unique;
+  return { roles: unique, customMap };
 }
 
 export function registerUsersRoutes(route) {
@@ -143,9 +146,15 @@ export function registerUsersRoutes(route) {
       );
     }
 
+    const customRoles = await loadCustomRoles(db);
+    const roleLabels = {};
+    for (const r of ROLE_CATALOG) roleLabels[r.key] = r.name;
+    for (const c of customRoles) roleLabels[c.key] = c.name;
+
     return {
       items,
       total: items.length,
+      role_labels: roleLabels,
       capabilities: {
         can_create: isAdmin(user),
         can_manage: isAdmin(user),
@@ -162,7 +171,7 @@ export function registerUsersRoutes(route) {
     if (!email.includes('@')) {
       fail(422, 'VALIDATION_ERROR', 'Email không đúng định dạng.', { field: 'email' });
     }
-    const roles = normalizeRolesInput(user, body);
+    const { roles, customMap } = await normalizeRolesInput(db, user, body);
     const pwdCheck = validatePasswordStrength(body.password || '', { strictProduction: isProductionRuntime() });
     if (!pwdCheck.ok) {
       fail(422, 'WEAK_PASSWORD', pwdCheck.message, { field: 'password' });
@@ -194,7 +203,12 @@ export function registerUsersRoutes(route) {
            VALUES (?, ?, ?, ?, ?, ?, ?, '[]', '[]', 1, 1)`
         )
         .run(id, code, email, fullName, pwdHash, JSON.stringify(roles), departmentId);
-      if (departmentId && isPersonnelRoles(roles)) {
+      const resolvedForPersonnel = roles.flatMap((r) => {
+        const custom = customMap.get(r);
+        if (!custom) return [r];
+        return custom.base_role_key ? [r, custom.base_role_key] : [r, 'INSTRUCTOR'];
+      });
+      if (departmentId && isPersonnelRoles(resolvedForPersonnel)) {
         const now = nowIso();
         await db
           .prepare(
@@ -219,7 +233,7 @@ export function registerUsersRoutes(route) {
     if (!target) fail(404, 'USER_NOT_FOUND', 'Không tìm thấy tài khoản.');
     const targetRoles = safeJson(target.roles_json, []);
     if (targetRoles.includes('SUPER_ADMIN') && !isSuperAdmin(user)) {
-      fail(403, 'FORBIDDEN', 'Không có quyền sửa tài khoản SUPER_ADMIN.');
+      fail(403, 'FORBIDDEN', 'Không có quyền sửa tài khoản Quản trị tối cao.');
     }
 
     const sets = [];
@@ -245,7 +259,7 @@ export function registerUsersRoutes(route) {
       args.push(nextCode);
     }
     const rolesChanged = 'roles' in body || 'role' in body;
-    const effectiveRoles = rolesChanged ? normalizeRolesInput(user, body) : targetRoles;
+    const effectiveRoles = rolesChanged ? (await normalizeRolesInput(db, user, body)).roles : targetRoles;
     if (rolesChanged) {
       sets.push('roles_json = ?');
       args.push(JSON.stringify(effectiveRoles));
@@ -339,7 +353,7 @@ export function registerUsersRoutes(route) {
     if (!target) fail(404, 'USER_NOT_FOUND', 'Không tìm thấy tài khoản.');
     const roles = safeJson(target.roles_json, []);
     if (roles.includes('SUPER_ADMIN') && !isSuperAdmin(user)) {
-      fail(403, 'FORBIDDEN', 'Không có quyền vô hiệu hóa tài khoản SUPER_ADMIN.');
+      fail(403, 'FORBIDDEN', 'Không có quyền vô hiệu hóa tài khoản Quản trị tối cao.');
     }
 
     const now = nowIso();

@@ -8,6 +8,7 @@ import { resolveJwtSecret, buildSecurityAndCorsHeaders } from '../common/securit
 import { createStorageAdapter } from '../storage/adapter.mjs';
 import { registerDepartmentRoutes } from '../organization/departments.mjs';
 import { registerUsersRoutes } from '../users/usersService.mjs';
+import { registerRbacRoutes } from '../users/rbacService.mjs';
 import { registerCourseRoutes } from './courses.mjs';
 import { registerClassRoutes } from './classes.mjs';
 import { registerAttendanceRoutes } from './attendance.mjs';
@@ -43,6 +44,7 @@ export function createTeachingRouter({
   };
   registerDepartmentRoutes(route);
   registerUsersRoutes(route);
+  registerRbacRoutes(route);
   registerCourseRoutes(route, { uploadsDir: store.baseDir, storage: store });
   registerClassRoutes(route);
   registerAttendanceRoutes(route);

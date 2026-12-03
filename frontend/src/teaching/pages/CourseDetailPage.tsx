@@ -1431,9 +1431,20 @@ export const CourseDetailPage: React.FC = () => {
   if (!data) return null;
   const c = data;
   const canManage = c.capabilities.can_manage;
+  const canDeletePerm = c.capabilities.can_delete ?? canManage;
   const lifecycleStatus = c.lifecycle_status || 'DRAFT';
   const isDraftEditable = canManage && lifecycleStatus === 'DRAFT';
-  const canDeleteCourse = canManage && c.classes.length === 0;
+  const canDeleteCourse = canDeletePerm && c.classes.length === 0;
+  const authorInstructors =
+    Array.isArray(c.author_instructors) && c.author_instructors.length > 0
+      ? c.author_instructors.filter((u) => u?.full_name)
+      : c.instructor_name
+        ? [{ id: c.instructor_id, code: '', full_name: c.instructor_name }]
+        : [];
+  const authorIdSet = new Set(authorInstructors.map((u) => u.id).filter(Boolean));
+  const extraTeachingInstructors = (Array.isArray(c.teaching_instructors) ? c.teaching_instructors : []).filter(
+    (u) => u?.full_name && (!u.id || !authorIdSet.has(u.id))
+  );
 
   const openNewDraftVersion = async () => {
     setOpeningVersion(true);
@@ -1477,7 +1488,10 @@ export const CourseDetailPage: React.FC = () => {
                   Phối hợp: {c.department_relations.filter((r) => r.relation_type === 'CO_TEACHING').map((r) => r.department_name || r.department_code).join(', ')}
                 </Tone>
               )}
-            <span>· Phụ trách: {c.instructor_name}</span>
+            <span>· Phụ trách: {authorInstructors.map((u) => u.full_name).join(', ') || c.instructor_name}</span>
+            {extraTeachingInstructors.length > 0 && (
+              <span>· Đứng lớp: {extraTeachingInstructors.map((u) => u.full_name).join(', ')}</span>
+            )}
           </span>
         }
         actions={
@@ -1490,7 +1504,7 @@ export const CourseDetailPage: React.FC = () => {
             {canManage && c.status !== 'PUBLISHED' && <Btn variant="primary" onClick={() => setStatusConfirm('PUBLISHED')}>Xuất bản môn học</Btn>}
             {isDraftEditable && <Btn onClick={() => setEditOpen(true)}>Sửa thông tin</Btn>}
             {c.capabilities.can_duplicate && <Btn variant="ghost" onClick={() => setDupOpen(true)}>Sao chép</Btn>}
-            {canManage && (
+            {canDeletePerm && (
               <Btn
                 variant="danger"
                 disabled={!canDeleteCourse}
@@ -1552,12 +1566,33 @@ export const CourseDetailPage: React.FC = () => {
                   </div>
                 )}
                 <dl className="t-dl">
+                  <dt>Đội ngũ giảng viên biên soạn</dt>
+                  <dd>
+                    {authorInstructors.length > 0 ? (
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                        {authorInstructors.map((u, idx) => (
+                          <Tone key={u.id || u.full_name} tone={idx === 0 ? 'info' : 'neutral'}>
+                            {u.full_name}{idx === 0 && authorInstructors.length > 1 ? ' (Chính)' : ''}
+                          </Tone>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="t-sub">Chưa cập nhật</span>
+                    )}
+                  </dd>
+                  {Array.isArray(c.teaching_instructors) && c.teaching_instructors.length > 0 && (
+                    <>
+                      <dt>Giảng viên đứng lớp (theo Lớp môn học)</dt>
+                      <dd>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                          {c.teaching_instructors.map((u) => (
+                            <Tone key={u.id || u.full_name} tone="muted">{u.full_name}</Tone>
+                          ))}
+                        </div>
+                      </dd>
+                    </>
+                  )}
                   {[
-                    // ['Mã môn', c.code],
-                    // ['Tên môn', c.title],
-                    // ['Khoa / Bộ môn phụ trách', c.department_name],
-                    // ['Giảng viên phụ trách', Array.isArray(c.author_instructors) && c.author_instructors.length > 0 ? c.author_instructors.map((u) => u.full_name).join(', ') : c.instructor_name],
-                    // ['Phiên bản', c.version_code || 'v2026.1'],
                     ['Mô tả / Mục tiêu học tập', c.description],
                     ['Chuẩn đầu ra', c.objectives],
                     ['Đối tượng học', c.target_audience],

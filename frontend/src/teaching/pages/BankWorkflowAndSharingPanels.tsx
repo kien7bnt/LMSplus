@@ -245,7 +245,7 @@ export const AssetDetailAndWorkflowModal: React.FC<{
       <div className="m-semantic-notice" style={{ padding: 16 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
           <strong>Thông tin học liệu</strong>
-          <span className="edu-code">{ASSET_KIND_LABELS[d.asset_kind] || d.asset_kind}</span>
+          <span className="edu-code">{ASSET_KIND_LABELS[d.asset_kind] || 'Học liệu'}</span>
         </div>
         {d.description && <p className="t-small t-muted" style={{ marginTop: 8, marginBottom: 4, maxWidth: '72ch' }}>{d.description}</p>}
         {urlStr && (
@@ -449,13 +449,13 @@ export const AssetDetailAndWorkflowModal: React.FC<{
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                       <span>
-                        <strong>{ACTION_LABELS[lg.action] || lg.action}</strong>{' '}
+                        <strong>{ACTION_LABELS[lg.action] || 'Cập nhật'}</strong>{' '}
                         <span className="t-small t-muted">
                           ({label('assetWorkflow', lg.from_status)} → {label('assetWorkflow', lg.to_status)})
                         </span>
                       </span>
                       <span className="t-small t-muted tabular-nums">
-                        {lg.actor_name || lg.actor_id} · {fmtDateTime(lg.created_at)}
+                        {lg.actor_name || 'Hệ thống'} · {fmtDateTime(lg.created_at)}
                       </span>
                     </div>
                     {lg.comment && <div className="t-small" style={{ marginTop: 4 }}>{lg.comment}</div>}
@@ -736,7 +736,7 @@ export const AssetShareAndLinksModal: React.FC<{
                           <td>
                             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                               <Badge kind="resourceUsage" value={lnk.usage_type} />
-                              <span className="edu-code">{RESOURCE_ROLE_LABELS[lnk.resource_role] || lnk.resource_role}</span>
+                              <span className="edu-code">{RESOURCE_ROLE_LABELS[lnk.resource_role] || 'Tài liệu học tập'}</span>
                             </div>
                           </td>
                           <td className="tabular-nums">{lnk.version_label || `v${asset.current_version_number}`}</td>
@@ -841,7 +841,7 @@ export const AssetShareAndLinksModal: React.FC<{
                     {asset.permissions.map((p) => (
                       <tr key={p.id}>
                         <td>
-                          <strong>{p.subject_name || p.subject_id}</strong>
+                          <strong>{p.subject_name || 'Đối tượng được chia sẻ'}</strong>
                           <div className="t-small t-muted">{p.subject_type === 'DEPARTMENT' ? 'Đơn vị' : 'Cá nhân'}</div>
                         </td>
                         <td><Badge kind="assetPermissionRole" value={p.permission_role} /></td>

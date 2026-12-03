@@ -68,7 +68,7 @@ function getSourceSummary(item: CourseExamTemplateItem) {
   if (item.paper_set_id) {
     return {
       kindLabel: 'Bộ đề chuẩn',
-      code: item.paper_set_code || item.paper_set_id,
+      code: item.paper_set_code || 'Bộ đề chuẩn',
       title: item.paper_set_title || 'Bộ đề đã liên kết',
       status: item.paper_set_status || null,
     };
@@ -76,7 +76,7 @@ function getSourceSummary(item: CourseExamTemplateItem) {
   if (item.blueprint_id) {
     return {
       kindLabel: 'Ma trận đề',
-      code: item.blueprint_code || item.blueprint_id,
+      code: item.blueprint_code || 'Ma trận đề',
       title: item.blueprint_title || 'Ma trận sinh đề',
       status: item.blueprint_status || null,
     };
@@ -264,7 +264,7 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
                           <Tone tone={isExamVault ? 'info' : 'neutral'}>
                             {isExamVault ? 'Khảo thí' : 'Luyện tập'}
                           </Tone>
-                          <Tone tone="muted">{SCOPE_LABELS[tpl.scope_type] || tpl.scope_type}</Tone>
+                          <Tone tone="muted">{SCOPE_LABELS[tpl.scope_type] || 'Bài kiểm tra'}</Tone>
                           {tpl.is_mandatory && <Tone tone="warning">Bắt buộc</Tone>}
                         </div>
                         <strong><MathText text={tpl.title} /></strong>
@@ -276,7 +276,7 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
                       </td>
                       <td className="t-small" style={{ minWidth: 140 }}>
                         <div>
-                          <strong>{tpl.course_code || tpl.course_id}</strong>
+                          <strong>{tpl.course_code || 'Môn học'}</strong>
                           {tpl.course_title ? ` — ${tpl.course_title}` : ''}
                         </div>
                         <div className="t-muted" style={{ marginTop: 2 }}>
@@ -298,7 +298,7 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
                       <td className="t-small tabular-nums" style={{ minWidth: 145 }}>
                         <div><strong>{tpl.time_limit_minutes}</strong> phút · {tpl.max_attempts} lượt · Đạt &ge; {tpl.pass_score_pct}%</div>
                         <div className="t-muted" style={{ marginTop: 2 }}>
-                          {SCORING_LABELS[tpl.scoring_policy] || tpl.scoring_policy} · {tpl.shuffle_questions ? 'Có trộn câu' : 'Cố định'}
+                          {SCORING_LABELS[tpl.scoring_policy] || 'Điểm cao nhất'} · {tpl.shuffle_questions ? 'Có trộn câu' : 'Cố định'}
                         </div>
                         <div className="t-muted" style={{ marginTop: 2 }}>
                           {fmtDateTime(tpl.updated_at)}
@@ -844,7 +844,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
                           <strong><MathText text={qItem.prompt.slice(0, 140)} /></strong>
                         </div>
                         <div className="t-small t-muted" style={{ display: 'flex', gap: 8, marginTop: 2 }}>
-                          <span>{DIFFICULTY_LABELS[qItem.difficulty] || qItem.difficulty}</span>
+                          <span>{DIFFICULTY_LABELS[qItem.difficulty] || 'Trung bình'}</span>
                           <span>·</span>
                           <span className="tabular-nums">{qItem.points || 1}đ</span>
                         </div>

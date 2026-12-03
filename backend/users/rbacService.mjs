@@ -1,0 +1,730 @@
+/**
+ * LMSPLUS Roles & Permissions Management (`backend/users/rbacService.mjs`)
+ * Quản lý vai trò mặc định, vai trò tùy biến và ma trận phân quyền người dùng trên CSDL (`rbac_roles`, `rbac_role_permissions`).
+ * Không tạo cơ chế xác thực hay phân quyền song song; dùng chung `scope.mjs` và bảng `users`.
+ */
+
+import crypto from 'node:crypto';
+import { fail, nowIso, oneOf, text, tx } from '../teaching/http.mjs';
+import { isAdmin, isHeadOfDepartment, isStaff, isSuperAdmin } from '../teaching/scope.mjs';
+
+export const PERMISSION_GROUPS = [
+  {
+    key: 'organization',
+    label: 'Tổ chức & Người dùng',
+    description: 'Quản lý cơ cấu đơn vị chuyên môn, tài khoản và phân quyền hệ thống.',
+    permissions: [
+      {
+        key: 'org.departments.view',
+        label: 'Xem cơ cấu Khoa & Bộ môn',
+        description: 'Xem sơ đồ đơn vị, danh sách nhân sự và Trưởng bộ môn phụ trách.',
+      },
+      {
+        key: 'org.departments.manage',
+        label: 'Quản lý Khoa & Bộ môn',
+        description: 'Tạo mới, chỉnh sửa khoa/bộ môn và bổ nhiệm nhân sự vào đơn vị.',
+      },
+      {
+        key: 'users.accounts.manage',
+        label: 'Quản lý tài khoản người dùng',
+        description: 'Tạo tài khoản, gán vai trò, thu hồi phiên và khóa/mở khóa đăng nhập.',
+      },
+      {
+        key: 'users.roles.manage',
+        label: 'Cấu hình vai trò & phân quyền',
+        description: 'Điều chỉnh ma trận quyền hạn theo từng vai trò người dùng.',
+      },
+    ],
+  },
+  {
+    key: 'courses',
+    label: 'Khóa học & Giáo trình',
+    description: 'Xây dựng nội dung học tập, chương/bài giảng và xuất bản giáo trình.',
+    permissions: [
+      {
+        key: 'courses.view',
+        label: 'Xem danh sách khóa học',
+        description: 'Truy cập thông tin khóa học và đề cương bài giảng thuộc phạm vi được cấp.',
+      },
+      {
+        key: 'courses.author',
+        label: 'Biên soạn khóa học & bài giảng',
+        description: 'Tạo, cập nhật giáo trình, mời đồng giảng viên và chỉnh sửa bài giảng tương tác.',
+      },
+      {
+        key: 'courses.publish',
+        label: 'Xuất bản & lưu trữ khóa học',
+        description: 'Công bố giáo trình cho lớp học sử dụng hoặc đưa vào lưu trữ.',
+      },
+    ],
+  },
+  {
+    key: 'banks',
+    label: 'Ngân hàng Học liệu & Khảo thí',
+    description: 'Quản trị câu hỏi, tài liệu giảng dạy, ma trận đề thi và quy trình kiểm duyệt.',
+    permissions: [
+      {
+        key: 'banks.questions.manage',
+        label: 'Biên soạn ngân hàng câu hỏi',
+        description: 'Tạo, nhập hàng loạt và phân loại câu hỏi theo chương mục và độ khó.',
+      },
+      {
+        key: 'banks.materials.manage',
+        label: 'Quản lý ngân hàng tài liệu',
+        description: 'Tải lên, gắn nhãn và chia sẻ tài liệu phục vụ giảng dạy.',
+      },
+      {
+        key: 'banks.exams.manage',
+        label: 'Thiết kế ma trận & đề thi',
+        description: 'Khởi tạo ma trận 2 chiều, khung đề và sinh bộ đề hoán vị.',
+      },
+      {
+        key: 'banks.workflow.approve',
+        label: 'Kiểm duyệt học liệu & đề thi',
+        description: 'Phê duyệt hoặc yêu cầu chỉnh sửa học liệu gửi lên từ bộ môn.',
+      },
+    ],
+  },
+  {
+    key: 'operations',
+    label: 'Lớp học, Lịch dạy & Giờ giảng',
+    description: 'Vận hành lớp học phần, điểm danh, phòng trực tuyến, chấm điểm và giờ giảng.',
+    permissions: [
+      {
+        key: 'classes.manage',
+        label: 'Quản lý lớp học & xếp lịch',
+        description: 'Tạo lớp học, ghi danh học viên, phân công giảng dạy và xếp thời khóa biểu.',
+      },
+      {
+        key: 'classes.attendance.mark',
+        label: 'Điểm danh & phòng trực tuyến',
+        description: 'Ghi nhận chuyên cần theo buổi học và điều hành phòng Zoom, Meet, Teams.',
+      },
+      {
+        key: 'classes.grading.manage',
+        label: 'Chấm điểm & phản hồi bài làm',
+        description: 'Chấm điểm bài tự luận, xử lý phúc khảo và tổng hợp kết quả lớp.',
+      },
+      {
+        key: 'teaching.hours.confirm',
+        label: 'Xác nhận nhật ký & giờ giảng',
+        description: 'Xác nhận hoàn thành buổi dạy và gửi yêu cầu báo nghỉ hoặc dạy bù.',
+      },
+    ],
+  },
+  {
+    key: 'learning',
+    label: 'Không gian Học tập',
+    description: 'Trải nghiệm học tập của học viên đối với các lớp được tham gia.',
+    permissions: [
+      {
+        key: 'learn.portal.access',
+        label: 'Học tập & theo dõi tiến độ',
+        description: 'Vào lớp học, xem bài giảng video, nộp bài tập và làm bài kiểm tra.',
+      },
+    ],
+  },
+];
+
+const ALL_PERMISSION_META = new Map(
+  PERMISSION_GROUPS.flatMap((group) => group.permissions.map((perm) => [perm.key, perm]))
+);
+
+const ALL_PERMISSION_KEYS = [...ALL_PERMISSION_META.keys()];
+
+export const ROLE_CATALOG = [
+  {
+    key: 'SUPER_ADMIN',
+    name: 'Quản trị tối cao',
+    summary: 'Toàn quyền quản trị hệ thống, cơ cấu tổ chức, phân quyền vai trò và tài khoản quản trị cấp cao.',
+    data_scope_label: 'Toàn hệ thống',
+    tone: 'danger',
+    is_system: true,
+    is_custom: false,
+    is_system_locked: true,
+    locked_permissions: ['org.departments.manage', 'users.accounts.manage', 'users.roles.manage'],
+    default_permissions: [...ALL_PERMISSION_KEYS],
+  },
+  {
+    key: 'ADMIN',
+    name: 'Quản trị hệ thống',
+    summary: 'Quản trị tài khoản người dùng, phân quyền vai trò thường, cơ cấu khoa/bộ môn và giám sát toàn trường.',
+    data_scope_label: 'Toàn hệ thống',
+    tone: 'info',
+    is_system: true,
+    is_custom: false,
+    is_system_locked: false,
+    locked_permissions: ['users.roles.manage'],
+    default_permissions: [...ALL_PERMISSION_KEYS],
+  },
+  {
+    key: 'ACADEMIC_STAFF',
+    name: 'Giáo vụ / Đào tạo',
+    summary: 'Điều phối khung chương trình, khóa học, thời khóa biểu, xếp lớp, nhật ký giảng dạy và kiểm duyệt cấp trường.',
+    data_scope_label: 'Phạm vi đào tạo & các đơn vị được giao',
+    tone: 'info',
+    is_system: true,
+    is_custom: false,
+    is_system_locked: false,
+    locked_permissions: [],
+    default_permissions: [
+      'org.departments.view',
+      'org.departments.manage',
+      'users.accounts.manage',
+      'courses.view',
+      'courses.author',
+      'courses.publish',
+      'banks.questions.manage',
+      'banks.materials.manage',
+      'banks.exams.manage',
+      'banks.workflow.approve',
+      'classes.manage',
+      'classes.attendance.mark',
+      'classes.grading.manage',
+      'teaching.hours.confirm',
+    ],
+  },
+  {
+    key: 'HEAD_OF_DEPARTMENT',
+    name: 'Trưởng bộ môn',
+    summary: 'Phụ trách chuyên môn khoa/bộ môn, kiểm duyệt ngân hàng câu hỏi, đề thi, tài liệu và điều phối giảng viên.',
+    data_scope_label: 'Phạm vi khoa / bộ môn phụ trách',
+    tone: 'info',
+    is_system: true,
+    is_custom: false,
+    is_system_locked: false,
+    locked_permissions: [],
+    default_permissions: [
+      'org.departments.view',
+      'courses.view',
+      'courses.author',
+      'courses.publish',
+      'banks.questions.manage',
+      'banks.materials.manage',
+      'banks.exams.manage',
+      'banks.workflow.approve',
+      'classes.manage',
+      'classes.attendance.mark',
+      'classes.grading.manage',
+      'teaching.hours.confirm',
+    ],
+  },
+  {
+    key: 'INSTRUCTOR',
+    name: 'Giảng viên',
+    summary: 'Biên soạn giáo trình, quản lý ngân hàng câu hỏi & tài liệu, đứng lớp, điểm danh, chấm điểm và xác nhận giờ giảng.',
+    data_scope_label: 'Lớp học & môn học được phân công',
+    tone: 'success',
+    is_system: true,
+    is_custom: false,
+    is_system_locked: false,
+    locked_permissions: [],
+    default_permissions: [
+      'org.departments.view',
+      'courses.view',
+      'courses.author',
+      'banks.questions.manage',
+      'banks.materials.manage',
+      'banks.exams.manage',
+      'classes.attendance.mark',
+      'classes.grading.manage',
+      'teaching.hours.confirm',
+    ],
+  },
+  {
+    key: 'TEACHING_ASSISTANT',
+    name: 'Trợ giảng',
+    summary: 'Hỗ trợ lớp học được phân công, theo dõi điểm danh, chấm điểm và hỗ trợ học liệu theo ủy quyền.',
+    data_scope_label: 'Lớp học được phân công hỗ trợ',
+    tone: 'warning',
+    is_system: true,
+    is_custom: false,
+    is_system_locked: false,
+    locked_permissions: [],
+    default_permissions: [
+      'courses.view',
+      'classes.attendance.mark',
+      'classes.grading.manage',
+    ],
+  },
+  {
+    key: 'STUDENT',
+    name: 'Học viên',
+    summary: 'Tham gia lớp học, theo dõi bài giảng tương tác, hoàn thành bài tập, bài thi và xem kết quả học tập.',
+    data_scope_label: 'Khóa học & lớp học đang tham gia',
+    tone: 'neutral',
+    is_system: true,
+    is_custom: false,
+    is_system_locked: false,
+    locked_permissions: [],
+    default_permissions: [
+      'courses.view',
+      'learn.portal.access',
+    ],
+  },
+];
+
+const ROLE_MAP = new Map(ROLE_CATALOG.map((r) => [r.key, r]));
+
+const CUSTOM_BASE_TEMPLATE_KEYS = [
+  'ACADEMIC_STAFF',
+  'HEAD_OF_DEPARTMENT',
+  'INSTRUCTOR',
+  'TEACHING_ASSISTANT',
+  'STUDENT',
+];
+
+const VALID_TONES = ['neutral', 'success', 'warning', 'danger', 'info'];
+
+function buildBaseTemplates() {
+  return CUSTOM_BASE_TEMPLATE_KEYS.map((key) => {
+    const def = ROLE_MAP.get(key);
+    return {
+      key,
+      name: def.name,
+      data_scope_label: def.data_scope_label,
+      default_permissions: def.default_permissions,
+    };
+  });
+}
+
+function parseRolesJson(raw) {
+  try {
+    const parsed = JSON.parse(raw || '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function canViewRbacMatrix(user) {
+  return isAdmin(user) || isStaff(user) || isHeadOfDepartment(user);
+}
+
+export async function loadCustomRoles(db) {
+  try {
+    const rows = await db
+      .prepare(
+        `SELECT role_code, name, summary, data_scope_label, base_role_key, tone, is_system, is_active, created_at, updated_at
+         FROM rbac_roles
+         WHERE is_active = 1 AND is_system = 0
+         ORDER BY created_at ASC, LOWER(name) ASC`
+      )
+      .all();
+    return rows.map((row) => {
+      const baseDef = row.base_role_key ? ROLE_MAP.get(row.base_role_key) : null;
+      return {
+        key: row.role_code,
+        name: row.name,
+        summary: row.summary || 'Vai trò tùy biến theo nghiệp vụ đơn vị.',
+        data_scope_label: row.data_scope_label || 'Theo phạm vi được phân công',
+        tone: VALID_TONES.includes(row.tone) ? row.tone : 'info',
+        base_role_key: baseDef ? baseDef.key : null,
+        base_role_name: baseDef ? baseDef.name : 'Tự cấu hình độc lập',
+        is_system: false,
+        is_custom: true,
+        is_system_locked: false,
+        locked_permissions: [],
+        default_permissions: baseDef ? [...baseDef.default_permissions] : [],
+        created_at: row.created_at || null,
+        updated_at: row.updated_at || null,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+async function computeRoleCounts(db, allRoleKeys) {
+  const counts = new Map(allRoleKeys.map((key) => [key, { total: 0, active: 0 }]));
+  const rows = await db.prepare(`SELECT roles_json, is_active FROM users`).all();
+  for (const row of rows) {
+    const roles = new Set(parseRolesJson(row.roles_json));
+    const active = Number(row.is_active) === 1;
+    for (const r of roles) {
+      const bucket = counts.get(r);
+      if (!bucket) continue;
+      bucket.total += 1;
+      if (active) bucket.active += 1;
+    }
+  }
+  return counts;
+}
+
+async function loadRoleOverrides(db) {
+  const overrides = new Map();
+  const updatedAtMap = new Map();
+  try {
+    const rows = await db
+      .prepare(`SELECT role_code, permission_key, granted, updated_at FROM rbac_role_permissions`)
+      .all();
+    for (const row of rows) {
+      let roleMap = overrides.get(row.role_code);
+      if (!roleMap) {
+        roleMap = new Map();
+        overrides.set(row.role_code, roleMap);
+      }
+      roleMap.set(row.permission_key, Number(row.granted) === 1);
+      const prevTs = updatedAtMap.get(row.role_code) || '';
+      if (row.updated_at && row.updated_at > prevTs) {
+        updatedAtMap.set(row.role_code, row.updated_at);
+      }
+    }
+  } catch {
+    // ignore if table unavailable during minimal boot
+  }
+  return { overrides, updatedAtMap };
+}
+
+function buildRolePayload(def, countsMap, overrides, updatedAtMap, viewer) {
+  const defaultSet = new Set(def.default_permissions || []);
+  const roleOverrides = overrides.get(def.key);
+  const resolved = ALL_PERMISSION_KEYS.filter((permKey) => {
+    if (def.locked_permissions?.includes(permKey)) return true;
+    if (roleOverrides && roleOverrides.has(permKey)) {
+      return roleOverrides.get(permKey);
+    }
+    return defaultSet.has(permKey);
+  });
+  const count = countsMap.get(def.key) || { total: 0, active: 0 };
+  const canEditThisRole =
+    isAdmin(viewer) && (def.key !== 'SUPER_ADMIN' || isSuperAdmin(viewer));
+  const updatedOverride = updatedAtMap.get(def.key) || null;
+  const effectiveUpdatedAt =
+    updatedOverride && (!def.updated_at || updatedOverride > def.updated_at)
+      ? updatedOverride
+      : def.updated_at || updatedOverride;
+
+  return {
+    key: def.key,
+    name: def.name,
+    summary: def.summary,
+    data_scope_label: def.data_scope_label,
+    tone: def.tone,
+    is_system: Boolean(def.is_system),
+    is_custom: Boolean(def.is_custom),
+    base_role_key: def.base_role_key || null,
+    base_role_name: def.base_role_name || (def.is_system ? def.name : 'Tự cấu hình độc lập'),
+    is_system_locked: Boolean(def.is_system_locked),
+    can_edit: canEditThisRole,
+    can_delete: Boolean(def.is_custom && isAdmin(viewer) && count.total === 0),
+    locked_permissions: def.locked_permissions || [],
+    default_permissions: def.default_permissions || [],
+    permissions: resolved,
+    user_count: count.total,
+    active_user_count: count.active,
+    updated_at: effectiveUpdatedAt,
+  };
+}
+
+/**
+ * Tạo ngữ cảnh vai trò thực thi (`effective_roles`), nhãn hiển thị tiếng Việt (`role_labels`)
+ * và tập quyền đã tổng hợp (`permissions`) cho phiên người dùng.
+ */
+export async function buildUserRoleContext(db, rolesArray) {
+  const rawRoles = Array.isArray(rolesArray) ? rolesArray : [];
+  const customRoles = await loadCustomRoles(db);
+  const customMap = new Map(customRoles.map((r) => [r.key, r]));
+  const { overrides } = await loadRoleOverrides(db);
+
+  const effectiveSet = new Set();
+  const roleLabels = {};
+  const permSet = new Set();
+
+  for (const r of ROLE_CATALOG) roleLabels[r.key] = r.name;
+  for (const c of customRoles) roleLabels[c.key] = c.name;
+
+  for (const r of rawRoles) {
+    effectiveSet.add(r);
+    const customDef = customMap.get(r);
+    const sysDef = ROLE_MAP.get(r);
+    if (customDef) {
+      if (customDef.base_role_key) effectiveSet.add(customDef.base_role_key);
+      const roleOverrides = overrides.get(r);
+      const defaults = new Set(customDef.default_permissions);
+      for (const pk of ALL_PERMISSION_KEYS) {
+        const granted = roleOverrides?.has(pk) ? roleOverrides.get(pk) : defaults.has(pk);
+        if (granted) permSet.add(pk);
+      }
+    } else if (sysDef) {
+      const roleOverrides = overrides.get(r);
+      const defaults = new Set(sysDef.default_permissions);
+      for (const pk of ALL_PERMISSION_KEYS) {
+        if (sysDef.locked_permissions.includes(pk)) {
+          permSet.add(pk);
+          continue;
+        }
+        const granted = roleOverrides?.has(pk) ? roleOverrides.get(pk) : defaults.has(pk);
+        if (granted) permSet.add(pk);
+      }
+    }
+  }
+
+  return {
+    effective_roles: [...effectiveSet],
+    role_labels: roleLabels,
+    permissions: [...permSet],
+  };
+}
+
+function validateBaseRoleKey(rawBase) {
+  if (rawBase === undefined || rawBase === null || rawBase === '') return null;
+  const normalized = String(rawBase).trim().toUpperCase();
+  if (normalized === 'SUPER_ADMIN' || normalized === 'ADMIN') {
+    fail(422, 'VALIDATION_ERROR', 'Vai trò tùy biến chỉ được kế thừa từ nhóm đào tạo, giảng dạy hoặc học tập chuẩn.');
+  }
+  if (!CUSTOM_BASE_TEMPLATE_KEYS.includes(normalized)) {
+    fail(422, 'VALIDATION_ERROR', 'Nhóm vai trò nền không hợp lệ.');
+  }
+  return normalized;
+}
+
+function validatePermissionsArray(rawPermissions, fallback = []) {
+  if (rawPermissions === undefined) return [...fallback];
+  if (!Array.isArray(rawPermissions)) {
+    fail(422, 'VALIDATION_ERROR', 'Danh sách quyền cần ở dạng mảng hợp lệ.');
+  }
+  const nextSet = new Set();
+  for (const item of rawPermissions) {
+    if (typeof item !== 'string' || !ALL_PERMISSION_META.has(item)) {
+      fail(422, 'VALIDATION_ERROR', 'Phát hiện quyền không hợp lệ trong danh sách cấu hình.');
+    }
+    nextSet.add(item);
+  }
+  return [...nextSet];
+}
+
+export function registerRbacRoutes(route) {
+  /** GET /rbac/roles — Lấy danh sách vai trò hệ thống + tùy biến, số lượng tài khoản & ma trận phân quyền */
+  route('GET', '/rbac/roles', async ({ db, user }) => {
+    if (!canViewRbacMatrix(user)) {
+      fail(403, 'FORBIDDEN', 'Bạn không có quyền xem cấu hình vai trò và phân quyền.');
+    }
+    const customRoles = await loadCustomRoles(db);
+    const allDefs = [...ROLE_CATALOG, ...customRoles];
+    const countsMap = await computeRoleCounts(db, allDefs.map((d) => d.key));
+    const { overrides, updatedAtMap } = await loadRoleOverrides(db);
+    const roles = allDefs.map((def) =>
+      buildRolePayload(def, countsMap, overrides, updatedAtMap, user)
+    );
+    return {
+      roles,
+      permission_groups: PERMISSION_GROUPS,
+      base_templates: buildBaseTemplates(),
+      capabilities: {
+        can_manage: isAdmin(user),
+        can_manage_super_admin: isSuperAdmin(user),
+      },
+    };
+  });
+
+  /** POST /rbac/roles — Tạo vai trò tùy biến mới */
+  route('POST', '/rbac/roles', async ({ db, user, body, log }) => {
+    if (!isAdmin(user)) {
+      fail(403, 'FORBIDDEN', 'Chỉ Quản trị hệ thống mới được tạo vai trò tùy biến.');
+    }
+    const name = text(body, 'name', { required: true, min: 2, max: 80, label: 'tên vai trò' });
+    const summary = text(body, 'summary', { max: 300, label: 'mô tả vai trò' }) || '';
+    const dataScopeLabel =
+      text(body, 'data_scope_label', { max: 120, label: 'phạm vi dữ liệu' }) ||
+      'Theo phạm vi được phân công';
+    const baseRoleKey = validateBaseRoleKey(body?.base_role_key);
+    const tone = oneOf(body, 'tone', VALID_TONES, { fallback: 'info', label: 'nhãn hiển thị' });
+
+    const existingCustom = await loadCustomRoles(db);
+    const lowerName = name.toLowerCase();
+    if (
+      ROLE_CATALOG.some((r) => r.name.toLowerCase() === lowerName) ||
+      existingCustom.some((r) => r.name.toLowerCase() === lowerName)
+    ) {
+      fail(409, 'DUPLICATE', 'Tên vai trò này đã tồn tại trong hệ thống.');
+    }
+
+    const baseDef = baseRoleKey ? ROLE_MAP.get(baseRoleKey) : null;
+    const initialPermissions = validatePermissionsArray(
+      body?.permissions,
+      baseDef ? baseDef.default_permissions : []
+    );
+
+    const roleCode = `CUSTOM_${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    const now = nowIso();
+
+    await tx(db, async (txDb) => {
+      await txDb
+        .prepare(
+          `INSERT INTO rbac_roles (role_code, name, summary, data_scope_label, base_role_key, tone, is_system, is_active, created_by, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?)`
+        )
+        .run(roleCode, name, summary, dataScopeLabel, baseRoleKey, tone, user.id, now, now);
+
+      const enabledSet = new Set(initialPermissions);
+      for (const permKey of ALL_PERMISSION_KEYS) {
+        await txDb
+          .prepare(
+            `INSERT INTO rbac_role_permissions (role_code, permission_key, granted, updated_by, updated_at)
+             VALUES (?, ?, ?, ?, ?)`
+          )
+          .run(roleCode, permKey, enabledSet.has(permKey) ? 1 : 0, user.id, now);
+      }
+    });
+
+    log('INFO', `[rbac] custom role created (${roleCode}: "${name}") by ${user.id}`);
+
+    const updatedCustom = await loadCustomRoles(db);
+    const createdDef = updatedCustom.find((r) => r.key === roleCode);
+    const countsMap = await computeRoleCounts(db, [roleCode]);
+    const { overrides, updatedAtMap } = await loadRoleOverrides(db);
+    return [201, { role: buildRolePayload(createdDef, countsMap, overrides, updatedAtMap, user) }];
+  });
+
+  /** PATCH /rbac/roles/:roleKey — Cập nhật thông tin vai trò tùy biến */
+  route('PATCH', '/rbac/roles/:roleKey', async ({ db, user, params, body, log }) => {
+    if (!isAdmin(user)) {
+      fail(403, 'FORBIDDEN', 'Chỉ Quản trị hệ thống mới được chỉnh sửa vai trò tùy biến.');
+    }
+    const roleKey = String(params.roleKey || '').trim().toUpperCase();
+    if (ROLE_MAP.has(roleKey)) {
+      fail(422, 'VALIDATION_ERROR', 'Không thể thay đổi tên hoặc cấu trúc cơ bản của vai trò mặc định hệ thống.');
+    }
+
+    const customRoles = await loadCustomRoles(db);
+    const existing = customRoles.find((r) => r.key === roleKey);
+    if (!existing) {
+      fail(404, 'NOT_FOUND', 'Không tìm thấy vai trò tùy biến được yêu cầu.');
+    }
+
+    const nextName =
+      'name' in (body || {})
+        ? text(body, 'name', { required: true, min: 2, max: 80, label: 'tên vai trò' })
+        : existing.name;
+    const lowerName = nextName.toLowerCase();
+    if (
+      ROLE_CATALOG.some((r) => r.name.toLowerCase() === lowerName) ||
+      customRoles.some((r) => r.key !== roleKey && r.name.toLowerCase() === lowerName)
+    ) {
+      fail(409, 'DUPLICATE', 'Tên vai trò này đã tồn tại trong hệ thống.');
+    }
+
+    const nextSummary =
+      'summary' in (body || {})
+        ? text(body, 'summary', { max: 300, label: 'mô tả vai trò' }) || ''
+        : existing.summary;
+    const nextScope =
+      'data_scope_label' in (body || {})
+        ? text(body, 'data_scope_label', { max: 120, label: 'phạm vi dữ liệu' }) || 'Theo phạm vi được phân công'
+        : existing.data_scope_label;
+    const nextBaseKey =
+      'base_role_key' in (body || {})
+        ? validateBaseRoleKey(body.base_role_key)
+        : existing.base_role_key;
+    const nextTone =
+      'tone' in (body || {})
+        ? oneOf(body, 'tone', VALID_TONES, { fallback: existing.tone, label: 'nhãn hiển thị' })
+        : existing.tone;
+
+    const now = nowIso();
+    await db
+      .prepare(
+        `UPDATE rbac_roles
+         SET name = ?, summary = ?, data_scope_label = ?, base_role_key = ?, tone = ?, updated_at = ?
+         WHERE role_code = ? AND is_system = 0`
+      )
+      .run(nextName, nextSummary, nextScope, nextBaseKey, nextTone, now, roleKey);
+
+    log('INFO', `[rbac] custom role updated (${roleKey}: "${nextName}") by ${user.id}`);
+
+    const refreshed = await loadCustomRoles(db);
+    const updatedDef = refreshed.find((r) => r.key === roleKey);
+    const countsMap = await computeRoleCounts(db, [roleKey]);
+    const { overrides, updatedAtMap } = await loadRoleOverrides(db);
+    return { role: buildRolePayload(updatedDef, countsMap, overrides, updatedAtMap, user) };
+  });
+
+  /** DELETE /rbac/roles/:roleKey — Xóa vai trò tùy biến khi không còn tài khoản gán */
+  route('DELETE', '/rbac/roles/:roleKey', async ({ db, user, params, log }) => {
+    if (!isAdmin(user)) {
+      fail(403, 'FORBIDDEN', 'Chỉ Quản trị hệ thống mới được xóa vai trò tùy biến.');
+    }
+    const roleKey = String(params.roleKey || '').trim().toUpperCase();
+    if (ROLE_MAP.has(roleKey)) {
+      fail(422, 'VALIDATION_ERROR', 'Không thể xóa vai trò mặc định của hệ thống.');
+    }
+
+    const customRoles = await loadCustomRoles(db);
+    const existing = customRoles.find((r) => r.key === roleKey);
+    if (!existing) {
+      fail(404, 'NOT_FOUND', 'Không tìm thấy vai trò tùy biến cần xóa.');
+    }
+
+    const countsMap = await computeRoleCounts(db, [roleKey]);
+    const assignedCount = countsMap.get(roleKey)?.total || 0;
+    if (assignedCount > 0) {
+      fail(
+        409,
+        'ROLE_IN_USE',
+        `Vai trò "${existing.name}" đang được gán cho ${assignedCount} tài khoản. Vui lòng gỡ vai trò khỏi các tài khoản này trước khi xóa.`
+      );
+    }
+
+    await tx(db, async (txDb) => {
+      await txDb.prepare(`DELETE FROM rbac_role_permissions WHERE role_code = ?`).run(roleKey);
+      await txDb.prepare(`DELETE FROM rbac_roles WHERE role_code = ? AND is_system = 0`).run(roleKey);
+    });
+
+    log('INFO', `[rbac] custom role deleted (${roleKey}: "${existing.name}") by ${user.id}`);
+    return { deleted_key: roleKey };
+  });
+
+  /** PUT /rbac/roles/:roleKey/permissions — Lưu phân quyền cho vai trò mặc định hoặc vai trò tùy biến */
+  route('PUT', '/rbac/roles/:roleKey/permissions', async ({ db, user, params, body, log }) => {
+    if (!isAdmin(user)) {
+      fail(403, 'FORBIDDEN', 'Chỉ Quản trị hệ thống mới được chỉnh sửa phân quyền vai trò.');
+    }
+    const roleKey = String(params.roleKey || '').trim().toUpperCase();
+    const customRoles = await loadCustomRoles(db);
+    const roleDef = ROLE_MAP.get(roleKey) || customRoles.find((r) => r.key === roleKey);
+    if (!roleDef) {
+      fail(404, 'NOT_FOUND', 'Không tìm thấy vai trò được yêu cầu.');
+    }
+    if (roleKey === 'SUPER_ADMIN' && !isSuperAdmin(user)) {
+      fail(403, 'FORBIDDEN', 'Chỉ Quản trị tối cao mới được chỉnh sửa quyền của vai trò Quản trị tối cao.');
+    }
+
+    const validatedPermissions = validatePermissionsArray(body?.permissions);
+    const nextSet = new Set(validatedPermissions);
+
+    for (const lockedKey of roleDef.locked_permissions || []) {
+      if (!nextSet.has(lockedKey)) {
+        const meta = ALL_PERMISSION_META.get(lockedKey);
+        fail(
+          422,
+          'VALIDATION_ERROR',
+          `Không thể tắt quyền cốt lõi "${meta?.label || 'hệ thống'}" của vai trò ${roleDef.name}.`
+        );
+      }
+    }
+
+    const now = nowIso();
+    await tx(db, async (txDb) => {
+      for (const permKey of ALL_PERMISSION_KEYS) {
+        const granted = nextSet.has(permKey) ? 1 : 0;
+        await txDb
+          .prepare(
+            `INSERT INTO rbac_role_permissions (role_code, permission_key, granted, updated_by, updated_at)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT (role_code, permission_key)
+             DO UPDATE SET granted = EXCLUDED.granted, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`
+          )
+          .run(roleKey, permKey, granted, user.id, now);
+      }
+    });
+
+    log('INFO', `[rbac] role=${roleKey} permissions=${nextSet.size} updated by ${user.id}`);
+
+    const countsMap = await computeRoleCounts(db, [roleKey]);
+    const { overrides, updatedAtMap } = await loadRoleOverrides(db);
+    return {
+      role: buildRolePayload(roleDef, countsMap, overrides, updatedAtMap, user),
+    };
+  });
+}

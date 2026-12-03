@@ -33,6 +33,7 @@ import {
   createTeachingRouter,
   TEACHING_PREFIX,
 } from './teaching/routes.mjs';
+import { buildUserRoleContext } from './users/rbacService.mjs';
 import { mapAsync } from './teaching/http.mjs';
 import { createStorageAdapter } from './storage/adapter.mjs';
 import { verifyMediaStreamTokenSafe, isProductionRuntime, resolveJwtSecret, hashPasswordScrypt, verifyPassword, validatePasswordStrength, createJwtToken as signJwtWithSecret, verifyJwtToken as verifyJwtWithSecret, generateRefreshTokenPair, hashOpaqueToken, buildSecurityAndCorsHeaders, checkRateLimit, extractClientIp } from './common/security.mjs';
@@ -625,8 +626,15 @@ async function enrichUserMemberships(userObj) {
   } catch {
     memberships = [];
   }
+  let roleCtx = { effective_roles: userObj.roles, role_labels: {}, permissions: [] };
+  try {
+    roleCtx = await buildUserRoleContext(db, userObj.roles);
+  } catch {
+    roleCtx = { effective_roles: userObj.roles, role_labels: {}, permissions: [] };
+  }
   return {
     ...userObj,
+    ...roleCtx,
     department_ids: [...deptIds],
     memberships,
   };

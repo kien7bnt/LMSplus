@@ -237,7 +237,8 @@ export const CourseFormModal: React.FC<{
 
         {canPickInstructor && (
           <Field
-            label="Giảng viên phụ trách biên soạn"
+            label="Giảng viên phụ trách & đồng giảng dạy"
+            hint="Người đầu tiên là giảng viên phụ trách chính; các giảng viên tiếp theo có quyền đồng biên soạn nội dung và ngân hàng học liệu."
             required
             error={errors.instructor_id}
             wide

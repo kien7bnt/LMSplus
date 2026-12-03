@@ -677,7 +677,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                       type="checkbox"
                       checked={checked}
                       onChange={() => toggleSelectOne(item.id)}
-                      aria-label={`Chọn câu hỏi ${item.asset_code || item.id}`}
+                      aria-label={item.asset_code ? `Chọn câu hỏi ${item.asset_code}` : 'Chọn câu hỏi'}
                     />
                     <Badge kind="assetWorkflow" value={item.workflow_status || 'DRAFT'} />
                     {item.clo_code && <span className="em-qbadge em-qbadge--clo">{item.clo_code}</span>}

@@ -65,7 +65,7 @@ export const QuestionDetailDrawer: React.FC<QuestionDetailDrawerProps> = ({
       <div className="em-drawer">
         <div className="em-drawer__head">
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}>
-            <span className="edu-code tabular-nums">{question.asset_code || question.id}</span>
+            {question.asset_code && <span className="edu-code tabular-nums">{question.asset_code}</span>}
             <Badge kind="bankScope" value={question.bank_scope || 'TEACHING_BANK'} />
             <Badge kind="assetWorkflow" value={question.workflow_status || 'DRAFT'} />
             <span className="edu-code tabular-nums">v{question.current_version || 1}</span>

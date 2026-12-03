@@ -498,12 +498,18 @@ const LABELS: Record<string, Record<string, [string, string]>> = {
     CREATE: ['Sáng tạo', 'success'],
   },
 };
+const RAW_KEYCODE_RE = /^[A-Z][A-Z0-9]*_[A-Z0-9_]+$/;
+const safeFallbackLabel = (value: string | null | undefined) => {
+  if (!value) return '—';
+  return RAW_KEYCODE_RE.test(value) ? 'Đang cập nhật' : value;
+};
+
 export const label = (kind: keyof typeof LABELS | string, value: string | null | undefined) =>
-  (value && LABELS[kind]?.[value]?.[0]) || value || '—';
+  (value && LABELS[kind]?.[value]?.[0]) || safeFallbackLabel(value);
 
 export const Badge: React.FC<{ kind: string; value: string | null | undefined; children?: React.ReactNode }> = ({ kind, value, children }) => {
   const entry = value ? LABELS[kind]?.[value] : undefined;
-  return <span className={`t-badge t-badge--${entry ? entry[1] : 'neutral'}`}>{children ?? (entry ? entry[0] : value || '—')}</span>;
+  return <span className={`t-badge t-badge--${entry ? entry[1] : 'neutral'}`}>{children ?? (entry ? entry[0] : safeFallbackLabel(value))}</span>;
 };
 
 export const Tone: React.FC<{ tone: 'neutral' | 'success' | 'warning' | 'danger' | 'info' | 'muted'; children: React.ReactNode }> = ({ tone, children }) => (

@@ -1851,7 +1851,7 @@ export const ClassGradebookTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                 {appeals.map((ap) => (
                   <tr key={ap.id}>
                     <td><strong>{ap.student_name || ap.student_code}</strong><span className="t-sub">{ap.student_code}</span></td>
-                    <td>{ap.target_title || ap.target_id}</td>
+                    <td>{ap.target_title || 'Đầu điểm đánh giá'}</td>
                     <td className="num tabular-nums">
                       {ap.current_score ?? '—'} → {ap.requested_score ?? '—'}
                       {ap.final_score !== null && <div><strong>Chốt: {ap.final_score}</strong></div>}

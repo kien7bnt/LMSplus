@@ -163,10 +163,18 @@ export const TEACHING_NAV_GROUPS: NavGroupConfig[] = [
       {
         id: 'admin-accounts',
         to: '/admin/accounts',
-        label: 'Tài khoản & Quyền',
+        label: 'Tài khoản người dùng',
         icon: 'accounts',
         allowedRoles: GOVERNANCE_ROLES,
-        keywords: ['tai khoan', 'phan quyen', 'vai tro rbac', 'nhan su bo mon', 'khoa tai khoan', 'users'],
+        keywords: ['tai khoan', 'nguoi dung', 'nhan su bo mon', 'khoa tai khoan', 'users'],
+      },
+      {
+        id: 'admin-roles',
+        to: '/admin/roles',
+        label: 'Vai trò & Phân quyền',
+        icon: 'shield',
+        allowedRoles: GOVERNANCE_ROLES,
+        keywords: ['vai tro', 'phan quyen', 'quyen han', 'nhom quyen', 'roles'],
       },
     ],
   },
@@ -408,7 +416,7 @@ export function resolveBreadcrumbs(
   const isStudentOnly = roles.includes('STUDENT') && roles.every((r) => r === 'STUDENT');
   const isAdmin = roles.includes('ADMIN') || roles.includes('SUPER_ADMIN');
   const inStudentPortal = isStudentOnly || pathname.startsWith('/learn');
-  const accountsLabel = isAdmin ? 'Tài khoản & Quyền' : 'Nhân sự bộ môn';
+  const accountsLabel = isAdmin ? 'Tài khoản người dùng' : 'Nhân sự bộ môn';
   const focusAssessment = isFocusAssessmentRoute(pathname, search);
   const sp = new URLSearchParams(search);
   const tab = sp.get('tab') || '';
@@ -455,6 +463,8 @@ export function resolveBreadcrumbs(
     crumbs.push({ label: 'Đơn vị', to: '/admin/departments' });
   } else if (pathname.startsWith('/admin/accounts')) {
     crumbs.push({ label: accountsLabel, to: '/admin/accounts' });
+  } else if (pathname.startsWith('/admin/roles')) {
+    crumbs.push({ label: 'Vai trò & Phân quyền', to: '/admin/roles' });
   } else if (pathname.startsWith('/learn/exams')) {
     crumbs.push({ label: 'Bài kiểm tra', to: '/learn/exams' });
   } else if (pathname.startsWith('/learn/assignments')) {
@@ -505,6 +515,7 @@ const TOP_OPERATIONS_IDS = [
   'teaching-leave',
   'admin-departments',
   'admin-accounts',
+  'admin-roles',
 ] as const;
 
 function pushGroupOrSingleLink(

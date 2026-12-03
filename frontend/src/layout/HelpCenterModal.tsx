@@ -52,7 +52,7 @@ export const HelpCenterModal: React.FC<{
           </h3>
           {isStudentOnly ? (
             <ul style={{ margin: 0, paddingLeft: 18, fontSize: 14, color: 'var(--text-secondary)', display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <li>Mở <strong>Không gian học tập</strong> để xem tiến độ video Strict, lớp đang theo học và phòng trực tuyến.</li>
+              <li>Mở <strong>Không gian học tập</strong> để xem tiến độ video bài giảng, lớp đang theo học và phòng trực tuyến.</li>
               <li>Nộp bài tập (văn bản, liên kết hoặc tệp đính kèm) theo tiêu chí Rubric và gửi yêu cầu phúc khảo nếu cần.</li>
               <li>Theo dõi <strong>Lịch học của tôi</strong> và gửi <strong>Đơn xin nghỉ phép</strong> trước giờ vào lớp.</li>
             </ul>
