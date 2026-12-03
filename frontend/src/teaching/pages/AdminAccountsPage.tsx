@@ -4,7 +4,6 @@ import { UserRole } from '../../types/elearning';
 import { ManagedUserItem, teachingApi } from '../api';
 import {
   Btn,
-  Card,
   ConfirmDialog,
   EmptyState,
   ErrorState,
@@ -19,6 +18,7 @@ import {
   useAsync,
   useToast,
 } from '../ui';
+import { SearchableSelect, SelectOption } from '../components/SearchableSelect';
 
 const ROLES: UserRole[] = [
   'STUDENT',
@@ -29,6 +29,46 @@ const ROLES: UserRole[] = [
   'ADMIN',
   'SUPER_ADMIN',
 ];
+
+const ROLE_FILTER_OPTIONS: SelectOption[] = [
+  { value: '', label: 'Tất cả vai trò' },
+  ...ROLES.map((r) => ({ value: r, label: ROLE_DISPLAY_LABELS[r] })),
+];
+
+const ACCOUNT_STATUS_OPTIONS: SelectOption[] = [
+  { value: '', label: 'Tất cả trạng thái' },
+  { value: 'active', label: 'Đang hoạt động' },
+  { value: 'inactive', label: 'Đã vô hiệu' },
+];
+
+const ACCOUNT_SORT_OPTIONS: SelectOption[] = [
+  { value: 'newest', label: 'Thứ tự mới nhất' },
+  { value: 'oldest', label: 'Thứ tự cũ nhất' },
+  { value: 'name_asc', label: 'Tên A → Z' },
+  { value: 'code_asc', label: 'Mã số A → Z' },
+];
+
+const IconEdit: React.FC<{ size?: number }> = ({ size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M12 20h9" />
+    <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+  </svg>
+);
+
+const IconLock: React.FC<{ size?: number }> = ({ size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+  </svg>
+);
+
+const IconUnlock: React.FC<{ size?: number }> = ({ size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+    <path d="M7 11V7a5 5 0 0 1 9.9-1" />
+  </svg>
+);
+
 const PAGE_SIZE = 10;
 
 export const AdminAccountsPage: React.FC = () => {
@@ -36,7 +76,8 @@ export const AdminAccountsPage: React.FC = () => {
   const [q, setQ] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>('');
   const [deptFilter, setDeptFilter] = useState<string>('');
-  const [showInactive, setShowInactive] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<'' | 'active' | 'inactive'>('');
+  const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'name_asc' | 'code_asc'>('newest');
   const [page, setPage] = useState<number>(1);
   const [modalUser, setModalUser] = useState<null | 'new' | ManagedUserItem>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<ManagedUserItem | null>(null);
@@ -68,6 +109,18 @@ export const AdminAccountsPage: React.FC = () => {
     (dataReq.data?.departments || []).forEach((d) => m.set(d.id, d.name));
     return m;
   }, [dataReq.data?.departments]);
+
+  const deptFilterOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: '', label: 'Tất cả đơn vị' },
+      ...(dataReq.data?.departments || []).map((d) => ({
+        value: d.id,
+        code: d.code,
+        label: d.name,
+      })),
+    ],
+    [dataReq.data?.departments]
+  );
 
   const openCreate = () => {
     setFullName('');
@@ -140,13 +193,25 @@ export const AdminAccountsPage: React.FC = () => {
     }
   };
 
-  const items = (dataReq.data?.users || []).filter((u) => {
-    if (!showInactive && !u.is_active) return false;
-    if (roleFilter && !u.roles.includes(roleFilter)) return false;
-    if (deptFilter && (u.department_id || '') !== deptFilter) return false;
-    if (q.trim() && !`${u.code} ${u.full_name} ${u.email}`.toLowerCase().includes(q.trim().toLowerCase())) return false;
-    return true;
-  });
+  const items = useMemo(() => {
+    const filtered = (dataReq.data?.users || []).filter((u) => {
+      if (statusFilter === 'active' && !u.is_active) return false;
+      if (statusFilter === 'inactive' && u.is_active) return false;
+      if (roleFilter && !u.roles.includes(roleFilter)) return false;
+      if (deptFilter && (u.department_id || '') !== deptFilter) return false;
+      if (q.trim() && !`${u.code} ${u.full_name} ${u.email}`.toLowerCase().includes(q.trim().toLowerCase())) return false;
+      return true;
+    });
+    const list = [...filtered];
+    if (sortBy === 'name_asc') {
+      list.sort((a, b) => a.full_name.localeCompare(b.full_name, 'vi', { sensitivity: 'base' }));
+    } else if (sortBy === 'code_asc') {
+      list.sort((a, b) => a.code.localeCompare(b.code, 'vi', { numeric: true, sensitivity: 'base' }));
+    } else if (sortBy === 'oldest') {
+      list.reverse();
+    }
+    return list;
+  }, [dataReq.data?.users, statusFilter, roleFilter, deptFilter, q, sortBy]);
   const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
   const pagedItems = items.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
@@ -156,7 +221,7 @@ export const AdminAccountsPage: React.FC = () => {
     <div className="t-page">
       <PageHeader
         title="Quản lý tài khoản & Phân quyền"
-        subtitle="Quản trị tài khoản theo vai trò RBAC, đơn vị/bộ môn và trạng thái phiên đăng nhập."
+        subtitle="Quản trị tài khoản theo vai trò RBAC, đơn vị và trạng thái phiên đăng nhập."
         actions={
           canManage ? (
             <Btn variant="primary" onClick={openCreate}>
@@ -166,91 +231,98 @@ export const AdminAccountsPage: React.FC = () => {
         }
       />
 
-      <Card padded={false}>
-        <div
-          className="t-toolbar"
-          style={{ padding: '16px var(--card-pad, 24px)', borderBottom: '1px solid var(--border-subtle)', flexWrap: 'wrap', gap: 12 }}
-        >
-          <SearchInput
-            value={q}
-            onChange={(v) => {
-              setQ(v);
-              setPage(1);
-            }}
-            placeholder="Tìm theo họ tên, mã số, email…"
-          />
-          <select
-            className="t-input"
-            value={roleFilter}
-            onChange={(e) => {
-              setRoleFilter(e.target.value);
-              setPage(1);
-            }}
-            aria-label="Lọc theo nhóm người dùng"
-          >
-            <option value="">Tất cả vai trò</option>
-            {ROLES.map((r) => (
-              <option key={r} value={r}>
-                {ROLE_DISPLAY_LABELS[r]}
-              </option>
-            ))}
-          </select>
-          <select
-            className="t-input"
-            value={deptFilter}
-            onChange={(e) => {
-              setDeptFilter(e.target.value);
-              setPage(1);
-            }}
-            aria-label="Lọc theo đơn vị bộ môn"
-          >
-            <option value="">Tất cả bộ môn/đơn vị</option>
-            {(dataReq.data?.departments || []).map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name} ({d.code})
-              </option>
-            ))}
-          </select>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44, fontSize: 13, cursor: 'pointer' }}>
-            <input
-              type="checkbox"
-              checked={showInactive}
-              onChange={(e) => {
-                setShowInactive(e.target.checked);
-                setPage(1);
-              }}
-            />
-            Hiện tài khoản đã khóa
-          </label>
-        </div>
+      <div className="t-course-toolbar">
+        <SearchInput
+          value={q}
+          onChange={(v) => {
+            setQ(v);
+            setPage(1);
+          }}
+          placeholder="Tìm theo họ tên, mã số, email..."
+          label="Tìm kiếm tài khoản"
+        />
+        <SearchableSelect
+          value={deptFilter}
+          onChange={(val) => {
+            setDeptFilter(val);
+            setPage(1);
+          }}
+          options={deptFilterOptions}
+          placeholder="Đơn vị"
+          searchPlaceholder="Tìm đơn vị theo mã hoặc tên..."
+          ariaLabel="Lọc theo đơn vị"
+        />
+        <SearchableSelect
+          value={roleFilter}
+          onChange={(val) => {
+            setRoleFilter(val);
+            setPage(1);
+          }}
+          options={ROLE_FILTER_OPTIONS}
+          searchable={false}
+          placeholder="Vai trò"
+          ariaLabel="Lọc theo vai trò"
+        />
+        <SearchableSelect
+          value={statusFilter}
+          onChange={(val) => {
+            setStatusFilter(val as '' | 'active' | 'inactive');
+            setPage(1);
+          }}
+          options={ACCOUNT_STATUS_OPTIONS}
+          searchable={false}
+          placeholder="Trạng thái"
+          ariaLabel="Lọc theo trạng thái tài khoản"
+        />
+        <SearchableSelect
+          value={sortBy}
+          onChange={(val) => {
+            setSortBy(val as 'newest' | 'oldest' | 'name_asc' | 'code_asc');
+            setPage(1);
+          }}
+          options={ACCOUNT_SORT_OPTIONS}
+          searchable={false}
+          placeholder="Sắp xếp theo"
+          ariaLabel="Sắp xếp danh sách tài khoản"
+        />
+      </div>
 
-        {dataReq.loading && <Loading rows={5} />}
-        {dataReq.error && <ErrorState error={dataReq.error} onRetry={dataReq.reload} />}
-        {!dataReq.loading && !dataReq.error && (
-          items.length === 0 ? (
-            <EmptyState
-              title="Không tìm thấy tài khoản nào"
-              text={q.trim() || roleFilter || deptFilter ? 'Thử đổi từ khóa tìm kiếm hoặc bộ lọc.' : 'Chưa có tài khoản trong hệ thống.'}
-            />
-          ) : (
-            <>
-              <div className="t-table-wrap">
-                <table className="t-table">
-                  <thead>
-                    <tr>
-                      <th>Mã số</th>
-                      <th>Họ và tên</th>
-                      <th>Email</th>
-                      <th>Vai trò RBAC</th>
-                      <th>Đơn vị / Bộ môn</th>
-                      <th>Trạng thái</th>
-                      <th className="actions">Thao tác</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {pagedItems.map((u) => (
+      {dataReq.loading && !dataReq.data && <Loading rows={5} />}
+      {dataReq.error && <ErrorState error={dataReq.error} onRetry={dataReq.reload} />}
+      {!dataReq.loading && !dataReq.error && (
+        items.length === 0 ? (
+          <EmptyState
+            title="Không tìm thấy tài khoản nào"
+            text={q.trim() || roleFilter || deptFilter || statusFilter ? 'Thử đổi từ khóa tìm kiếm hoặc bộ lọc.' : 'Chưa có tài khoản trong hệ thống.'}
+            action={
+              canManage && !q.trim() && !roleFilter && !deptFilter && !statusFilter ? (
+                <Btn variant="primary" onClick={openCreate}>+ Tạo tài khoản</Btn>
+              ) : undefined
+            }
+          />
+        ) : (
+          <>
+            <div className="t-card t-card--flush t-table-wrap" aria-busy={dataReq.loading}>
+              <table className="t-table t-course-table">
+                <thead>
+                  <tr>
+                    <th>Mã số</th>
+                    <th>Họ và tên</th>
+                    <th>Email</th>
+                    <th>Vai trò RBAC</th>
+                    <th>Đơn vị</th>
+                    <th>Trạng thái</th>
+                    <th className="t-actions-col">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pagedItems.map((u) => {
+                    const isProtectedAdmin = u.roles.includes('ADMIN') || u.roles.includes('SUPER_ADMIN');
+                    return (
                       <tr key={u.id}>
-                        <td className="tabular-nums">{u.code}</td>
+                        <td>
+                          <span className="t-code-pill tabular-nums">{u.code}</span>
+                        </td>
                         <td><strong>{u.full_name}</strong></td>
                         <td style={{ overflowWrap: 'anywhere' }}>{u.email}</td>
                         <td>
@@ -270,16 +342,28 @@ export const AdminAccountsPage: React.FC = () => {
                             {u.is_active ? 'Đang hoạt động' : 'Đã vô hiệu'}
                           </Tone>
                         </td>
-                        <td className="actions">
+                        <td className="t-actions-col">
                           {canManage ? (
-                            <div className="t-actions">
-                              <Btn small variant="quiet" onClick={() => openEdit(u)}>
-                                Sửa
-                              </Btn>
-                              {u.is_active && !u.roles.includes('ADMIN') && !u.roles.includes('SUPER_ADMIN') && (
-                                <Btn small variant="danger" onClick={() => setDeactivateTarget(u)}>
-                                  Vô hiệu hóa
-                                </Btn>
+                            <div className="t-course-row-actions">
+                              <button
+                                type="button"
+                                className="t-icon-action"
+                                onClick={() => openEdit(u)}
+                                aria-label={`Chỉnh sửa tài khoản ${u.full_name}`}
+                                title="Chỉnh sửa tài khoản & phân quyền"
+                              >
+                                <IconEdit size={16} />
+                              </button>
+                              {!isProtectedAdmin && (
+                                <button
+                                  type="button"
+                                  className={u.is_active ? 't-icon-action t-icon-action--danger' : 't-icon-action'}
+                                  onClick={() => setDeactivateTarget(u)}
+                                  aria-label={u.is_active ? `Vô hiệu hóa ${u.full_name}` : `Mở khóa ${u.full_name}`}
+                                  title={u.is_active ? 'Khóa / Vô hiệu hóa tài khoản' : 'Mở khóa / Kích hoạt lại tài khoản'}
+                                >
+                                  {u.is_active ? <IconLock size={16} /> : <IconUnlock size={16} />}
+                                </button>
                               )}
                             </div>
                           ) : (
@@ -287,19 +371,17 @@ export const AdminAccountsPage: React.FC = () => {
                           )}
                         </td>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {items.length > PAGE_SIZE && (
-                <div style={{ padding: '0 var(--card-pad, 24px) 16px' }}>
-                  <Pagination page={safePage} pageSize={PAGE_SIZE} total={items.length} onChange={setPage} />
-                </div>
-              )}
-            </>
-          )
-        )}
-      </Card>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {items.length > PAGE_SIZE && (
+              <Pagination page={safePage} pageSize={PAGE_SIZE} total={items.length} onChange={setPage} />
+            )}
+          </>
+        )
+      )}
 
       {modalUser && (
         <Modal
@@ -347,7 +429,7 @@ export const AdminAccountsPage: React.FC = () => {
                 </p>
               </div>
             ) : (
-              <Field label="Đơn vị / Khoa / Bộ môn" wide>
+              <Field label="Đơn vị" wide>
                 <select className="t-input" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
                   <option value="">-- Không giới hạn / Chưa gắn đơn vị --</option>
                   {(dataReq.data?.departments || []).map((d) => (
@@ -386,19 +468,32 @@ export const AdminAccountsPage: React.FC = () => {
 
       {deactivateTarget && (
         <ConfirmDialog
-          title="Vô hiệu hóa tài khoản người dùng?"
-          message={`Tài khoản "${deactivateTarget.full_name}" (${deactivateTarget.email}) sẽ bị khóa đăng nhập và thu hồi toàn bộ phiên hiện tại, nhưng dữ liệu học tập/giảng dạy lịch sử vẫn được bảo toàn.`}
-          confirmLabel="Vô hiệu hóa"
-          danger
+          title={
+            deactivateTarget.is_active
+              ? 'Vô hiệu hóa tài khoản người dùng?'
+              : 'Mở khóa tài khoản người dùng?'
+          }
+          message={
+            deactivateTarget.is_active
+              ? `Tài khoản "${deactivateTarget.full_name}" (${deactivateTarget.email}) sẽ bị khóa đăng nhập và thu hồi toàn bộ phiên hiện tại, nhưng dữ liệu học tập/giảng dạy lịch sử vẫn được bảo toàn.`
+              : `Tài khoản "${deactivateTarget.full_name}" (${deactivateTarget.email}) sẽ được kích hoạt trở lại để đăng nhập hệ thống.`
+          }
+          confirmLabel={deactivateTarget.is_active ? 'Vô hiệu hóa' : 'Mở khóa'}
+          danger={Boolean(deactivateTarget.is_active)}
           onCancel={() => setDeactivateTarget(null)}
           onConfirm={async () => {
             try {
-              await teachingApi.deleteUser(deactivateTarget.id);
+              if (deactivateTarget.is_active) {
+                await teachingApi.deleteUser(deactivateTarget.id);
+                toast({ tone: 'success', title: 'Đã vô hiệu hóa tài khoản' });
+              } else {
+                await teachingApi.updateUser(deactivateTarget.id, { is_active: true });
+                toast({ tone: 'success', title: 'Đã mở khóa tài khoản' });
+              }
               setDeactivateTarget(null);
-              toast({ tone: 'success', title: 'Đã vô hiệu hóa tài khoản' });
               dataReq.reload();
             } catch (err) {
-              toast({ tone: 'error', title: 'Không vô hiệu hóa được tài khoản', detail: errMsg(err) });
+              toast({ tone: 'error', title: 'Không thể cập nhật trạng thái tài khoản', detail: errMsg(err) });
             }
           }}
         />

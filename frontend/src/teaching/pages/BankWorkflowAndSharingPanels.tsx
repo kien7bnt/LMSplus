@@ -842,7 +842,7 @@ export const AssetShareAndLinksModal: React.FC<{
                       <tr key={p.id}>
                         <td>
                           <strong>{p.subject_name || p.subject_id}</strong>
-                          <div className="t-small t-muted">{p.subject_type === 'DEPARTMENT' ? 'Đơn vị / Khoa' : 'Cá nhân'}</div>
+                          <div className="t-small t-muted">{p.subject_type === 'DEPARTMENT' ? 'Đơn vị' : 'Cá nhân'}</div>
                         </td>
                         <td><Badge kind="assetPermissionRole" value={p.permission_role} /></td>
                         <td><Badge kind="shareMode" value={p.share_mode} /></td>
@@ -878,10 +878,10 @@ export const AssetShareAndLinksModal: React.FC<{
                   <Field label="Phạm vi đối tượng">
                     <select className="t-input" value={subjType} onChange={(e) => setSubjType(e.target.value as 'USER' | 'DEPARTMENT')}>
                       <option value="USER">Giảng viên / Nhân sự</option>
-                      <option value="DEPARTMENT">Khoa / Bộ môn</option>
+                      <option value="DEPARTMENT">Đơn vị</option>
                     </select>
                   </Field>
-                  <Field label={subjType === 'USER' ? 'Chọn nhân sự' : 'Chọn Khoa / Bộ môn'} required>
+                  <Field label={subjType === 'USER' ? 'Chọn nhân sự' : 'Chọn Đơn vị'} required>
                     {subjType === 'USER' && users.length > 0 ? (
                       <select className="t-input" value={subjId} onChange={(e) => setSubjId(e.target.value)}>
                         {users.map((u) => (

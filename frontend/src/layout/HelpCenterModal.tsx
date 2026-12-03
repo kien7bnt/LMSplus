@@ -78,7 +78,7 @@ export const HelpCenterModal: React.FC<{
               <Link className="t-btn t-btn--small" to="/teaching/classes" onClick={onClose}>Lớp môn học</Link>
               <Link className="t-btn t-btn--small" to="/teaching/banks" onClick={onClose}>Ngân hàng học liệu</Link>
               {isGovernance && (
-                <Link className="t-btn t-btn--small" to="/admin/departments" onClick={onClose}>Khoa & Bộ môn</Link>
+                <Link className="t-btn t-btn--small" to="/admin/departments" onClick={onClose}>Đơn vị</Link>
               )}
             </>
           )}

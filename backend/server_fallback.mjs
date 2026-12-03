@@ -311,6 +311,19 @@ export async function initSchemaAndSeed(forceReset = false) {
     await ensureTeachingSchema(db);
   }
 
+  const skipDemoSeed =
+    process.env.LMSPLUS_SKIP_DEMO_SEED === '1' ||
+    Boolean(
+      await db
+        .prepare("SELECT 1 FROM app_meta WHERE key = 'skip_demo_seed' AND value = '1'")
+        .get()
+        .catch(() => null)
+    );
+  if (!forceReset && skipDemoSeed) {
+    _initPromise = Promise.resolve();
+    return;
+  }
+
   const userCount = (await db.prepare('SELECT COUNT(*) AS cnt FROM users').get()).cnt;
   const wikiCount = (await db.prepare('SELECT COUNT(*) AS cnt FROM wiki_terms').get()).cnt;
 

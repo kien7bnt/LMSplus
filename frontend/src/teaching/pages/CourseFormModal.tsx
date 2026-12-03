@@ -190,7 +190,7 @@ export const CourseFormModal: React.FC<{
           />
         </Field>
 
-        <Field label="Khoa/Bộ môn quản lý" error={errors.department_id} asDiv>
+        <Field label="Đơn vị quản lý" error={errors.department_id} asDiv>
           <SearchableSelect
             value={f.department_id}
             onChange={(deptId) =>
@@ -201,9 +201,9 @@ export const CourseFormModal: React.FC<{
               }))
             }
             options={[{ value: '', label: 'Theo đơn vị mặc định' }, ...deptOptions]}
-            placeholder="Chọn khoa/bộ môn quản lý"
-            searchPlaceholder="Tìm theo mã hoặc tên khoa/bộ môn..."
-            ariaLabel="Khoa/Bộ môn quản lý"
+            placeholder="Chọn đơn vị quản lý"
+            searchPlaceholder="Tìm theo mã hoặc tên đơn vị..."
+            ariaLabel="Đơn vị quản lý"
           />
         </Field>
 
@@ -219,8 +219,8 @@ export const CourseFormModal: React.FC<{
         </Field>
 
         <Field
-          label="Các khoa phối hợp giảng dạy (tùy chọn)"
-          hint="Có thể chọn nhiều khoa phối hợp giảng dạy và tìm kiếm nhanh theo mã hoặc tên"
+          label="Các đơn vị phối hợp giảng dạy (tùy chọn)"
+          hint="Có thể chọn nhiều đơn vị phối hợp giảng dạy và tìm kiếm nhanh theo mã hoặc tên"
           wide
           asDiv
         >
@@ -228,10 +228,10 @@ export const CourseFormModal: React.FC<{
             values={f.co_teaching_department_ids}
             onChange={(vals) => setF((p) => ({ ...p, co_teaching_department_ids: vals }))}
             options={coDeptOptions}
-            placeholder="Chọn các khoa phối hợp giảng dạy"
-            searchPlaceholder="Tìm khoa phối hợp theo mã hoặc tên..."
-            emptyText="Chưa có thêm khoa/bộ môn phối hợp khác"
-            ariaLabel="Các khoa phối hợp giảng dạy"
+            placeholder="Chọn các đơn vị phối hợp giảng dạy"
+            searchPlaceholder="Tìm đơn vị phối hợp theo mã hoặc tên..."
+            emptyText="Chưa có thêm đơn vị phối hợp khác"
+            ariaLabel="Các đơn vị phối hợp giảng dạy"
           />
         </Field>
 

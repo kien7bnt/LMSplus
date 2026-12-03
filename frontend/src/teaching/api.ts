@@ -139,7 +139,7 @@ export const teachingApi = {
   listDepartments: (p: { q?: string; active_only?: 1 | 0 } = {}) =>
     get<{ items: DepartmentItem[]; capabilities: { can_manage: boolean }; summary?: { total_unique_staff: number } }>(`/departments${qs(p)}`),
   getDepartmentSummary: (id: string) => get<DepartmentSummary>(`/departments/${id}/summary`),
-  createDepartment: (body: { code: string; name: string; org_type?: DepartmentItem['org_type']; parent_id?: string | null; head_user_id?: string | null; description?: string }) =>
+  createDepartment: (body: { code: string; name: string; org_type?: DepartmentItem['org_type']; parent_id?: string | null; head_user_id?: string | null; description?: string; is_active?: boolean }) =>
     send<DepartmentItem>('POST', '/departments', body),
   updateDepartment: (id: string, body: { code?: string; name?: string; org_type?: DepartmentItem['org_type']; parent_id?: string | null; head_user_id?: string | null; description?: string; is_active?: boolean }) =>
     send<DepartmentItem>('PATCH', `/departments/${id}`, body),
@@ -517,11 +517,12 @@ export const masterApi = {
     send<{ deleted_id: string }>('DELETE', `/curricula/${id}/subjects/${itemId}`),
 
   // Lớp khóa học (Level 2)
-  listCohorts: (p: { q?: string; status?: string; curriculum_id?: string; page?: number; page_size?: number } = {}) =>
+  listCohorts: (p: { q?: string; status?: string; curriculum_id?: string; sort?: string; page?: number; page_size?: number } = {}) =>
     get<Paged<CohortSummary>>(`/cohorts${qs(p)}`),
   getCohort: (id: string) => get<CohortDetail>(`/cohorts/${id}`),
   createCohort: (body: Record<string, unknown>) => send<CohortSummary>('POST', '/cohorts', body),
   updateCohort: (id: string, body: Record<string, unknown>) => send<CohortSummary>('PATCH', `/cohorts/${id}`, body),
+  deleteCohort: (id: string) => send<{ deleted_id: string }>('DELETE', `/cohorts/${id}`),
   addCohortStudents: (id: string, students: string[], sync_to_classes = true) =>
     send<EnrollResult & { sync_summary?: Record<string, number> }>('POST', `/cohorts/${id}/students`, { students, sync_to_classes }),
   importCohortStudents: (id: string, text: string, sync_to_classes = true) =>

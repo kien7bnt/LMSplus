@@ -9172,11 +9172,21 @@ button:hover .bento-card {
   margin-bottom: 20px;
 }
 
+.t-cohort-toolbar {
+  display: grid;
+  grid-template-columns: minmax(240px, 1.6fr) minmax(220px, 1.2fr) minmax(190px, 1fr) minmax(180px, 0.9fr);
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 20px;
+}
+
 @media (max-width: 1180px) {
-  .t-course-toolbar {
+  .t-course-toolbar,
+  .t-cohort-toolbar {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .t-course-toolbar > .t-search-wrap {
+  .t-course-toolbar > .t-search-wrap,
+  .t-cohort-toolbar > .t-search-wrap {
     grid-column: 1 / -1;
   }
 }
@@ -9188,7 +9198,8 @@ button:hover .bento-card {
 }
 
 @media (max-width: 640px) {
-  .t-course-toolbar {
+  .t-course-toolbar,
+  .t-cohort-toolbar {
     grid-template-columns: 1fr;
   }
 }

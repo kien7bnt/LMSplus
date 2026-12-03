@@ -89,7 +89,7 @@ export const CourseListPage: React.FC = () => {
   };
 
   const deptOptions = useMemo<SelectOption[]>(
-    () => [{ value: '', label: 'Tất cả khoa/bộ môn' }, ...depts.map((d) => ({ value: d.id, code: d.code, label: d.name }))],
+    () => [{ value: '', label: 'Tất cả đơn vị' }, ...depts.map((d) => ({ value: d.id, code: d.code, label: d.name }))],
     [depts]
   );
 
@@ -174,9 +174,9 @@ export const CourseListPage: React.FC = () => {
           value={departmentId}
           onChange={(val) => { setDepartmentId(val); setPage(1); }}
           options={deptOptions}
-          placeholder="Khoa/Bộ môn"
-          searchPlaceholder="Tìm khoa/bộ môn theo mã hoặc tên..."
-          ariaLabel="Lọc theo khoa/bộ môn"
+          placeholder="Đơn vị"
+          searchPlaceholder="Tìm đơn vị theo mã hoặc tên..."
+          ariaLabel="Lọc theo đơn vị"
         />
         <SearchableSelect
           value={instructorId}
@@ -249,7 +249,7 @@ export const CourseListPage: React.FC = () => {
                           <span className="t-course-card__info-val">{instr.display}</span>
                         </div>
                         <div className="t-course-card__info-row">
-                          <span className="t-course-card__info-label">Khoa/Bộ môn:</span>
+                          <span className="t-course-card__info-label">Đơn vị:</span>
                           <span className="t-course-card__info-val">{c.department_name || 'Chưa phân đơn vị'}</span>
                         </div>
                       </div>
@@ -306,7 +306,7 @@ export const CourseListPage: React.FC = () => {
                     <th>Mã môn</th>
                     <th>Tên môn</th>
                     <th>Giảng viên</th>
-                    <th>Khoa / Bộ môn</th>
+                    <th>Đơn vị</th>
                     <th className="t-num-col">Chương</th>
                     <th className="t-num-col">Bài</th>
                     <th className="t-num-col">Lớp sử dụng</th>

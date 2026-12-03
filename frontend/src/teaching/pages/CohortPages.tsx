@@ -1,23 +1,26 @@
 /**
- * Cấp 2 — Quản lý Lớp khóa học (Program Cohorts) với 8 tab đầy đủ
+ * Cấp 2 — Quản lý khóa học (Program Cohorts) với 8 tab đầy đủ
  * và đồng bộ quân số xuống các Lớp môn học (Cấp 3) giữ nguyên học viên học bù/học lại.
  */
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useBreadcrumbTrail } from '../../layout/BreadcrumbContext';
 import {
   CohortDetail,
+  CohortStatus,
   CohortStudentProgressRow,
   CohortSummary,
   CurriculumItem,
   DeliveryMode,
   masterApi,
   saveBlob,
+  teachingApi,
 } from '../api';
 import {
   Badge,
   Btn,
   Card,
+  ConfirmDialog,
   EmptyState,
   ErrorState,
   Field,
@@ -32,12 +35,81 @@ import {
   errMsg,
   fmtDate,
   fmtDateTime,
+  todayVn,
   useAsync,
   useDebounced,
   useToast,
 } from '../ui';
 import { CohortInitializeWizardModal } from './CurriculumBlueprintPanels';
-import { IconRocket } from '../components/Icons';
+import { IconCheck, IconRocket, IconTrash } from '../components/Icons';
+import { MultiSearchSelect, SearchableSelect, SelectOption } from '../components/SearchableSelect';
+
+const COHORT_STATUS_OPTIONS: SelectOption[] = [
+  { value: '', label: 'Đang sử dụng (trừ lưu trữ)' },
+  { value: 'DRAFT', label: 'Bản nháp' },
+  { value: 'ACTIVE', label: 'Đang đào tạo' },
+  { value: 'COMPLETED', label: 'Đã hoàn thành' },
+  { value: 'ARCHIVED', label: 'Đã lưu trữ' },
+  { value: 'ALL', label: 'Tất cả trạng thái' },
+];
+
+const COHORT_SORT_OPTIONS: SelectOption[] = [
+  { value: 'updated_desc', label: 'Thứ tự mới nhất' },
+  { value: 'updated_asc', label: 'Thứ tự cũ nhất' },
+  { value: 'title_asc', label: 'Thứ tự A → Z' },
+];
+
+const DELIVERY_MODE_OPTIONS: SelectOption[] = [
+  { value: 'HYBRID', label: 'Kết hợp (Hybrid)' },
+  { value: 'OFFLINE', label: 'Trực tiếp' },
+  { value: 'ONLINE', label: 'Trực tuyến' },
+];
+
+const COHORT_STATUS_LABELS: Record<CohortStatus, string> = {
+  DRAFT: 'Bản nháp',
+  ACTIVE: 'Đang đào tạo',
+  COMPLETED: 'Đã hoàn thành',
+  ARCHIVED: 'Đã lưu trữ',
+};
+
+const IconEye: React.FC<{ size?: number }> = ({ size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);
+
+const IconEdit: React.FC<{ size?: number }> = ({ size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M12 20h9" />
+    <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+  </svg>
+);
+
+function getCohortTransitionState(status: CohortStatus, startDate: string | null, endDate: string | null) {
+  const today = todayVn();
+  const canStart = status === 'DRAFT' && Boolean(startDate) && today >= String(startDate);
+  const startBlockedReason =
+    status !== 'DRAFT'
+      ? ''
+      : !startDate
+        ? 'Cần thiết lập ngày bắt đầu trước khi chuyển sang Đang đào tạo.'
+        : today < startDate
+          ? `Chỉ chuyển sang Đang đào tạo khi đến ngày bắt đầu (${fmtDate(startDate)}).`
+          : '';
+
+  const canComplete = status === 'ACTIVE' && Boolean(endDate) && today >= String(endDate);
+  const completeBlockedReason =
+    status !== 'ACTIVE'
+      ? ''
+      : !endDate
+        ? 'Cần thiết lập ngày kết thúc trước khi chuyển sang Hoàn thành.'
+        : today < endDate
+          ? `Chỉ chuyển sang Hoàn thành khi kết thúc khóa học (${fmtDate(endDate)}).`
+          : '';
+
+  return { today, canStart, startBlockedReason, canComplete, completeBlockedReason };
+}
 
 export const CohortListPage: React.FC = () => {
   const nav = useNavigate();
@@ -45,108 +117,257 @@ export const CohortListPage: React.FC = () => {
   const push = (title: string, detail = '', tone: 'success' | 'error' | 'info' = 'info') => toast({ title, detail: detail || undefined, tone });
   const [q, setQ] = useState('');
   const dq = useDebounced(q);
+  const [curriculumId, setCurriculumId] = useState('');
   const [status, setStatus] = useState('');
+  const [sort, setSort] = useState('updated_desc');
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<CohortSummary | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<CohortSummary | null>(null);
 
-  const list = useAsync(() => masterApi.listCohorts({ q: dq, status, page, page_size: 20 }), [dq, status, page]);
+  const curriculaReq = useAsync(() => masterApi.listCurricula({ status: 'ALL', page_size: 100 }), []);
+  const list = useAsync(
+    () => masterApi.listCohorts({ q: dq, curriculum_id: curriculumId || undefined, status, sort, page, page_size: 20 }),
+    [dq, curriculumId, status, sort, page]
+  );
+
+  const curriculumOptions = useMemo<SelectOption[]>(() => {
+    const items = curriculaReq.data?.items || [];
+    return [
+      { value: '', label: 'Tất cả khung chương trình' },
+      ...items.map((curr) => ({
+        value: curr.id,
+        code: curr.code,
+        label: curr.title,
+      })),
+    ];
+  }, [curriculaReq.data?.items]);
+
+  const sortedItems = useMemo(() => {
+    const items = [...(list.data?.items || [])];
+    if (sort === 'updated_asc') {
+      items.sort((a, b) => String(a.updated_at || '').localeCompare(String(b.updated_at || '')));
+    } else if (sort === 'title_asc') {
+      items.sort((a, b) => a.title.localeCompare(b.title, 'vi', { sensitivity: 'base' }));
+    } else {
+      items.sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
+    }
+    return items;
+  }, [list.data?.items, sort]);
 
   return (
     <div className="t-page">
       <PageHeader
-        title="Lớp khóa học"
-        subtitle="Mở lớp từ Khung chương trình Đã ban hành: tự tạo Lớp môn học, sao chép học liệu/bài tập, gợi ý buổi & lên Thời khóa biểu."
+        title="Khóa học"
+        subtitle="Quản lý danh sách khóa đào tạo theo khung chương trình, sĩ số học viên, lớp môn học và vòng đời đào tạo."
         actions={
           <div className="t-actions">
-            <Btn onClick={() => setCreating(true)}>+ Tạo cơ bản</Btn>
-            <Btn variant="primary" onClick={() => setWizardOpen(true)}>
-              <IconRocket size={15} /> Khởi tạo lớp khóa học (5 bước)
-            </Btn>
+            <Btn onClick={() => setCreating(true)}>+ Tạo khóa học</Btn>
+            {/* <Btn variant="primary" onClick={() => setWizardOpen(true)}>
+              <IconRocket size={15} /> Khởi tạo khóa học (5 bước)
+            </Btn> */}
           </div>
         }
       />
 
-      <Card>
-        <div className="t-toolbar">
-          <SearchInput value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Tìm theo mã, tên khóa học…" />
-          <select className="t-input t-select" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} aria-label="Lọc trạng thái khóa học">
-            <option value="">Tất cả trạng thái</option>
-            <option value="ACTIVE">Đang đào tạo</option>
-            <option value="DRAFT">Bản nháp</option>
-            <option value="COMPLETED">Đã hoàn thành</option>
-            <option value="ARCHIVED">Đã lưu trữ</option>
-          </select>
-        </div>
+      <div className="t-cohort-toolbar">
+        <SearchInput
+          value={q}
+          onChange={(v) => { setQ(v); setPage(1); }}
+          placeholder="Tìm theo mã, tên khóa học, niên khóa, học kỳ..."
+          label="Tìm kiếm khóa học"
+        />
+        <SearchableSelect
+          value={curriculumId}
+          onChange={(val) => { setCurriculumId(val); setPage(1); }}
+          options={curriculumOptions}
+          placeholder="Khung chương trình"
+          searchPlaceholder="Tìm khung chương trình..."
+          ariaLabel="Lọc theo khung chương trình"
+        />
+        <SearchableSelect
+          value={status}
+          onChange={(val) => { setStatus(val); setPage(1); }}
+          options={COHORT_STATUS_OPTIONS}
+          searchable={false}
+          placeholder="Trạng thái"
+          ariaLabel="Lọc trạng thái khóa học"
+        />
+        <SearchableSelect
+          value={sort}
+          onChange={(val) => { setSort(val); setPage(1); }}
+          options={COHORT_SORT_OPTIONS}
+          searchable={false}
+          placeholder="Sắp xếp theo"
+          ariaLabel="Sắp xếp danh sách khóa học"
+        />
+      </div>
 
-        {list.loading && <Loading rows={4} />}
-        {list.error && <ErrorState error={list.error} onRetry={list.reload} />}
-        {list.data && list.data.items.length === 0 && (
-          <EmptyState
-            title="Chưa có khóa học nào"
-            text="Hãy tạo khóa học gắn với một Khung chương trình để bắt đầu ghi danh và mở môn học."
-            action={<Btn variant="primary" onClick={() => setCreating(true)}>+ Tạo khóa học</Btn>}
-          />
-        )}
-        {list.data && list.data.items.length > 0 && (
-          <>
-            <div className="t-table-wrap">
-              <table className="t-table">
-                <thead>
-                  <tr>
-                    <th>Mã khóa</th>
-                    <th>Tên khóa học</th>
-                    <th>Khung chương trình</th>
-                    <th>Sĩ số thực tế</th>
-                    <th>Môn học</th>
-                    <th>Thời gian</th>
-                    <th>Trạng thái</th>
-                    <th className="actions">Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {list.data.items.map((ch: CohortSummary) => (
+      {list.loading && !list.data && <Loading rows={4} />}
+      {list.error && <ErrorState error={list.error} onRetry={list.reload} />}
+      {list.data && sortedItems.length === 0 && (
+        <EmptyState
+          title={dq || status || curriculumId ? 'Không có khóa học phù hợp bộ lọc' : 'Chưa có khóa học nào'}
+          text={
+            dq || status || curriculumId
+              ? 'Thử đổi từ khóa, khung chương trình hoặc trạng thái khác.'
+              : 'Hãy tạo khóa học gắn với một Khung chương trình đã ban hành để bắt đầu ghi danh và mở lớp môn học.'
+          }
+          action={
+            !(dq || status || curriculumId) ? (
+              <Btn variant="primary" onClick={() => setCreating(true)}>+ Tạo khóa học</Btn>
+            ) : undefined
+          }
+        />
+      )}
+      {list.data && sortedItems.length > 0 && (
+        <>
+          <div className="t-card t-card--flush t-table-wrap" aria-busy={list.loading}>
+            <table className="t-table t-course-table">
+              <thead>
+                <tr>
+                  <th>Niên khóa</th>
+                  <th>Tên khóa học</th>
+                  <th>Khung chương trình</th>
+                  <th className="t-num-col">Sĩ số học viên</th>
+                  <th className="t-num-col">Lớp môn học</th>
+                  <th>Trạng thái</th>
+                  <th className="t-actions-col">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sortedItems.map((ch: CohortSummary) => {
+                  const canDelete = ch.can_delete ?? (ch.active_students_count === 0 && ch.subject_classes_count === 0);
+                  return (
                     <tr key={ch.id}>
-                      <td><code>{ch.code}</code></td>
                       <td>
-                        <Link to={`/teaching/cohorts/${ch.id}`} className="t-row-link">
-                          <strong>{ch.title}</strong>
-                        </Link>
-                        <div className="t-muted t-small">{ch.academic_year || '—'} · {ch.semester || '—'}</div>
+                        <strong>{ch.semester || '—'}</strong>
+                        {ch.academic_year && <div className="t-muted t-small tabular-nums">{ch.academic_year}</div>}
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <span className="t-code-pill">{ch.code}</span>
+                            <Link to={`/teaching/cohorts/${ch.id}`} className="t-course-table__link">
+                              <strong>{ch.title}</strong>
+                            </Link>
+                          </div>
+                          {(ch.start_date || ch.end_date) && (
+                            <div className="t-muted t-small tabular-nums">
+                              {fmtDate(ch.start_date)} – {fmtDate(ch.end_date)}
+                            </div>
+                          )}
+                        </div>
                       </td>
                       <td>
                         {ch.curriculum ? (
-                          <Link to={`/teaching/curricula/${ch.curriculum.id}`} className="t-row-link">
-                            {ch.curriculum.code} — {ch.curriculum.title}
-                          </Link>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                              <span className="t-code-pill">{ch.curriculum.code}</span>
+                              <Link to={`/teaching/curricula/${ch.curriculum.id}`} className="t-course-table__link">
+                                {ch.curriculum.title}
+                              </Link>
+                            </div>
+                            {(ch.curriculum_version_label || ch.curriculum.version) && (
+                              <div className="t-muted t-small tabular-nums">
+                                Phiên bản {ch.curriculum_version_label || ch.curriculum.version}
+                              </div>
+                            )}
+                          </div>
                         ) : '—'}
                       </td>
-                      <td className="tabular-nums t-nowrap">{ch.active_students_count} HV</td>
-                      <td className="tabular-nums t-nowrap">{ch.subject_classes_count} lớp</td>
-                      <td className="tabular-nums t-nowrap">{fmtDate(ch.start_date)} – {fmtDate(ch.end_date)}</td>
-                      <td><Badge kind="cohort" value={ch.status} /></td>
-                      <td className="actions">
-                        <div className="t-actions">
-                          <Btn small onClick={() => nav(`/teaching/cohorts/${ch.id}`)}>Quản lý</Btn>
+                      <td className="t-num-col tabular-nums t-nowrap">
+                        <strong>{ch.active_students_count}</strong> / {ch.max_students ?? '—'}
+                      </td>
+                      <td className="t-num-col tabular-nums t-nowrap">{ch.subject_classes_count} lớp</td>
+                      <td>
+                        <Badge kind="cohort" value={ch.status} />
+                      </td>
+                      <td className="t-actions-col">
+                        <div className="t-course-row-actions">
+                          <button
+                            type="button"
+                            className="t-icon-action"
+                            onClick={() => nav(`/teaching/cohorts/${ch.id}`)}
+                            aria-label={`Xem chi tiết ${ch.title}`}
+                            title="Xem chi tiết khóa học"
+                          >
+                            <IconEye size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            className="t-icon-action"
+                            onClick={() => setEditTarget(ch)}
+                            aria-label={`Chỉnh sửa khóa học ${ch.title}`}
+                            title="Chỉnh sửa khóa học & trạng thái"
+                          >
+                            <IconEdit size={16} />
+                          </button>
+                          <button
+                            type="button"
+                            className="t-icon-action t-icon-action--danger"
+                            disabled={!canDelete}
+                            onClick={() => setDeleteTarget(ch)}
+                            aria-label={`Xóa khóa học ${ch.title}`}
+                            title={
+                              canDelete
+                                ? 'Xóa khóa học chưa sử dụng'
+                                : 'Không thể xóa khóa học đã có học viên hoặc lớp môn học'
+                            }
+                          >
+                            <IconTrash size={16} />
+                          </button>
                         </div>
                       </td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <Pagination page={page} pageSize={list.data.page_size} total={list.data.total} onChange={setPage} />
-          </>
-        )}
-      </Card>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <Pagination page={page} pageSize={list.data.page_size} total={list.data.total} onChange={setPage} />
+        </>
+      )}
 
       {creating && (
         <CreateCohortModal
           onClose={() => setCreating(false)}
           onCreated={(c) => {
             setCreating(false);
-            push('Đã tạo lớp khóa học', c.title, 'success');
+            push('Đã tạo khóa học (Bản nháp)', c.title, 'success');
             nav(`/teaching/cohorts/${c.id}`);
+          }}
+        />
+      )}
+
+      {editTarget && (
+        <EditCohortModal
+          cohort={editTarget}
+          onClose={() => setEditTarget(null)}
+          onSaved={() => {
+            setEditTarget(null);
+            list.reload();
+          }}
+        />
+      )}
+
+      {deleteTarget && (
+        <ConfirmDialog
+          title={`Xóa khóa học "${deleteTarget.title}"?`}
+          message="Khóa học chưa có học viên và chưa có lớp môn học liên kết sẽ bị xóa vĩnh viễn."
+          confirmLabel="Xóa khóa học"
+          danger
+          onCancel={() => setDeleteTarget(null)}
+          onConfirm={async () => {
+            try {
+              await masterApi.deleteCohort(deleteTarget.id);
+              setDeleteTarget(null);
+              push('Đã xóa khóa học', '', 'info');
+              list.reload();
+            } catch (ex) {
+              push('Không xóa được khóa học', errMsg(ex), 'error');
+            }
           }}
         />
       )}
@@ -170,7 +391,7 @@ const CreateCohortModal: React.FC<{ onClose: () => void; onCreated: (c: CohortSu
 }) => {
   const toast = useToast();
   const push = (title: string, detail = '', tone: 'success' | 'error' | 'info' = 'info') => toast({ title, detail: detail || undefined, tone });
-  const curricula = useAsync(() => masterApi.listCurricula({ status: 'ACTIVE', page_size: 100 }), []);
+  const curricula = useAsync(() => masterApi.listCurricula({ status: 'PUBLISHED', page_size: 100 }), []);
   const [curriculumId, setCurriculumId] = useState('');
   const [code, setCode] = useState('');
   const [title, setTitle] = useState('');
@@ -187,18 +408,29 @@ const CreateCohortModal: React.FC<{ onClose: () => void; onCreated: (c: CohortSu
     (curr) => curr.status === 'ACTIVE' && (curr.lifecycle_status || 'PUBLISHED') === 'PUBLISHED'
   );
 
+  const curriculumSelectOptions = useMemo<SelectOption[]>(
+    () =>
+      items.map((curr) => ({
+        value: curr.id,
+        code: curr.code,
+        label: `${curr.title} (${curr.version})`,
+      })),
+    [items]
+  );
+
+  const selectedCurriculumId = curriculumId || items[0]?.id || '';
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const targetCurrId = curriculumId || items[0]?.id;
-    if (!targetCurrId) {
-      setErr('Cần có ít nhất 1 Khung chương trình ở trạng thái "Đã ban hành" trước khi mở lớp khóa học.');
+    if (!selectedCurriculumId) {
+      setErr('Cần có ít nhất 1 Khung chương trình ở trạng thái "Đã ban hành" trước khi mở khóa học.');
       return;
     }
     setBusy(true);
     setErr(null);
     try {
       const created = await masterApi.createCohort({
-        curriculum_id: targetCurrId,
+        curriculum_id: selectedCurriculumId,
         code: code.trim(),
         title: title.trim(),
         academic_year: academicYear.trim(),
@@ -207,74 +439,263 @@ const CreateCohortModal: React.FC<{ onClose: () => void; onCreated: (c: CohortSu
         start_date: startDate || undefined,
         end_date: endDate || undefined,
         max_students: maxStudents ? Number(maxStudents) : undefined,
-        status: 'ACTIVE',
+        status: 'DRAFT',
       });
       onCreated(created);
     } catch (ex) {
       setErr(errMsg(ex));
-      push('Không thể tạo lớp khóa học', errMsg(ex), 'error');
+      push('Không thể tạo khóa học', errMsg(ex), 'error');
       setBusy(false);
     }
   };
 
   return (
     <Modal
-      title="Tạo lớp khóa học mới"
+      title="Tạo khóa học mới"
       onClose={onClose}
       footer={
         <>
           <Btn variant="ghost" onClick={onClose} disabled={busy}>Hủy</Btn>
           <Btn variant="primary" type="submit" form="cohort-create-form" loading={busy} disabled={items.length === 0}>
-            Tạo lớp khóa học
+            Tạo khóa học
           </Btn>
         </>
       }
     >
       {curricula.loading && <Loading rows={2} />}
       {!curricula.loading && items.length === 0 ? (
-        <EmptyState title="Chưa có Khung chương trình Đã ban hành" text="Chỉ Khung chương trình ở trạng thái Đã ban hành mới được mở lớp khóa học." />
+        <EmptyState title="Chưa có Khung chương trình Đã ban hành" text="Chỉ Khung chương trình ở trạng thái Đã ban hành mới được mở khóa học." />
       ) : (
         <form id="cohort-create-form" className="t-form-grid" onSubmit={submit}>
-          <Field label="Khung chương trình đã ban hành" required wide>
-            <select className="t-input" value={curriculumId || items[0]?.id || ''} onChange={(e) => setCurriculumId(e.target.value)}>
-              {items.map((curr) => (
-                <option key={curr.id} value={curr.id}>
-                  [{curr.code}] {curr.title} ({curr.version})
-                </option>
-              ))}
-            </select>
+          <Field label="Khung chương trình đã ban hành" required wide asDiv>
+            <SearchableSelect
+              value={selectedCurriculumId}
+              onChange={setCurriculumId}
+              options={curriculumSelectOptions}
+              placeholder="Chọn khung chương trình..."
+              searchPlaceholder="Tìm theo mã hoặc tên khung..."
+              ariaLabel="Khung chương trình đã ban hành"
+            />
           </Field>
-          <Field label="Mã lớp khóa học" required>
+          <Field label="Mã khóa học" required>
             <input className="t-input" value={code} onChange={(e) => setCode(e.target.value)} required placeholder="VD: K26-TOAN5-A" />
           </Field>
-          <Field label="Hình thức đào tạo">
-            <select className="t-input" value={deliveryMode} onChange={(e) => setDeliveryMode(e.target.value as DeliveryMode)}>
-              <option value="HYBRID">Kết hợp</option>
-              <option value="OFFLINE">Trực tiếp</option>
-              <option value="ONLINE">Trực tuyến</option>
-            </select>
+          <Field label="Hình thức đào tạo" asDiv>
+            <SearchableSelect
+              value={deliveryMode}
+              onChange={(val) => setDeliveryMode(val as DeliveryMode)}
+              options={DELIVERY_MODE_OPTIONS}
+              searchable={false}
+              ariaLabel="Hình thức đào tạo"
+            />
           </Field>
-          <Field label="Tên lớp khóa học" required wide>
+          <Field label="Tên khóa học" required wide>
             <input className="t-input" value={title} onChange={(e) => setTitle(e.target.value)} required />
           </Field>
           <Field label="Niên khóa">
-            <input className="t-input" value={academicYear} onChange={(e) => setAcademicYear(e.target.value)} />
+            <input className="t-input" value={academicYear} onChange={(e) => setAcademicYear(e.target.value)} placeholder="VD: 2026-2027" />
           </Field>
-          <Field label="Học kỳ">
-            <input className="t-input" value={semester} onChange={(e) => setSemester(e.target.value)} />
+          <Field label="Giai đoạn / Học kỳ">
+            <input className="t-input" value={semester} onChange={(e) => setSemester(e.target.value)} placeholder="VD: HK1, Đợt 1..." />
           </Field>
           <Field label="Ngày bắt đầu">
-            <input type="date" className="t-input" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+            <input type="date" className="t-input tabular-nums" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
           </Field>
           <Field label="Ngày kết thúc">
-            <input type="date" className="t-input" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+            <input type="date" className="t-input tabular-nums" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
           </Field>
           <Field label="Sĩ số tối đa">
-            <input type="number" min={1} max={1000} className="t-input" value={maxStudents} onChange={(e) => setMaxStudents(e.target.value)} />
+            <input type="number" min={1} max={1000} className="t-input tabular-nums" value={maxStudents} onChange={(e) => setMaxStudents(e.target.value)} placeholder="VD: 35" />
+          </Field>
+          <Field
+            label="Trạng thái ban đầu"
+            asDiv
+            hint="Khóa mới luôn khởi tạo ở Bản nháp; sau đó có thể chuyển Đang đào tạo khi đến ngày bắt đầu, Hoàn thành khi kết thúc hoặc chuyển sang Lưu trữ."
+          >
+            <div style={{ display: 'flex', alignItems: 'center', minHeight: 44 }}>
+              <Badge kind="cohort" value="DRAFT" />
+            </div>
           </Field>
           {err && <p className="t-field__error t-field--wide" role="alert">{err}</p>}
         </form>
       )}
+    </Modal>
+  );
+};
+
+const EditCohortModal: React.FC<{
+  cohort: CohortSummary;
+  onClose: () => void;
+  onSaved: () => void;
+}> = ({ cohort, onClose, onSaved }) => {
+  const toast = useToast();
+  const push = (title: string, detail = '', tone: 'success' | 'error' | 'info' = 'info') => toast({ title, detail: detail || undefined, tone });
+  const [title, setTitle] = useState(cohort.title);
+  const [academicYear, setAcademicYear] = useState(cohort.academic_year || '');
+  const [semester, setSemester] = useState(cohort.semester || '');
+  const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>(cohort.delivery_mode || 'HYBRID');
+  const [startDate, setStartDate] = useState(cohort.start_date || '');
+  const [endDate, setEndDate] = useState(cohort.end_date || '');
+  const [maxStudents, setMaxStudents] = useState(cohort.max_students ? String(cohort.max_students) : '');
+  const [editStatus, setEditStatus] = useState<CohortStatus>(cohort.status);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const transition = getCohortTransitionState(cohort.status, startDate || null, endDate || null);
+
+  const manualStatusOptions = useMemo<SelectOption[]>(() => {
+    const opts: SelectOption[] = [{ value: cohort.status, label: `${COHORT_STATUS_LABELS[cohort.status]} (giữ nguyên)` }];
+    if (cohort.status !== 'ARCHIVED') {
+      opts.push({ value: 'ARCHIVED', label: 'Đã lưu trữ' });
+    } else {
+      opts.push({ value: 'DRAFT', label: 'Khôi phục về Bản nháp' });
+    }
+    return opts;
+  }, [cohort.status]);
+
+  const persistCohort = async (overrideStatus?: CohortStatus) => {
+    setBusy(true);
+    setErr(null);
+    const nextStatus = overrideStatus ?? editStatus;
+    try {
+      await masterApi.updateCohort(cohort.id, {
+        title: title.trim(),
+        academic_year: academicYear.trim(),
+        semester: semester.trim(),
+        delivery_mode: deliveryMode,
+        start_date: startDate || null,
+        end_date: endDate || null,
+        max_students: maxStudents ? Number(maxStudents) : null,
+        status: nextStatus,
+      });
+      push(
+        overrideStatus === 'ACTIVE'
+          ? 'Đã chuyển khóa học sang Đang đào tạo'
+          : overrideStatus === 'COMPLETED'
+            ? 'Đã chuyển khóa học sang Hoàn thành'
+            : 'Đã cập nhật thông tin khóa học',
+        '',
+        'success'
+      );
+      onSaved();
+    } catch (ex) {
+      setErr(errMsg(ex));
+      push('Không cập nhật được khóa học', errMsg(ex), 'error');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={`Chỉnh sửa khóa học — ${cohort.code}`}
+      onClose={onClose}
+      width={620}
+      footer={
+        <>
+          <Btn variant="ghost" onClick={onClose} disabled={busy}>Hủy</Btn>
+          <Btn variant="primary" type="submit" form="cohort-edit-form" loading={busy}>
+            Lưu thay đổi
+          </Btn>
+        </>
+      }
+    >
+      <form
+        id="cohort-edit-form"
+        className="t-form-grid"
+        onSubmit={(e) => {
+          e.preventDefault();
+          persistCohort();
+        }}
+      >
+        <Field label="Tên khóa học" required wide>
+          <input className="t-input" value={title} onChange={(e) => setTitle(e.target.value)} required />
+        </Field>
+        <Field label="Niên khóa">
+          <input className="t-input" value={academicYear} onChange={(e) => setAcademicYear(e.target.value)} placeholder="VD: 2026-2027" />
+        </Field>
+        <Field label="Giai đoạn / Học kỳ">
+          <input className="t-input" value={semester} onChange={(e) => setSemester(e.target.value)} placeholder="VD: HK1" />
+        </Field>
+        <Field label="Hình thức đào tạo" asDiv>
+          <SearchableSelect
+            value={deliveryMode}
+            onChange={(val) => setDeliveryMode(val as DeliveryMode)}
+            options={DELIVERY_MODE_OPTIONS}
+            searchable={false}
+            ariaLabel="Hình thức đào tạo"
+          />
+        </Field>
+        <Field label="Sĩ số tối đa">
+          <input type="number" min={1} max={2000} className="t-input tabular-nums" value={maxStudents} onChange={(e) => setMaxStudents(e.target.value)} placeholder="Không giới hạn" />
+        </Field>
+        <Field label="Ngày bắt đầu">
+          <input type="date" className="t-input tabular-nums" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+        </Field>
+        <Field label="Ngày kết thúc">
+          <input type="date" className="t-input tabular-nums" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+        </Field>
+        <Field label="Trạng thái / Lưu trữ" wide asDiv>
+          <SearchableSelect
+            value={editStatus}
+            onChange={(val) => setEditStatus(val as CohortStatus)}
+            options={manualStatusOptions}
+            searchable={false}
+            ariaLabel="Trạng thái khóa học"
+          />
+        </Field>
+
+        {(cohort.status === 'DRAFT' || cohort.status === 'ACTIVE') && (
+          <div className="t-field t-field--wide">
+            <div
+              className="m-semantic-notice"
+              data-tone={
+                (cohort.status === 'DRAFT' && transition.canStart) || (cohort.status === 'ACTIVE' && transition.canComplete)
+                  ? 'info'
+                  : 'warning'
+              }
+              style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <strong>Chuyển trạng thái theo lịch đào tạo</strong>
+                <span className="t-small">
+                  {cohort.status === 'DRAFT'
+                    ? transition.canStart
+                      ? `Đã đến ngày bắt đầu (${fmtDate(startDate)}) — có thể chuyển sang Đang đào tạo.`
+                      : transition.startBlockedReason
+                    : transition.canComplete
+                      ? `Đã kết thúc khóa học (${fmtDate(endDate)}) — có thể chuyển sang Hoàn thành.`
+                      : transition.completeBlockedReason}
+                </span>
+              </div>
+              {cohort.status === 'DRAFT' ? (
+                <Btn
+                  type="button"
+                  small
+                  variant="primary"
+                  loading={busy}
+                  disabled={!transition.canStart}
+                  onClick={() => persistCohort('ACTIVE')}
+                >
+                  <IconCheck size={14} /> Chuyển sang Đang đào tạo
+                </Btn>
+              ) : (
+                <Btn
+                  type="button"
+                  small
+                  variant="primary"
+                  loading={busy}
+                  disabled={!transition.canComplete}
+                  onClick={() => persistCohort('COMPLETED')}
+                >
+                  <IconCheck size={14} /> Chuyển sang Hoàn thành
+                </Btn>
+              )}
+            </div>
+          </div>
+        )}
+
+        {err && <p className="t-field__error t-field--wide" role="alert">{err}</p>}
+      </form>
     </Modal>
   );
 };
@@ -289,55 +710,33 @@ export const CohortDetailPage: React.FC = () => {
   const [tab, setTab] = useState('students');
   const [busyAction, setBusyAction] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  const [importText, setImportText] = useState('');
+  const [creatingClass, setCreatingClass] = useState(false);
   const [withdrawTarget, setWithdrawTarget] = useState<CohortStudentProgressRow | null>(null);
   const [withdrawReason, setWithdrawReason] = useState('');
   const [transferTarget, setTransferTarget] = useState<CohortStudentProgressRow | null>(null);
   const [targetCohortId, setTargetCohortId] = useState('');
   const [transferReason, setTransferReason] = useState('');
   const [editingCohort, setEditingCohort] = useState(false);
-  const [editTitle, setEditTitle] = useState('');
-  const [editStatus, setEditStatus] = useState<'DRAFT' | 'ACTIVE' | 'COMPLETED' | 'ARCHIVED'>('ACTIVE');
-  const [editMaxStudents, setEditMaxStudents] = useState(35);
 
   if (detail.loading) return <div className="t-page"><Loading rows={6} /></div>;
   if (detail.error) return <div className="t-page"><ErrorState error={detail.error} onRetry={detail.reload} /></div>;
   const c: CohortDetail = detail.data!;
 
   const otherCohorts = (allCohorts.data?.items || []).filter((x) => x.id !== c.id);
+  const transition = getCohortTransitionState(c.status, c.start_date, c.end_date);
 
-  const handleGenerateClasses = async () => {
+  const handleTransitionStatus = async (nextStatus: 'ACTIVE' | 'COMPLETED') => {
     setBusyAction(true);
     try {
-      const res = await masterApi.generateCohortClasses(c.id);
+      await masterApi.updateCohort(c.id, { status: nextStatus });
       push(
-        'Khởi tạo Lớp môn học hoàn tất',
-        `Đã tạo mới ${res.created.length} lớp môn học (bỏ qua ${res.skipped.length} lớp đã liên kết).`,
+        nextStatus === 'ACTIVE' ? 'Đã chuyển khóa học sang Đang đào tạo' : 'Đã chuyển khóa học sang Hoàn thành',
+        '',
         'success'
       );
       detail.reload();
     } catch (ex) {
-      push('Không tạo được lớp môn học', errMsg(ex), 'error');
-    } finally {
-      setBusyAction(false);
-    }
-  };
-
-  const handleImportSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusyAction(true);
-    try {
-      const res = await masterApi.importCohortStudents(c.id, importText, true);
-      push(
-        'Đã nhập danh sách học viên vào khóa',
-        `Thêm ${res.added.length}, kích hoạt lại ${res.reactivated.length}, đã có ${res.already_enrolled.length}, không tìm thấy ${res.not_found.length}.`,
-        'success'
-      );
-      setImportText('');
-      setImportOpen(false);
-      detail.reload();
-    } catch (ex) {
-      push('Lỗi nhập danh sách', errMsg(ex), 'error');
+      push('Không chuyển được trạng thái khóa học', errMsg(ex), 'error');
     } finally {
       setBusyAction(false);
     }
@@ -352,6 +751,17 @@ export const CohortDetailPage: React.FC = () => {
     }
   };
 
+  const navItems: Array<{ id: string; label: string; count?: number }> = [
+    { id: 'students', label: 'Học viên', count: c.students.length },
+    { id: 'curriculum', label: 'Khung chương trình', count: c.curriculum_subjects.length },
+    { id: 'classes', label: 'Lớp môn học', count: c.subject_classes.length },
+    { id: 'instructors', label: 'Giảng viên', count: c.instructors.length },
+    { id: 'schedule', label: 'Lịch học', count: c.schedule.length },
+    { id: 'progress', label: 'Tiến độ', count: c.progress.length },
+    { id: 'statistics', label: 'Thống kê' },
+    { id: 'audit', label: 'Nhật ký', count: c.audit_logs.length },
+  ];
+
   return (
     <div className="t-page">
       <PageHeader
@@ -364,152 +774,217 @@ export const CohortDetailPage: React.FC = () => {
         actions={
           c.capabilities.can_manage ? (
             <>
-              <Btn
-                onClick={() => {
-                  setEditTitle(c.title);
-                  setEditStatus(c.status);
-                  setEditMaxStudents(c.max_students || 35);
-                  setEditingCohort(true);
-                }}
-              >
+              {c.status === 'DRAFT' && (
+                <Btn
+                  variant="secondary"
+                  loading={busyAction}
+                  disabled={!transition.canStart}
+                  title={transition.startBlockedReason || 'Chuyển khóa học sang trạng thái Đang đào tạo'}
+                  onClick={() => handleTransitionStatus('ACTIVE')}
+                >
+                  <IconCheck size={15} /> Chuyển sang Đang đào tạo
+                </Btn>
+              )}
+              {c.status === 'ACTIVE' && (
+                <Btn
+                  variant="secondary"
+                  loading={busyAction}
+                  disabled={!transition.canComplete}
+                  title={transition.completeBlockedReason || 'Chuyển khóa học sang trạng thái Hoàn thành'}
+                  onClick={() => handleTransitionStatus('COMPLETED')}
+                >
+                  <IconCheck size={15} /> Chuyển sang Hoàn thành
+                </Btn>
+              )}
+              <Btn onClick={() => setEditingCohort(true)}>
                 Cập nhật khóa
-              </Btn>
-              <Btn variant="primary" onClick={handleGenerateClasses} loading={busyAction}>
-                Khởi tạo Môn học từ Khung CT
               </Btn>
             </>
           ) : undefined
         }
       />
 
-      <Tabs
-        active={tab}
-        onChange={setTab}
-        tabs={[
-          { id: 'students', label: 'Học viên', badge: c.students.length },
-          { id: 'curriculum', label: 'Khung chương trình', badge: c.curriculum_subjects.length },
-          { id: 'classes', label: 'Lớp môn học', badge: c.subject_classes.length },
-          { id: 'instructors', label: 'Giảng viên', badge: c.instructors.length },
-          { id: 'schedule', label: 'Lịch học', badge: c.schedule.length },
-          { id: 'progress', label: 'Tiến độ', badge: c.progress.length },
-          { id: 'statistics', label: 'Thống kê' },
-          { id: 'audit', label: 'Nhật ký', badge: c.audit_logs.length },
-        ]}
-      />
-
-      {tab === 'students' && (
-        <Card
-          title="Danh sách học viên cấp Lớp khóa học"
-          actions={
-            <div className="t-actions">
-              <Btn small onClick={handleExportCsv}>Xuất CSV</Btn>
-              {c.capabilities.can_manage && (
-                <Btn small variant="primary" onClick={() => setImportOpen(true)}>+ Thêm / Import học viên</Btn>
-              )}
-            </div>
-          }
-        >
-          <div className="m-semantic-notice" style={{ marginBottom: 16 }}>
-            {c.statistics.no_double_counting_note}
-          </div>
-          {c.students.length === 0 ? (
-            <EmptyState title="Chưa có học viên nào trong lớp khóa học" text="Thêm hoặc import danh sách mã học viên / email tại đây — các Lớp môn học trực thuộc sẽ tự động dùng chung danh sách này." />
-          ) : (
-            <div className="t-table-wrap">
-              <table className="t-table">
-                <thead>
-                  <tr>
-                    <th>Mã HV</th>
-                    <th>Họ tên</th>
-                    <th>Email</th>
-                    <th>Trạng thái</th>
-                    <th>Chuyên cần</th>
-                    <th>Tiến độ tổng</th>
-                    <th>Ngày vào</th>
-                    <th className="actions">Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {c.students.map((s) => (
-                    <tr key={s.student_id}>
-                      <td><code>{s.code}</code></td>
-                      <td><strong className="t-nowrap">{s.full_name}</strong></td>
-                      <td>{s.email}</td>
-                      <td><Badge kind="cohortStudent" value={s.status} /></td>
-                      <td className="tabular-nums">{s.attendance_rate !== null ? `${s.attendance_rate}%` : '—'}</td>
-                      <td><ProgressMeter value={s.completed_lessons} total={Math.max(1, s.total_lessons)} /></td>
-                      <td className="tabular-nums t-nowrap">{fmtDate(s.enrolled_at)}</td>
-                      <td className="actions">
-                        {c.capabilities.can_manage && s.status === 'ACTIVE' && (
-                          <div className="t-actions">
-                            <Btn small onClick={() => { setTransferTarget(s); setTargetCohortId(otherCohorts[0]?.id || ''); }}>
-                              Chuyển khóa
-                            </Btn>
-                            <Btn small variant="ghost" onClick={() => setWithdrawTarget(s)}>
-                              Rút khỏi khóa
-                            </Btn>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Card>
-      )}
-
-      {tab === 'curriculum' && (
-        <Card
-          title="Môn học thuộc Khung chương trình (Snapshot đã ghim)"
-          actions={
-            c.pinned_curriculum_version ? (
-              <span className="edu-code">
-                Phiên bản {c.pinned_curriculum_version.version_label}
+      <div className="t-split">
+        <nav className="t-sidenav" aria-label="Mục quản lý khóa học">
+          {navItems.map((s) => (
+            <button key={s.id} type="button" aria-current={tab === s.id} onClick={() => setTab(s.id)}>
+              {s.label}
+              <span className="t-sub tabular-nums" style={{ margin: 0 }}>
+                {s.count !== undefined ? s.count : ''}
               </span>
-            ) : (
-              <span className="t-badge t-badge--warning">Dữ liệu cũ chưa ghim snapshot</span>
-            )
-          }
-        >
-          <div className="t-table-wrap">
-            <table className="t-table">
-              <thead>
-                <tr>
-                  <th>Học kỳ</th>
-                  <th>Mã môn</th>
-                  <th>Tên môn học</th>
-                  <th>Số tiết</th>
-                  <th>Số giờ</th>
-                  <th>Loại</th>
-                </tr>
-              </thead>
-              <tbody>
-                {c.curriculum_subjects.map((cs) => (
-                  <tr key={cs.id}>
-                    <td className="tabular-nums">HK {cs.semester_order}</td>
-                    <td><code>{cs.course_code}</code></td>
-                    <td><Link to={`/teaching/courses/${cs.course_id}`} className="t-row-link">{cs.course_title}</Link></td>
-                    <td className="tabular-nums">{cs.planned_periods}</td>
-                    <td className="tabular-nums">{cs.planned_hours}</td>
-                    <td>{cs.is_mandatory ? 'Bắt buộc' : 'Tự chọn'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      )}
+            </button>
+          ))}
+        </nav>
 
-      {tab === 'classes' && (
-        <Card title="Các Lớp môn học liên kết với Lớp khóa học này">
-          {c.subject_classes.length === 0 ? (
-            <EmptyState
-              title="Chưa có Lớp môn học nào được tạo"
-              text="Nhấn nút 'Khởi tạo Môn học từ Khung CT' ở góc trên để tự động sinh lớp dùng chung danh sách học viên của khóa này."
-            />
-          ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 24, minWidth: 0 }}>
+          {tab === 'students' && (
+            <Card
+              title="Danh sách học viên cấp khóa học"
+              actions={
+                <div className="t-actions">
+                  <Btn small onClick={handleExportCsv}>Xuất CSV</Btn>
+                  {c.capabilities.can_manage && (
+                    <Btn small variant="primary" onClick={() => setImportOpen(true)}>+ Thêm học viên</Btn>
+                  )}
+                </div>
+              }
+            >
+              <div className="m-semantic-notice" style={{ marginBottom: 16 }}>
+                {c.statistics.no_double_counting_note}
+              </div>
+              {c.students.length === 0 ? (
+                <EmptyState
+                  title="Chưa có học viên nào trong khóa học"
+                  text="Chọn từ danh sách học viên hoặc import mã học viên / email tại đây — các Lớp môn học trực thuộc sẽ tự động dùng chung danh sách này."
+                  action={
+                    c.capabilities.can_manage ? (
+                      <Btn variant="primary" onClick={() => setImportOpen(true)}>+ Thêm học viên</Btn>
+                    ) : undefined
+                  }
+                />
+              ) : (
+                <div className="t-table-wrap">
+                  <table className="t-table">
+                    <thead>
+                      <tr>
+                        <th>Mã HV</th>
+                        <th>Họ tên</th>
+                        <th>Email</th>
+                        <th>Trạng thái</th>
+                        <th>Chuyên cần</th>
+                        <th>Tiến độ tổng</th>
+                        <th>Ngày vào</th>
+                        <th className="actions">Thao tác</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {c.students.map((s) => (
+                        <tr key={s.student_id}>
+                          <td><code>{s.code}</code></td>
+                          <td><strong className="t-nowrap">{s.full_name}</strong></td>
+                          <td>{s.email}</td>
+                          <td><Badge kind="cohortStudent" value={s.status} /></td>
+                          <td className="tabular-nums">{s.attendance_rate !== null ? `${s.attendance_rate}%` : '—'}</td>
+                          <td><ProgressMeter value={s.completed_lessons} total={Math.max(1, s.total_lessons)} /></td>
+                          <td className="tabular-nums t-nowrap">{fmtDate(s.enrolled_at)}</td>
+                          <td className="actions">
+                            {c.capabilities.can_manage && s.status === 'ACTIVE' && (
+                              <div className="t-actions">
+                                <Btn small onClick={() => { setTransferTarget(s); setTargetCohortId(otherCohorts[0]?.id || ''); }}>
+                                  Chuyển khóa
+                                </Btn>
+                                <Btn small variant="ghost" onClick={() => setWithdrawTarget(s)}>
+                                  Rút khỏi khóa
+                                </Btn>
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
+          )}
+
+          {tab === 'curriculum' && (
+            <Card
+              title="Môn học thuộc Khung chương trình (Snapshot đã ghim)"
+              actions={
+                c.pinned_curriculum_version ? (
+                  <span className="edu-code">
+                    Phiên bản {c.pinned_curriculum_version.version_label}
+                  </span>
+                ) : (
+                  <span className="t-badge t-badge--warning">Dữ liệu cũ chưa ghim snapshot</span>
+                )
+              }
+              padded={false}
+            >
+              {c.curriculum_subjects.length === 0 ? (
+                <div style={{ padding: 24 }}>
+                  <EmptyState title="Khung chương trình chưa có môn học" />
+                </div>
+              ) : (
+                <div className="t-table-wrap">
+                  <table className="t-table t-course-table">
+                    <thead>
+                      <tr>
+                        <th>Giai đoạn / Học kỳ</th>
+                        <th>Mã môn</th>
+                        <th>Tên môn</th>
+                        <th className="t-num-col">Số tiết</th>
+                        <th className="t-num-col">Số giờ</th>
+                        <th>Phiên bản</th>
+                        <th>Trạng thái</th>
+                        <th>Loại</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {c.curriculum_subjects.map((cs) => {
+                        const stageText = cs.stage_title
+                          ? (cs.stage_code ? `${cs.stage_code} · ${cs.stage_title}` : cs.stage_title)
+                          : `Học kỳ ${cs.semester_order}`;
+                        const verText =
+                          cs.course_version_label ||
+                          cs.course_version_code ||
+                          (cs.course_version_number ? `v${cs.course_version_number}.0` : null) ||
+                          (cs.latest_version_number ? `v${cs.latest_version_number}.0` : 'v2026.1');
+                        return (
+                          <tr key={cs.id}>
+                            <td>
+                              <strong>{stageText}</strong>
+                            </td>
+                            <td>
+                              <span className="t-code-pill">{cs.course_code}</span>
+                            </td>
+                            <td>
+                              <Link to={`/teaching/courses/${cs.course_id}`} className="t-course-table__link">
+                                <strong>{cs.course_title}</strong>
+                              </Link>
+                            </td>
+                            <td className="t-num-col tabular-nums t-nowrap">{cs.planned_periods} tiết</td>
+                            <td className="t-num-col tabular-nums t-nowrap">{cs.planned_hours} giờ</td>
+                            <td>
+                              <span className="t-version-pill tabular-nums">{verText}</span>
+                            </td>
+                            <td>
+                              {cs.course_status ? <Badge kind="course" value={cs.course_status} /> : '—'}
+                            </td>
+                            <td className="t-nowrap">{cs.is_mandatory ? 'Bắt buộc' : 'Tự chọn'}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Card>
+          )}
+
+          {tab === 'classes' && (
+            <Card
+              title="Các Lớp môn học liên kết với khóa học này"
+              actions={
+                c.capabilities.can_manage && (
+                  <Btn small variant="primary" onClick={() => setCreatingClass(true)}>
+                    + Tạo lớp môn học
+                  </Btn>
+                )
+              }
+            >
+              {c.subject_classes.length === 0 ? (
+                <EmptyState
+                  title="Chưa có Lớp môn học nào được tạo"
+                  text="Nhấn nút '+ Tạo lớp môn học' để mở lớp môn học mới cho khóa (lớp mới luôn ở trạng thái Bản nháp và tự động đồng bộ danh sách học viên của khóa)."
+                  action={
+                    c.capabilities.can_manage ? (
+                      <Btn variant="primary" onClick={() => setCreatingClass(true)}>+ Tạo lớp môn học</Btn>
+                    ) : undefined
+                  }
+                />
+              ) : (
             <div className="t-table-wrap">
               <table className="t-table">
                 <thead>
@@ -517,7 +992,7 @@ export const CohortDetailPage: React.FC = () => {
                     <th>Mã lớp</th>
                     <th>Môn học & Lớp môn</th>
                     <th>Phiên bản gắn (Snapshot)</th>
-                    <th>Theo Lớp khóa học</th>
+                    <th>Theo khóa học</th>
                     <th>Học bù / Bổ sung riêng</th>
                     <th>Tổng sĩ số lớp</th>
                     <th>Trạng thái</th>
@@ -665,52 +1140,47 @@ export const CohortDetailPage: React.FC = () => {
         </div>
       )}
 
-      {tab === 'audit' && (
-        <Card title="Nhật ký vận hành Lớp khóa học">
-          {c.audit_logs.length === 0 ? (
-            <EmptyState title="Chưa có nhật ký thao tác" />
-          ) : (
-            <ul className="t-list">
-              {c.audit_logs.map((l) => (
-                <li key={l.id} className="t-list-item">
-                  <div>
-                    <strong>{l.action}</strong>
-                    <div className="t-muted t-small">{l.actor_name} · {fmtDateTime(l.created_at)}</div>
-                  </div>
-                </li>
-              ))}
-            </ul>
+          {tab === 'audit' && (
+            <Card title="Nhật ký vận hành khóa học">
+              {c.audit_logs.length === 0 ? (
+                <EmptyState title="Chưa có nhật ký thao tác" />
+              ) : (
+                <ul className="t-list">
+                  {c.audit_logs.map((l) => (
+                    <li key={l.id} className="t-list-item">
+                      <div>
+                        <strong>{l.action}</strong>
+                        <div className="t-muted t-small">{l.actor_name} · {fmtDateTime(l.created_at)}</div>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
           )}
-        </Card>
-      )}
+        </div>
+      </div>
 
       {importOpen && (
-        <Modal
-          title="Thêm / Import học viên vào Lớp khóa học"
+        <AddCohortStudentsModal
+          cohort={c}
           onClose={() => setImportOpen(false)}
-          footer={
-            <>
-              <Btn variant="ghost" onClick={() => setImportOpen(false)} disabled={busyAction}>Hủy</Btn>
-              <Btn variant="primary" type="submit" form="cohort-import-form" loading={busyAction}>Thêm vào khóa</Btn>
-            </>
-          }
-        >
-          <form id="cohort-import-form" onSubmit={handleImportSubmit}>
-            <div className="m-semantic-notice" style={{ marginBottom: 16 }}>
-              Học viên được thêm vào đây sẽ tự động cập nhật dùng chung cho tất cả Lớp môn học trực thuộc khóa <strong>{c.code}</strong>.
-            </div>
-            <Field label="Danh sách mã học viên hoặc email (cách nhau bởi xuống dòng hoặc dấu phẩy)" required wide>
-              <textarea
-                className="t-input"
-                rows={6}
-                value={importText}
-                onChange={(e) => setImportText(e.target.value)}
-                placeholder={'HV001\nHV002\nstudent3@example.com'}
-                required
-              />
-            </Field>
-          </form>
-        </Modal>
+          onAdded={() => {
+            setImportOpen(false);
+            detail.reload();
+          }}
+        />
+      )}
+
+      {creatingClass && (
+        <CreateCohortClassModal
+          cohort={c}
+          onClose={() => setCreatingClass(false)}
+          onCreated={() => {
+            setCreatingClass(false);
+            detail.reload();
+          }}
+        />
       )}
 
       {withdrawTarget && (
@@ -752,7 +1222,7 @@ export const CohortDetailPage: React.FC = () => {
 
       {transferTarget && (
         <Modal
-          title={`Chuyển ${transferTarget.full_name} sang Lớp khóa học khác`}
+          title={`Chuyển ${transferTarget.full_name} sang khóa học khác`}
           onClose={() => setTransferTarget(null)}
           footer={
             <>
@@ -765,7 +1235,7 @@ export const CohortDetailPage: React.FC = () => {
                   setBusyAction(true);
                   try {
                     await masterApi.transferCohortStudent(c.id, transferTarget.student_id, targetCohortId, transferReason);
-                    push('Đã chuyển lớp khóa học', '', 'success');
+                    push('Đã chuyển khóa học', '', 'success');
                     setTransferTarget(null);
                     setTransferReason('');
                     detail.reload();
@@ -782,10 +1252,10 @@ export const CohortDetailPage: React.FC = () => {
           }
         >
           {otherCohorts.length === 0 ? (
-            <EmptyState title="Không có lớp khóa học đích khác" text="Vui lòng tạo ít nhất một lớp khóa học khác trước khi chuyển." />
+            <EmptyState title="Không có khóa học đích khác" text="Vui lòng tạo ít nhất một khóa học khác trước khi chuyển." />
           ) : (
             <div className="t-form-grid">
-              <Field label="Chọn lớp khóa học đích" required wide>
+              <Field label="Chọn khóa học đích" required wide>
                 <select className="t-input" value={targetCohortId} onChange={(e) => setTargetCohortId(e.target.value)}>
                   {otherCohorts.map((o) => (
                     <option key={o.id} value={o.id}>[{o.code}] {o.title}</option>
@@ -801,57 +1271,383 @@ export const CohortDetailPage: React.FC = () => {
       )}
 
       {editingCohort && (
-        <Modal
-          title={`Cập nhật khóa học: ${c.code}`}
+        <EditCohortModal
+          cohort={c}
           onClose={() => setEditingCohort(false)}
-          width={560}
-          footer={
-            <>
-              <Btn variant="ghost" onClick={() => setEditingCohort(false)} disabled={busyAction}>Hủy</Btn>
-              <Btn
-                variant="primary"
-                loading={busyAction}
-                onClick={async () => {
-                  setBusyAction(true);
-                  try {
-                    await masterApi.updateCohort(c.id, {
-                      title: editTitle.trim(),
-                      status: editStatus,
-                      max_students: editMaxStudents,
-                    });
-                    push('Đã cập nhật thông tin khóa học', '', 'success');
-                    setEditingCohort(false);
-                    detail.reload();
-                  } catch (ex) {
-                    push('Không cập nhật được khóa học', errMsg(ex), 'error');
-                  } finally {
-                    setBusyAction(false);
-                  }
-                }}
-              >
-                Lưu thay đổi
-              </Btn>
-            </>
-          }
-        >
-          <div className="t-form-grid">
-            <Field label="Tên khóa học" required wide>
-              <input className="t-input" value={editTitle} onChange={(e) => setEditTitle(e.target.value)} required />
-            </Field>
-            <Field label="Trạng thái">
-              <select className="t-input" value={editStatus} onChange={(e) => setEditStatus(e.target.value as 'DRAFT' | 'ACTIVE' | 'COMPLETED' | 'ARCHIVED')}>
-                <option value="DRAFT">Bản nháp</option>
-                <option value="ACTIVE">Đang đào tạo</option>
-                <option value="COMPLETED">Đã hoàn thành</option>
-                <option value="ARCHIVED">Đã lưu trữ</option>
-              </select>
-            </Field>
-            <Field label="Sĩ số tối đa">
-              <input type="number" min={1} max={1000} className="t-input tabular-nums" value={editMaxStudents} onChange={(e) => setEditMaxStudents(Number(e.target.value) || 35)} />
-            </Field>
-          </div>
-        </Modal>
+          onSaved={() => {
+            setEditingCohort(false);
+            detail.reload();
+          }}
+        />
       )}
     </div>
+  );
+};
+
+const AddCohortStudentsModal: React.FC<{
+  cohort: CohortDetail;
+  onClose: () => void;
+  onAdded: () => void;
+}> = ({ cohort, onClose, onAdded }) => {
+  const toast = useToast();
+  const push = (title: string, detail = '', tone: 'success' | 'error' | 'info' = 'info') => toast({ title, detail: detail || undefined, tone });
+  const [mode, setMode] = useState<'list' | 'import'>('list');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [importText, setImportText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const studentsReq = useAsync(() => teachingApi.users('STUDENT'), []);
+
+  const activeStudentIds = useMemo(
+    () => new Set(cohort.students.filter((s) => s.status === 'ACTIVE').map((s) => s.student_id)),
+    [cohort.students]
+  );
+
+  const studentOptions = useMemo<SelectOption[]>(() => {
+    const rows = studentsReq.data?.items || [];
+    return rows
+      .filter((u) => !activeStudentIds.has(u.id))
+      .map((u) => ({
+        value: u.id,
+        code: u.code,
+        label: `${u.full_name} (${u.email})`,
+      }));
+  }, [studentsReq.data?.items, activeStudentIds]);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr(null);
+    if (mode === 'list') {
+      if (selectedIds.length === 0) {
+        setErr('Vui lòng chọn ít nhất 1 học viên từ danh sách.');
+        return;
+      }
+      setBusy(true);
+      try {
+        const res = await masterApi.addCohortStudents(cohort.id, selectedIds, true);
+        push(
+          'Đã thêm học viên vào khóa học',
+          `Thêm ${res.added.length}, kích hoạt lại ${res.reactivated.length}, đã có ${res.already_enrolled.length}.`,
+          'success'
+        );
+        onAdded();
+      } catch (ex) {
+        setErr(errMsg(ex));
+        push('Không thêm được học viên', errMsg(ex), 'error');
+        setBusy(false);
+      }
+      return;
+    }
+
+    if (!importText.trim()) {
+      setErr('Vui lòng nhập ít nhất 1 mã học viên hoặc email.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await masterApi.importCohortStudents(cohort.id, importText, true);
+      push(
+        'Đã nhập danh sách học viên vào khóa',
+        `Thêm ${res.added.length}, kích hoạt lại ${res.reactivated.length}, đã có ${res.already_enrolled.length}, không tìm thấy ${res.not_found.length}.`,
+        'success'
+      );
+      onAdded();
+    } catch (ex) {
+      setErr(errMsg(ex));
+      push('Lỗi nhập danh sách', errMsg(ex), 'error');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title="Thêm học viên vào khóa học"
+      onClose={onClose}
+      width={600}
+      footer={
+        <>
+          <Btn variant="ghost" onClick={onClose} disabled={busy}>Hủy</Btn>
+          <Btn
+            variant="primary"
+            type="submit"
+            form="cohort-add-students-form"
+            loading={busy}
+            disabled={mode === 'list' ? selectedIds.length === 0 : !importText.trim()}
+          >
+            {mode === 'list' && selectedIds.length > 0 ? `Thêm ${selectedIds.length} học viên` : 'Thêm vào khóa'}
+          </Btn>
+        </>
+      }
+    >
+      <form id="cohort-add-students-form" onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div className="m-semantic-notice">
+          Học viên được thêm vào đây sẽ tự động cập nhật dùng chung cho tất cả Lớp môn học trực thuộc khóa <strong>{cohort.code}</strong>.
+        </div>
+
+        <Tabs
+          active={mode}
+          onChange={(id) => {
+            setMode(id as 'list' | 'import');
+            setErr(null);
+          }}
+          tabs={[
+            { id: 'list', label: 'Chọn từ danh sách học viên', badge: selectedIds.length || undefined },
+            { id: 'import', label: 'Nhập mã / email hàng loạt' },
+          ]}
+        />
+
+        {mode === 'list' ? (
+          studentsReq.loading && !studentsReq.data ? (
+            <Loading rows={2} />
+          ) : (
+            <Field
+              label="Danh sách học viên trong hệ thống"
+              required
+              asDiv
+              hint={
+                studentOptions.length > 0
+                  ? `Còn ${studentOptions.length} học viên chưa tham gia khóa học này. Có thể tìm theo mã HV, họ tên hoặc email.`
+                  : 'Tất cả học viên trong phạm vi đều đã tham gia khóa học này.'
+              }
+            >
+              <MultiSearchSelect
+                values={selectedIds}
+                onChange={setSelectedIds}
+                options={studentOptions}
+                placeholder="Chọn học viên từ danh sách..."
+                searchPlaceholder="Tìm theo mã HV, họ tên hoặc email..."
+                emptyText="Không có học viên phù hợp"
+                ariaLabel="Chọn học viên từ danh sách"
+              />
+            </Field>
+          )
+        ) : (
+          <Field label="Danh sách mã học viên hoặc email (cách nhau bởi xuống dòng hoặc dấu phẩy)" required>
+            <textarea
+              className="t-input"
+              rows={6}
+              value={importText}
+              onChange={(e) => setImportText(e.target.value)}
+              placeholder={'HV001\nHV002\nstudent3@example.com'}
+              required
+            />
+          </Field>
+        )}
+
+        {err && <p className="t-field__error" role="alert">{err}</p>}
+      </form>
+    </Modal>
+  );
+};
+
+const CreateCohortClassModal: React.FC<{
+  cohort: CohortDetail;
+  onClose: () => void;
+  onCreated: () => void;
+}> = ({ cohort, onClose, onCreated }) => {
+  const toast = useToast();
+  const push = (title: string, detail = '', tone: 'success' | 'error' | 'info' = 'info') => toast({ title, detail: detail || undefined, tone });
+  const instructorsReq = useAsync(() => teachingApi.users('INSTRUCTOR'), []);
+
+  const firstSubject = cohort.curriculum_subjects[0] || null;
+  const [courseId, setCourseId] = useState(firstSubject?.course_id || '');
+  const [code, setCode] = useState(firstSubject ? `${cohort.code}-${firstSubject.course_code}` : `${cohort.code}-L1`);
+  const [title, setTitle] = useState(firstSubject ? `${firstSubject.course_title} — ${cohort.code}` : '');
+  const [instructorId, setInstructorId] = useState(firstSubject?.instructor_id || '');
+  const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>(cohort.delivery_mode || 'HYBRID');
+  const [startDate, setStartDate] = useState(cohort.start_date || '');
+  const [endDate, setEndDate] = useState(cohort.end_date || '');
+  const [maxStudents, setMaxStudents] = useState(cohort.max_students ? String(cohort.max_students) : '');
+  const [room, setRoom] = useState('');
+  const [scheduleText, setScheduleText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  const subjectOptions = useMemo<SelectOption[]>(
+    () =>
+      cohort.curriculum_subjects.map((cs) => {
+        const stageText = cs.stage_title
+          ? (cs.stage_code ? `${cs.stage_code} · ${cs.stage_title}` : cs.stage_title)
+          : `HK ${cs.semester_order}`;
+        return {
+          value: cs.course_id,
+          code: cs.course_code,
+          label: `${cs.course_title} (${stageText})`,
+        };
+      }),
+    [cohort.curriculum_subjects]
+  );
+
+  const instructorOptions = useMemo<SelectOption[]>(
+    () =>
+      (instructorsReq.data?.items || []).map((ins) => ({
+        value: ins.id,
+        code: ins.code,
+        label: `${ins.full_name} (${ins.email})`,
+      })),
+    [instructorsReq.data?.items]
+  );
+
+  const selectedSubject = cohort.curriculum_subjects.find((s) => s.course_id === courseId) || null;
+  const resolvedInstructorId = instructorId || instructorOptions[0]?.value || '';
+
+  const handleSelectCourse = (nextCourseId: string) => {
+    setCourseId(nextCourseId);
+    const sub = cohort.curriculum_subjects.find((s) => s.course_id === nextCourseId);
+    if (sub) {
+      setCode(`${cohort.code}-${sub.course_code}`);
+      setTitle(`${sub.course_title} — ${cohort.code}`);
+      if (sub.instructor_id) setInstructorId(sub.instructor_id);
+    }
+  };
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!courseId) {
+      setErr('Vui lòng chọn môn học trong khung chương trình.');
+      return;
+    }
+    if (!resolvedInstructorId) {
+      setErr('Vui lòng chọn giảng viên phụ trách.');
+      return;
+    }
+    setBusy(true);
+    setErr(null);
+    try {
+      await teachingApi.createClass({
+        course_id: courseId,
+        course_version_id: selectedSubject?.course_version_id || undefined,
+        class_origin: 'COHORT_LINKED',
+        cohort_id: cohort.id,
+        code: code.trim().toUpperCase(),
+        title: title.trim(),
+        instructor_id: resolvedInstructorId,
+        delivery_mode: deliveryMode,
+        start_date: startDate || null,
+        end_date: endDate || null,
+        max_students: maxStudents.trim() ? Number(maxStudents) : null,
+        room: room.trim(),
+        schedule_text: scheduleText.trim(),
+        status: 'DRAFT',
+      });
+      push('Đã tạo lớp môn học (Bản nháp)', title.trim(), 'success');
+      onCreated();
+    } catch (ex) {
+      setErr(errMsg(ex));
+      push('Không thể tạo lớp môn học', errMsg(ex), 'error');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={`Tạo lớp môn học — ${cohort.code}`}
+      onClose={onClose}
+      width={620}
+      footer={
+        <>
+          <Btn variant="ghost" onClick={onClose} disabled={busy}>Hủy</Btn>
+          <Btn
+            variant="primary"
+            type="submit"
+            form="cohort-create-class-form"
+            loading={busy}
+            disabled={cohort.curriculum_subjects.length === 0}
+          >
+            Tạo lớp môn học
+          </Btn>
+        </>
+      }
+    >
+      {cohort.curriculum_subjects.length === 0 ? (
+        <EmptyState
+          title="Khung chương trình chưa có môn học"
+          text="Cần có ít nhất 1 môn học trong khung chương trình trước khi tạo lớp môn học cho khóa."
+        />
+      ) : (
+        <form id="cohort-create-class-form" className="t-form-grid" onSubmit={submit}>
+          <Field label="Môn học thuộc khung chương trình" required wide asDiv>
+            <SearchableSelect
+              value={courseId}
+              onChange={handleSelectCourse}
+              options={subjectOptions}
+              placeholder="Chọn môn học..."
+              searchPlaceholder="Tìm theo mã hoặc tên môn..."
+              ariaLabel="Môn học thuộc khung chương trình"
+            />
+          </Field>
+          <Field label="Mã lớp môn học" required>
+            <input
+              className="t-input"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              required
+              maxLength={40}
+              placeholder="VD: K26-TOAN5-A"
+            />
+          </Field>
+          <Field label="Hình thức đào tạo" asDiv>
+            <SearchableSelect
+              value={deliveryMode}
+              onChange={(val) => setDeliveryMode(val as DeliveryMode)}
+              options={DELIVERY_MODE_OPTIONS}
+              searchable={false}
+              ariaLabel="Hình thức đào tạo"
+            />
+          </Field>
+          <Field label="Tên lớp môn học" required wide>
+            <input
+              className="t-input"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              required
+              maxLength={200}
+            />
+          </Field>
+          <Field label="Giảng viên phụ trách" required wide asDiv>
+            {instructorsReq.loading && !instructorsReq.data ? (
+              <Loading rows={1} />
+            ) : (
+              <SearchableSelect
+                value={resolvedInstructorId}
+                onChange={setInstructorId}
+                options={instructorOptions}
+                placeholder="Chọn giảng viên..."
+                searchPlaceholder="Tìm theo mã, họ tên hoặc email..."
+                emptyText="Chưa có giảng viên khả dụng"
+                ariaLabel="Giảng viên phụ trách"
+              />
+            )}
+          </Field>
+          <Field label="Ngày bắt đầu">
+            <input type="date" className="t-input tabular-nums" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+          </Field>
+          <Field label="Ngày kết thúc">
+            <input type="date" className="t-input tabular-nums" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
+          </Field>
+          <Field label="Sĩ số tối đa">
+            <input type="number" min={1} max={1000} className="t-input tabular-nums" value={maxStudents} onChange={(e) => setMaxStudents(e.target.value)} placeholder="VD: 35" />
+          </Field>
+          <Field label="Phòng học / Link">
+            <input className="t-input" value={room} onChange={(e) => setRoom(e.target.value)} placeholder="VD: P.302 hoặc Google Meet" />
+          </Field>
+          <Field label="Lịch học dự kiến" wide>
+            <input className="t-input" value={scheduleText} onChange={(e) => setScheduleText(e.target.value)} placeholder="VD: Thứ 2 - 4 - 6 (18:30 - 20:30)" />
+          </Field>
+          <Field
+            label="Trạng thái ban đầu"
+            wide
+            asDiv
+            hint="Lớp môn học tạo mới luôn ở trạng thái Bản nháp và tự động đồng bộ danh sách học viên của khóa."
+          >
+            <div style={{ display: 'flex', alignItems: 'center', minHeight: 44 }}>
+              <Badge kind="class" value="DRAFT" />
+            </div>
+          </Field>
+          {err && <p className="t-field__error t-field--wide" role="alert">{err}</p>}
+        </form>
+      )}
+    </Modal>
   );
 };

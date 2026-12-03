@@ -203,7 +203,7 @@ export const CourseOwnershipPanel: React.FC<{ courseId: string; onChanged?: () =
 
           {own.relations.filter((r) => r.relation_type !== 'OWNER').length === 0 ? (
             <p className="t-sub" style={{ margin: 0 }}>
-              Chưa có Khoa/Bộ môn nào khác được cấp quyền phối hợp giảng dạy hoặc sử dụng môn học này.
+              Chưa có Đơn vị nào khác được cấp quyền phối hợp giảng dạy hoặc sử dụng môn học này.
             </p>
           ) : (
             <div className="t-table-wrap">
@@ -211,7 +211,7 @@ export const CourseOwnershipPanel: React.FC<{ courseId: string; onChanged?: () =
                 <thead>
                   <tr>
                     <th>Mã ĐV</th>
-                    <th>Khoa / Bộ môn</th>
+                    <th>Đơn vị</th>
                     <th>Vai trò đơn vị</th>
                     <th>Ghi chú</th>
                   </tr>
@@ -294,7 +294,7 @@ export const CourseOwnershipPanel: React.FC<{ courseId: string; onChanged?: () =
               <strong>Phối hợp giảng dạy:</strong> được xem, mở lớp và tham gia soạn thảo giáo trình bản nháp. <strong>Đơn vị sử dụng:</strong> được xem đề cương và dùng môn học vào lớp/khung chương trình của đơn vị mình.
             </p>
             {collabRows.length === 0 ? (
-              <EmptyState title="Chưa thêm đơn vị liên kết" text="Nhấn nút bên dưới để gán Khoa/Bộ môn phối hợp hoặc sử dụng." />
+              <EmptyState title="Chưa thêm đơn vị liên kết" text="Nhấn nút bên dưới để gán Đơn vị phối hợp hoặc sử dụng." />
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 {collabRows.map((row, idx) => (
@@ -366,7 +366,7 @@ export const CourseOwnershipPanel: React.FC<{ courseId: string; onChanged?: () =
                 }
                 disabled={nonOwnerDepts.length === 0}
               >
-                + Thêm Khoa / Bộ môn
+                + Thêm Đơn vị
               </Btn>
             </div>
           </form>

@@ -22,6 +22,7 @@ import {
   useAsync,
   useToast,
 } from '../ui';
+import { SearchableSelect, SelectOption } from '../components/SearchableSelect';
 
 type DepartmentOrgType = DepartmentItem['org_type'];
 
@@ -31,6 +32,57 @@ const ORG_TYPE_LABELS: Record<DepartmentOrgType, string> = {
   DEPARTMENT: 'Bộ môn / Tổ chuyên môn',
   CENTER: 'Trung tâm đào tạo',
 };
+
+const ORG_TYPE_OPTIONS: SelectOption[] = [
+  { value: 'ORGANIZATION', label: 'Đơn vị chủ quản' },
+  { value: 'FACULTY', label: 'Khoa chuyên môn' },
+  { value: 'DEPARTMENT', label: 'Bộ môn / Tổ chuyên môn' },
+  { value: 'CENTER', label: 'Trung tâm đào tạo' },
+];
+
+const ORG_TYPE_FILTER_OPTIONS: SelectOption[] = [
+  { value: '', label: 'Tất cả loại hình' },
+  ...ORG_TYPE_OPTIONS,
+];
+
+const STATUS_FILTER_OPTIONS: SelectOption[] = [
+  { value: '', label: 'Tất cả trạng thái' },
+  { value: 'active', label: 'Hoạt động' },
+  { value: 'inactive', label: 'Không hoạt động' },
+];
+
+const STATUS_FORM_OPTIONS: SelectOption[] = [
+  { value: 'active', label: 'Hoạt động' },
+  { value: 'inactive', label: 'Không hoạt động' },
+];
+
+const IconEye: React.FC<{ size?: number }> = ({ size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);
+
+const IconEdit: React.FC<{ size?: number }> = ({ size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M12 20h9" />
+    <path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z" />
+  </svg>
+);
+
+const IconLock: React.FC<{ size?: number }> = ({ size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+    <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+  </svg>
+);
+
+const IconUnlock: React.FC<{ size?: number }> = ({ size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+    <path d="M7 11V7a5 5 0 0 1 9.9-1" />
+  </svg>
+);
 
 const RELATION_LABELS: Record<'OWNER' | 'CO_TEACHING' | 'CONSUMER', string> = {
   OWNER: 'Chủ quản môn học',
@@ -55,7 +107,7 @@ const ROLE_LABELS: Record<string, string> = {
   SUPER_ADMIN: 'Quản trị tối cao',
   ADMIN: 'Quản trị hệ thống',
   ACADEMIC_STAFF: 'Phòng Đào tạo',
-  HEAD_OF_DEPARTMENT: 'Trưởng bộ môn / Khoa',
+  HEAD_OF_DEPARTMENT: 'Trưởng đơn vị',
   INSTRUCTOR: 'Giảng viên',
   TEACHING_ASSISTANT: 'Trợ giảng',
   ASSISTANT: 'Trợ giảng',
@@ -68,7 +120,8 @@ const ROLE_LABELS: Record<string, string> = {
 export const DepartmentsPage: React.FC = () => {
   const toast = useToast();
   const [q, setQ] = useState('');
-  const [showInactive, setShowInactive] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<'' | 'active' | 'inactive'>('');
+  const [orgTypeFilter, setOrgTypeFilter] = useState<'' | DepartmentOrgType>('');
   const [selectedId, setSelectedId] = useState<string>('');
   const [modalDept, setModalDept] = useState<null | 'new' | DepartmentItem>(null);
   const [deleteTarget, setDeleteTarget] = useState<DepartmentItem | null>(null);
@@ -76,7 +129,6 @@ export const DepartmentsPage: React.FC = () => {
   const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [orgType, setOrgType] = useState<DepartmentOrgType>('DEPARTMENT');
-  const [parentId, setParentId] = useState<string>('');
   const [headUserId, setHeadUserId] = useState<string>('');
   const [description, setDescription] = useState('');
   const [isActive, setIsActive] = useState(true);
@@ -95,7 +147,7 @@ export const DepartmentsPage: React.FC = () => {
 
   const meReq = useAsync(() => teachingApi.me(), []);
   const dataReq = useAsync(async () => {
-    const deptRes = await teachingApi.listDepartments({ active_only: showInactive ? 0 : 1 });
+    const deptRes = await teachingApi.listDepartments({ active_only: 0 });
     let users: ManagedUserItem[] = [];
     try {
       const roles = meReq.data?.user?.roles || [];
@@ -107,14 +159,13 @@ export const DepartmentsPage: React.FC = () => {
       users = [];
     }
     return { departments: deptRes.items || [], capabilities: deptRes.capabilities, summary: deptRes.summary, users };
-  }, [showInactive, meReq.data?.user?.id]);
+  }, [meReq.data?.user?.id]);
 
   const roles = meReq.data?.user?.roles || [];
   const canManage = Boolean(dataReq.data?.capabilities?.can_manage) || roles.some((r) => r === 'ADMIN' || r === 'SUPER_ADMIN');
   const canApproveAcademic = roles.some((r) => ['ADMIN', 'SUPER_ADMIN', 'HEAD_OF_DEPARTMENT', 'ACADEMIC_STAFF'].includes(r));
 
   const departments = dataReq.data?.departments || [];
-  const deptMap = useMemo(() => new Map(departments.map((d) => [d.id, d])), [departments]);
   const activeId = selectedId || meReq.data?.user?.department_id || departments[0]?.id || '';
   const summaryReq = useAsync(
     () => (activeId ? teachingApi.getDepartmentSummary(activeId) : Promise.resolve(null)),
@@ -123,14 +174,18 @@ export const DepartmentsPage: React.FC = () => {
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    if (!needle) return departments;
-    return departments.filter(
-      (d) =>
+    return departments.filter((d) => {
+      if (statusFilter === 'active' && !d.is_active) return false;
+      if (statusFilter === 'inactive' && d.is_active) return false;
+      if (orgTypeFilter && d.org_type !== orgTypeFilter) return false;
+      if (!needle) return true;
+      return (
         d.code.toLowerCase().includes(needle) ||
         d.name.toLowerCase().includes(needle) ||
         (d.head_user_name || '').toLowerCase().includes(needle)
-    );
-  }, [departments, q]);
+      );
+    });
+  }, [departments, q, statusFilter, orgTypeFilter]);
 
   const isPersonnel = (u: { roles?: string[] }) =>
     (u.roles || []).some((r) => PERSONNEL_ROLES.has(String(r || '').trim().toUpperCase()));
@@ -147,17 +202,17 @@ export const DepartmentsPage: React.FC = () => {
     );
   }, [dataReq.data]);
 
-  const parentCandidates = useMemo(() => {
-    return departments.filter((d) => {
-      if (modalDept && modalDept !== 'new' && d.id === modalDept.id) return false;
-      if (orgType === 'ORGANIZATION') return false;
-      if (orgType === 'FACULTY') return d.org_type === 'ORGANIZATION';
-      if (orgType === 'DEPARTMENT' || orgType === 'CENTER') {
-        return d.org_type === 'FACULTY' || d.org_type === 'ORGANIZATION';
-      }
-      return true;
-    });
-  }, [departments, modalDept, orgType]);
+  const headOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: '', label: 'Chưa bổ nhiệm' },
+      ...headCandidates.map((u) => ({
+        value: u.id,
+        code: u.code,
+        label: u.full_name,
+      })),
+    ],
+    [headCandidates]
+  );
 
   const openAssignModal = () => {
     const existingIds = new Set((summaryReq.data?.members || []).map((m) => m.id));
@@ -199,7 +254,6 @@ export const DepartmentsPage: React.FC = () => {
     setCode('');
     setName('');
     setOrgType('DEPARTMENT');
-    setParentId(departments.find((d) => d.org_type === 'ORGANIZATION' || d.org_type === 'FACULTY')?.id || '');
     setHeadUserId('');
     setDescription('');
     setIsActive(true);
@@ -211,7 +265,6 @@ export const DepartmentsPage: React.FC = () => {
     setCode(d.code);
     setName(d.name);
     setOrgType(d.org_type);
-    setParentId(d.parent_id || '');
     setHeadUserId(d.head_user_id || '');
     setDescription(d.description || '');
     setIsActive(Boolean(d.is_active));
@@ -221,25 +274,40 @@ export const DepartmentsPage: React.FC = () => {
 
   const submitForm = async (e: React.FormEvent) => {
     e.preventDefault();
+    const normalizedCode = code.trim().toUpperCase();
+    if (!normalizedCode) {
+      setFormErr('Vui lòng nhập mã đơn vị.');
+      return;
+    }
+    const editingId = modalDept && modalDept !== 'new' ? modalDept.id : null;
+    const isDupCode = departments.some(
+      (d) => d.id !== editingId && d.code.trim().toUpperCase() === normalizedCode
+    );
+    if (isDupCode) {
+      setFormErr(`Mã đơn vị "${normalizedCode}" đã tồn tại. Vui lòng nhập mã khác.`);
+      return;
+    }
     setBusy(true);
     setFormErr(null);
     try {
       if (modalDept === 'new') {
         const created = await teachingApi.createDepartment({
-          code: code.trim(),
+          code: normalizedCode,
           name: name.trim(),
           org_type: orgType,
-          parent_id: parentId || null,
+          parent_id: null,
           head_user_id: headUserId || null,
           description: description.trim(),
+          is_active: isActive,
         });
         toast({ tone: 'success', title: `Đã tạo đơn vị "${created.name}"` });
         setSelectedId(created.id);
       } else if (modalDept) {
         await teachingApi.updateDepartment(modalDept.id, {
+          code: normalizedCode,
           name: name.trim(),
           org_type: orgType,
-          parent_id: parentId || null,
+          parent_id: null,
           head_user_id: headUserId || null,
           description: description.trim(),
           is_active: isActive,
@@ -282,11 +350,11 @@ export const DepartmentsPage: React.FC = () => {
   return (
     <div className="t-page">
       <PageHeader
-        title="Khoa & Bộ môn"
+        title="Đơn vị"
         actions={
           canManage ? (
             <Btn variant="primary" onClick={openCreate}>
-              + Thêm Khoa/Bộ môn
+              + Thêm Đơn vị
             </Btn>
           ) : undefined
         }
@@ -308,89 +376,145 @@ export const DepartmentsPage: React.FC = () => {
         />
       </div> */}
 
-      <Card>
-        <div className="t-toolbar" style={{ marginBottom: 16 }}>
-          <SearchInput value={q} onChange={setQ} placeholder="Tìm theo mã, tên bộ môn hoặc Trưởng đơn vị…" />
-          <label className="t-small" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
-            <input type="checkbox" checked={showInactive} onChange={(e) => setShowInactive(e.target.checked)} />
-            Hiển thị đơn vị ngừng hoạt động
-          </label>
-        </div>
+      <div className="t-curriculum-toolbar">
+        <SearchInput
+          value={q}
+          onChange={setQ}
+          placeholder="Tìm theo mã, tên đơn vị hoặc trưởng đơn vị..."
+          label="Tìm kiếm đơn vị"
+        />
+        <SearchableSelect
+          value={statusFilter}
+          onChange={(val) => setStatusFilter(val as '' | 'active' | 'inactive')}
+          options={STATUS_FILTER_OPTIONS}
+          searchable={false}
+          placeholder="Trạng thái"
+          ariaLabel="Lọc theo trạng thái đơn vị"
+        />
+        <SearchableSelect
+          value={orgTypeFilter}
+          onChange={(val) => setOrgTypeFilter(val as '' | DepartmentOrgType)}
+          options={ORG_TYPE_FILTER_OPTIONS}
+          searchable={false}
+          placeholder="Loại hình"
+          ariaLabel="Lọc theo loại hình tổ chức"
+        />
+      </div>
 
-        {filtered.length === 0 ? (
-          <EmptyState title="Không tìm thấy đơn vị phù hợp" text="Thử đổi từ khóa tìm kiếm hoặc tạo mới một đơn vị chuyên môn." />
-        ) : (
-          <div className="t-table-wrap">
-            <table className="t-table">
-              <thead>
-                <tr>
-                  <th>Mã</th>
-                  <th>Tên Khoa / Bộ môn</th>
-                  <th>Loại hình</th>
-                  <th>Trưởng đơn vị</th>
-                  <th className="num">Môn học</th>
-                  <th className="num">Cán bộ &amp; GV</th>
-                  <th>Trạng thái</th>
-                  <th className="actions">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((d) => {
-                  const selected = d.id === activeId;
-                  const parentName = d.parent_id ? deptMap.get(d.parent_id)?.name : undefined;
-                  return (
-                    <tr
-                      key={d.id}
-                      onClick={() => setSelectedId(d.id)}
-                      style={{
-                        cursor: 'pointer',
-                        ...(selected ? { backgroundColor: 'var(--brand-tint)' } : {}),
-                      }}
-                    >
-                      <td><span className="edu-code">{d.code}</span></td>
-                      <td>
+      {filtered.length === 0 ? (
+        <EmptyState
+          title="Không tìm thấy đơn vị phù hợp"
+          text="Thử đổi từ khóa, trạng thái hoặc loại hình khác."
+          action={
+            canManage && !q && !statusFilter && !orgTypeFilter ? (
+              <Btn variant="primary" onClick={openCreate}>+ Thêm Đơn vị</Btn>
+            ) : undefined
+          }
+        />
+      ) : (
+        <div className="t-card t-card--flush t-table-wrap">
+          <table className="t-table t-course-table">
+            <thead>
+              <tr>
+                <th>Mã đơn vị</th>
+                <th>Tên Đơn vị</th>
+                <th>Loại hình</th>
+                <th>Trưởng đơn vị</th>
+                <th className="t-num-col">Môn học</th>
+                <th className="t-num-col">Cán bộ &amp; GV</th>
+                <th>Trạng thái</th>
+                <th className="t-actions-col">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody>
+              {filtered.map((d) => {
+                const selected = d.id === activeId;
+                const isDeptActive = Boolean(d.is_active);
+                return (
+                  <tr
+                    key={d.id}
+                    onClick={() => setSelectedId(d.id)}
+                    style={{
+                      cursor: 'pointer',
+                      ...(selected ? { backgroundColor: 'var(--brand-tint)' } : {}),
+                    }}
+                  >
+                    <td>
+                      <span className="t-code-pill">{d.code}</span>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="t-course-table__link"
+                        style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left', fontWeight: 600 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedId(d.id);
+                        }}
+                      >
+                        {d.name}
+                      </button>
+                    </td>
+                    <td>{ORG_TYPE_LABELS[d.org_type] || d.org_type}</td>
+                    <td>{d.head_user_name || <span className="t-muted t-small">Chưa bổ nhiệm</span>}</td>
+                    <td className="t-num-col tabular-nums">{d.courses_count ?? 0}</td>
+                    <td className="t-num-col tabular-nums">{d.members_count ?? 0}</td>
+                    <td>
+                      <Tone tone={isDeptActive ? 'success' : 'muted'}>
+                        {isDeptActive ? 'Hoạt động' : 'Không hoạt động'}
+                      </Tone>
+                    </td>
+                    <td className="t-actions-col">
+                      <div className="t-course-row-actions">
                         <button
                           type="button"
-                          className="t-row-link"
-                          style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', textAlign: 'left' }}
+                          className="t-icon-action"
                           onClick={(e) => {
                             e.stopPropagation();
                             setSelectedId(d.id);
                           }}
+                          aria-label={`Xem tổng quan ${d.name}`}
+                          title="Xem tổng quan học thuật"
                         >
-                          {d.name}
+                          <IconEye size={16} />
                         </button>
-                        {parentName && <div className="t-sub">Trực thuộc: {parentName}</div>}
-                      </td>
-                      <td>{ORG_TYPE_LABELS[d.org_type] || d.org_type}</td>
-                      <td>{d.head_user_name || <span className="t-sub">Chưa bổ nhiệm</span>}</td>
-                      <td className="num tabular-nums">{d.courses_count ?? 0}</td>
-                      <td className="num tabular-nums">{d.members_count ?? 0}</td>
-                      <td>
-                        <Tone tone={d.is_active ? 'success' : 'muted'}>
-                          {d.is_active ? 'Đang hoạt động' : 'Ngừng hoạt động'}
-                        </Tone>
-                      </td>
-                      <td className="actions">
-                        <div className="t-actions">
-                          {canManage ? (
-                            <>
-                              <Btn small onClick={(e) => { e.stopPropagation(); openEdit(d); }}>Sửa</Btn>
-                              <Btn small variant="danger" onClick={(e) => { e.stopPropagation(); setDeleteTarget(d); }}>Ngừng</Btn>
-                            </>
-                          ) : (
-                            selected && <span className="t-sub">Đang xem</span>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
+                        {canManage && (
+                          <>
+                            <button
+                              type="button"
+                              className="t-icon-action"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEdit(d);
+                              }}
+                              aria-label={`Chỉnh sửa ${d.name}`}
+                              title="Chỉnh sửa đơn vị"
+                            >
+                              <IconEdit size={16} />
+                            </button>
+                            <button
+                              type="button"
+                              className={isDeptActive ? 't-icon-action t-icon-action--danger' : 't-icon-action'}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDeleteTarget(d);
+                              }}
+                              aria-label={isDeptActive ? `Khóa / Ngừng hoạt động ${d.name}` : `Mở khóa / Kích hoạt lại ${d.name}`}
+                              title={isDeptActive ? 'Khóa / Ngừng hoạt động đơn vị' : 'Mở khóa / Chuyển về Hoạt động'}
+                            >
+                              {isDeptActive ? <IconLock size={16} /> : <IconUnlock size={16} />}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {activeId && (
         <Card
@@ -415,27 +539,6 @@ export const DepartmentsPage: React.FC = () => {
                   value={summaryReq.data.pending_syllabus_courses.length + summaryReq.data.pending_curricula.length}
                 />
               </div>
-
-              {(summaryReq.data.children || []).length > 0 && (
-                <div>
-                  <h4 style={{ margin: '0 0 8px' }}>Đơn vị trực thuộc ({summaryReq.data.children!.length})</h4>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                    {summaryReq.data.children!.map((child) => (
-                      <button
-                        key={child.id}
-                        type="button"
-                        className="t-btn t-btn--secondary"
-                        style={{ minHeight: 44 }}
-                        onClick={() => setSelectedId(child.id)}
-                      >
-                        <span className="edu-code">{child.code}</span>
-                        <span>{child.name}</span>
-                        <span className="t-sub">({ORG_TYPE_LABELS[child.org_type] || child.org_type})</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
 
               <div className="t-grid-2">
                 <div>
@@ -615,7 +718,7 @@ export const DepartmentsPage: React.FC = () => {
 
       {modalDept && (
         <Modal
-          title={modalDept === 'new' ? 'Thêm Khoa / Bộ môn mới' : `Cập nhật ${modalDept.name}`}
+          title={modalDept === 'new' ? 'Thêm Đơn vị mới' : `Cập nhật ${modalDept.name}`}
           onClose={() => setModalDept(null)}
           width={620}
           footer={
@@ -633,76 +736,56 @@ export const DepartmentsPage: React.FC = () => {
                 className="t-input"
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
-                disabled={modalDept !== 'new'}
                 required
                 placeholder="VD: DEPT-MATH"
               />
             </Field>
-            <Field label="Loại hình tổ chức">
-              <select
-                className="t-input"
+            <Field label="Loại hình tổ chức" asDiv>
+              <SearchableSelect
                 value={orgType}
-                onChange={(e) => {
-                  const nextType = e.target.value as DepartmentOrgType;
-                  setOrgType(nextType);
-                  if (nextType === 'ORGANIZATION') {
-                    setParentId('');
-                  } else if (nextType === 'FACULTY') {
-                    const currentParent = deptMap.get(parentId);
-                    if (currentParent && currentParent.org_type !== 'ORGANIZATION') {
-                      setParentId(departments.find((d) => d.org_type === 'ORGANIZATION')?.id || '');
-                    }
-                  } else {
-                    const currentParent = deptMap.get(parentId);
-                    if (currentParent && !['FACULTY', 'ORGANIZATION'].includes(currentParent.org_type)) {
-                      setParentId(departments.find((d) => d.org_type === 'FACULTY' || d.org_type === 'ORGANIZATION')?.id || '');
-                    }
-                  }
-                }}
-              >
-                <option value="ORGANIZATION">Đơn vị chủ quản</option>
-                <option value="FACULTY">Khoa chuyên môn</option>
-                <option value="DEPARTMENT">Bộ môn / Tổ chuyên môn</option>
-                <option value="CENTER">Trung tâm đào tạo</option>
-              </select>
+                onChange={(val) => setOrgType(val as DepartmentOrgType)}
+                options={ORG_TYPE_OPTIONS}
+                searchable={false}
+                ariaLabel="Loại hình tổ chức"
+              />
             </Field>
             <Field label="Tên đơn vị" required wide>
-              <input className="t-input" value={name} onChange={(e) => setName(e.target.value)} required />
-            </Field>
-            <Field label="Đơn vị cấp trên">
-              <select
+              <input
                 className="t-input"
-                value={orgType === 'ORGANIZATION' ? '' : parentId}
-                onChange={(e) => setParentId(e.target.value)}
-                disabled={orgType === 'ORGANIZATION'}
-              >
-                <option value="">-- Không có (Đơn vị gốc) --</option>
-                {parentCandidates.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.code} — {d.name} ({ORG_TYPE_LABELS[d.org_type] || d.org_type})
-                  </option>
-                ))}
-              </select>
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                required
+                placeholder="VD: Khoa Công nghệ Thông tin"
+              />
             </Field>
-            <Field label="Trưởng đơn vị / Trưởng bộ môn">
-              <select className="t-input" value={headUserId} onChange={(e) => setHeadUserId(e.target.value)}>
-                <option value="">-- Chưa bổ nhiệm --</option>
-                {headCandidates.map((u) => (
-                  <option key={u.id} value={u.id}>{u.full_name} ({u.code})</option>
-                ))}
-              </select>
+            <Field label="Trưởng đơn vị" asDiv>
+              <SearchableSelect
+                value={headUserId}
+                onChange={setHeadUserId}
+                options={headOptions}
+                placeholder="Chọn trưởng đơn vị..."
+                searchPlaceholder="Tìm theo mã hoặc họ tên..."
+                ariaLabel="Trưởng đơn vị"
+              />
             </Field>
-            <Field label="Mô tả chức năng" wide>
-              <textarea className="t-input" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
+            <Field label="Trạng thái" asDiv>
+              <SearchableSelect
+                value={isActive ? 'active' : 'inactive'}
+                onChange={(val) => setIsActive(val === 'active')}
+                options={STATUS_FORM_OPTIONS}
+                searchable={false}
+                ariaLabel="Trạng thái đơn vị"
+              />
             </Field>
-            {modalDept !== 'new' && (
-              <div style={{ gridColumn: '1 / -1' }}>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
-                  <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />
-                  Đơn vị đang hoạt động
-                </label>
-              </div>
-            )}
+            <Field label="Mô tả" wide>
+              <textarea
+                className="t-input"
+                rows={3}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Nhập mô tả chức năng, nhiệm vụ của đơn vị..."
+              />
+            </Field>
             {formErr && <p className="t-field__error t-field--wide" role="alert">{formErr}</p>}
           </form>
         </Modal>
@@ -787,19 +870,34 @@ export const DepartmentsPage: React.FC = () => {
 
       {deleteTarget && (
         <ConfirmDialog
-          title={`Ngừng hoạt động đơn vị "${deleteTarget.name}"?`}
-          message="Đơn vị sẽ chuyển sang trạng thái ngừng hoạt động nhưng dữ liệu môn học và nhân sự cũ vẫn được bảo toàn."
-          confirmLabel="Xác nhận ngừng"
-          danger
+          title={
+            deleteTarget.is_active
+              ? `Khóa / Ngừng hoạt động đơn vị "${deleteTarget.name}"?`
+              : `Mở khóa / Kích hoạt lại đơn vị "${deleteTarget.name}"?`
+          }
+          message={
+            deleteTarget.is_active
+              ? 'Đơn vị sẽ chuyển sang trạng thái Không hoạt động nhưng dữ liệu môn học và nhân sự cũ vẫn được bảo toàn.'
+              : 'Đơn vị sẽ được chuyển về trạng thái Hoạt động trở lại.'
+          }
+          confirmLabel={deleteTarget.is_active ? 'Xác nhận khóa' : 'Xác nhận mở khóa'}
+          danger={Boolean(deleteTarget.is_active)}
           onCancel={() => setDeleteTarget(null)}
           onConfirm={async () => {
+            const nextActive = !deleteTarget.is_active;
             try {
-              await teachingApi.deleteDepartment(deleteTarget.id);
-              toast({ tone: 'info', title: `Đã chuyển "${deleteTarget.name}" sang ngừng hoạt động` });
+              await teachingApi.updateDepartment(deleteTarget.id, { is_active: nextActive });
+              toast({
+                tone: nextActive ? 'success' : 'info',
+                title: nextActive
+                  ? `Đã kích hoạt lại "${deleteTarget.name}" (Hoạt động)`
+                  : `Đã chuyển "${deleteTarget.name}" sang Không hoạt động`,
+              });
               setDeleteTarget(null);
               dataReq.reload();
+              summaryReq.reload();
             } catch (ex) {
-              toast({ tone: 'error', title: 'Không thể ngừng đơn vị', detail: errMsg(ex) });
+              toast({ tone: 'error', title: 'Không thể cập nhật trạng thái đơn vị', detail: errMsg(ex) });
             }
           }}
         />

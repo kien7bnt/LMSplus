@@ -23,48 +23,6 @@ import {
 const VALID_ORG_TYPES = ['ORGANIZATION', 'FACULTY', 'DEPARTMENT', 'CENTER'];
 const SQL_PERSONNEL_USER = sqlPersonnelRolesPredicate('u');
 
-async function validateDepartmentHierarchy(db, orgType, parentId, existingId = null) {
-  if (!parentId) {
-    if (orgType === 'DEPARTMENT') {
-      fail(422, 'INVALID_ORG_HIERARCHY', 'Bộ môn (DEPARTMENT) phải trực thuộc một Khoa (FACULTY) hoặc Tổ chức gốc.');
-    }
-    return null;
-  }
-  const parent = await db.prepare('SELECT id, org_type, code, name, is_active FROM departments WHERE id = ?').get(parentId);
-  if (!parent) fail(404, 'PARENT_DEPARTMENT_NOT_FOUND', 'Đơn vị cấp trên không tồn tại.');
-  if (existingId && (parentId === existingId || await wouldCreateCycle(db, existingId, parentId))) {
-    fail(422, 'DEPARTMENT_CYCLE', 'Không thể chọn đơn vị cấp dưới hoặc chính đơn vị này làm cấp trên.');
-  }
-  if (orgType === 'ORGANIZATION') {
-    fail(422, 'INVALID_ORG_HIERARCHY', 'Đơn vị cấp Tổ chức gốc (ORGANIZATION) không thể có đơn vị cấp trên.');
-  }
-  if (orgType === 'FACULTY' && parent.org_type !== 'ORGANIZATION') {
-    fail(422, 'INVALID_ORG_HIERARCHY', 'Khoa (FACULTY) chỉ có thể trực thuộc Tổ chức gốc (ORGANIZATION).');
-  }
-  if (orgType === 'DEPARTMENT' && !['FACULTY', 'ORGANIZATION'].includes(parent.org_type)) {
-    fail(422, 'INVALID_ORG_HIERARCHY', 'Bộ môn (DEPARTMENT) chỉ có thể trực thuộc Khoa (FACULTY) hoặc Tổ chức gốc, không thể trực thuộc Bộ môn/Trung tâm.');
-  }
-  if (orgType === 'CENTER' && !['FACULTY', 'ORGANIZATION'].includes(parent.org_type)) {
-    fail(422, 'INVALID_ORG_HIERARCHY', 'Trung tâm đào tạo chỉ có thể trực thuộc Khoa hoặc Tổ chức gốc.');
-  }
-  return parent;
-}
-
-async function wouldCreateCycle(db, deptId, targetParentId) {
-  let cursor = targetParentId;
-  const visited = new Set([deptId]);
-  let hops = 0;
-  while (cursor && hops < 32) {
-    if (visited.has(cursor)) return true;
-    visited.add(cursor);
-    const parentRow = await db.prepare('SELECT parent_id FROM departments WHERE id = ?').get(cursor);
-    if (!parentRow) break;
-    cursor = parentRow.parent_id;
-    hops++;
-  }
-  return false;
-}
-
 export function registerDepartmentRoutes(route) {
   route('GET', '/departments', async ({ db, user, url }) => {
     if (!isPersonnelRoles(user.roles)) {
@@ -325,14 +283,14 @@ export function registerDepartmentRoutes(route) {
     const code = text(body, 'code', { required: true, min: 2, max: 40, label: 'mã đơn vị' }).toUpperCase();
     const name = text(body, 'name', { required: true, min: 2, max: 160, label: 'tên đơn vị/bộ môn' });
     const orgType = oneOf(body, 'org_type', VALID_ORG_TYPES, { fallback: 'DEPARTMENT', label: 'loại hình đơn vị' });
-    const parentId = body.parent_id ? text(body, 'parent_id', { max: 64, label: 'đơn vị cấp trên' }) : null;
+    const parentId = null;
     const headUserId = body.head_user_id ? text(body, 'head_user_id', { max: 64, label: 'Trưởng bộ môn' }) : null;
     const description = text(body, 'description', { max: 1000, label: 'mô tả' }) || '';
+    const isActive = body.is_active === undefined ? 1 : (body.is_active ? 1 : 0);
 
     const dup = await db.prepare('SELECT id FROM departments WHERE LOWER(code) = LOWER(?)').get(code);
     if (dup) fail(409, 'DUPLICATE', `Mã đơn vị "${code}" đã tồn tại.`);
 
-    await validateDepartmentHierarchy(db, orgType, parentId, null);
     if (headUserId) {
       const head = await db.prepare('SELECT id, roles_json FROM users WHERE id = ? AND COALESCE(is_active, 1) = 1').get(headUserId);
       if (!head) fail(404, 'USER_NOT_FOUND', 'Không tìm thấy nhân sự được bổ nhiệm làm Trưởng bộ môn.');
@@ -347,9 +305,9 @@ export function registerDepartmentRoutes(route) {
       await db
         .prepare(
           `INSERT INTO departments (id, code, name, parent_id, org_type, head_user_id, description, is_active, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
-        .run(id, code, name, parentId, orgType, headUserId, description, now, now);
+        .run(id, code, name, parentId, orgType, headUserId, description, isActive, now, now);
     });
 
     appCache.invalidatePrefix(db, 'departments');
@@ -376,24 +334,8 @@ export function registerDepartmentRoutes(route) {
     if ('description' in body) updates.description = text(body, 'description', { max: 1000, label: 'mô tả' }) || '';
     if ('is_active' in body) updates.is_active = body.is_active ? 1 : 0;
 
-    if ('parent_id' in body || 'org_type' in body) {
-      const nextOrgType = updates.org_type || existing.org_type;
-      const nextParent = 'parent_id' in body
-        ? (body.parent_id ? text(body, 'parent_id', { max: 64, label: 'đơn vị cấp trên' }) : null)
-        : existing.parent_id;
-      await validateDepartmentHierarchy(db, nextOrgType, nextParent, existing.id);
-      if ('org_type' in body) {
-        const directChildren = await db.prepare('SELECT id, org_type FROM departments WHERE parent_id = ? AND is_active = 1').all(existing.id);
-        for (const ch of directChildren) {
-          if (ch.org_type === 'FACULTY' && nextOrgType !== 'ORGANIZATION') {
-            fail(422, 'INVALID_ORG_HIERARCHY', 'Không thể đổi loại hình vì đang có Khoa trực thuộc bên dưới.');
-          }
-          if ((ch.org_type === 'DEPARTMENT' || ch.org_type === 'CENTER') && !['FACULTY', 'ORGANIZATION'].includes(nextOrgType)) {
-            fail(422, 'INVALID_ORG_HIERARCHY', 'Không thể đổi loại hình vì đang có Bộ môn/Trung tâm trực thuộc bên dưới.');
-          }
-        }
-      }
-      if ('parent_id' in body) updates.parent_id = nextParent;
+    if ('parent_id' in body) {
+      updates.parent_id = null;
     }
 
     if ('head_user_id' in body) {
@@ -433,11 +375,7 @@ export function registerDepartmentRoutes(route) {
     }
     const existing = await db.prepare('SELECT * FROM departments WHERE id = ?').get(params.id);
     if (!existing) fail(404, 'DEPARTMENT_NOT_FOUND', 'Không tìm thấy đơn vị/bộ môn.');
-    if (!existing.parent_id) {
-      fail(409, 'CANNOT_DELETE_ROOT_ORG', 'Không thể xóa đơn vị gốc của hệ thống.');
-    }
 
-    const childCnt = Number((await db.prepare('SELECT COUNT(*) AS n FROM departments WHERE parent_id = ? AND is_active = 1').get(existing.id))?.n || 0);
     const deptUserRows = await db
       .prepare(
         `SELECT u.id, u.roles_json
@@ -453,11 +391,11 @@ export function registerDepartmentRoutes(route) {
     const personnelUserIds = new Set(deptUserRows.filter((u) => isPersonnelRoles(u.roles_json)).map((u) => u.id));
     const userCnt = personnelUserIds.size;
     const courseCnt = Number((await db.prepare('SELECT COUNT(*) AS n FROM courses WHERE department_id = ?').get(existing.id))?.n || 0);
-    if (childCnt > 0 || userCnt > 0 || courseCnt > 0) {
+    if (userCnt > 0 || courseCnt > 0) {
       fail(
         409,
         'DEPARTMENT_IN_USE',
-        `Đơn vị đang có ${childCnt} đơn vị con, ${userCnt} nhân sự và ${courseCnt} khóa học. Hãy chuyển dữ liệu trước khi xóa.`
+        `Đơn vị đang có ${userCnt} nhân sự và ${courseCnt} môn học. Hãy chuyển dữ liệu trước khi xóa.`
       );
     }
 

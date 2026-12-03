@@ -155,7 +155,7 @@ export const TEACHING_NAV_GROUPS: NavGroupConfig[] = [
       {
         id: 'admin-departments',
         to: '/admin/departments',
-        label: 'Khoa & Bộ môn',
+        label: 'Đơn vị',
         icon: 'departments',
         allowedRoles: GOVERNANCE_ROLES,
         keywords: ['khoa', 'bo mon', 'don vi', 'truong bo mon', 'departments'],
@@ -452,7 +452,7 @@ export function resolveBreadcrumbs(
   } else if (pathname.startsWith('/teaching/leave-requests')) {
     crumbs.push({ label: 'Đơn xin nghỉ', to: '/teaching/leave-requests' });
   } else if (pathname.startsWith('/admin/departments')) {
-    crumbs.push({ label: 'Khoa & Bộ môn', to: '/admin/departments' });
+    crumbs.push({ label: 'Đơn vị', to: '/admin/departments' });
   } else if (pathname.startsWith('/admin/accounts')) {
     crumbs.push({ label: accountsLabel, to: '/admin/accounts' });
   } else if (pathname.startsWith('/learn/exams')) {

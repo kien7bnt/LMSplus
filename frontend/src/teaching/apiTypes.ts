@@ -1235,7 +1235,11 @@ export interface CurriculumSubjectItem {
   course_title: string;
   subject_name: string;
   course_status: CourseStatus;
+  course_version_id?: string | null;
+  course_version_number?: number | null;
+  course_version_label?: string | null;
   course_version_code?: string;
+  instructor_id?: string | null;
   instructor_name: string;
   department_name?: string;
   latest_version_number: number | null;
@@ -1274,6 +1278,9 @@ export interface CohortSummary {
   status: CohortStatus;
   active_students_count: number;
   subject_classes_count: number;
+  total_enrollments_count?: number;
+  total_classes_count?: number;
+  can_delete?: boolean;
   created_at: string;
   updated_at: string;
 }
