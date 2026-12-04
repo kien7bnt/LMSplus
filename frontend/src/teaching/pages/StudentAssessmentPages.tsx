@@ -223,6 +223,7 @@ const QuestionResponseInputs: React.FC<{
             <LatexInputControl
               as="textarea"
               rows={q.question_type === 'SHORT_ANSWER' ? 4 : 2}
+              allowBareLatex={q.question_type === 'FILL_BLANK'}
               value={typeof ans.text === 'string' ? ans.text : ''}
               onChange={(next) => onSetAnswer(q.id, { text: next })}
               placeholder={
@@ -568,11 +569,11 @@ export const StudentExamAttemptPage: React.FC = () => {
                       )}
                     </div>
                     <div className="t-small" style={{ marginTop: 8 }}>
-                      <strong>Câu trả lời của bạn:</strong> <MathText text={stuText} />
+                      <strong>Câu trả lời của bạn:</strong> <MathText text={stuText} allowBareLatex />
                     </div>
                     {correctText && !q.grade?.is_correct && q.grade?.grading_status !== 'PENDING_REVIEW' && (
                       <div className="t-small" style={{ marginTop: 4 }}>
-                        <strong>Đáp án đúng:</strong> <MathText text={correctText} />
+                        <strong>Đáp án đúng:</strong> <MathText text={correctText} allowBareLatex />
                       </div>
                     )}
                     {q.grade?.feedback && (
@@ -1189,11 +1190,11 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
                           </Tone>
                         </div>
                         <div className="t-small" style={{ marginTop: 6 }}>
-                          <strong>Câu trả lời của bạn:</strong> <MathText text={formatStudentAnswerText(g, editing.questions)} />
+                          <strong>Câu trả lời của bạn:</strong> <MathText text={formatStudentAnswerText(g, editing.questions)} allowBareLatex />
                         </div>
                         {correctTxt && !g.is_correct && (
                           <div className="t-small" style={{ marginTop: 4 }}>
-                            <strong>Đáp án đúng:</strong> <MathText text={correctTxt} />
+                            <strong>Đáp án đúng:</strong> <MathText text={correctTxt} allowBareLatex />
                           </div>
                         )}
                         {g.feedback && (

@@ -3,7 +3,7 @@
  */
 import React, { useState } from 'react';
 import { WikiPageDetail, WikiPageItem, masterApi } from '../api';
-import { LatexInputControl } from '../components/LatexSupport';
+import { LatexInputControl, MathText, normalizeLegacyMathEscapes } from '../components/LatexSupport';
 import { WikiMarkdownView, WikiReaderProvider } from '../WikiText';
 import {
   Badge,
@@ -71,7 +71,7 @@ export const CourseWikiPanel: React.FC<{ courseId: string; lessonIdFilter?: stri
                   >
                     {w.title}
                   </button>
-                  {w.summary && <div className="t-small t-muted m-measure">{w.summary}</div>}
+                  {w.summary && <div className="t-small t-muted m-measure"><MathText text={w.summary} /></div>}
                   {w.tags && w.tags.length > 0 && (
                     <div className="wiki-tag-list" style={{ marginTop: 6 }}>
                       {w.tags.map((tag) => (
@@ -179,7 +179,7 @@ export const StudentWikiPanel: React.FC<{ classId: string; lessonId?: string }> 
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
                   <div style={{ minWidth: 0 }}>
                     <strong>{w.title}</strong>
-                    {w.summary && <div className="t-small t-muted" style={{ marginTop: 2 }}>{w.summary}</div>}
+                    {w.summary && <div className="t-small t-muted" style={{ marginTop: 2 }}><MathText text={w.summary} /></div>}
                     {w.tags && w.tags.length > 0 && (
                       <div className="wiki-tag-list" style={{ marginTop: 6 }}>
                         {w.tags.map((tag) => (
@@ -263,8 +263,8 @@ const WikiEditorModal: React.FC<{
   onSaved: (w: WikiPageItem) => void;
 }> = ({ courseId, lessonId, existing, onClose, onSaved }) => {
   const [title, setTitle] = useState(existing?.title || '');
-  const [summary, setSummary] = useState(existing?.summary || '');
-  const [content, setContent] = useState(existing?.content_markdown || '');
+  const [summary, setSummary] = useState(normalizeLegacyMathEscapes(existing?.summary || ''));
+  const [content, setContent] = useState(normalizeLegacyMathEscapes(existing?.content_markdown || ''));
   const [tagsText, setTagsText] = useState((existing?.tags || []).join(', '));
   const [status, setStatus] = useState<'DRAFT' | 'PUBLISHED'>(existing?.status === 'DRAFT' ? 'DRAFT' : 'PUBLISHED');
   const [changeNote, setChangeNote] = useState('');
@@ -337,12 +337,22 @@ const WikiEditorModal: React.FC<{
           <LatexInputControl
             as="textarea"
             rows={8}
+            defaultOpen
+            hideDefaultPreview
             value={content}
             onChange={setContent}
             required
             placeholder="Nhập nội dung kiến thức, có thể dùng tiêu đề #, danh sách -, hoặc công thức LaTeX ($...$, $$...$$)…"
             toggleLabel="Công thức LaTeX"
           />
+          {content.trim() && (
+            <div className="latex-preview-box" style={{ marginTop: 8 }} aria-live="polite">
+              <span className="latex-preview-box__label">Xem trước hiển thị Wiki (Markdown &amp; Công thức Toán)</span>
+              <div className="latex-preview-box__content">
+                <WikiMarkdownView content={content} />
+              </div>
+            </div>
+          )}
         </Field>
         {existing && (
           <Field label="Ghi chú phiên bản chỉnh sửa" wide>

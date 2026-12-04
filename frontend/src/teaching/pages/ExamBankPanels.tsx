@@ -21,7 +21,7 @@ import {
 import { BankFolderTreeSidebar, BankTreeSelectedNode } from '../components/BankFolderTreeSidebar';
 import { ExamMatrix2DBuilderModal, ExamMatrixDetailModal } from '../components/ExamMatrix2DModal';
 import { ExamTemplateBankPanel } from '../components/ExamTemplateBankPanel';
-import { MathText } from '../components/LatexSupport';
+import { LatexInputControl, MathText } from '../components/LatexSupport';
 import { PaperSetVariantsModal } from '../components/PaperSetVariantsModal';
 import { QuestionBankEduMatePanel } from '../components/QuestionBankEduMatePanel';
 import { QuestionDetailDrawer } from '../components/QuestionDetailDrawer';
@@ -1078,7 +1078,15 @@ const CreateExamAssignmentModal: React.FC<{
           <input type="datetime-local" className="t-input tabular-nums" value={dueAt} onChange={(e) => setDueAt(e.target.value)} />
         </Field>
         <Field label="Yêu cầu đề bài" required wide>
-          <textarea className="t-input" rows={4} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Mô tả chi tiết đề bài đánh giá…" required />
+          <LatexInputControl
+            as="textarea"
+            rows={4}
+            value={instructions}
+            onChange={setInstructions}
+            placeholder="Mô tả chi tiết đề bài đánh giá (hỗ trợ $...$ cho công thức LaTeX)…"
+            ariaLabel="Yêu cầu đề bài"
+            required
+          />
         </Field>
         {err && <p className="t-field__error t-field--wide" role="alert">{err}</p>}
       </form>

@@ -18,7 +18,7 @@ import { InteractiveVideoPlayer } from './studio/InteractiveVideoPlayer';
 import { gradeQuestionInMemory } from './studio/videoAdapter';
 import { Btn, SmartImage, Tone } from './ui';
 import { WikiAnnotatedText, WikiReaderProvider } from './WikiText';
-import { LatexFormula, MathText } from './components/LatexSupport';
+import { LatexFormula, LatexInputControl, MathText } from './components/LatexSupport';
 import { IconClipboard, IconFile, IconLink, IconPuzzle } from './components/Icons';
 
 /**
@@ -425,35 +425,54 @@ const StandaloneQuizBlockView: React.FC<{ block: LessonBlock; ctx: RenderCtx }> 
             )}
 
             {q.question_type === 'FILL_BLANK' && (
-              <input
-                className="t-input"
+              <LatexInputControl
+                as="input"
+                allowBareLatex
                 disabled={submitting || locked}
                 value={typeof r.text === 'string' ? r.text : ''}
-                onChange={(e) => setQuestionResp(qKey, { text: e.target.value })}
-                placeholder="Nhập câu trả lời…"
-                aria-label={`Câu trả lời câu ${qi + 1}`}
+                onChange={(next) => setQuestionResp(qKey, { text: next })}
+                placeholder="Nhập câu trả lời (có thể chèn công thức LaTeX)…"
+                ariaLabel={`Câu trả lời câu ${qi + 1}`}
+                toggleLabel="Công thức LaTeX"
               />
             )}
 
             {q.question_type === 'SHORT_ANSWER' && (
-              <textarea
-                className="t-input"
+              <LatexInputControl
+                as="textarea"
                 rows={3}
                 disabled={submitting || locked}
                 value={typeof r.text === 'string' ? r.text : ''}
-                onChange={(e) => setQuestionResp(qKey, { text: e.target.value })}
-                placeholder="Trình bày câu trả lời…"
-                aria-label={`Tự luận câu ${qi + 1}`}
+                onChange={(next) => setQuestionResp(qKey, { text: next })}
+                placeholder="Trình bày câu trả lời (có thể chèn công thức LaTeX)…"
+                ariaLabel={`Tự luận câu ${qi + 1}`}
+                toggleLabel="Công thức LaTeX"
               />
             )}
 
             {itemRes && (
               <div className={`ls-quiz-feedback ${itemRes.is_correct ? 'is-correct' : 'is-wrong'}`}>
                 <strong>{itemRes.is_correct ? '✓ Chính xác' : '✗ Chưa chính xác'}</strong>
-                <span><MathText text={itemRes.feedback} /></span>
+                <span><MathText text={itemRes.feedback} allowBareLatex /></span>
+                {!itemRes.is_correct && itemRes.correct_answer && (() => {
+                  const ca = itemRes.correct_answer as {
+                    accepted_texts?: string[];
+                    sample_answer?: string;
+                    correct_option_ids?: string[];
+                  };
+                  const ansTxt =
+                    Array.isArray(ca.accepted_texts) && ca.accepted_texts.length > 0
+                      ? ca.accepted_texts.join(' / ')
+                      : ca.sample_answer || '';
+                  return ansTxt ? (
+                    <span className="t-small" style={{ display: 'block', marginTop: 4 }}>
+                      Đáp án đúng: <MathText text={ansTxt} allowBareLatex />
+                    </span>
+                  ) : null;
+                })()}
                 {itemRes.explanation && (
                   <span className="t-sub" style={{ display: 'block', marginTop: 4 }}>
-                    Giải thích: <MathText text={itemRes.explanation} />
+                    Giải thích: <MathText text={itemRes.explanation} allowBareLatex />
                   </span>
                 )}
               </div>
@@ -734,7 +753,7 @@ const renderCoreBlock = (block: LessonBlock, ctx: RenderCtx): React.ReactNode =>
         <div className="ls-assignment-card">
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
             <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <IconClipboard size={16} /> Bài tập: {c.title}
+              <IconClipboard size={16} /> Bài tập: <MathText text={c.title} />
             </strong>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               {c.max_score && (

@@ -11,7 +11,7 @@ import {
   VideoWatchProgress,
 } from '../api';
 import { Btn, Tone } from '../ui';
-import { MathText } from '../components/LatexSupport';
+import { LatexInputControl, MathText } from '../components/LatexSupport';
 import {
   IconCheck,
   IconPause,
@@ -1294,31 +1294,34 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
                       )}
 
                       {activeMarker.question!.question_type === 'FILL_BLANK' && (
-                        <input
-                          className="t-input"
+                        <LatexInputControl
+                          as="input"
+                          allowBareLatex
                           value={textAnswer}
                           disabled={submitting || quizLocked}
-                          onChange={(e) => {
-                            setTextAnswer(e.target.value);
+                          onChange={(next) => {
+                            setTextAnswer(next);
                             if (submitResult?.can_retry) setSubmitResult(null);
                           }}
-                          placeholder="Nhập đáp án ngắn gọn…"
-                          aria-label="Đáp án điền vào chỗ trống"
+                          placeholder="Nhập đáp án ngắn gọn (có thể chèn công thức LaTeX)…"
+                          ariaLabel="Đáp án điền vào chỗ trống"
+                          toggleLabel="Công thức LaTeX"
                         />
                       )}
 
                       {activeMarker.question!.question_type === 'SHORT_ANSWER' && (
-                        <textarea
-                          className="t-input"
+                        <LatexInputControl
+                          as="textarea"
                           rows={3}
                           value={textAnswer}
                           disabled={submitting || quizLocked}
-                          onChange={(e) => {
-                            setTextAnswer(e.target.value);
+                          onChange={(next) => {
+                            setTextAnswer(next);
                             if (submitResult?.can_retry) setSubmitResult(null);
                           }}
-                          placeholder="Trình bày câu trả lời của bạn…"
-                          aria-label="Câu trả lời tự luận ngắn"
+                          placeholder="Trình bày câu trả lời của bạn (có thể chèn công thức LaTeX)…"
+                          ariaLabel="Câu trả lời tự luận ngắn"
+                          toggleLabel="Công thức LaTeX"
                         />
                       )}
 

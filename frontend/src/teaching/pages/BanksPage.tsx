@@ -1491,6 +1491,7 @@ const CreateBankQuestionModal: React.FC<{
           >
             <LatexInputControl
               as="input"
+              allowBareLatex={questionType === 'FILL_BLANK'}
               value={acceptedTexts}
               onChange={setAcceptedTexts}
               required={questionType === 'FILL_BLANK'}

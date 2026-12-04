@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   QuestionBankItem,
   QuestionDifficulty,
@@ -121,7 +121,20 @@ export const QuestionForm: React.FC<{
   const options = value.options || [];
   const answerKey = value.answer_key || {};
   const [activeOptIdx, setActiveOptIdx] = useState(0);
+  const [rawAcceptedTexts, setRawAcceptedTexts] = useState(() => (answerKey.accepted_texts || []).join('\n'));
   const optionRefs = useRef<Array<HTMLInputElement | null>>([]);
+  const joinedAccepted = (answerKey.accepted_texts || []).join('\n');
+
+  useEffect(() => {
+    setRawAcceptedTexts((prev) => {
+      const prevNorm = prev
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .join('\n');
+      return prevNorm === joinedAccepted ? prev : joinedAccepted;
+    });
+  }, [value.id, joinedAccepted]);
   const safeOptIdx = options.length > 0 ? Math.min(activeOptIdx, options.length - 1) : 0;
   const activeOption = options[safeOptIdx];
   const activeOptionTarget: LatexOptionTarget | null = activeOption
@@ -345,27 +358,43 @@ export const QuestionForm: React.FC<{
         <>
           <Field
             label="Các đáp án chấp nhận (mỗi dòng một cách viết đúng)"
-            hint="Ví dụ: 3/4, 0.75 và 0,75 đều được tính đúng nếu liệt kê trên từng dòng."
+            hint="Ví dụ: 3/4, 0.75, 0,75 hoặc $\\frac{3}{4}$ đều được tính đúng nếu liệt kê trên từng dòng."
           >
-            <textarea
-              className="t-input"
+            <LatexInputControl
+              as="textarea"
               rows={3}
+              allowBareLatex
+              hideDefaultPreview
               disabled={disabled}
-              value={(answerKey.accepted_texts || []).join('\n')}
-              onChange={(e) =>
+              value={rawAcceptedTexts}
+              onChange={(nextRaw) => {
+                setRawAcceptedTexts(nextRaw);
                 onChange({
                   ...value,
                   answer_key: {
                     ...answerKey,
-                    accepted_texts: e.target.value
+                    accepted_texts: nextRaw
                       .split(/\r?\n/)
                       .map((s) => s.trim())
                       .filter(Boolean),
                   },
-                })
-              }
-              placeholder={'0,75\n0.75\n3/4'}
+                });
+              }}
+              placeholder={'0,75\n0.75\n$\\frac{3}{4}$'}
+              toggleLabel="LaTeX cho đáp án"
             />
+            {(answerKey.accepted_texts || []).some((t) => /[$\\^_{}]/.test(t)) && (
+              <div className="latex-preview-box" style={{ marginTop: 6 }} aria-live="polite">
+                <span className="latex-preview-box__label">Xem trước các đáp án chấp nhận</span>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                  {(answerKey.accepted_texts || []).map((t, idx) => (
+                    <span key={idx} className="t-small" style={{ color: 'var(--text-primary)' }}>
+                      <MathText text={t} allowBareLatex />
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
           </Field>
           <label className="ls-check-row">
             <input
@@ -410,17 +439,19 @@ export const QuestionForm: React.FC<{
             />
           </Field>
           <Field label="Đáp án mẫu tham khảo">
-            <input
-              className="t-input"
+            <LatexInputControl
+              as="input"
+              allowBareLatex
               disabled={disabled}
               value={answerKey.sample_answer || ''}
-              onChange={(e) =>
+              onChange={(next) =>
                 onChange({
                   ...value,
-                  answer_key: { ...answerKey, sample_answer: e.target.value },
+                  answer_key: { ...answerKey, sample_answer: next },
                 })
               }
-              placeholder="Gợi ý trình bày chuẩn cho học viên…"
+              placeholder="Gợi ý trình bày chuẩn cho học viên (hỗ trợ $...$ cho LaTeX)…"
+              toggleLabel="LaTeX cho đáp án mẫu"
             />
           </Field>
         </div>

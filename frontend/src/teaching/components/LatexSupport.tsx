@@ -110,6 +110,23 @@ export const LATEX_SNIPPET_CATEGORIES: LatexSnippetCategory[] = [
   },
 ];
 
+export function normalizeLegacyMathEscapes(input: string): string {
+  if (!input) return '';
+  return input.replace(/\u000crac\b/g, '\\frac');
+}
+
+const BARE_LATEX_CMD_RE =
+  /\\(?:frac|sqrt|times|div|pm|cdot|le|ge|ne|approx|to|Rightarrow|Leftrightarrow|sum|prod|int|lim|infty|alpha|beta|gamma|delta|Delta|theta|lambda|pi|sigma|varphi|Omega|vec|overline|widehat|triangle|perp|parallel|in|notin|subset|cup|cap|emptyset|forall|exists|begin|end)\b|[A-Za-z0-9\])]\s*(?:\^\{[^}]+\}|_\{[^}]+\})/;
+const VI_CHAR_RE =
+  /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ]/i;
+
+export function isBareLatexExpression(input?: string | null): boolean {
+  const s = normalizeLegacyMathEscapes(input || '').trim();
+  if (!s || hasMathSyntax(s)) return false;
+  if (VI_CHAR_RE.test(s)) return false;
+  return BARE_LATEX_CMD_RE.test(s);
+}
+
 function isEscapedAt(text: string, idx: number): boolean {
   let backslashes = 0;
   let k = idx - 1;
@@ -118,6 +135,20 @@ function isEscapedAt(text: string, idx: number): boolean {
     k -= 1;
   }
   return backslashes % 2 === 1;
+}
+
+function looksLikeInlineMathBody(rawInner: string): boolean {
+  const trimmed = rawInner.trim();
+  if (!trimmed) return false;
+  // Bảo vệ ký hiệu tiền tệ như "$50 - $80" hoặc "$100"
+  if (/^\d/.test(trimmed) && /\s$/.test(rawInner) && !/[\\^_=*/{}]/.test(trimmed)) {
+    return false;
+  }
+  if (/^\s|\s$/.test(rawInner)) {
+    // Cho phép có dấu cách sát dấu $ (vd: "$ \frac{1}{2} $", "$ x + 1 = 2 $") nếu nội dung là biểu thức toán
+    return /[\\^_=+\-*/<>{}()]/.test(trimmed) || /^[a-zA-Z]$/.test(trimmed);
+  }
+  return true;
 }
 
 function findClosingDoubleDollar(text: string, from: number): number {
@@ -137,9 +168,8 @@ function findClosingInlineDollar(text: string, from: number): number {
     const ch = text[i];
     if (ch === '\n' || ch === '\r') return -1;
     if (ch === '$' && text[i + 1] !== '$' && !isEscapedAt(text, i)) {
-      const prev = text[i - 1] || '';
       const next = text[i + 1] || '';
-      if (!/\s/.test(prev) && !/^\d$/.test(next)) {
+      if (!/^\d$/.test(next)) {
         return i;
       }
     }
@@ -163,8 +193,9 @@ function findClosingEscaped(text: string, from: number, closeSeq: '\\)' | '\\]')
  * Tách chuỗi hỗn hợp văn bản + LaTeX (hỗ trợ $$...$$, \[...\], $...$, \(...\)).
  * Tránh nhận nhầm ký hiệu tiền tệ như $100 hoặc $50 - $80 thành công thức toán học.
  */
-export function tokenizeMathSegments(input: string): MathSegment[] {
-  if (!input) return [];
+export function tokenizeMathSegments(rawInput: string): MathSegment[] {
+  if (!rawInput) return [];
+  const input = normalizeLegacyMathEscapes(rawInput);
   const out: MathSegment[] = [];
   let cursor = 0;
   let textStart = 0;
@@ -223,18 +254,15 @@ export function tokenizeMathSegments(input: string): MathSegment[] {
 
     // 4. Inline $...$
     if (input[cursor] === '$' && input[cursor + 1] !== '$' && !isEscapedAt(input, cursor)) {
-      const next = input[cursor + 1] || '';
-      if (next && !/\s/.test(next)) {
-        const closeIdx = findClosingInlineDollar(input, cursor + 1);
-        if (closeIdx > cursor + 1) {
-          const inner = input.slice(cursor + 1, closeIdx);
-          if (inner.trim()) {
-            pushText(cursor);
-            out.push({ kind: 'math', value: inner.trim(), display: false, start: cursor + 1, end: closeIdx });
-            cursor = closeIdx + 1;
-            textStart = cursor;
-            continue;
-          }
+      const closeIdx = findClosingInlineDollar(input, cursor + 1);
+      if (closeIdx > cursor + 1) {
+        const inner = input.slice(cursor + 1, closeIdx);
+        if (looksLikeInlineMathBody(inner)) {
+          pushText(cursor);
+          out.push({ kind: 'math', value: inner.trim(), display: false, start: cursor + 1, end: closeIdx });
+          cursor = closeIdx + 1;
+          textStart = cursor;
+          continue;
         }
       }
     }
@@ -267,7 +295,8 @@ export const LatexFormula: React.FC<{
   stripDelimiters?: boolean;
 }> = ({ latex, displayMode = false, className, stripDelimiters = false }) => {
   const hostRef = useRef<HTMLSpanElement | null>(null);
-  const normalized = stripDelimiters ? stripOuterMathDelimiters(latex || '') : (latex || '').trim();
+  const cleanLatex = normalizeLegacyMathEscapes(latex || '');
+  const normalized = stripDelimiters ? stripOuterMathDelimiters(cleanLatex) : cleanLatex.trim();
 
   useEffect(() => {
     const el = hostRef.current;
@@ -303,13 +332,21 @@ export const LatexFormula: React.FC<{
 export const MathText: React.FC<{
   text?: string | null;
   className?: string;
-}> = ({ text, className }) => {
-  const raw = text ?? '';
+  allowBareLatex?: boolean;
+}> = ({ text, className, allowBareLatex = false }) => {
+  const raw = normalizeLegacyMathEscapes(text ?? '');
   const segments = useMemo(() => tokenizeMathSegments(raw), [raw]);
 
   if (!raw) return null;
   const hasAnyMath = segments.some((s) => s.kind === 'math');
   if (!hasAnyMath) {
+    if (allowBareLatex && isBareLatexExpression(raw)) {
+      return (
+        <span className={className}>
+          <LatexFormula latex={raw.trim()} />
+        </span>
+      );
+    }
     return className ? <span className={className}>{raw}</span> : <>{raw}</>;
   }
 
@@ -499,6 +536,8 @@ export interface LatexInputControlProps {
   onChange: (next: string) => void;
   mode?: 'inline' | 'raw';
   defaultOpen?: boolean;
+  allowBareLatex?: boolean;
+  hideDefaultPreview?: boolean;
   disabled?: boolean;
   required?: boolean;
   rows?: number;
@@ -516,6 +555,8 @@ export const LatexInputControl: React.FC<LatexInputControlProps> = ({
   onChange,
   mode = 'inline',
   defaultOpen = false,
+  allowBareLatex = false,
+  hideDefaultPreview = false,
   disabled = false,
   required,
   rows = 3,
@@ -531,8 +572,11 @@ export const LatexInputControl: React.FC<LatexInputControlProps> = ({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const getActiveEl = () => (as === 'input' ? inputRef.current : textareaRef.current);
-  const trimmed = (value || '').trim();
-  const hasMath = useMemo(() => (mode === 'raw' ? trimmed.length > 0 : hasMathSyntax(value)), [mode, trimmed, value]);
+  const trimmed = normalizeLegacyMathEscapes(value || '').trim();
+  const hasMath = useMemo(
+    () => (mode === 'raw' ? trimmed.length > 0 : hasMathSyntax(value) || (allowBareLatex && isBareLatexExpression(value))),
+    [allowBareLatex, mode, trimmed, value]
+  );
 
   return (
     <div className="latex-field">
@@ -601,7 +645,7 @@ export const LatexInputControl: React.FC<LatexInputControlProps> = ({
         />
       )}
 
-      {hasMath && (
+      {hasMath && !hideDefaultPreview && (
         <div className="latex-preview-box" aria-live="polite">
           <span className="latex-preview-box__label">Xem trước hiển thị toán học</span>
           <div className="latex-preview-box__content">
@@ -609,7 +653,7 @@ export const LatexInputControl: React.FC<LatexInputControlProps> = ({
               <LatexFormula latex={trimmed} displayMode stripDelimiters />
             ) : (
               <div style={{ whiteSpace: 'pre-wrap' }}>
-                <MathText text={value} />
+                <MathText text={value} allowBareLatex={allowBareLatex} />
               </div>
             )}
           </div>

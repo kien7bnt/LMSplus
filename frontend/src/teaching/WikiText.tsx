@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useLayoutEffe
 import { createPortal } from 'react-dom';
 import { WikiPageItem } from './api';
 import { IconArrowRight, IconBook, IconX } from './components/Icons';
-import { LatexFormula, tokenizeMathSegments } from './components/LatexSupport';
+import { LatexFormula, MathText, normalizeLegacyMathEscapes, tokenizeMathSegments } from './components/LatexSupport';
 import { Btn, Modal, Tone, fmtDateTime } from './ui';
 
 interface WikiMatchEntry {
@@ -206,9 +206,9 @@ export function findMatchedWikiTerms(
 }
 
 function cleanReadableLatex(raw: string): string {
-  return raw
-    .replace(/\$([^$]+)\$/g, (_, expr: string) =>
-      expr
+  return normalizeLegacyMathEscapes(raw)
+    .replace(/\$\$([^$]+)\$\$|\$([^$]+)\$|\\\(([^)]+)\\\)|\\\[([^\]]+)\\\]/g, (_, a, b, c, d) =>
+      (a || b || c || d || '')
         .replace(/\\frac\{([^{}]+)\}\{([^{}]+)\}/g, '$1/$2')
         .replace(/\\times/g, '×')
         .replace(/\\div/g, '÷')
@@ -366,21 +366,32 @@ export const WikiMarkdownView: React.FC<{
 }> = ({ content, wikiPages = [], excludePageId, onOpenWiki }) => {
   const lines = String(content || '').split(/\r?\n/);
   const nodes: React.ReactNode[] = [];
-  let listBuf: string[] = [];
+  let listBuf: { ordered: boolean; items: string[] } | null = null;
   let mathBuf: string[] | null = null;
   let mathClosing: '$$' | '\\]' | null = null;
   let keyIdx = 0;
 
   const flushList = () => {
-    if (listBuf.length === 0) return;
-    const items = listBuf;
-    listBuf = [];
+    if (!listBuf || listBuf.items.length === 0) {
+      listBuf = null;
+      return;
+    }
+    const { ordered, items } = listBuf;
+    listBuf = null;
     nodes.push(
-      <ul key={`ul_${keyIdx++}`} className="wiki-md-list">
-        {items.map((it, idx) => (
-          <li key={idx}>{renderInlineFormatting(it, wikiPages, excludePageId, onOpenWiki)}</li>
-        ))}
-      </ul>
+      ordered ? (
+        <ol key={`ol_${keyIdx++}`} className="wiki-md-list">
+          {items.map((it, idx) => (
+            <li key={idx}>{renderInlineFormatting(it, wikiPages, excludePageId, onOpenWiki)}</li>
+          ))}
+        </ol>
+      ) : (
+        <ul key={`ul_${keyIdx++}`} className="wiki-md-list">
+          {items.map((it, idx) => (
+            <li key={idx}>{renderInlineFormatting(it, wikiPages, excludePageId, onOpenWiki)}</li>
+          ))}
+        </ul>
+      )
     );
   };
 
@@ -443,7 +454,16 @@ export const WikiMarkdownView: React.FC<{
     }
     const liMatch = trimmed.match(/^[-*+]\s+(.+)$/);
     if (liMatch) {
-      listBuf.push(liMatch[1]);
+      if (listBuf && listBuf.ordered) flushList();
+      if (!listBuf) listBuf = { ordered: false, items: [] };
+      listBuf.items.push(liMatch[1]);
+      continue;
+    }
+    const olMatch = trimmed.match(/^\d+[.)]\s+(.+)$/);
+    if (olMatch) {
+      if (listBuf && !listBuf.ordered) flushList();
+      if (!listBuf) listBuf = { ordered: true, items: [] };
+      listBuf.items.push(olMatch[1]);
       continue;
     }
     flushList();
@@ -521,7 +541,7 @@ export const WikiReaderProvider: React.FC<{
             </div>
 
             {activePage.summary && (
-              <p className="wiki-reader-modal__summary">{activePage.summary}</p>
+              <p className="wiki-reader-modal__summary"><MathText text={activePage.summary} /></p>
             )}
 
             <WikiMarkdownView

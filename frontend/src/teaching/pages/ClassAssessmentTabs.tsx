@@ -738,7 +738,7 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                           </div>
                         </div>
                         <div className="t-sub" style={{ marginTop: 6 }}>
-                          Trả lời của học viên: <MathText text={readableStuAns} />
+                          Trả lời của học viên: <MathText text={readableStuAns} allowBareLatex />
                         </div>
                       </div>
                       );
@@ -1670,7 +1670,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                                 </Tone>
                               </div>
                               {typeof g.student_response?.text === 'string' && g.student_response.text && (
-                                <div className="t-small" style={{ marginTop: 4 }}>Trả lời: <MathText text={g.student_response.text} /></div>
+                                <div className="t-small" style={{ marginTop: 4 }}>Trả lời: <MathText text={g.student_response.text} allowBareLatex /></div>
                               )}
                             </div>
                           ))}

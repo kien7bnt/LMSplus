@@ -4560,12 +4560,12 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
             {quickAssetModal === 'ASSIGNMENT' && (
               <>
                 <Field label="Hướng dẫn làm bài" wide>
-                  <textarea
-                    className="t-input"
+                  <LatexInputControl
+                    as="textarea"
                     rows={3}
                     value={qaInstructions}
-                    onChange={(e) => setQaInstructions(e.target.value)}
-                    placeholder="Mô tả yêu cầu, sản phẩm cần nộp..."
+                    onChange={setQaInstructions}
+                    placeholder="Mô tả yêu cầu, sản phẩm cần nộp (hỗ trợ $...$ cho công thức LaTeX)..."
                   />
                 </Field>
                 <Field label="Hình thức nộp">

@@ -1314,9 +1314,9 @@ export async function seedMasterLmsStarterData(db) {
 Phân số thập phân là phân số có mẫu số là 10, 100, 1000...
 
 ### 2. Bảng quy đổi hay dùng
-- $\frac{1}{2} = \frac{5}{10} = 0{,}5$
-- $\frac{1}{4} = \frac{25}{100} = 0{,}25$
-- $\frac{3}{4} = \frac{75}{100} = 0{,}75$',
+- $\\frac{1}{2} = \\frac{5}{10} = 0{,}5$
+- $\\frac{1}{4} = \\frac{25}{100} = 0{,}25$
+- $\\frac{3}{4} = \\frac{75}{100} = 0{,}75$',
          '["công thức","phân số"]', '[]', 'PUBLISHED', ?, ?, ?, ?
        ) ON CONFLICT DO NOTHING`
     ).run(
@@ -1329,6 +1329,24 @@ Phân số thập phân là phân số có mẫu số là 10, 100, 1000...
       now,
       now
     );
+
+    // Khắc phục dữ liệu Wiki cũ từng bị seed nhầm ký tự điều khiển Form Feed (\f = chr(12)) thay cho \frac
+    const badWikiPattern = '%\u000crac%';
+    await db
+      .prepare(
+        `UPDATE course_wiki_pages
+         SET content_markdown = REPLACE(content_markdown, ?, ?),
+             summary = REPLACE(summary, ?, ?)
+         WHERE content_markdown LIKE ? OR summary LIKE ?`
+      )
+      .run('\u000crac', '\\frac', '\u000crac', '\\frac', badWikiPattern, badWikiPattern);
+    await db
+      .prepare(
+        `UPDATE course_wiki_revisions
+         SET content_markdown = REPLACE(content_markdown, ?, ?)
+         WHERE content_markdown LIKE ?`
+      )
+      .run('\u000crac', '\\frac', badWikiPattern);
 
     await db.prepare(
       `INSERT INTO course_wiki_revisions (id, page_id, revision_number, title, content_markdown, change_note, edited_by, edited_by_name, created_at)

@@ -31,6 +31,7 @@ import {
   useToast,
 } from '../ui';
 import { IconBolt, IconCheck, IconEdit, IconTrash } from '../components/Icons';
+import { LatexInputControl } from '../components/LatexSupport';
 import { MultiSearchSelect, SearchableSelect } from '../components/SearchableSelect';
 
 const ROOM_OPTIONS: RoomType[] = ['THEORY_ROOM', 'COMPUTER_LAB', 'ONLINE'];
@@ -1385,13 +1386,32 @@ export const CourseSyllabusAndSessionPlanSection: React.FC<{ courseId: string; c
             {quickModal.kind === 'QUESTION' && (
               <>
                 <Field label="Nội dung câu hỏi" required>
-                  <textarea className="t-input" rows={3} value={qPrompt} onChange={(e) => setQPrompt(e.target.value)} required />
+                  <LatexInputControl
+                    as="textarea"
+                    rows={3}
+                    value={qPrompt}
+                    onChange={setQPrompt}
+                    placeholder="Nhập câu hỏi (hỗ trợ $...$ cho công thức LaTeX)…"
+                    required
+                  />
                 </Field>
                 <Field label="Phương án A" required>
-                  <input className="t-input" value={qOptA} onChange={(e) => setQOptA(e.target.value)} required />
+                  <LatexInputControl
+                    as="input"
+                    value={qOptA}
+                    onChange={setQOptA}
+                    toggleLabel="LaTeX A"
+                    required
+                  />
                 </Field>
                 <Field label="Phương án B" required>
-                  <input className="t-input" value={qOptB} onChange={(e) => setQOptB(e.target.value)} required />
+                  <LatexInputControl
+                    as="input"
+                    value={qOptB}
+                    onChange={setQOptB}
+                    toggleLabel="LaTeX B"
+                    required
+                  />
                 </Field>
                 <Field label="Đáp án đúng">
                   <select className="t-input" value={qCorrect} onChange={(e) => setQCorrect(e.target.value as 'A' | 'B')}>
@@ -1408,7 +1428,13 @@ export const CourseSyllabusAndSessionPlanSection: React.FC<{ courseId: string; c
                   <input className="t-input" value={aTitle} onChange={(e) => setATitle(e.target.value)} required />
                 </Field>
                 <Field label="Hướng dẫn thực hiện">
-                  <textarea className="t-input" rows={3} value={aInstructions} onChange={(e) => setAInstructions(e.target.value)} />
+                  <LatexInputControl
+                    as="textarea"
+                    rows={3}
+                    value={aInstructions}
+                    onChange={setAInstructions}
+                    placeholder="Nhập hướng dẫn thực hiện (hỗ trợ $...$ cho công thức LaTeX)…"
+                  />
                 </Field>
                 <Field label="Hạn nộp (Ngày & giờ kết thúc)" hint="Để trống nếu không giới hạn thời gian nộp">
                   <input className="t-input tabular-nums" type="datetime-local" value={aDueAt} onChange={(e) => setADueAt(e.target.value)} />

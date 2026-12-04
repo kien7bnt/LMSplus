@@ -29,6 +29,7 @@ import {
   useToast,
 } from '../ui';
 import { IconPin } from '../components/Icons';
+import { LatexInputControl, MathText } from '../components/LatexSupport';
 
 interface ForumWorkspaceProps {
   mode: 'course' | 'class' | 'student_class';
@@ -275,7 +276,7 @@ const ThreadDetailBox: React.FC<{
         </div>
       </div>
 
-      <p className="m-measure" style={{ whiteSpace: 'pre-wrap', marginTop: 12 }}>{thread.body}</p>
+      <p className="m-measure" style={{ whiteSpace: 'pre-wrap', marginTop: 12 }}><MathText text={thread.body} /></p>
 
       {canModerate && (
         <div className="t-actions" style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border-subtle)' }}>
@@ -361,7 +362,7 @@ const ThreadDetailBox: React.FC<{
                   )}
                 </div>
               </div>
-              <div className="m-measure" style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}>{r.body}</div>
+              <div className="m-measure" style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}><MathText text={r.body} /></div>
             </div>
           ))}
         </div>
@@ -370,12 +371,12 @@ const ThreadDetailBox: React.FC<{
           <p className="t-muted t-small" style={{ marginTop: 12 }}>Chủ đề này đã được giảng viên khóa trả lời mới.</p>
         ) : (
           <form onSubmit={sendReply} style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <textarea
-              className="t-input"
+            <LatexInputControl
+              as="textarea"
               rows={2}
               value={replyBody}
-              onChange={(e) => setReplyBody(e.target.value)}
-              placeholder="Viết câu trả lời hoặc trao đổi…"
+              onChange={setReplyBody}
+              placeholder="Viết câu trả lời hoặc trao đổi (hỗ trợ $...$ cho công thức LaTeX)…"
               required
             />
             <div>
@@ -453,7 +454,14 @@ const CreateThreadModal: React.FC<{
           <input className="t-input" value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} />
         </Field>
         <Field label="Nội dung chi tiết" required wide>
-          <textarea className="t-input" rows={5} value={body} onChange={(e) => setBody(e.target.value)} required />
+          <LatexInputControl
+            as="textarea"
+            rows={5}
+            value={body}
+            onChange={setBody}
+            placeholder="Nhập nội dung thảo luận (hỗ trợ $...$ cho công thức LaTeX)…"
+            required
+          />
         </Field>
         {err && <p className="t-field__error t-field--wide" role="alert">{err}</p>}
       </form>
