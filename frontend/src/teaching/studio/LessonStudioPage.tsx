@@ -169,14 +169,17 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
   const [inserterAt, setInserterAt] = useState<number | null>(null);
   const [inserterQuery, setInserterQuery] = useState<string>('');
   const [blockOutlineOpen, setBlockOutlineOpen] = useState<boolean>(true);
+  const [ribbonCollapsed, setRibbonCollapsed] = useState<boolean>(false);
   const ribbonWrapRef = useRef<HTMLDivElement | null>(null);
   const [ribbonHeight, setRibbonHeight] = useState<number>(0);
   const [dragBlockIdx, setDragBlockIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
 
-  // Quick-add modal for Lesson Linked Assets (Học liệu, Bài tập, Kiểm tra)
+  // Quick-add modal for Lesson Linked Assets (Tài liệu môn học, Bài tập, Kiểm tra)
   const [quickAssetModal, setQuickAssetModal] = useState<null | 'RESOURCE' | 'ASSIGNMENT' | 'EXAM'>(null);
   const [qaTitle, setQaTitle] = useState('');
+  const [qaResourceMode, setQaResourceMode] = useState<'FILE' | 'LINK'>('FILE');
+  const [qaFile, setQaFile] = useState<File | null>(null);
   const [qaUrl, setQaUrl] = useState('');
   const [qaUsage, setQaUsage] = useState<'MANDATORY' | 'REFERENCE'>('MANDATORY');
   const [qaInstructions, setQaInstructions] = useState('');
@@ -1186,6 +1189,8 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
 
   const openQuickAssetModal = (kind: 'RESOURCE' | 'ASSIGNMENT' | 'EXAM') => {
     setQaTitle('');
+    setQaResourceMode('FILE');
+    setQaFile(null);
     setQaUrl('');
     setQaUsage('MANDATORY');
     setQaInstructions('');
@@ -1213,20 +1218,43 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
     setQaErr(null);
     try {
       if (quickAssetModal === 'RESOURCE') {
-        if (!qaUrl.trim()) {
-          setQaErr('Vui lòng nhập đường dẫn tài liệu (URL).');
-          setQaBusy(false);
-          return;
+        if (qaResourceMode === 'LINK') {
+          if (!qaUrl.trim()) {
+            setQaErr('Vui lòng nhập đường dẫn tài liệu (URL).');
+            setQaBusy(false);
+            return;
+          }
+          await teachingApi.addResource(courseRefId, {
+            title: qaTitle.trim(),
+            resource_type: 'LINK',
+            lesson_id: lessonRefId,
+            url: qaUrl.trim(),
+          });
+        } else {
+          if (!qaFile) {
+            setQaErr('Vui lòng chọn tệp tài liệu để tải lên.');
+            setQaBusy(false);
+            return;
+          }
+          if (qaFile.size > 10 * 1024 * 1024) {
+            setQaErr('Tệp vượt quá dung lượng tối đa 10 MB.');
+            setQaBusy(false);
+            return;
+          }
+          await teachingApi.addResource(courseRefId, {
+            title: qaTitle.trim(),
+            resource_type: 'FILE',
+            lesson_id: lessonRefId,
+            file_name: qaFile.name,
+            data_base64: await fileToBase64(qaFile),
+          });
         }
-        await masterApi.createResourceBankItem({
-          course_id: courseRefId,
-          lesson_id: lessonRefId,
-          title: qaTitle.trim(),
-          url: qaUrl.trim(),
-          resource_type: 'LINK',
-          usage_type: qaUsage,
-        });
-        toast({ tone: 'success', title: 'Đã thêm học liệu gắn bài học' });
+        if (studioMode === 'COURSE') {
+          setCourseShell(await teachingApi.studioCourse(courseRefId));
+        } else if (routeClassId) {
+          setClassShell(await teachingApi.studioClass(routeClassId));
+        }
+        toast({ tone: 'success', title: 'Đã thêm tài liệu của môn học' });
       } else if (quickAssetModal === 'ASSIGNMENT') {
         if (studioMode === 'COURSE') {
           await masterApi.createAssignmentBankItem({
@@ -2041,21 +2069,49 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
               {/* Sticky Word-style Full-Width Block Ribbon */}
               {canEdit && (
                 <div ref={ribbonWrapRef} className="ls-word-ribbon-wrap">
-                  <div className="ls-word-ribbon" role="toolbar" aria-label="Thanh chèn khối nội dung">
-                    <div className="ls-word-ribbon__row">
-                      {ALL_RIBBON_ITEMS.map((it) => (
-                        <button
-                          key={it.type}
-                          type="button"
-                          className="ls-word-ribbon__btn"
-                          title={`Chèn khối: ${it.label}`}
-                          onClick={() => insertBlock(it.type)}
-                        >
-                          <BlockTypeIcon type={it.type} size={15} />
-                          <span>{it.label}</span>
-                        </button>
-                      ))}
-                    </div>
+                  <div
+                    className={`ls-word-ribbon ${ribbonCollapsed ? 'is-collapsed' : ''}`}
+                    role="toolbar"
+                    aria-label="Thanh chèn khối nội dung"
+                  >
+                    {ribbonCollapsed ? (
+                      <button
+                        type="button"
+                        className="ls-word-ribbon__collapsed-trigger"
+                        onClick={() => setRibbonCollapsed(false)}
+                        title="Mở rộng thanh chèn khối nội dung"
+                      >
+                        <IconPlus size={15} />
+                        <span>Thanh chèn khối nội dung ({ALL_RIBBON_ITEMS.length} loại khối)</span>
+                      </button>
+                    ) : (
+                      <div className="ls-word-ribbon__row">
+                        {ALL_RIBBON_ITEMS.map((it) => (
+                          <button
+                            key={it.type}
+                            type="button"
+                            className="ls-word-ribbon__btn"
+                            title={`Chèn khối: ${it.label}`}
+                            onClick={() => insertBlock(it.type)}
+                          >
+                            <BlockTypeIcon type={it.type} size={15} />
+                            <span>{it.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      className="ls-word-ribbon__toggle"
+                      onClick={() => setRibbonCollapsed((v) => !v)}
+                      aria-expanded={!ribbonCollapsed}
+                      aria-label={ribbonCollapsed ? 'Mở rộng thanh chèn khối' : 'Thu gọn thanh chèn khối'}
+                      title={ribbonCollapsed ? 'Mở rộng thanh chèn khối' : 'Thu gọn thanh chèn khối'}
+                    >
+                      <span className={`ls-word-ribbon__toggle-icon ${ribbonCollapsed ? '' : 'is-open'}`}>
+                        <IconChevronDown size={16} />
+                      </span>
+                    </button>
                   </div>
                 </div>
               )}
@@ -3663,22 +3719,22 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
               </div>
 
               {(() => {
-                const activeLinkedAssets = (studioMode === 'COURSE' ? courseLesson?.linked_assets : classLesson?.linked_assets) || [];
                 const activeLessonAssignments = (studioMode === 'COURSE' ? courseLesson?.lesson_assignments : classLesson?.lesson_assignments) || [];
                 const activeLessonExams = (studioMode === 'COURSE' ? courseLesson?.lesson_exams : classLesson?.lesson_exams) || [];
-                const hasLinked = activeLinkedAssets.length > 0 || activeLessonAssignments.length > 0 || activeLessonExams.length > 0;
                 const courseRefId = studioMode === 'COURSE' ? courseLesson?.course?.id : classLesson?.course?.id;
                 const lessonRefId = studioMode === 'COURSE' ? courseLesson?.id : classLesson?.lesson?.id;
+                const lessonResources = lessonRefId ? resources.filter((r) => r.lesson_id === lessonRefId) : [];
+                const hasLinked = lessonResources.length > 0 || activeLessonAssignments.length > 0 || activeLessonExams.length > 0;
                 return (
                   <Card
-                    title="Học liệu, Bài tập & Kiểm tra gắn bài học"
+                    title="Tài liệu môn học, Bài tập & Kiểm tra gắn bài học"
                     actions={
                       courseRefId && lessonRefId ? (
                         <div className="t-actions">
                           {canEdit && (
                             <>
                               <Btn small variant="secondary" onClick={() => openQuickAssetModal('RESOURCE')}>
-                                + Học liệu
+                                + Tài liệu
                               </Btn>
                               <Btn small variant="secondary" onClick={() => openQuickAssetModal('ASSIGNMENT')}>
                                 + Bài tập
@@ -3690,9 +3746,9 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                           )}
                           <Link
                             className="t-btn t-btn--small t-btn--quiet"
-                            to={`/teaching/banks?course_id=${courseRefId}&lesson_id=${lessonRefId}`}
+                            to={`/teaching/courses/${courseRefId}?tab=resources`}
                           >
-                            Mở Ngân hàng học liệu
+                            Mở Tài liệu môn học
                           </Link>
                         </div>
                       ) : undefined
@@ -3700,19 +3756,19 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                   >
                     {!hasLinked ? (
                       <p className="t-sub" style={{ margin: 0 }}>
-                        Chưa có học liệu ngân hàng, bài tập hoặc bài kiểm tra nào gắn với bài học này.
+                        Chưa có tài liệu của môn học, bài tập hoặc bài kiểm tra nào gắn với bài học này.
                       </p>
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                        {activeLinkedAssets.length > 0 && (
+                        {lessonResources.length > 0 && (
                           <div>
                             <div className="t-small" style={{ fontWeight: 600, marginBottom: 6 }}>
-                              Học liệu từ Ngân hàng ({activeLinkedAssets.length})
+                              Tài liệu của môn học gắn bài học ({lessonResources.length})
                             </div>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                              {activeLinkedAssets.map((a) => (
+                              {lessonResources.map((r) => (
                                 <div
-                                  key={a.link_id}
+                                  key={r.id}
                                   style={{
                                     display: 'flex',
                                     justifyContent: 'space-between',
@@ -3725,14 +3781,35 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                   }}
                                 >
                                   <div style={{ minWidth: 0 }}>
-                                    <strong>{a.title}</strong>
+                                    <strong>{r.title}</strong>
                                     <div className="t-small t-muted">
-                                      {a.asset_kind} · {a.bank_scope === 'EXAM_BANK' ? 'Kho Đề thi' : 'Ngân hàng Giảng dạy'}
+                                      {r.resource_type === 'LINK'
+                                        ? r.url || 'Liên kết ngoài'
+                                        : r.file_name || 'Tệp tài liệu'}
+                                      {r.file_size_bytes ? ` · ${fmtBytes(r.file_size_bytes)}` : ''}
                                     </div>
                                   </div>
-                                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                                    <Badge kind="assetWorkflow" value={a.workflow_status} />
-                                    {a.usage_type && <Badge kind="resourceUsage" value={a.usage_type} />}
+                                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', flexShrink: 0 }}>
+                                    <Tone tone="neutral">
+                                      {r.resource_type === 'LINK' ? 'Liên kết' : r.resource_type}
+                                    </Tone>
+                                    <Btn
+                                      small
+                                      variant="secondary"
+                                      onClick={async () => {
+                                        if (r.resource_type === 'LINK' && r.url) {
+                                          window.open(r.url, '_blank', 'noopener,noreferrer');
+                                          return;
+                                        }
+                                        try {
+                                          saveBlob(await teachingApi.downloadResource(r.id));
+                                        } catch (ex) {
+                                          toast({ tone: 'error', title: 'Không tải được tài liệu', detail: errMsg(ex) });
+                                        }
+                                      }}
+                                    >
+                                      {r.resource_type === 'LINK' ? 'Mở' : 'Tải xuống'}
+                                    </Btn>
                                   </div>
                                 </div>
                               ))}
@@ -4478,12 +4555,12 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
         />
       )}
 
-      {/* 6. Quick-Add Lesson Linked Resource / Assignment / Exam */}
+      {/* 6. Quick-Add Course Resource / Lesson Assignment / Exam */}
       {quickAssetModal && (
         <Modal
           title={
             quickAssetModal === 'RESOURCE'
-              ? 'Thêm nhanh học liệu gắn bài học'
+              ? 'Thêm tài liệu của môn học'
               : quickAssetModal === 'ASSIGNMENT'
                 ? 'Thêm nhanh bài tập gắn bài học'
                 : 'Thêm nhanh bài kiểm tra gắn bài học'
@@ -4497,7 +4574,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
               </Btn>
               <Btn variant="primary" type="submit" form="ls-quick-asset-form" loading={qaBusy}>
                 {quickAssetModal === 'RESOURCE'
-                  ? 'Thêm học liệu'
+                  ? 'Thêm tài liệu'
                   : quickAssetModal === 'ASSIGNMENT'
                     ? 'Thêm bài tập'
                     : 'Thêm bài kiểm tra'}
@@ -4509,7 +4586,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
             <Field
               label={
                 quickAssetModal === 'RESOURCE'
-                  ? 'Tên học liệu / tài liệu'
+                  ? 'Tên tài liệu'
                   : quickAssetModal === 'ASSIGNMENT'
                     ? 'Tiêu đề bài tập'
                     : 'Tiêu đề bài kiểm tra'
@@ -4534,26 +4611,40 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
 
             {quickAssetModal === 'RESOURCE' && (
               <>
-                <Field label="Đường dẫn tài liệu (URL)" required wide>
-                  <input
-                    className="t-input"
-                    type="url"
-                    value={qaUrl}
-                    onChange={(e) => setQaUrl(e.target.value)}
-                    placeholder="https://..."
-                    required
-                  />
-                </Field>
-                <Field label="Phân loại học liệu" wide>
+                <Field label="Loại tài liệu" wide>
                   <select
                     className="t-input"
-                    value={qaUsage}
-                    onChange={(e) => setQaUsage(e.target.value as 'MANDATORY' | 'REFERENCE')}
+                    value={qaResourceMode}
+                    onChange={(e) => {
+                      setQaResourceMode(e.target.value as 'FILE' | 'LINK');
+                      setQaErr(null);
+                    }}
                   >
-                    <option value="MANDATORY">Bắt buộc</option>
-                    <option value="REFERENCE">Tham khảo</option>
+                    <option value="FILE">Tải tệp lên (PDF, Word, PPT, Excel, ZIP… tối đa 10 MB)</option>
+                    <option value="LINK">Liên kết ngoài (URL)</option>
                   </select>
                 </Field>
+                {qaResourceMode === 'LINK' ? (
+                  <Field label="Đường dẫn tài liệu (URL)" required wide>
+                    <input
+                      className="t-input"
+                      type="url"
+                      value={qaUrl}
+                      onChange={(e) => setQaUrl(e.target.value)}
+                      placeholder="https://..."
+                      required
+                    />
+                  </Field>
+                ) : (
+                  <Field label="Chọn tệp tài liệu" required wide hint="Hỗ trợ PDF, Word, PowerPoint, Excel, ảnh, ZIP, TXT (tối đa 10 MB).">
+                    <input
+                      className="t-input"
+                      type="file"
+                      onChange={(e) => setQaFile(e.target.files?.[0] || null)}
+                      required
+                    />
+                  </Field>
+                )}
               </>
             )}
 

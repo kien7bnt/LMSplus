@@ -97,6 +97,7 @@ export async function ensureTrainingLifecycleSchema(db) {
   await addColumn(db, 'class_assignments', 'relative_due_days', 'INTEGER NULL');
   await addColumn(db, 'class_assignments', 'anchor_lesson_id', 'TEXT NULL');
   await addColumn(db, 'class_assignments', 'is_mandatory', 'INTEGER NOT NULL DEFAULT 1');
+  await addColumn(db, 'class_assignments', 'open_at', 'TEXT NULL');
 
   // 2.1 & 2.2 Mở rộng bảng sessions hiện hữu
   await addColumn(db, 'sessions', 'campus_id', 'TEXT NULL');

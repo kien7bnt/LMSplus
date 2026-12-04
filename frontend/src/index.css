@@ -2889,8 +2889,72 @@ textarea.t-input {
   padding: 6px 10px;
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 8px;
   min-width: 0;
+}
+.ls-word-ribbon.is-collapsed {
+  align-items: center;
+  padding: 4px 8px;
+}
+.ls-word-ribbon__collapsed-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  transition: background-color 150ms var(--ease-standard), color 150ms var(--ease-standard);
+}
+.ls-word-ribbon__collapsed-trigger:hover {
+  background: var(--bg-surface-subtle);
+  color: var(--text-primary);
+}
+.ls-word-ribbon__collapsed-trigger:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+}
+.ls-word-ribbon__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  flex-shrink: 0;
+  border-radius: var(--radius-xs);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background-color 150ms var(--ease-standard), border-color 150ms var(--ease-standard), color 150ms var(--ease-standard);
+}
+.ls-word-ribbon__toggle:hover {
+  background: var(--bg-surface-subtle);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+.ls-word-ribbon__toggle:focus-visible {
+  outline: 2px solid var(--text-primary);
+  outline-offset: 2px;
+}
+.ls-word-ribbon__toggle-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 180ms var(--ease-standard);
+}
+.ls-word-ribbon__toggle-icon.is-open {
+  transform: rotate(180deg);
 }
 .ls-word-ribbon__label {
   font-size: 11px;

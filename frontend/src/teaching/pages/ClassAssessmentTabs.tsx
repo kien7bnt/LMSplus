@@ -910,14 +910,26 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
   const [inlineQuestions, setInlineQuestions] = useState<InlineQuestionDraft[]>([]);
   const [activeInlineOptKey, setActiveInlineOptKey] = useState<Record<string, 'optA' | 'optB' | 'optC' | 'optD'>>({});
   const inlineOptRefs = useRef<Record<string, HTMLInputElement | null>>({});
+  const [openAt, setOpenAt] = useState('');
   const [dueAt, setDueAt] = useState('');
   const [publishNow, setPublishNow] = useState(true);
   const [rubric, setRubric] = useState<RubricItem[]>([]);
   const [saving, setSaving] = useState(false);
   const [syncingTemplates, setSyncingTemplates] = useState(false);
   const [publishAssignTarget, setPublishAssignTarget] = useState<ClassAssignmentItem | null>(null);
+  const [assignOpenAt, setAssignOpenAt] = useState('');
   const [assignDueAt, setAssignDueAt] = useState('');
+  const [assignMaxAttempts, setAssignMaxAttempts] = useState(3);
+  const [assignAllowResubmit, setAssignAllowResubmit] = useState(true);
   const [assignBusy, setAssignBusy] = useState(false);
+
+  const toDatetimeLocal = (iso?: string | null) => {
+    if (!iso) return '';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return iso.slice(0, 16);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
 
   const handleSyncAssignments = async () => {
     setSyncingTemplates(true);
@@ -938,23 +950,37 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
 
   const openPublishAssignModal = (a: ClassAssignmentItem) => {
     setPublishAssignTarget(a);
+    setAssignOpenAt(toDateTimeLocal(a.open_at));
     setAssignDueAt(toDateTimeLocal(a.due_at));
+    setAssignMaxAttempts(a.max_attempts || 3);
+    setAssignAllowResubmit(a.allow_resubmit !== false);
   };
 
   const saveAndPublishAssignment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!publishAssignTarget) return;
+    if (assignOpenAt && assignDueAt && new Date(assignDueAt).getTime() <= new Date(assignOpenAt).getTime()) {
+      toast({ tone: 'error', title: 'Lịch làm bài không hợp lệ', detail: 'Hạn nộp bài phải sau thời gian bắt đầu làm bài.' });
+      return;
+    }
     setAssignBusy(true);
+    const isOpening = publishAssignTarget.status === 'DRAFT';
     try {
       await masterApi.updateClassAssignment(publishAssignTarget.id, {
+        open_at: fromDateTimeLocal(assignOpenAt),
         due_at: fromDateTimeLocal(assignDueAt),
-        status: 'PUBLISHED',
+        max_attempts: Number(assignMaxAttempts) || publishAssignTarget.max_attempts || 3,
+        allow_resubmit: assignAllowResubmit,
+        status: isOpening ? 'PUBLISHED' : publishAssignTarget.status,
       });
-      toast({ tone: 'success', title: 'Đã đặt hạn nộp và giao bài tập cho học viên' });
+      toast({
+        tone: 'success',
+        title: isOpening ? 'Đã lưu lịch và giao bài tập cho học viên' : 'Đã cập nhật lịch làm bài tập',
+      });
       setPublishAssignTarget(null);
       req.reload();
     } catch (ex) {
-      toast({ tone: 'error', title: 'Không xuất bản được bài tập', detail: errMsg(ex) });
+      toast({ tone: 'error', title: 'Không lưu được cấu hình lịch bài tập', detail: errMsg(ex) });
     } finally {
       setAssignBusy(false);
     }
@@ -1007,6 +1033,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
     setMaxScoreTouched(false);
     setSelectedQuestions([]);
     setInlineQuestions([]);
+    setOpenAt('');
     setDueAt('');
     setPublishNow(true);
     setRubric([]);
@@ -1034,6 +1061,10 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
       toast({ tone: 'error', title: 'Vui lòng nhập hướng dẫn làm bài hoặc thêm ít nhất 1 câu hỏi' });
       return;
     }
+    if (openAt && dueAt && new Date(dueAt).getTime() <= new Date(openAt).getTime()) {
+      toast({ tone: 'error', title: 'Lịch làm bài không hợp lệ', detail: 'Hạn nộp bài phải sau thời gian bắt đầu làm bài.' });
+      return;
+    }
 
     setSaving(true);
     try {
@@ -1048,6 +1079,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
         instructions: finalInstructions,
         submission_type: subType,
         max_score: maxScore,
+        open_at: fromDateTimeLocal(openAt) ?? undefined,
         due_at: fromDateTimeLocal(dueAt) ?? undefined,
         status: publishNow ? 'PUBLISHED' : 'DRAFT',
         rubric: validRubric.length > 0 ? validRubric : undefined,
@@ -1135,7 +1167,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                     <th>Bài tập</th>
                     <th>Hình thức</th>
                     <th className="num">Điểm tối đa</th>
-                    <th>Hạn nộp</th>
+                    <th>Lịch làm bài</th>
                     <th>Trạng thái</th>
                     <th className="num">Đã nộp / Chờ chấm</th>
                     <th className="actions">Thao tác</th>
@@ -1157,21 +1189,34 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                         )}
                       </td>
                       <td className="num tabular-nums">{a.max_score}</td>
-                      <td className="tabular-nums">{a.due_at ? fmtDateTime(a.due_at) : 'Không giới hạn'}</td>
+                      <td className="tabular-nums">
+                        {a.open_at ? (
+                          <div>
+                            <span className="t-muted">Bắt đầu: </span>
+                            {fmtDateTime(a.open_at)}
+                          </div>
+                        ) : (
+                          <div className="t-muted">Chưa đặt ngày mở (ẩn với SV)</div>
+                        )}
+                        <div>
+                          <span className="t-muted">Hạn nộp: </span>
+                          {a.due_at ? fmtDateTime(a.due_at) : 'Không giới hạn'}
+                        </div>
+                      </td>
                       <td><Badge kind="examStatus" value={a.status} /></td>
                       <td className="num tabular-nums">{a.submissions_total} / {a.pending_grade_count}</td>
                       <td className="actions">
                         <div className="t-actions">
                           <Btn small onClick={() => setSubsAssignmentId(a.id)}>Xem bài nộp</Btn>
-                          {canManage && a.status === 'DRAFT' && (
+                          {canManage && (
                             <Btn
                               small
-                              variant="primary"
+                              variant={a.status === 'DRAFT' ? 'primary' : 'secondary'}
                               disabled={isDraftClass}
-                              title={isDraftClass ? 'Chuyển lớp sang Đang học để mở giao bài tập' : undefined}
+                              title={isDraftClass ? 'Chuyển lớp sang Đang học để cấu hình lịch làm bài tập' : undefined}
                               onClick={() => openPublishAssignModal(a)}
                             >
-                              Đặt hạn nộp &amp; Giao bài
+                              {a.status === 'DRAFT' ? 'Cấu hình lịch & Giao bài' : 'Cấu hình lịch'}
                             </Btn>
                           )}
                           {canManage && (
@@ -1282,8 +1327,11 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                 }}
               />
             </Field>
-            <Field label="Hạn nộp (tùy chọn)" wide>
-              <input type="datetime-local" className="t-input" value={dueAt} onChange={(e) => setDueAt(e.target.value)} />
+            <Field label="Ngày bắt đầu làm bài" hint="Bắt buộc đặt ngày mở để sinh viên thấy bài tập. Nếu để trống, bài tập sẽ bị ẩn với sinh viên.">
+              <input type="datetime-local" className="t-input tabular-nums" value={openAt} onChange={(e) => setOpenAt(e.target.value)} />
+            </Field>
+            <Field label="Hạn nộp (tùy chọn)" hint="Để trống nếu không giới hạn thời gian nộp bài.">
+              <input type="datetime-local" className="t-input tabular-nums" value={dueAt} onChange={(e) => setDueAt(e.target.value)} />
             </Field>
             <BankQuestionPicker
               courseId={cls.course?.id}
@@ -1756,21 +1804,44 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
       )}
       {publishAssignTarget && (
         <Modal
-          title={`Đặt hạn nộp & Giao bài · ${publishAssignTarget.title}`}
+          title={`${publishAssignTarget.status === 'DRAFT' ? 'Cấu hình lịch & Giao bài' : 'Cấu hình lịch làm bài tập'} · ${publishAssignTarget.title}`}
           onClose={() => setPublishAssignTarget(null)}
-          width={520}
+          width={560}
           footer={
             <>
               <Btn variant="ghost" onClick={() => setPublishAssignTarget(null)} disabled={assignBusy}>Hủy</Btn>
               <Btn variant="primary" type="submit" form="publish-assign-form" loading={assignBusy}>
-                Lưu hạn nộp &amp; Giao bài
+                {publishAssignTarget.status === 'DRAFT' ? 'Lưu lịch & Giao bài' : 'Lưu cấu hình lịch'}
               </Btn>
             </>
           }
         >
           <form id="publish-assign-form" className="t-form-grid" onSubmit={saveAndPublishAssignment}>
-            <Field label="Hạn nộp bài (tùy chọn)" wide>
+            <Field label="Ngày bắt đầu làm bài" hint="Bài tập chỉ hiển thị cho sinh viên từ thời điểm này. Nếu để trống, sinh viên sẽ chưa nhìn thấy bài tập.">
+              <input type="datetime-local" className="t-input tabular-nums" value={assignOpenAt} onChange={(e) => setAssignOpenAt(e.target.value)} />
+            </Field>
+            <Field label="Hạn nộp bài" hint="Để trống nếu không giới hạn thời gian nộp bài.">
               <input type="datetime-local" className="t-input tabular-nums" value={assignDueAt} onChange={(e) => setAssignDueAt(e.target.value)} />
+            </Field>
+            <Field label="Số lần nộp tối đa">
+              <input
+                type="number"
+                min={1}
+                max={20}
+                className="t-input tabular-nums"
+                value={assignMaxAttempts}
+                onChange={(e) => setAssignMaxAttempts(Number(e.target.value))}
+              />
+            </Field>
+            <Field label="Quyền nộp lại" asDiv>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
+                <input
+                  type="checkbox"
+                  checked={assignAllowResubmit}
+                  onChange={(e) => setAssignAllowResubmit(e.target.checked)}
+                />
+                <span>Cho phép học viên nộp lại trước hạn</span>
+              </label>
             </Field>
           </form>
         </Modal>

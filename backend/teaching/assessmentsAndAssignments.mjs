@@ -572,6 +572,7 @@ async function hydrateAssignmentDto(db, a) {
     max_score: Number(a.max_score || 10),
     max_attempts: Number(a.max_attempts || 3),
     allow_resubmit: Boolean(a.allow_resubmit),
+    open_at: a.open_at || null,
     due_at: a.due_at || null,
     rubric: safeJson(a.rubric_json, []),
     attachments: rawAttachments,
@@ -1285,7 +1286,7 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
          FROM class_enrollments e
          JOIN subject_classes sc ON sc.id = e.subject_class_id
          LEFT JOIN courses c ON c.id = sc.course_id
-         WHERE e.student_id = ? AND e.status = 'ACTIVE' ${classId ? 'AND sc.id = ?' : ''}`
+         WHERE e.student_id = ? AND e.status = 'ACTIVE' AND sc.status <> 'DRAFT' ${classId ? 'AND sc.id = ?' : ''}`
       )
       .all(...(classId ? [user.id, classId] : [user.id]));
 
@@ -1579,9 +1580,15 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
     const allowResubmit = body?.allow_resubmit !== undefined
       ? (body.allow_resubmit ? 1 : 0)
       : bankItem ? Number(bankItem.allow_resubmit) : 1;
+    const openAt = body?.open_at !== undefined
+      ? isoDateTimeField(body, 'open_at', { label: 'thời gian bắt đầu làm bài' })
+      : null;
     const dueAt = body?.due_at !== undefined
       ? isoDateTimeField(body, 'due_at', { label: 'hạn nộp' })
       : (bankItem?.due_at || null);
+    if (openAt && dueAt && !Number.isNaN(Date.parse(openAt)) && !Number.isNaN(Date.parse(dueAt)) && Date.parse(dueAt) <= Date.parse(openAt)) {
+      fail(422, 'INVALID_SCHEDULE', 'Hạn nộp bài phải sau thời gian bắt đầu làm bài.');
+    }
     const status = oneOf(body, 'status', ['DRAFT', 'PUBLISHED', 'CLOSED'], { fallback: 'PUBLISHED', label: 'trạng thái' });
     const rubric = body?.rubric !== undefined
       ? normalizeRubricArray(body.rubric)
@@ -1598,9 +1605,9 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
     await db.prepare(
       `INSERT INTO class_assignments
          (id, subject_class_id, course_id, assignment_bank_item_id, topic_id, chapter_id, lesson_id,
-          title, instructions, submission_type, max_score, max_attempts, allow_resubmit, due_at,
+          title, instructions, submission_type, max_score, max_attempts, allow_resubmit, open_at, due_at,
           rubric_json, attachments_json, status, created_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       id,
       cls.id,
@@ -1615,6 +1622,7 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
       maxScore,
       maxAttempts,
       allowResubmit,
+      openAt,
       dueAt,
       JSON.stringify(rubric),
       JSON.stringify(attachments),
@@ -1624,7 +1632,8 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
       now
     );
 
-    if (status === 'PUBLISHED') {
+    const isOpenNow = Boolean(openAt) && !Number.isNaN(Date.parse(openAt)) && Date.parse(openAt) <= Date.now();
+    if (status === 'PUBLISHED' && isOpenNow) {
       const students = await db
         .prepare("SELECT student_id FROM class_enrollments WHERE subject_class_id = ? AND status = 'ACTIVE'")
         .all(cls.id);
@@ -1654,7 +1663,11 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
     if (Number.isNaN(maxScore) || maxScore <= 0 || maxScore > 1000) fail(400, 'INVALID_MAX_SCORE', 'Thang điểm không hợp lệ.');
     const maxAttempts = body?.max_attempts !== undefined ? intField(body, 'max_attempts', { min: 1, max: 20 }) : a.max_attempts;
     const allowResubmit = body?.allow_resubmit !== undefined ? (body.allow_resubmit ? 1 : 0) : a.allow_resubmit;
+    const openAt = body?.open_at !== undefined ? isoDateTimeField(body, 'open_at', { label: 'thời gian bắt đầu làm bài' }) : (a.open_at || null);
     const dueAt = body?.due_at !== undefined ? isoDateTimeField(body, 'due_at', { label: 'hạn nộp' }) : a.due_at;
+    if (openAt && dueAt && !Number.isNaN(Date.parse(openAt)) && !Number.isNaN(Date.parse(dueAt)) && Date.parse(dueAt) <= Date.parse(openAt)) {
+      fail(422, 'INVALID_SCHEDULE', 'Hạn nộp bài phải sau thời gian bắt đầu làm bài.');
+    }
     const status = body?.status !== undefined ? oneOf(body, 'status', ['DRAFT', 'PUBLISHED', 'CLOSED']) : a.status;
     const rubric = body?.rubric !== undefined ? normalizeRubricArray(body.rubric) : safeJson(a.rubric_json, []);
     const attachments = sanitizeAttachmentArray(Array.isArray(body?.attachments) ? body.attachments : safeJson(a.attachments_json, []));
@@ -1662,7 +1675,7 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
     await db.prepare(
       `UPDATE class_assignments
        SET title = ?, instructions = ?, submission_type = ?, max_score = ?, max_attempts = ?,
-           allow_resubmit = ?, due_at = ?, rubric_json = ?, attachments_json = ?, status = ?, updated_at = ?
+           allow_resubmit = ?, open_at = ?, due_at = ?, rubric_json = ?, attachments_json = ?, status = ?, updated_at = ?
        WHERE id = ?`
     ).run(
       title,
@@ -1671,6 +1684,7 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
       maxScore,
       maxAttempts,
       allowResubmit,
+      openAt,
       dueAt,
       JSON.stringify(rubric),
       JSON.stringify(attachments),
@@ -1838,7 +1852,7 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
          FROM class_enrollments e
          JOIN subject_classes sc ON sc.id = e.subject_class_id
          LEFT JOIN courses c ON c.id = sc.course_id
-         WHERE e.student_id = ? AND e.status = 'ACTIVE' ${classId ? 'AND sc.id = ?' : ''}`
+         WHERE e.student_id = ? AND e.status = 'ACTIVE' AND sc.status <> 'DRAFT' ${classId ? 'AND sc.id = ?' : ''}`
       )
       .all(...(classId ? [user.id, classId] : [user.id]));
 
@@ -1854,7 +1868,10 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
       .all(...enrolledClasses.map((c) => c.id));
 
     const nowMs = Date.now();
-    const items = await mapAsync(rows, async (a) => {
+    const visibleRows = rows.filter(
+      (a) => Boolean(a.open_at) && !Number.isNaN(Date.parse(a.open_at)) && Date.parse(a.open_at) <= nowMs
+    );
+    const items = await mapAsync(visibleRows, async (a) => {
       const dto = await hydrateAssignmentDto(db, a);
       const qSpecs = await resolveAssignmentQuestionSpecs(db, dto.attachments);
       const studentQuestions = qSpecs
@@ -1903,6 +1920,12 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
   async function upsertStudentAssignmentSubmission(db, user, a, cls, body, targetState) {
     if (a.status !== 'PUBLISHED') {
       fail(400, 'ASSIGNMENT_NOT_OPEN', 'Bài tập hiện không còn mở để nộp bài.');
+    }
+    if (!a.open_at || Number.isNaN(Date.parse(a.open_at))) {
+      fail(409, 'ASSIGNMENT_SCHEDULE_NOT_SET', 'Bài tập chưa được cấu hình ngày mở làm bài.');
+    }
+    if (Date.parse(a.open_at) > Date.now()) {
+      fail(409, 'ASSIGNMENT_NOT_OPEN_YET', 'Bài tập chưa đến thời gian bắt đầu làm bài.');
     }
 
     const submissionText = text(body, 'submission_text', { max: 20000, label: 'nội dung bài làm' });
@@ -2835,7 +2858,7 @@ export async function inheritCourseTemplatesToClass(db, cls, user, { courseSnaps
       ba.chapter_id || null,
       ba.lesson_id || null,
       ba.lesson_id || null,
-      ba.due_at ? null : (ba.relative_due_days ?? null),
+      null,
       ba.is_mandatory ?? 1,
       ba.title,
       ba.instructions,

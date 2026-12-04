@@ -1048,7 +1048,8 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
               >
                 <div className="t-small t-muted" style={{ marginBottom: 8 }}>
                   <code>{a.class_code}</code> · {a.class_title} · Hình thức: {label('submissionType', a.submission_type)} · Thang điểm: <strong className="tabular-nums">{a.max_score}</strong> · Đã nộp <strong className="tabular-nums">{a.submitted_count}/{a.max_attempts}</strong> lần
-                  {a.due_at && <> · Hạn nộp: {fmtDateTime(a.due_at)}</>}
+                  {a.open_at && <> · Mở từ: <span className="tabular-nums">{fmtDateTime(a.open_at)}</span></>}
+                  {a.due_at && <> · Hạn nộp: <span className="tabular-nums">{fmtDateTime(a.due_at)}</span></>}
                 </div>
                 <p className="m-measure" style={{ whiteSpace: 'pre-wrap' }}><MathText text={a.instructions} /></p>
 

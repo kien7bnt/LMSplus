@@ -800,40 +800,10 @@ async function isHolidayDate(db, dateStr, campusId = null) {
   });
 }
 
-export async function resolveRelativeAssignmentDueDates(db, classId) {
-  const assignments = await db
-    .prepare(
-      `SELECT * FROM class_assignments
-       WHERE subject_class_id = ? AND due_at IS NULL AND relative_due_days IS NOT NULL AND (anchor_lesson_id IS NOT NULL OR lesson_id IS NOT NULL)`
-    )
-    .all(classId);
-
-  let updatedCount = 0;
-  const now = nowIso();
-  for (const a of assignments) {
-    const targetLessonId = a.anchor_lesson_id || a.lesson_id;
-    if (!targetLessonId) continue;
-    const ses = await db
-      .prepare(
-        `SELECT s.scheduled_end_at FROM sessions s
-         JOIN session_lessons sl ON sl.session_id = s.session_id
-         WHERE s.subject_class_id = ? AND sl.lesson_id = ?
-           AND s.session_status <> 'CANCELLED' AND s.schedule_state = 'PUBLISHED'
-         ORDER BY s.scheduled_end_at DESC LIMIT 1`
-      )
-      .get(classId, targetLessonId);
-    if (!ses || !ses.scheduled_end_at) continue;
-    const dueMs = Date.parse(ses.scheduled_end_at) + Number(a.relative_due_days || 0) * 86400000;
-    if (Number.isNaN(dueMs)) continue;
-    const dueDate = vnDate(new Date(dueMs));
-    const dueAt = vnDateTime(dueDate, '23:59');
-    await db.prepare(
-      `UPDATE class_assignments SET due_at = ?, status = CASE WHEN status = 'DRAFT' THEN 'PUBLISHED' ELSE status END, updated_at = ?
-       WHERE id = ?`
-    ).run(dueAt, now, a.id);
-    updatedCount++;
-  }
-  return updatedCount;
+export async function resolveRelativeAssignmentDueDates(_db, _classId) {
+  // Không tự động gán hạn nộp / xuất bản bài tập khi công bố TKB;
+  // giảng viên chủ động cấu hình lịch làm bài tập và giao bài trên từng lớp môn học.
+  return 0;
 }
 
 /**
