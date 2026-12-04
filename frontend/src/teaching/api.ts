@@ -963,8 +963,8 @@ export const masterApi = {
   getCourseSyllabus: (courseId: string) => get<CourseSyllabusData>(`/courses/${courseId}/syllabus`),
   updateResourceUsage: (resourceId: string, body: { usage_type: 'MANDATORY' | 'REFERENCE'; tags?: string[] }) =>
     send<{ id: string; usage_type: 'MANDATORY' | 'REFERENCE'; tags: string[] }>('PATCH', `/resources/${resourceId}/usage`, body),
-  updateBankAssignmentMeta: (assignmentId: string, body: { relative_due_days?: number | null; is_mandatory?: boolean }) =>
-    send<{ id: string; relative_due_days: number | null; is_mandatory: boolean }>('PATCH', `/banks/assignments/${assignmentId}/meta`, body),
+  updateBankAssignmentMeta: (assignmentId: string, body: { due_at?: string | null; relative_due_days?: number | null; is_mandatory?: boolean }) =>
+    send<{ id: string; due_at: string | null; relative_due_days: number | null; is_mandatory: boolean }>('PATCH', `/banks/assignments/${assignmentId}/meta`, body),
   autoGenerateCourseSessionPlan: (courseId: string) =>
     send<{ items: SessionPlanItem[] }>('POST', `/courses/${courseId}/session-plan/auto-generate`, {}),
   saveCourseSessionPlan: (courseId: string, items: Array<Partial<SessionPlanItem>>) =>

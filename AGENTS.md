@@ -272,7 +272,7 @@ Không bao giờ sinh ra các mẫu giao diện "công nghiệp AI" sau đây:
 
 - **CẤM `purple-gradient` / `neon-slop`:** Không dùng nền hoặc nút bấm gradient tím-xanh-hồng (`from-indigo-500 via-purple-500 to-pink-500`).
 - **CẤM `gradient-text`:** Không dùng `background-clip: text` với màu chữ chuyển sắc cho tiêu đề. Dùng màu mực chuẩn `var(--text-primary)` (`#222222` ở Light mode, `#F5F5F7` ở Dark mode).
-- **CẤM `overused-font`:** Không để mặc định `Arial`, `Roboto` hoặc `Inter` chưa tinh chỉnh. Sử dụng bộ font quy chuẩn: **`Plus Jakarta Sans`** (UI & Headings), **`Source Serif 4`** (Long-form Reading), và **`JetBrains Mono`** (Code, Duration & Tabular Numbers).
+- **CẤM `overused-font`:** Không để mặc định `Arial`, `Roboto` hoặc `Inter` chưa tinh chỉnh. Sử dụng bộ font quy chuẩn: **`Inter`** (UI & Headings, cấu hình qua `--font-sans`), **`Source Serif 4`** (Long-form Reading), và **`JetBrains Mono`** (Code, Duration & Tabular Numbers).
 - **CẤM `side-tab`:** Không dùng `border-left: 4px solid` cho hộp thông báo/ghi chú. Dùng card bo góc `12px` (`var(--radius-md)`), nền ngữ nghĩa dịu nhẹ và viền `1px solid var(--border-subtle)`.
 - **CẤM `dark-glow`:** Trong chế độ tối (`[data-theme="cinema-dark"]`), không dùng đổ bóng phát sáng neon (`0 0 20px rgba(...)`). Phân tách lớp bề mặt bằng độ sáng nền (`--bg-canvas` `#121214` → `--bg-surface` `#1A1A1E` → `--bg-surface-subtle` `#222228`) và viền `1px solid rgba(255,255,255,0.08)`.
 - **CẤM `cards-in-cards` & `heavy-chrome`:** Theo tinh thần **Airbnb DLS**, thẻ khóa học (Course Card) trên lưới khám phá không có khung viền hay bóng đổ bao quanh toàn thẻ; chính ảnh bìa bo góc `16px` (`var(--radius-lg)`) định hình thẻ, bên dưới là chữ phân cấp tinh gọn.

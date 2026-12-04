@@ -159,7 +159,7 @@ export const CohortListPage: React.FC = () => {
         subtitle="Quản lý danh sách khóa đào tạo theo khung chương trình, sĩ số học viên, lớp môn học và vòng đời đào tạo."
         actions={
           <div className="t-actions">
-            <Btn onClick={() => setCreating(true)}>+ Tạo khóa học</Btn>
+            <Btn variant="primary" onClick={() => setCreating(true)}>+ Tạo khóa học</Btn>
             {/* <Btn variant="primary" onClick={() => setWizardOpen(true)}>
               <IconRocket size={15} /> Khởi tạo khóa học (5 bước)
             </Btn> */}
@@ -237,9 +237,9 @@ export const CohortListPage: React.FC = () => {
                   const canDelete = ch.can_delete ?? (ch.active_students_count === 0 && ch.subject_classes_count === 0);
                   return (
                     <tr key={ch.id}>
-                      <td>
-                        <strong>{ch.semester || '—'}</strong>
-                        {ch.academic_year && <div className="t-muted t-small tabular-nums">{ch.academic_year}</div>}
+                      <td style={{ minWidth: 120 }}>
+                        <strong className="t-nowrap">{ch.semester || '—'}</strong>
+                        {ch.academic_year && <div className="t-muted t-small t-nowrap tabular-nums">{ch.academic_year}</div>}
                       </td>
                       <td>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
@@ -256,13 +256,19 @@ export const CohortListPage: React.FC = () => {
                           )}
                         </div>
                       </td>
-                      <td>
+                      <td style={{ minWidth: 260 }}>
                         {ch.curriculum ? (
                           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                               <span className="t-code-pill">{ch.curriculum.code}</span>
                               <Link to={`/teaching/curricula/${ch.curriculum.id}`} className="t-course-table__link">
-                                {ch.curriculum.title}
+                                {ch.curriculum.title.split(/(\d{4}[–-]\d{4})/).map((part, idx) =>
+                                  /^\d{4}[–-]\d{4}$/.test(part) ? (
+                                    <span key={idx} className="t-nowrap">{part}</span>
+                                  ) : (
+                                    <React.Fragment key={idx}>{part}</React.Fragment>
+                                  )
+                                )}
                               </Link>
                             </div>
                             {(ch.curriculum_version_label || ch.curriculum.version) && (
@@ -843,36 +849,38 @@ export const CohortDetailPage: React.FC = () => {
                 />
               ) : (
                 <div className="t-table-wrap">
-                  <table className="t-table">
+                  <table className="t-table t-sub-compact">
                     <thead>
                       <tr>
-                        <th>Mã HV</th>
-                        <th>Họ tên</th>
-                        <th>Email</th>
+                        <th>Học viên</th>
                         <th>Trạng thái</th>
-                        <th>Chuyên cần</th>
+                        <th className="t-num-col">Chuyên cần</th>
                         <th>Tiến độ tổng</th>
                         <th>Ngày vào</th>
-                        <th className="actions">Thao tác</th>
+                        <th className="t-actions-col">Thao tác</th>
                       </tr>
                     </thead>
                     <tbody>
                       {c.students.map((s) => (
                         <tr key={s.student_id}>
-                          <td><code>{s.code}</code></td>
-                          <td><strong className="t-nowrap">{s.full_name}</strong></td>
-                          <td>{s.email}</td>
+                          <td style={{ minWidth: 190 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <span className="t-code-pill">{s.code}</span>
+                              <strong className="t-nowrap">{s.full_name}</strong>
+                            </div>
+                            <div className="t-sub t-nowrap" style={{ margin: '2px 0 0' }}>{s.email}</div>
+                          </td>
                           <td><Badge kind="cohortStudent" value={s.status} /></td>
-                          <td className="tabular-nums">{s.attendance_rate !== null ? `${s.attendance_rate}%` : '—'}</td>
-                          <td><ProgressMeter value={s.completed_lessons} total={Math.max(1, s.total_lessons)} /></td>
+                          <td className="t-num-col tabular-nums">{s.attendance_rate !== null ? `${s.attendance_rate}%` : '—'}</td>
+                          <td style={{ minWidth: 112 }}><ProgressMeter value={s.completed_lessons} total={Math.max(1, s.total_lessons)} /></td>
                           <td className="tabular-nums t-nowrap">{fmtDate(s.enrolled_at)}</td>
-                          <td className="actions">
+                          <td className="t-actions-col">
                             {c.capabilities.can_manage && s.status === 'ACTIVE' && (
                               <div className="t-actions">
                                 <Btn small onClick={() => { setTransferTarget(s); setTargetCohortId(otherCohorts[0]?.id || ''); }}>
                                   Chuyển khóa
                                 </Btn>
-                                <Btn small variant="ghost" onClick={() => setWithdrawTarget(s)}>
+                                <Btn small variant="ghost" onClick={() => setWithdrawTarget(s)} title="Rút khỏi khóa">
                                   Rút khỏi khóa
                                 </Btn>
                               </div>

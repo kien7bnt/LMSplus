@@ -283,7 +283,7 @@ export const CourseBarCard: React.FC<{
         <div>
           <h3 className="azure-panel__title">Quy mô theo lớp học phần</h3>
           <p className="azure-panel__sub">
-            {metric === 'students' ? 'Số học viên đang theo học (Top 6)' : 'Tổng số buổi học đã lên lịch'}
+            {metric === 'students' ? 'Sĩ số đang theo học (Top\u00A06)' : 'Tổng số buổi học đã lên lịch'}
           </p>
         </div>
 

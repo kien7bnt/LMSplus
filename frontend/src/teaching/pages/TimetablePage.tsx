@@ -382,42 +382,45 @@ export const TimetablePage: React.FC = () => {
           {gridReq.error && <ErrorState error={gridReq.error} onRetry={gridReq.reload} />}
 
           {gridReq.data && (
-            <div style={{ display: 'grid', gridTemplateColumns: 'minmax(240px, 280px) minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
+            <div className="t-tt-stack">
               {/* Khay buổi học chờ xếp lịch (UNSCHEDULED) */}
-              <Card title={`Khay chờ xếp (${gridReq.data.unscheduled_items.length})`}>
-                <p className="t-sub" style={{ marginTop: 0 }}>
-                  Kéo buổi học thả sang lưới bên phải. Ô xanh là hợp lệ, ô đỏ báo lý do xung đột.
-                </p>
-                <div style={{ marginBottom: 12 }}>
-                  <Btn small variant="secondary" loading={busy} onClick={runSeedUnscheduled} style={{ width: '100%' }}>
-                    Nạp buổi chờ xếp từ Khung CT
-                  </Btn>
-                </div>
+              <Card
+                title={`Khay chờ xếp (${gridReq.data.unscheduled_items.length})`}
+                actions={
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                    {gridReq.data.unscheduled_items.length > 0 && (
+                      <span className="t-sub" style={{ margin: 0 }}>
+                        Kéo buổi học thả vào lưới bên dưới (ô xanh hợp lệ, ô đỏ xung đột).
+                      </span>
+                    )}
+                    <Btn small variant="secondary" loading={busy} onClick={runSeedUnscheduled}>
+                      Nạp buổi chờ xếp từ Khung CT
+                    </Btn>
+                  </div>
+                }
+              >
                 {gridReq.data.unscheduled_items.length === 0 ? (
-                  <p className="t-sub">Chưa có buổi học chờ xếp trong bộ lọc. Nhấn nút trên để nạp từ cấu hình Chia buổi học.</p>
+                  <p className="t-sub" style={{ margin: 0 }}>
+                    Chưa có buổi học chờ xếp trong bộ lọc. Nhấn <strong>Nạp buổi chờ xếp từ Khung CT</strong> để nạp từ cấu hình Chia buổi học.
+                  </p>
                 ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 560, overflowY: 'auto' }}>
+                  <div className="t-tt-tray-grid" style={{ marginTop: 0, maxHeight: 240, overflowY: 'auto' }}>
                     {gridReq.data.unscheduled_items.map((u: UnscheduledSessionItem) => (
                       <div
                         key={u.id}
                         draggable
                         onDragStart={() => startDragSession(u.id)}
                         onDragEnd={endDragSession}
-                        style={{
-                          padding: 10,
-                          borderRadius: 'var(--radius-md)',
-                          border: '1px solid var(--border-strong)',
-                          backgroundColor: 'var(--bg-surface-subtle)',
-                          cursor: 'grab',
-                        }}
+                        className="t-tt-tray-item"
+                        style={{ backgroundColor: 'var(--bg-surface-subtle)', borderColor: 'var(--border-strong)' }}
                       >
-                        <strong style={{ display: 'block', fontSize: 13 }}>{u.class_code}</strong>
+                        <strong className="t-nowrap" style={{ display: 'block', fontSize: 13 }}>{u.class_code}</strong>
                         <span style={{ display: 'block', fontSize: 13 }}>{u.title}</span>
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
                           <Badge kind="roomType" value={u.required_room_type} />
                           <span className="t-sub tabular-nums" style={{ margin: 0 }}>{u.planned_periods} tiết</span>
                         </div>
-                        {u.instructor_name && <span className="t-sub">GV: {u.instructor_name}</span>}
+                        {u.instructor_name && <span className="t-sub" style={{ margin: 0 }}>GV: {u.instructor_name}</span>}
                       </div>
                     ))}
                   </div>
@@ -427,21 +430,21 @@ export const TimetablePage: React.FC = () => {
               {/* Lưới Thời khóa biểu theo Tuần × Ca học */}
               <Card title={`Lưới Thời khóa biểu tuần ${dayShort(weekStart)} – ${dayShort(weekEnd)}`} padded={false}>
                 <div className="t-table-wrap">
-                  <table className="t-table">
+                  <table className="t-table t-tt-table">
                     <thead>
                       <tr>
-                        <th style={{ width: 130 }}>Ca học</th>
+                        <th className="t-tt-shift-cell">Ca học</th>
                         {days.map((d) => (
-                          <th key={d} className="tabular-nums">{dayShort(d)}</th>
+                          <th key={d} className="tabular-nums t-nowrap">{dayShort(d)}</th>
                         ))}
                       </tr>
                     </thead>
                     <tbody>
                       {shifts.map((sh) => (
                         <tr key={sh.code}>
-                          <td style={{ verticalAlign: 'top' }}>
+                          <td className="t-tt-shift-cell">
                             <strong>{sh.code}</strong>
-                            <span className="t-sub tabular-nums">{sh.start_time}–{sh.end_time}</span>
+                            <span className="t-sub t-nowrap tabular-nums">{sh.start_time}–{sh.end_time}</span>
                           </td>
                           {days.map((d) => {
                             const key = `${d}__${sh.code}`;
@@ -463,10 +466,9 @@ export const TimetablePage: React.FC = () => {
                                 key={d}
                                 onDragOver={(e) => e.preventDefault()}
                                 onDrop={() => handleDropOnSlot(d, sh.code, sh.start_time, sh.end_time)}
+                                className="t-tt-cell"
                                 style={{
                                   verticalAlign: 'top',
-                                  minWidth: 145,
-                                  height: 110,
                                   backgroundColor: cellBg,
                                   border: cellBorder,
                                   transition: 'background-color 150ms cubic-bezier(0.2, 0, 0, 1)',
@@ -502,13 +504,15 @@ export const TimetablePage: React.FC = () => {
                                         cursor: 'pointer',
                                       }}
                                     >
-                                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 4, alignItems: 'center' }}>
-                                        <strong style={{ fontSize: 12 }}>{ses.class_code}</strong>
+                                      <div className="t-tt-card__head">
+                                        <strong className="t-tt-card__code">{ses.class_code}</strong>
                                         <Badge kind="scheduleState" value={ses.schedule_state} />
                                       </div>
-                                      <div style={{ fontSize: 12, marginTop: 2 }}>{ses.title}</div>
-                                      <div className="t-sub tabular-nums" style={{ margin: '2px 0 0', fontSize: 11 }}>
-                                        {ses.start_time}–{ses.end_time} · {ses.classroom_code || ses.classroom_name || 'Chưa gán phòng'}
+                                      <div className="t-tt-card__title">{ses.title}</div>
+                                      <div className="t-tt-card__meta tabular-nums">
+                                        <span className="t-nowrap">{ses.start_time}–{ses.end_time}</span>
+                                        {' · '}
+                                        <span className="t-nowrap">{ses.classroom_code || ses.classroom_name || 'Chưa gán phòng'}</span>
                                       </div>
                                       <div className="t-sub" style={{ margin: 0, fontSize: 11 }}>
                                         GV: {ses.instructor_name || '—'}
@@ -1087,7 +1091,10 @@ const FacilitiesAndAvailabilityPanel: React.FC<{ data: FacilitiesOverview; onCha
             <tbody>
               {data.classrooms.map((r: ClassroomItem) => (
                 <tr key={r.id}>
-                  <td>{r.campus_code} — {r.campus_name}</td>
+                  <td style={{ minWidth: 210 }}>
+                    <span className="t-code-pill">{r.campus_code}</span>{' '}
+                    <span className="t-nowrap">{r.campus_name}</span>
+                  </td>
                   <td><code>{r.code}</code></td>
                   <td><strong>{r.name}</strong></td>
                   <td><Badge kind="roomType" value={r.room_type} /></td>

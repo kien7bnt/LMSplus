@@ -460,7 +460,7 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                       }
                     >
                       <span className="em-tree-item__name">
-                        <strong>{crs.code}</strong> · {crs.title}
+                        <strong className="t-nowrap">{crs.code}</strong> · {crs.title}
                       </span>
                       <span className="em-tree-count">{getCount(crs)}</span>
                     </button>

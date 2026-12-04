@@ -196,7 +196,7 @@ export const QuestionBankExportReviewModal: React.FC<QuestionBankExportReviewMod
 <meta charset="utf-8" />
 <title>Phiếu rà soát câu hỏi — ${escapeHtml(scopeTitle || vaultTitle)}</title>
 <style>
-  body { font-family: 'Plus Jakarta Sans', 'Segoe UI', sans-serif; color: #1e293b; margin: 28px 36px; line-height: 1.55; }
+  body { font-family: 'Inter', 'Segoe UI', sans-serif; color: #1e293b; margin: 28px 36px; line-height: 1.55; }
   header { border-bottom: 2px solid #026aa7; padding-bottom: 12px; margin-bottom: 20px; }
   h1 { margin: 0 0 4px; font-size: 18px; color: #026aa7; }
   .sub { font-size: 13px; color: #475569; }

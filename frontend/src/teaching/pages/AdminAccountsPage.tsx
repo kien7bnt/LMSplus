@@ -369,7 +369,7 @@ export const AdminAccountsPage: React.FC = () => {
                           <span className="t-code-pill tabular-nums">{u.code}</span>
                         </td>
                         <td><strong>{u.full_name}</strong></td>
-                        <td style={{ overflowWrap: 'anywhere' }}>{u.email}</td>
+                        <td className="t-nowrap">{u.email}</td>
                         <td>
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                             {u.roles.map((r) => (

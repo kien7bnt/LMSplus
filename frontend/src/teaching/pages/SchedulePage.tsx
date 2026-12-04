@@ -182,11 +182,23 @@ export const SchedulePage: React.FC<{ studentMode?: boolean }> = ({ studentMode 
                   <div key={s.id} className="t-day-event" data-cancelled={s.session_status === 'CANCELLED'}>
                     <strong className="tabular-nums">{fmtTime(s.start_at)}–{fmtTime(s.end_at)}</strong>
                     <span>Lớp {s.class_code} · {s.title}</span>
-                    <span className="t-sub">{s.virtual_room ? s.virtual_room.room_title : s.room_or_link}</span>
+                    <span className="t-sub">
+                      {s.virtual_room ? (
+                        s.virtual_room.room_title
+                      ) : (
+                        String(s.room_or_link || '').split(/(\([^)]+\)$)/).map((part, idx) =>
+                          /^\([^)]+\)$/.test(part) ? (
+                            <span key={idx} className="t-nowrap">{part}</span>
+                          ) : (
+                            <React.Fragment key={idx}>{part}</React.Fragment>
+                          )
+                        )
+                      )}
+                    </span>
                     {s.virtual_room && s.session_status !== 'CANCELLED' && (
                       <div style={{ marginTop: 8 }}>
                         <Btn small variant="primary" loading={joiningId === s.id} onClick={() => handleStudentJoin(s)}>
-                          Tham gia trực tuyến
+                          Vào phòng học
                         </Btn>
                       </div>
                     )}
@@ -356,8 +368,12 @@ export const SchedulePage: React.FC<{ studentMode?: boolean }> = ({ studentMode 
                     <strong className="tabular-nums">{s.start_time}–{s.end_time}</strong>
                     <span>Lớp {s.class_code} · {s.title}</span>
                     <span className="t-sub">
-                      {s.classroom_code || s.classroom_name || 'Chưa gán phòng'}
-                      {s.campus_code ? ` (${s.campus_code})` : ''} · GV: {s.instructor_name || '—'}
+                      <span className="t-nowrap">
+                        {s.classroom_code || s.classroom_name || 'Chưa gán phòng'}
+                        {s.campus_code ? ` (${s.campus_code})` : ''}
+                      </span>
+                      {' · '}
+                      <span className="t-nowrap">GV: {s.instructor_name || '—'}</span>
                     </span>
                     <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginTop: 4 }}>
                       <Badge kind="scheduleState" value={s.schedule_state} />

@@ -250,7 +250,7 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
                   <th>Môn học &amp; Đề cương</th>
                   <th>Nguồn đề</th>
                   <th>Cấu hình &amp; Chế độ</th>
-                  <th style={{ width: 118 }}>Thao tác</th>
+                  <th className="actions">Thao tác</th>
                 </tr>
               </thead>
               <tbody>
@@ -259,7 +259,7 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
                   const hierarchyParts = [tpl.topic_title, tpl.chapter_title, tpl.lesson_title].filter(Boolean);
                   return (
                     <tr key={tpl.id}>
-                      <td style={{ minWidth: 170 }}>
+                      <td style={{ minWidth: 150 }}>
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
                           <Tone tone={isExamVault ? 'info' : 'neutral'}>
                             {isExamVault ? 'Khảo thí' : 'Luyện tập'}
@@ -274,7 +274,7 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
                           </div>
                         )}
                       </td>
-                      <td className="t-small" style={{ minWidth: 140 }}>
+                      <td className="t-small" style={{ minWidth: 120 }}>
                         <div>
                           <strong>{tpl.course_code || 'Môn học'}</strong>
                           {tpl.course_title ? ` — ${tpl.course_title}` : ''}
@@ -283,7 +283,7 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
                           {hierarchyParts.length > 0 ? hierarchyParts.join(' › ') : 'Áp dụng toàn môn học'}
                         </div>
                       </td>
-                      <td className="t-small" style={{ minWidth: 140 }}>
+                      <td className="t-small" style={{ minWidth: 120 }}>
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                           <span className="edu-code">{src.kindLabel}</span>
                           <span className="edu-code tabular-nums">{src.code}</span>
@@ -295,7 +295,7 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
                         </div>
                         <div className="t-muted" style={{ marginTop: 4 }}>{src.title}</div>
                       </td>
-                      <td className="t-small tabular-nums" style={{ minWidth: 145 }}>
+                      <td className="t-small tabular-nums" style={{ minWidth: 125 }}>
                         <div><strong>{tpl.time_limit_minutes}</strong> phút · {tpl.max_attempts} lượt · Đạt &ge; {tpl.pass_score_pct}%</div>
                         <div className="t-muted" style={{ marginTop: 2 }}>
                           {SCORING_LABELS[tpl.scoring_policy] || 'Điểm cao nhất'} · {tpl.shuffle_questions ? 'Có trộn câu' : 'Cố định'}
@@ -304,8 +304,8 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
                           {fmtDateTime(tpl.updated_at)}
                         </div>
                       </td>
-                      <td>
-                        <div className="t-actions" style={{ justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
+                      <td className="actions">
+                        <div className="t-actions">
                           {tpl.can_edit ? (
                             <>
                               <Btn small variant="secondary" onClick={() => setEditingItem(tpl)}>

@@ -8,7 +8,7 @@
 
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { fail, nowIso, text, intField, oneOf, tx, compareVietnameseName , mapAsync} from './http.mjs';
+import { fail, nowIso, text, intField, oneOf, isoDateTimeField, tx, compareVietnameseName , mapAsync} from './http.mjs';
 import { sanitizeExternalHttpUrl, validateUploadMagicBytes } from '../common/security.mjs';
 import { createStorageAdapter } from '../storage/adapter.mjs';
 import { isAdmin, isStaff, isHeadOfDepartment, sameDept, canApproveDepartmentAcademic, canEditCourseDraft, canManageCourse, canViewCourse, safeJson } from './scope.mjs';
@@ -1579,7 +1579,9 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
     const allowResubmit = body?.allow_resubmit !== undefined
       ? (body.allow_resubmit ? 1 : 0)
       : bankItem ? Number(bankItem.allow_resubmit) : 1;
-    const dueAt = text(body, 'due_at', { max: 40, label: 'hạn nộp' }) || null;
+    const dueAt = body?.due_at !== undefined
+      ? isoDateTimeField(body, 'due_at', { label: 'hạn nộp' })
+      : (bankItem?.due_at || null);
     const status = oneOf(body, 'status', ['DRAFT', 'PUBLISHED', 'CLOSED'], { fallback: 'PUBLISHED', label: 'trạng thái' });
     const rubric = body?.rubric !== undefined
       ? normalizeRubricArray(body.rubric)
@@ -1652,7 +1654,7 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
     if (Number.isNaN(maxScore) || maxScore <= 0 || maxScore > 1000) fail(400, 'INVALID_MAX_SCORE', 'Thang điểm không hợp lệ.');
     const maxAttempts = body?.max_attempts !== undefined ? intField(body, 'max_attempts', { min: 1, max: 20 }) : a.max_attempts;
     const allowResubmit = body?.allow_resubmit !== undefined ? (body.allow_resubmit ? 1 : 0) : a.allow_resubmit;
-    const dueAt = body?.due_at !== undefined ? text(body, 'due_at', { max: 40 }) || null : a.due_at;
+    const dueAt = body?.due_at !== undefined ? isoDateTimeField(body, 'due_at', { label: 'hạn nộp' }) : a.due_at;
     const status = body?.status !== undefined ? oneOf(body, 'status', ['DRAFT', 'PUBLISHED', 'CLOSED']) : a.status;
     const rubric = body?.rubric !== undefined ? normalizeRubricArray(body.rubric) : safeJson(a.rubric_json, []);
     const attachments = sanitizeAttachmentArray(Array.isArray(body?.attachments) ? body.attachments : safeJson(a.attachments_json, []));
@@ -2823,7 +2825,7 @@ export async function inheritCourseTemplatesToClass(db, cls, user, { courseSnaps
          anchor_lesson_id, relative_due_days, is_mandatory,
          title, instructions, submission_type, max_score, max_attempts, allow_resubmit,
          due_at, attachments_json, status, created_by, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, 'DRAFT', ?, ?, ?)`
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?)`
     ).run(
       `ca_${crypto.randomBytes(5).toString('hex')}`,
       cls.id,
@@ -2833,7 +2835,7 @@ export async function inheritCourseTemplatesToClass(db, cls, user, { courseSnaps
       ba.chapter_id || null,
       ba.lesson_id || null,
       ba.lesson_id || null,
-      ba.relative_due_days ?? 7,
+      ba.due_at ? null : (ba.relative_due_days ?? null),
       ba.is_mandatory ?? 1,
       ba.title,
       ba.instructions,
@@ -2841,6 +2843,7 @@ export async function inheritCourseTemplatesToClass(db, cls, user, { courseSnaps
       Number(ba.max_score || 10),
       Number(ba.max_attempts || 3),
       ba.allow_resubmit ?? 1,
+      ba.due_at || null,
       ba.attachments_json || '[]',
       user?.id || null,
       now,

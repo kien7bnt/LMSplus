@@ -23,6 +23,26 @@ export const fmtMoney = (n: number | null | undefined) =>
 export const todayVn = (offsetDays = 0) =>
   new Date(Date.now() + offsetDays * 86400000).toLocaleDateString('en-CA', { timeZone: TZ });
 
+/** Chuyển ISO timestamp sang YYYY-MM-DDTHH:mm (giờ Việt Nam) cho input datetime-local. */
+export const toDateTimeLocal = (iso?: string | null): string => {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const datePart = d.toLocaleDateString('en-CA', { timeZone: TZ });
+  const timePart = d.toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false });
+  return `${datePart}T${timePart}`;
+};
+
+/** Chuyển giá trị input datetime-local (YYYY-MM-DDTHH:mm, giờ Việt Nam) sang ISO UTC string. */
+export const fromDateTimeLocal = (localVal?: string | null): string | null => {
+  const v = (localVal || '').trim();
+  if (!v) return null;
+  const isoCandidate = v.length === 16 ? `${v}:00+07:00` : v;
+  const parsed = Date.parse(isoCandidate);
+  if (Number.isNaN(parsed)) return null;
+  return new Date(parsed).toISOString();
+};
+
 /** Hiển thị tên lớp rõ ràng, phân biệt với tên khóa học gốc khi trùng tên. */
 export function displayClassTitle(cls: { code: string; title: string; course?: { title: string } | null }): string {
   const code = (cls.code || '').trim();

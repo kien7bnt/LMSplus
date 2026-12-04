@@ -804,7 +804,7 @@ export async function resolveRelativeAssignmentDueDates(db, classId) {
   const assignments = await db
     .prepare(
       `SELECT * FROM class_assignments
-       WHERE subject_class_id = ? AND relative_due_days IS NOT NULL AND (anchor_lesson_id IS NOT NULL OR lesson_id IS NOT NULL)`
+       WHERE subject_class_id = ? AND due_at IS NULL AND relative_due_days IS NOT NULL AND (anchor_lesson_id IS NOT NULL OR lesson_id IS NOT NULL)`
     )
     .all(classId);
 

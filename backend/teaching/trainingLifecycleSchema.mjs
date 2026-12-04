@@ -54,6 +54,7 @@ export async function ensureTrainingLifecycleSchema(db) {
 
   await addColumn(db, 'learning_resources', 'usage_type', "TEXT NOT NULL DEFAULT 'MANDATORY'");
   await addColumn(db, 'learning_resources', 'tags_json', "TEXT NOT NULL DEFAULT '[]'");
+  await addColumn(db, 'assignment_bank_items', 'due_at', 'TEXT NULL');
   await addColumn(db, 'assignment_bank_items', 'relative_due_days', 'INTEGER NULL');
   await addColumn(db, 'assignment_bank_items', 'is_mandatory', 'INTEGER NOT NULL DEFAULT 1');
 

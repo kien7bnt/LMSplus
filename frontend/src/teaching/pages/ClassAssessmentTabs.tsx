@@ -14,7 +14,7 @@ import {
 } from '../components/LatexSupport';
 import {
   Badge, Btn, Card, ConfirmDialog, EmptyState, ErrorState, Field, Loading, Modal, ProgressMeter, SearchInput, StatCard, Tone,
-  displayClassTitle, errMsg, fmtDate, fmtDateTime, fmtPct, fmtTime, fmtWeekday, label, todayVn, useAsync, useToast,
+  displayClassTitle, errMsg, fmtDate, fmtDateTime, fmtPct, fmtTime, fmtWeekday, fromDateTimeLocal, label, todayVn, toDateTimeLocal, useAsync, useToast,
 } from '../ui';
 import { ClassLeaveRequestsPanel } from './LeaveRequestsPage';
 import { CourseContentSection } from './ClassRosterAndContentTabs';
@@ -938,7 +938,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
 
   const openPublishAssignModal = (a: ClassAssignmentItem) => {
     setPublishAssignTarget(a);
-    setAssignDueAt(a.due_at ? a.due_at.slice(0, 16) : '');
+    setAssignDueAt(toDateTimeLocal(a.due_at));
   };
 
   const saveAndPublishAssignment = async (e: React.FormEvent) => {
@@ -947,7 +947,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
     setAssignBusy(true);
     try {
       await masterApi.updateClassAssignment(publishAssignTarget.id, {
-        due_at: assignDueAt ? new Date(assignDueAt).toISOString() : null,
+        due_at: fromDateTimeLocal(assignDueAt),
         status: 'PUBLISHED',
       });
       toast({ tone: 'success', title: 'Đã đặt hạn nộp và giao bài tập cho học viên' });
@@ -1048,7 +1048,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
         instructions: finalInstructions,
         submission_type: subType,
         max_score: maxScore,
-        due_at: dueAt ? new Date(dueAt).toISOString() : undefined,
+        due_at: fromDateTimeLocal(dueAt) ?? undefined,
         status: publishNow ? 'PUBLISHED' : 'DRAFT',
         rubric: validRubric.length > 0 ? validRubric : undefined,
         attachments: allAttachments.length > 0 ? allAttachments : undefined,
@@ -1230,6 +1230,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                       setInstructions(picked.instructions);
                       setSubType(picked.submission_type);
                       setMaxScore(picked.max_score);
+                      setDueAt(toDateTimeLocal(picked.due_at));
                       setSelectedQuestions(extractBankQuestionAttachments(picked.attachments));
                       setInlineQuestions([]);
                       setRubric(Array.isArray(picked.rubric) ? (picked.rubric as unknown as RubricItem[]) : []);

@@ -1538,6 +1538,7 @@ export interface AssignmentBankItem {
   max_score: number;
   max_attempts: number;
   allow_resubmit: boolean;
+  due_at?: string | null;
   relative_due_days?: number | null;
   is_mandatory?: boolean;
   tags: string[];
@@ -2019,7 +2020,7 @@ export interface CourseSyllabusData {
         duration_minutes: number;
         publish_status: LessonStatus;
         questions: Array<{ id: string; question_type: QuestionType; difficulty: string; prompt: string; points: number }>;
-        assignments: Array<{ id: string; title: string; submission_type: string; max_score: number; relative_due_days: number | null; is_mandatory: boolean }>;
+        assignments: Array<{ id: string; title: string; submission_type: string; max_score: number; due_at?: string | null; relative_due_days: number | null; is_mandatory: boolean }>;
         resources: Array<{ id: string; title: string; resource_type: string; url: string | null; file_name: string | null; usage_type: 'MANDATORY' | 'REFERENCE'; tags: string[] }>;
       }>;
     }>;

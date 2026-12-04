@@ -25,6 +25,7 @@ import {
   errMsg,
   fmtDateTime,
   fmtMoney,
+  fromDateTimeLocal,
   label,
   useAsync,
   useToast,
@@ -988,7 +989,7 @@ export const CourseSyllabusAndSessionPlanSection: React.FC<{ courseId: string; c
   const [qCorrect, setQCorrect] = useState<'A' | 'B'>('A');
   const [aTitle, setATitle] = useState('');
   const [aInstructions, setAInstructions] = useState('');
-  const [aRelDays, setARelDays] = useState(7);
+  const [aDueAt, setADueAt] = useState('');
   const [rTitle, setRTitle] = useState('');
   const [rUrl, setRUrl] = useState('');
   const [rUsage, setRUsage] = useState<'MANDATORY' | 'REFERENCE'>('MANDATORY');
@@ -1041,7 +1042,8 @@ export const CourseSyllabusAndSessionPlanSection: React.FC<{ courseId: string; c
           instructions: aInstructions.trim() || 'Thực hiện theo yêu cầu bài học.',
           submission_type: 'MIXED',
           max_score: 10,
-          relative_due_days: aRelDays,
+          due_at: fromDateTimeLocal(aDueAt),
+          relative_due_days: null,
           is_mandatory: true,
         });
         toast({ tone: 'success', title: 'Đã tạo bài tập & lưu vào Ngân hàng bài tập' });
@@ -1062,6 +1064,7 @@ export const CourseSyllabusAndSessionPlanSection: React.FC<{ courseId: string; c
       setQOptB('');
       setATitle('');
       setAInstructions('');
+      setADueAt('');
       setRTitle('');
       setRUrl('');
       setRTagText('');
@@ -1170,7 +1173,13 @@ export const CourseSyllabusAndSessionPlanSection: React.FC<{ courseId: string; c
                                 <div key={a.id} style={{ fontSize: 13, marginTop: 4 }}>
                                   • {a.title}{' '}
                                   <span className="t-sub tabular-nums">
-                                    ({a.relative_due_days != null ? `Hạn +${a.relative_due_days} ngày sau buổi học` : 'Không giới hạn'})
+                                    (
+                                    {a.due_at
+                                      ? `Hạn nộp: ${fmtDateTime(a.due_at)}`
+                                      : a.relative_due_days != null
+                                        ? `Hạn +${a.relative_due_days} ngày sau buổi học`
+                                        : 'Không giới hạn'}
+                                    )
                                   </span>
                                 </div>
                               ))}
@@ -1401,8 +1410,8 @@ export const CourseSyllabusAndSessionPlanSection: React.FC<{ courseId: string; c
                 <Field label="Hướng dẫn thực hiện">
                   <textarea className="t-input" rows={3} value={aInstructions} onChange={(e) => setAInstructions(e.target.value)} />
                 </Field>
-                <Field label="Hạn nộp tương đối (số ngày sau buổi học bài này)" hint="Khi công bố TKB, hệ thống tự quy đổi sang ngày hạn nộp cụ thể">
-                  <input className="t-input tabular-nums" type="number" min={1} max={60} value={aRelDays} onChange={(e) => setARelDays(Number(e.target.value))} />
+                <Field label="Hạn nộp (Ngày & giờ kết thúc)" hint="Để trống nếu không giới hạn thời gian nộp">
+                  <input className="t-input tabular-nums" type="datetime-local" value={aDueAt} onChange={(e) => setADueAt(e.target.value)} />
                 </Field>
               </>
             )}
