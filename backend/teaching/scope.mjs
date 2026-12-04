@@ -287,6 +287,7 @@ export async function classCapabilities(db, user, cls) {
   const admin = role === 'ADMIN' || role === 'ACADEMIC_STAFF';
   const deptHead = role === 'HEAD_OF_DEPARTMENT';
   const instructor = role === 'PRIMARY_INSTRUCTOR' || role === 'CO_INSTRUCTOR';
+  const isDraft = cls.status === 'DRAFT';
   return {
     role,
     can_view: Boolean(role),
@@ -295,9 +296,9 @@ export async function classCapabilities(db, user, cls) {
     can_manage_sessions: admin || instructor,
     can_manage_roster: admin || (instructor && INSTRUCTOR_CAN_MANAGE_ROSTER),
     can_manage_staff: admin || deptHead,
-    can_take_attendance: admin || instructor || (role === 'TEACHING_ASSISTANT' && Boolean(perms.can_take_attendance)),
-    can_lock_attendance: admin,
-    can_confirm_teaching_log: instructor || role === 'ADMIN',
+    can_take_attendance: !isDraft && (admin || instructor || (role === 'TEACHING_ASSISTANT' && Boolean(perms.can_take_attendance))),
+    can_lock_attendance: !isDraft && admin,
+    can_confirm_teaching_log: !isDraft && (instructor || role === 'ADMIN'),
     can_approve_academic: admin || deptHead,
   };
 }

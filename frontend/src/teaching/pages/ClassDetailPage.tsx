@@ -39,6 +39,7 @@ export const ClassDetailPage: React.FC = () => {
   const [upgradeReason, setUpgradeReason] = useState('');
   const [upgradeConfirmed, setUpgradeConfirmed] = useState(false);
   const [upgrading, setUpgrading] = useState(false);
+  const [openingClass, setOpeningClass] = useState(false);
 
   const meReq = useAsync(() => teachingApi.me(), []);
   const clsReq = useAsync(() => teachingApi.klass(classId), [classId]);
@@ -52,6 +53,24 @@ export const ClassDetailPage: React.FC = () => {
   if (clsReq.error || !clsReq.data) return <ErrorState error={clsReq.error} onRetry={clsReq.reload} />;
 
   const cls = clsReq.data;
+  const isDraft = cls.status === 'DRAFT';
+
+  const handleOpenClass = async () => {
+    setOpeningClass(true);
+    try {
+      await teachingApi.updateClass(cls.id, { status: 'ACTIVE' });
+      toast({
+        tone: 'success',
+        title: 'Đã chuyển lớp sang trạng thái Đang học',
+        detail: 'Giảng viên đã có thể điểm danh, giao bài tập, mở bài kiểm tra và điều hành giảng dạy.',
+      });
+      clsReq.reload();
+    } catch (ex) {
+      toast({ tone: 'error', title: 'Không thể mở lớp', detail: errMsg(ex) });
+    } finally {
+      setOpeningClass(false);
+    }
+  };
   const setTab = (t: string) => {
     const next = new URLSearchParams(sp);
     if (t === 'overview') next.delete('tab');
@@ -115,12 +134,35 @@ export const ClassDetailPage: React.FC = () => {
             {cls.capabilities.can_manage_class && (
               <Btn onClick={() => setEditing(true)}>Chỉnh sửa lớp</Btn>
             )}
-            <Link className="t-btn t-btn--primary" to={`/teaching/classes/${cls.id}/attendance`}>
-              Điểm danh nhanh
-            </Link>
+            {isDraft ? (
+              cls.capabilities.can_manage_class && (
+                <Btn variant="primary" loading={openingClass} onClick={handleOpenClass}>
+                  Mở lớp (Đang học)
+                </Btn>
+              )
+            ) : (
+              cls.capabilities.can_take_attendance && (
+                <Link className="t-btn t-btn--primary" to={`/teaching/classes/${cls.id}/attendance`}>
+                  Điểm danh nhanh
+                </Link>
+              )
+            )}
           </>
         }
       />
+
+      {isDraft && (
+        <div className="t-notice" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
+          <span>
+            <strong>Lớp môn học đang ở trạng thái Nháp:</strong> Chưa thể điểm danh, giao bài tập, mở bài kiểm tra hay xác nhận nhật ký giảng dạy. Hãy chuyển sang trạng thái <strong>Đang học</strong> để bắt đầu điều hành lớp.
+          </span>
+          {cls.capabilities.can_manage_class && (
+            <Btn small variant="primary" loading={openingClass} onClick={handleOpenClass}>
+              Chuyển sang Đang học
+            </Btn>
+          )}
+        </div>
+      )}
 
       <div className="t-stats">
         <StatCard
@@ -184,8 +226,6 @@ export const ClassDetailPage: React.FC = () => {
                   </span>
                 )}
               </dd>
-              <dt>Môn / Chuyên đề</dt>
-              <dd>{cls.subject || '—'}</dd>
               <dt>Môn học & Giáo trình</dt>
               <dd>
                 {cls.course ? (

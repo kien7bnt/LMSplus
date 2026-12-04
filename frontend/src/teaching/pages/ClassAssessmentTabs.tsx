@@ -100,6 +100,7 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
   const [gradingBusy, setGradingBusy] = useState(false);
 
   const canManage = cls.capabilities.can_manage_class;
+  const isDraftClass = cls.status === 'DRAFT';
 
   const handleSyncTemplates = async () => {
     setSyncingTemplates(true);
@@ -284,13 +285,24 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                   Đồng bộ mẫu từ môn học
                 </Btn>
               )}
-              <Btn variant="primary" small onClick={() => setCreateOpen(true)}>
+              <Btn
+                variant="primary"
+                small
+                disabled={isDraftClass}
+                title={isDraftClass ? 'Chuyển lớp sang Đang học để tạo và mở bài kiểm tra' : undefined}
+                onClick={() => setCreateOpen(true)}
+              >
                 + Tạo bài kiểm tra
               </Btn>
             </div>
           )
         }
       >
+        {isDraftClass && (
+          <div className="t-notice" style={{ marginBottom: 16 }}>
+            Lớp đang ở trạng thái <strong>Nháp</strong> — chuyển lớp sang trạng thái <strong>Đang học</strong> để tạo và mở bài kiểm tra cho học viên.
+          </div>
+        )}
         {req.data.items.length === 0 ? (
           <EmptyState title="Lớp chưa có bài kiểm tra nào" text="Giảng viên có thể bốc câu hỏi từ Ngân hàng câu hỏi hoặc soạn câu hỏi mới cho lớp." />
         ) : (
@@ -325,7 +337,13 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                       <div className="t-actions">
                         <Btn small onClick={() => setAttemptsExamId(ex.id)}>Bài làm ({ex.attempt_count})</Btn>
                         {canManage && ex.status === 'DRAFT' && (
-                          <Btn small variant="primary" onClick={() => openScheduleModal(ex)}>
+                          <Btn
+                            small
+                            variant="primary"
+                            disabled={isDraftClass}
+                            title={isDraftClass ? 'Chuyển lớp sang Đang học để mở thi' : undefined}
+                            onClick={() => openScheduleModal(ex)}
+                          >
                             Cấu hình lịch &amp; Mở thi
                           </Btn>
                         )}
@@ -958,6 +976,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
   const [gradingBusy, setGradingBusy] = useState(false);
 
   const canManage = cls.capabilities.can_manage_class;
+  const isDraftClass = cls.status === 'DRAFT';
 
   const syncQuestionPoints = (bankQs: BankQuestionAttachment[], inlineQs: InlineQuestionDraft[]) => {
     if (maxScoreTouched) return;
@@ -1085,13 +1104,24 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                   Đồng bộ mẫu từ môn học
                 </Btn>
               )}
-              <Btn variant="primary" small onClick={openCreateModal}>
+              <Btn
+                variant="primary"
+                small
+                disabled={isDraftClass}
+                title={isDraftClass ? 'Chuyển lớp sang Đang học để giao bài tập' : undefined}
+                onClick={openCreateModal}
+              >
                 + Giao bài tập lớp
               </Btn>
             </div>
           )
         }
       >
+        {isDraftClass && (
+          <div className="t-notice" style={{ marginBottom: 16 }}>
+            Lớp đang ở trạng thái <strong>Nháp</strong> — chuyển lớp sang trạng thái <strong>Đang học</strong> để giao bài tập cho học viên.
+          </div>
+        )}
         {req.loading && <Loading rows={3} />}
         {req.error && <ErrorState error={req.error} onRetry={req.reload} />}
         {req.data && (
@@ -1137,6 +1167,8 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                             <Btn
                               small
                               variant="primary"
+                              disabled={isDraftClass}
+                              title={isDraftClass ? 'Chuyển lớp sang Đang học để mở giao bài tập' : undefined}
                               onClick={() => openPublishAssignModal(a)}
                             >
                               Đặt hạn nộp &amp; Giao bài

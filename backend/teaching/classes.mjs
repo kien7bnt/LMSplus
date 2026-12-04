@@ -17,6 +17,7 @@ import {
 import { getClassContentVersionKey } from './masterSchema.mjs';
 import { ensureClassCohortRosterShared, syncCohortRosterToClasses } from './curriculaAndCohorts.mjs';
 import { inheritCourseTemplatesToClass } from './assessmentsAndAssignments.mjs';
+import { seedUnscheduledSessionsForClass } from './timetableEngine.mjs';
 import { getAttendancePolicy, rateFromCounts } from './attendance.mjs';
 import { virtualRoomSummaryDto } from './virtualClassroom.mjs';
 import {
@@ -529,6 +530,9 @@ export function registerClassRoutes(route) {
       if (f.course_id && body?.skip_template_inheritance !== true) {
         const createdCls = await getClass(db, id);
         await inheritCourseTemplatesToClass(db, createdCls, user);
+        if (body?.skip_unscheduled_seed !== true) {
+          await seedUnscheduledSessionsForClass(db, createdCls, { user });
+        }
       }
     });
     log('INFO', `[teaching] class created ${f.code} by ${user.id}`);
@@ -542,9 +546,9 @@ export function registerClassRoutes(route) {
     if (cls.cohort_id) await ensureClassCohortRosterShared(db, cls, user);
     const now = nowVn();
     const [upRows, unmarkedRows, unconfRows] = await Promise.all([
-      db.prepare(`SELECT * FROM sessions WHERE subject_class_id = ? AND session_status <> 'CANCELLED' AND scheduled_end_at >= ? ORDER BY scheduled_start_at LIMIT 5`).all(cls.id, now),
-      db.prepare(`SELECT * FROM sessions WHERE subject_class_id = ? AND session_status <> 'CANCELLED' AND scheduled_start_at <= ? AND attendance_saved_at IS NULL ORDER BY scheduled_start_at DESC LIMIT 10`).all(cls.id, now),
-      db.prepare(`SELECT * FROM sessions WHERE subject_class_id = ? AND session_status <> 'CANCELLED' AND scheduled_end_at < ? AND confirmation_status IN ('AWAITING_CONFIRMATION','OVERDUE_UNCONFIRMED') ORDER BY scheduled_start_at DESC LIMIT 10`).all(cls.id, now),
+      db.prepare(`SELECT * FROM sessions WHERE subject_class_id = ? AND session_status <> 'CANCELLED' AND COALESCE(schedule_state, 'PUBLISHED') <> 'UNSCHEDULED' AND scheduled_end_at >= ? ORDER BY scheduled_start_at LIMIT 5`).all(cls.id, now),
+      db.prepare(`SELECT * FROM sessions WHERE subject_class_id = ? AND session_status <> 'CANCELLED' AND COALESCE(schedule_state, 'PUBLISHED') <> 'UNSCHEDULED' AND scheduled_start_at <= ? AND attendance_saved_at IS NULL ORDER BY scheduled_start_at DESC LIMIT 10`).all(cls.id, now),
+      db.prepare(`SELECT * FROM sessions WHERE subject_class_id = ? AND session_status <> 'CANCELLED' AND COALESCE(schedule_state, 'PUBLISHED') <> 'UNSCHEDULED' AND scheduled_end_at < ? AND confirmation_status IN ('AWAITING_CONFIRMATION','OVERDUE_UNCONFIRMED') ORDER BY scheduled_start_at DESC LIMIT 10`).all(cls.id, now),
     ]);
     const [upcoming, unmarked, unconfirmed] = await Promise.all([
       sessionsDtoBatch(db, upRows),
@@ -673,11 +677,25 @@ export function registerClassRoutes(route) {
   route('DELETE', '/classes/:id', async ({ db, user, params, log }) => {
     const { cls } = await requireClassAccess(db, user, params.id, 'can_manage_class');
     if (cls.status !== 'DRAFT') {
-      fail(
-        409,
-        'CLASS_NOT_DRAFT',
-        'Chỉ có thể xóa lớp môn học ở trạng thái Nháp. Với lớp đã mở, hãy chuyển sang Hủy hoặc Lưu trữ.'
+      const enrollCnt = Number(
+        (await db.prepare(`SELECT COUNT(*) AS n FROM class_enrollments WHERE subject_class_id = ? AND status = 'ACTIVE'`).get(cls.id))?.n || 0
       );
+      const sessionCnt = Number(
+        (await db.prepare(`SELECT COUNT(*) AS n FROM sessions WHERE subject_class_id = ? AND session_status <> 'CANCELLED' AND COALESCE(schedule_state, 'PUBLISHED') <> 'UNSCHEDULED'`).get(cls.id))?.n || 0
+      );
+      const examCnt = Number(
+        (await db.prepare(`SELECT COUNT(*) AS n FROM class_exams WHERE subject_class_id = ?`).get(cls.id))?.n || 0
+      );
+      const assignCnt = Number(
+        (await db.prepare(`SELECT COUNT(*) AS n FROM class_assignments WHERE subject_class_id = ?`).get(cls.id))?.n || 0
+      );
+      if (enrollCnt > 0 || sessionCnt > 0 || examCnt > 0 || assignCnt > 0) {
+        fail(
+          409,
+          'CLASS_IN_USE',
+          'Không thể xóa lớp môn học đã có học viên, buổi học hoặc dữ liệu đánh giá. Hãy chuyển sang Hủy hoặc Lưu trữ.'
+        );
+      }
     }
     await tx(db, async () => {
       await db.prepare('DELETE FROM class_enrollments WHERE subject_class_id = ?').run(cls.id);
@@ -689,7 +707,7 @@ export function registerClassRoutes(route) {
       await db.prepare('DELETE FROM class_lesson_blocks WHERE subject_class_id = ?').run(cls.id);
       await db.prepare('DELETE FROM subject_classes WHERE id = ?').run(cls.id);
     });
-    log('INFO', `[teaching] draft class ${cls.code} (${cls.id}) deleted by ${user.id}`);
+    log('INFO', `[teaching] class ${cls.code} (${cls.id}) deleted by ${user.id}`);
     return { deleted_id: cls.id };
   });
 

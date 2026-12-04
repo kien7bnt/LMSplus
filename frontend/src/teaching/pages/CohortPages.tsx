@@ -6,6 +6,7 @@ import React, { useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useBreadcrumbTrail } from '../../layout/BreadcrumbContext';
 import {
+  ClassStatus,
   CohortDetail,
   CohortStatus,
   CohortStudentProgressRow,
@@ -63,6 +64,15 @@ const DELIVERY_MODE_OPTIONS: SelectOption[] = [
   { value: 'HYBRID', label: 'Kết hợp (Hybrid)' },
   { value: 'OFFLINE', label: 'Trực tiếp' },
   { value: 'ONLINE', label: 'Trực tuyến' },
+];
+
+const CLASS_STATUS_OPTIONS: SelectOption[] = [
+  { value: 'DRAFT', label: 'Nháp' },
+  { value: 'UPCOMING', label: 'Sắp diễn ra' },
+  { value: 'ACTIVE', label: 'Đang học' },
+  { value: 'COMPLETED', label: 'Đã kết thúc' },
+  { value: 'CANCELLED', label: 'Đã hủy' },
+  { value: 'ARCHIVED', label: 'Đã lưu trữ' },
 ];
 
 const COHORT_STATUS_LABELS: Record<CohortStatus, string> = {
@@ -1751,6 +1761,7 @@ const EditCohortSubjectClassModal: React.FC<{
   const [maxStudents, setMaxStudents] = useState(subjectClass.max_students ? String(subjectClass.max_students) : '');
   const [room, setRoom] = useState(subjectClass.room || '');
   const [scheduleText, setScheduleText] = useState(subjectClass.schedule_text || '');
+  const [status, setStatus] = useState<ClassStatus>(subjectClass.status || 'DRAFT');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -1779,6 +1790,7 @@ const EditCohortSubjectClassModal: React.FC<{
         max_students: maxStudents.trim() ? Number(maxStudents) : null,
         room: room.trim(),
         schedule_text: scheduleText.trim(),
+        status,
       });
       push('Đã cập nhật lớp môn học', title.trim(), 'success');
       onSaved();
@@ -1860,6 +1872,20 @@ const EditCohortSubjectClassModal: React.FC<{
         </Field>
         <Field label="Lịch học dự kiến" wide>
           <input className="t-input" value={scheduleText} onChange={(e) => setScheduleText(e.target.value)} placeholder="VD: Thứ 2 - 4 - 6 (18:30 - 20:30)" />
+        </Field>
+        <Field
+          label="Trạng thái lớp môn học"
+          wide
+          asDiv
+          hint="Chuyển sang trạng thái Đang học để kích hoạt điểm danh, giao bài tập, bài kiểm tra và điều hành giảng dạy."
+        >
+          <SearchableSelect
+            value={status}
+            onChange={(val) => setStatus(val as ClassStatus)}
+            options={CLASS_STATUS_OPTIONS}
+            searchable={false}
+            ariaLabel="Trạng thái lớp môn học"
+          />
         </Field>
         {err && <p className="t-field__error t-field--wide" role="alert">{err}</p>}
       </form>

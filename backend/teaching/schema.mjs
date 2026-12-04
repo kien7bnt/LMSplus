@@ -75,14 +75,14 @@ const SUBJECT_CLASSES_DDL = (name) => `
 
 async function ensureSubjectClasses(db) {
   if (db.isPg) return;
-  const info = await columnNames(db, 'subject_classes');
+  const info = db.sqlite.prepare('PRAGMA table_info(subject_classes)').all();
   if (info.length === 0) {
     await db.exec(SUBJECT_CLASSES_DDL('subject_classes'));
     return;
   }
   const courseCol = info.find((c) => c.name === 'course_id');
   const hasStatus = info.some((c) => c.name === 'status');
-  if (courseCol && courseCol.notnull === 0 && hasStatus) return;
+  if (courseCol && Number(courseCol.notnull) === 0 && hasStatus) return;
 
   // Tái tạo bảng an toàn trên SQLite: giữ nguyên toàn bộ dữ liệu cũ.
   const oldCols = info.map((c) => c.name);

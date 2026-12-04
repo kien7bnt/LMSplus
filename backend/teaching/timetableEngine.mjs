@@ -49,6 +49,129 @@ async function resolveDefaultCampusId(db, candidateCampusId) {
   return row?.id || null;
 }
 
+/**
+ * Lấy danh sách buổi học đã chia (session_plan_items) cho một lớp môn học:
+ * Ưu tiên cấu hình chia buổi cấp Khung chương trình (CURRICULUM_SUBJECT theo cohort_id),
+ * kế đến snapshot phiên bản Khung chương trình (nếu có), sau cùng fallback sang cấp Môn học (COURSE).
+ */
+export async function resolveClassSessionPlans(db, cls) {
+  if (!cls?.course_id) return [];
+  let curriculumId = null;
+  let currVersionId = cls.curriculum_version_id || null;
+
+  if (cls.cohort_id) {
+    const coh = await db
+      .prepare('SELECT curriculum_id, curriculum_version_id FROM program_cohorts WHERE id = ?')
+      .get(cls.cohort_id);
+    if (coh) {
+      curriculumId = coh.curriculum_id || null;
+      if (!currVersionId) currVersionId = coh.curriculum_version_id || null;
+    }
+  }
+
+  let plans = await getEffectiveSessionPlan(db, cls.course_id, curriculumId);
+
+  if ((!plans || plans.length === 0) && currVersionId) {
+    const cv = await db.prepare('SELECT snapshot_json FROM curriculum_versions WHERE id = ?').get(currVersionId);
+    if (cv?.snapshot_json) {
+      const snap = safeJson(cv.snapshot_json, null);
+      const sub = Array.isArray(snap?.subjects)
+        ? snap.subjects.find((s) => s && s.course_id === cls.course_id)
+        : null;
+      if (Array.isArray(sub?.session_plans) && sub.session_plans.length > 0) {
+        plans = sub.session_plans.map((sp, idx) => ({
+          ...sp,
+          session_order: Number(sp.session_order || idx + 1),
+          lesson_ids: Array.isArray(sp.lesson_ids) ? sp.lesson_ids : safeJson(sp.lesson_ids_json, []),
+        }));
+      }
+    }
+  }
+
+  return (plans || []).map((p, idx) => ({
+    ...p,
+    session_order: Number(p.session_order || idx + 1),
+    title: String(p.title || `Buổi ${idx + 1}`).trim(),
+    periods_count: Math.max(0.5, Number(p.periods_count || 2)),
+    lesson_ids: Array.isArray(p.lesson_ids) ? p.lesson_ids : safeJson(p.lesson_ids_json, []),
+  }));
+}
+
+/**
+ * Tự động sinh các buổi UNSCHEDULED vào Khay chờ xếp từ cấu hình Chia buổi học của Khung/Môn
+ * (chỉ sinh khi lớp chưa có buổi học nào đang hoạt động để đảm bảo idempotent).
+ */
+export async function seedUnscheduledSessionsForClass(db, cls, { user = null, campusId = null } = {}) {
+  if (!cls?.id || !cls.course_id) return { created: 0, reason: 'NO_COURSE' };
+  const existingCnt = Number(
+    (await db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE subject_class_id = ? AND session_status <> 'CANCELLED'").get(cls.id))?.n || 0
+  );
+  if (existingCnt > 0) return { created: 0, reason: 'ALREADY_HAS_SESSIONS' };
+
+  const plans = await resolveClassSessionPlans(db, cls);
+  if (plans.length === 0) return { created: 0, reason: 'NO_PLAN' };
+
+  const resolvedCampusId = await resolveDefaultCampusId(db, campusId);
+  const primaryStaff = await db
+    .prepare(
+      `SELECT u.id, u.full_name FROM teaching_staff_assignments t
+       JOIN users u ON u.id = t.user_id
+       WHERE t.subject_class_id = ? AND t.staff_role = 'PRIMARY_INSTRUCTOR' AND t.is_active = 1
+       LIMIT 1`
+    )
+    .get(cls.id);
+
+  const anchorDate = cls.start_date || vnDate(new Date());
+  const baseMs = Date.parse(`${anchorDate}T12:00:00+07:00`);
+  const now = nowIso();
+  let created = 0;
+
+  for (let i = 0; i < plans.length; i++) {
+    const plan = plans[i];
+    const sesId = `ses_${crypto.randomBytes(5).toString('hex')}`;
+    const dStr = vnDate(new Date(baseMs + i * 86400000));
+    const roomType = plan.required_room_type || cls.required_room_type || 'THEORY_ROOM';
+    const deliveryMode = plan.delivery_mode || cls.delivery_mode || (roomType === 'ONLINE' ? 'ONLINE' : 'OFFLINE');
+
+    await insertClassSession(db, {
+      session_id: sesId,
+      subject_class_id: cls.id,
+      subject_class_code: cls.code,
+      subject_title: cls.title,
+      session_title: plan.title,
+      scheduled_start_at: vnDateTime(dStr, '08:00'),
+      scheduled_end_at: vnDateTime(dStr, '09:30'),
+      delivery_mode: deliveryMode,
+      room_or_link: cls.room || '',
+      teaching_content: plan.note || '',
+      instructor_name: primaryStaff?.full_name || cls.instructor_name || '',
+      created_by: user?.id || cls.created_by || null,
+    });
+    await db
+      .prepare(
+        `UPDATE sessions
+         SET campus_id = ?, scheduled_instructor_id = ?, scheduled_instructor_name = ?, planned_periods = ?, schedule_state = 'UNSCHEDULED'
+         WHERE session_id = ?`
+      )
+      .run(
+        resolvedCampusId,
+        primaryStaff?.id || null,
+        primaryStaff?.full_name || cls.instructor_name || '',
+        Number(plan.periods_count || 2),
+        sesId
+      );
+
+    for (let li = 0; li < plan.lesson_ids.length; li++) {
+      await db
+        .prepare('INSERT INTO session_lessons (session_id, lesson_id, sort_order) VALUES (?, ?, ?) ON CONFLICT DO NOTHING')
+        .run(sesId, plan.lesson_ids[li], (li + 1) * 10);
+    }
+    created += 1;
+  }
+
+  return { created, reason: 'SEEDED' };
+}
+
 function toMinutes(hhmm) {
   const [h, m] = String(hhmm || '00:00').slice(0, 5).split(':').map(Number);
   return (h || 0) * 60 + (m || 0);
@@ -745,6 +868,67 @@ export function registerTimetableRoutes(route) {
   });
 
   // =========================================================================
+  // 3b. NẠP BUỔI CHỜ XẾP (UNSCHEDULED) TỪ CẤU HÌNH CHIA BUỔI HỌC KHUNG/MÔN
+  // =========================================================================
+
+  route('POST', '/timetable/seed-unscheduled', async ({ db, user, body }) => {
+    requireSchedulerAccess(user);
+    const classId = body?.class_id ? text(body, 'class_id', { max: 80 }) : null;
+    const cohortId = body?.cohort_id ? text(body, 'cohort_id', { max: 80 }) : null;
+    const campusId = await resolveDefaultCampusId(db, body?.campus_id || null);
+
+    let targetClasses = [];
+    if (classId) {
+      const cls = await db.prepare('SELECT * FROM subject_classes WHERE id = ?').get(classId);
+      if (!cls) fail(404, 'CLASS_NOT_FOUND', 'Không tìm thấy lớp môn học.');
+      requireSchedulerAccess(user, cls.department_id);
+      targetClasses = [cls];
+    } else {
+      const where = ["status IN ('DRAFT', 'UPCOMING', 'ACTIVE')", 'course_id IS NOT NULL'];
+      const params = [];
+      if (cohortId) {
+        where.push('cohort_id = ?');
+        params.push(cohortId);
+      }
+      if (!isAdmin(user)) {
+        const depts = userDepartmentIds(user);
+        if (depts.length) {
+          where.push(`department_id IN (${depts.map(() => '?').join(',')})`);
+          params.push(...depts);
+        }
+      }
+      targetClasses = await db.prepare(`SELECT * FROM subject_classes WHERE ${where.join(' AND ')} ORDER BY code`).all(...params);
+    }
+
+    let createdCount = 0;
+    let classesSeeded = 0;
+    let skippedAlreadyHasSessions = 0;
+    let skippedNoPlan = 0;
+
+    await tx(db, async () => {
+      for (const cls of targetClasses) {
+        const res = await seedUnscheduledSessionsForClass(db, cls, { user, campusId });
+        if (res.created > 0) {
+          createdCount += res.created;
+          classesSeeded += 1;
+        } else if (res.reason === 'ALREADY_HAS_SESSIONS') {
+          skippedAlreadyHasSessions += 1;
+        } else {
+          skippedNoPlan += 1;
+        }
+      }
+    });
+
+    appCache.invalidatePrefix('timetable:');
+    return {
+      created_count: createdCount,
+      classes_seeded: classesSeeded,
+      skipped_already_has_sessions: skippedAlreadyHasSessions,
+      skipped_no_plan: skippedNoPlan,
+    };
+  });
+
+  // =========================================================================
   // 4. PHƯƠNG PHÁP 2: TẠO MẪU LẶP (TỰ BỎ QUA NGÀY NGHỈ LỄ & RẢI ĐỦ SỐ TIẾT)
   // =========================================================================
 
@@ -781,7 +965,7 @@ export function registerTimetableRoutes(route) {
 
     const plans = unscheduledRows.length > 0
       ? unscheduledRows.map((u) => ({ existing_session_id: u.session_id, title: u.session_title, periods_count: Number(u.planned_periods || periodsPerSession), lesson_ids: [] }))
-      : (cls.course_id ? await getEffectiveSessionPlan(db, cls.course_id) : []);
+      : await resolveClassSessionPlans(db, cls);
 
     const totalSessionsNeeded = plans.length > 0
       ? plans.length
@@ -952,7 +1136,7 @@ export function registerTimetableRoutes(route) {
           : await (async () => {
               const existingCount = (await db.prepare("SELECT COUNT(*) n FROM sessions WHERE subject_class_id = ? AND session_status <> 'CANCELLED'").get(cls.id)).n;
               if (existingCount > 0) return [];
-              const plans = cls.course_id ? await getEffectiveSessionPlan(db, cls.course_id) : [];
+              const plans = await resolveClassSessionPlans(db, cls);
               return plans.map((p) => ({ existing_id: null, title: p.title, periods: Number(p.periods_count || 2), lesson_ids: p.lesson_ids || [] }));
             })();
 

@@ -820,6 +820,9 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
 
   route('POST', '/classes/:id/exams', async ({ db, user, body, params }) => {
     const { cls } = await requireStaffManageClass(db, user, params.id);
+    if (cls.status === 'DRAFT') {
+      fail(409, 'CLASS_IS_DRAFT', 'Lớp môn học đang ở trạng thái Nháp. Vui lòng chuyển sang trạng thái Đang học để tạo và giao bài kiểm tra.');
+    }
     if (!cls.course_id) fail(400, 'CLASS_NO_COURSE', 'Lớp môn học chưa liên kết môn học.');
 
     const title = text(body, 'title', { required: true, max: 200, label: 'tên bài kiểm tra' });
@@ -1000,7 +1003,10 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
   route('PATCH', '/exams/:examId', async ({ db, user, body, params }) => {
     const exam = await db.prepare('SELECT * FROM class_exams WHERE id = ?').get(params.examId);
     if (!exam) fail(404, 'EXAM_NOT_FOUND', 'Không tìm thấy bài kiểm tra.');
-    await requireStaffManageClass(db, user, exam.subject_class_id);
+    const { cls } = await requireStaffManageClass(db, user, exam.subject_class_id);
+    if (cls.status === 'DRAFT' && body?.status === 'PUBLISHED') {
+      fail(409, 'CLASS_IS_DRAFT', 'Lớp môn học đang ở trạng thái Nháp. Vui lòng chuyển sang trạng thái Đang học để mở bài kiểm tra.');
+    }
 
     const hasReplacingQuestions = Array.isArray(body?.question_bank_ids) || Array.isArray(body?.questions);
     const attemptCount = (await db.prepare('SELECT COUNT(*) n FROM class_exam_attempts WHERE exam_id = ?').get(exam.id)).n;
@@ -1512,6 +1518,9 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
 
   route('POST', '/classes/:id/assignments', async ({ db, user, body, params }) => {
     const { cls } = await requireStaffManageClass(db, user, params.id);
+    if (cls.status === 'DRAFT') {
+      fail(409, 'CLASS_IS_DRAFT', 'Lớp môn học đang ở trạng thái Nháp. Vui lòng chuyển sang trạng thái Đang học để giao bài tập.');
+    }
     if (!cls.course_id) fail(400, 'CLASS_NO_COURSE', 'Lớp môn học chưa liên kết môn học.');
 
     let bankItem = null;
@@ -1629,7 +1638,10 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
   route('PATCH', '/assignments/:assignmentId', async ({ db, user, body, params }) => {
     const a = await db.prepare('SELECT * FROM class_assignments WHERE id = ?').get(params.assignmentId);
     if (!a) fail(404, 'ASSIGNMENT_NOT_FOUND', 'Không tìm thấy bài tập.');
-    await requireStaffManageClass(db, user, a.subject_class_id);
+    const { cls } = await requireStaffManageClass(db, user, a.subject_class_id);
+    if (cls.status === 'DRAFT' && body?.status === 'PUBLISHED') {
+      fail(409, 'CLASS_IS_DRAFT', 'Lớp môn học đang ở trạng thái Nháp. Vui lòng chuyển sang trạng thái Đang học để mở giao bài tập.');
+    }
 
     const title = body?.title !== undefined ? text(body, 'title', { required: true, max: 200 }) : a.title;
     const instructions = body?.instructions !== undefined ? text(body, 'instructions', { required: true, max: 8000 }) : a.instructions;

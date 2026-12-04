@@ -1080,6 +1080,13 @@ export const masterApi = {
       is_substitute?: boolean;
     }
   ) => send<{ session_id: string; schedule_state: string }>('POST', `/timetable/sessions/${sessionId}/move`, body),
+  seedUnscheduledTimetableSessions: (body: { class_id?: string; cohort_id?: string; campus_id?: string } = {}) =>
+    send<{
+      created_count: number;
+      classes_seeded: number;
+      skipped_already_has_sessions: number;
+      skipped_no_plan: number;
+    }>('POST', '/timetable/seed-unscheduled', body),
   generateTimetableRecurrence: (body: Record<string, unknown>) =>
     send<{ scheduled_count: number; skipped_holidays: string[]; skipped_conflicts: Array<{ date: string; reason: string }>; audit: TimetableAuditReport }>(
       'POST',

@@ -247,6 +247,9 @@ export function registerAttendanceRoutes(route) {
   // ---------- Lưu điểm danh theo lô (một transaction)
   route('PUT', '/sessions/:id/attendance', async ({ db, user, body, params, log }) => {
     const { session, cls, caps } = await requireSession(db, user, params.id, 'can_take_attendance');
+    if (cls.status === 'DRAFT') {
+      fail(409, 'CLASS_IS_DRAFT', 'Lớp môn học đang ở trạng thái Nháp. Vui lòng chuyển sang Đang học để điểm danh.');
+    }
     const endpoint = `PUT /sessions/${session.session_id}/attendance`;
     const idemKey = typeof body.idempotency_key === 'string' ? body.idempotency_key.slice(0, 100) : null;
     if (idemKey) {
@@ -370,7 +373,10 @@ export function registerAttendanceRoutes(route) {
 
   // ---------- Mã điểm danh động (bổ sung, không thay thế điểm danh thủ công)
   route('POST', '/sessions/:id/attendance/qr', async ({ db, user, body, params, log }) => {
-    const { session } = await requireSession(db, user, params.id, 'can_take_attendance');
+    const { session, cls } = await requireSession(db, user, params.id, 'can_take_attendance');
+    if (cls.status === 'DRAFT') {
+      fail(409, 'CLASS_IS_DRAFT', 'Lớp môn học đang ở trạng thái Nháp. Vui lòng chuyển sang Đang học để mở mã điểm danh.');
+    }
     if (session.session_status === 'CANCELLED') fail(422, 'SESSION_CANCELLED', 'Buổi học đã bị hủy.');
     if (session.attendance_locked_at) fail(423, 'ATTENDANCE_LOCKED', 'Điểm danh đã được chốt.');
     const now = Date.now();

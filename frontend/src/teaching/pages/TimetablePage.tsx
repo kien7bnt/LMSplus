@@ -221,6 +221,38 @@ export const TimetablePage: React.FC = () => {
     }
   };
 
+  const runSeedUnscheduled = async () => {
+    setBusy(true);
+    try {
+      const res = await masterApi.seedUnscheduledTimetableSessions({
+        class_id: classId || undefined,
+        cohort_id: cohortId || undefined,
+        campus_id: campusId || undefined,
+      });
+      if (res.created_count > 0) {
+        toast({
+          tone: 'success',
+          title: `Đã nạp ${res.created_count} buổi chờ xếp vào Khay`,
+          detail: `Từ ${res.classes_seeded} lớp môn học theo cấu hình Chia buổi học của Khung chương trình.`,
+        });
+        gridReq.reload();
+      } else {
+        toast({
+          tone: 'info',
+          title: 'Không có buổi chờ xếp mới cần nạp',
+          detail:
+            res.skipped_no_plan > 0
+              ? `${res.skipped_no_plan} lớp chưa có cấu hình Chia buổi học trong Khung chương trình hoặc Môn học.`
+              : 'Tất cả lớp trong bộ lọc đã có buổi học trên lịch hoặc trong khay chờ xếp.',
+        });
+      }
+    } catch (ex) {
+      toast({ tone: 'error', title: 'Không thể nạp buổi chờ xếp', detail: errMsg(ex) });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // Nhóm các buổi theo Ngày + Ca (hoặc khớp khung giờ gần nhất)
   const cellSessions = useMemo(() => {
     const map: Record<string, TimetableSessionItem[]> = {};
@@ -356,8 +388,13 @@ export const TimetablePage: React.FC = () => {
                 <p className="t-sub" style={{ marginTop: 0 }}>
                   Kéo buổi học thả sang lưới bên phải. Ô xanh là hợp lệ, ô đỏ báo lý do xung đột.
                 </p>
+                <div style={{ marginBottom: 12 }}>
+                  <Btn small variant="secondary" loading={busy} onClick={runSeedUnscheduled} style={{ width: '100%' }}>
+                    Nạp buổi chờ xếp từ Khung CT
+                  </Btn>
+                </div>
                 {gridReq.data.unscheduled_items.length === 0 ? (
-                  <p className="t-sub">Tất cả buổi học trong bộ lọc đã có khung giờ.</p>
+                  <p className="t-sub">Chưa có buổi học chờ xếp trong bộ lọc. Nhấn nút trên để nạp từ cấu hình Chia buổi học.</p>
                 ) : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 560, overflowY: 'auto' }}>
                     {gridReq.data.unscheduled_items.map((u: UnscheduledSessionItem) => (
