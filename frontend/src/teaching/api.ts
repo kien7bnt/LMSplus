@@ -383,7 +383,7 @@ export const teachingApi = {
 
   // Tài liệu
   resources: (courseId: string) => get<{ items: Resource[]; can_edit: boolean }>(`/courses/${courseId}/resources`),
-  addResource: (courseId: string, body: { title: string; resource_type: 'LINK' | 'FILE'; url?: string; file_name?: string; data_base64?: string }) =>
+  addResource: (courseId: string, body: { title: string; resource_type: 'LINK' | 'FILE'; lesson_id?: string; url?: string; file_name?: string; data_base64?: string }) =>
     send<{ id: string }>('POST', `/courses/${courseId}/resources`, body),
   deleteResource: (id: string) => send<unknown>('DELETE', `/resources/${id}`),
   downloadResource: (id: string) => apiDownload(`${T}/resources/${id}/download`),

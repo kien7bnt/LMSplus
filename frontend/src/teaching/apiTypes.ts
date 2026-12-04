@@ -479,6 +479,7 @@ export interface Resource {
   id: string;
   course_id?: string;
   class_id?: string | null;
+  lesson_id?: string | null;
   title: string;
   description?: string;
   visibility?: 'ENROLLED' | 'INSTRUCTOR_ONLY';
@@ -1728,6 +1729,7 @@ export interface ClassAssignmentItem {
   max_score: number;
   max_attempts: number;
   allow_resubmit: boolean;
+  open_at?: string | null;
   due_at: string | null;
   rubric?: RubricItem[];
   attachments: Array<Record<string, unknown> & { title?: string; url?: string }>;

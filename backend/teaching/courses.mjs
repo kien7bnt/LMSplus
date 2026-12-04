@@ -1231,6 +1231,7 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
     return {
       items: rows.map((r) => ({
         id: r.id,
+        lesson_id: r.lesson_id || null,
         title: r.title,
         description: r.description || '',
         visibility: r.visibility || 'ENROLLED',
@@ -1255,6 +1256,7 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
     assertCourseNotPendingApproval(course, 'thêm tài liệu môn học');
     const title = text(body, 'title', { required: true, max: 200, label: 'tên tài liệu' });
     const type = oneOf(body, 'resource_type', ['LINK', 'FILE'], { required: true, label: 'loại tài liệu' });
+    const lessonId = text(body, 'lesson_id', { max: 80, label: 'bài học' }) || null;
     const id = `res_${crypto.randomBytes(6).toString('hex')}`;
     const now = nowIso();
     if (type === 'LINK') {
@@ -1267,9 +1269,9 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
       }
       if (!['http:', 'https:'].includes(u.protocol)) fail(422, 'VALIDATION_ERROR', 'Chỉ hỗ trợ đường dẫn http/https.', { field: 'url' });
       await db.prepare(
-        `INSERT INTO learning_resources (id, course_id, title, resource_type, storage_provider, storage_key, status,
-           created_by, created_at, updated_at) VALUES (?, ?, ?, 'LINK', 'EXTERNAL_URL', ?, 'READY', ?, ?, ?)`
-      ).run(id, course.id, title, u.toString(), user.id, now, now);
+        `INSERT INTO learning_resources (id, course_id, lesson_id, title, resource_type, storage_provider, storage_key, status,
+           created_by, created_at, updated_at) VALUES (?, ?, ?, ?, 'LINK', 'EXTERNAL_URL', ?, 'READY', ?, ?, ?)`
+      ).run(id, course.id, lessonId, title, u.toString(), user.id, now, now);
     } else {
       const fileName = text(body, 'file_name', { required: true, max: 200, label: 'tên tệp' });
       const ext = path.extname(fileName).slice(1).toLowerCase();
@@ -1284,14 +1286,14 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
       const stored = await store.putBuffer(storageKey, buf, ALLOWED_EXT[ext]);
       const safeName = fileName.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_');
       await db.prepare(
-        `INSERT INTO learning_resources (id, course_id, title, resource_type, storage_provider, storage_key, file_name,
+        `INSERT INTO learning_resources (id, course_id, lesson_id, title, resource_type, storage_provider, storage_key, file_name,
            mime_type, file_size_bytes, checksum_sha256, status, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, 'FILE', ?, ?, ?, ?, ?, ?, 'READY', ?, ?, ?)`
-      ).run(id, course.id, title, stored.storageProvider, stored.storageKey, safeName, ALLOWED_EXT[ext], stored.sizeBytes,
+         VALUES (?, ?, ?, ?, 'FILE', ?, ?, ?, ?, ?, ?, 'READY', ?, ?, ?)`
+      ).run(id, course.id, lessonId, title, stored.storageProvider, stored.storageKey, safeName, ALLOWED_EXT[ext], stored.sizeBytes,
         stored.checksumSha256, user.id, now, now);
     }
     log('INFO', `[teaching] resource ${id} (${type}) added to ${course.code} by ${user.id}`);
-    return [201, { id, title, resource_type: type }];
+    return [201, { id, lesson_id: lessonId, title, resource_type: type }];
   });
 
   route('DELETE', '/resources/:id', async ({ db, user, params }) => {

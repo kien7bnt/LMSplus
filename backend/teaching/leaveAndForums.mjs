@@ -1067,7 +1067,7 @@ export function registerLeaveAndForumRoutes(route) {
     // 4: Bài tập cần nộp
     const assignments = await db
       .prepare(
-        `SELECT ca.id, ca.subject_class_id AS class_id, ca.title, ca.due_at, ca.max_score,
+        `SELECT ca.id, ca.subject_class_id AS class_id, ca.title, ca.open_at, ca.due_at, ca.max_score,
                 sc.code AS class_code, sc.title AS class_title
          FROM class_assignments ca
          JOIN subject_classes sc ON sc.id = ca.subject_class_id
@@ -1075,7 +1075,9 @@ export function registerLeaveAndForumRoutes(route) {
          ORDER BY COALESCE(ca.due_at, '9999') ASC LIMIT 20`
       )
       .all(...classIds);
+    const nowMs = Date.now();
     const pendingAssignments = await filterAsync(assignments, async (a) => {
+      if (!a.open_at || Number.isNaN(Date.parse(a.open_at)) || Date.parse(a.open_at) > nowMs) return false;
       const sub = await db
         .prepare("SELECT status FROM class_assignment_submissions WHERE class_assignment_id = ? AND student_id = ? AND status <> 'DRAFT' LIMIT 1")
         .get(a.id, user.id);

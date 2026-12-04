@@ -521,7 +521,7 @@ export async function selectOfficialQuestionsForBlueprint(db, bp, course, { dryR
   };
 }
 
-export async function loadLessonLinkedBundle(db, { courseId, lessonId, classId = null, onlyOfficial = false } = {}) {
+export async function loadLessonLinkedBundle(db, { courseId, lessonId, classId = null, onlyOfficial = false, forLearner = false } = {}) {
   let linkedAssets = [];
   try {
     const linkRows = await db
@@ -583,19 +583,22 @@ export async function loadLessonLinkedBundle(db, { courseId, lessonId, classId =
   let lessonExams = [];
   if (classId) {
     try {
+      const nowMs = Date.now();
       lessonAssignments = (await db
         .prepare(
-          `SELECT id, title, submission_type, max_score, due_at, status, is_mandatory
+          `SELECT id, title, submission_type, max_score, open_at, due_at, status, is_mandatory
            FROM class_assignments
            WHERE subject_class_id = ? AND lesson_id = ? AND status IN ('PUBLISHED', 'CLOSED')
            ORDER BY created_at ASC`
         )
         .all(classId, lessonId))
+        .filter((a) => !forLearner || (Boolean(a.open_at) && !Number.isNaN(Date.parse(a.open_at)) && Date.parse(a.open_at) <= nowMs))
         .map((a) => ({
           id: a.id,
           title: a.title,
           submission_type: a.submission_type,
           max_score: Number(a.max_score || 10),
+          open_at: a.open_at || null,
           due_at: a.due_at || null,
           status: a.status,
           is_mandatory: Boolean(a.is_mandatory ?? 1),
