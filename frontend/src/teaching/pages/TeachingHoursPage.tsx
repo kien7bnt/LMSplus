@@ -186,6 +186,7 @@ export const TeachingHoursPage: React.FC = () => {
             <input
               className="t-input tabular-nums"
               type="month"
+              style={{ width: 'auto', minWidth: 168, maxWidth: 200 }}
               aria-label="Chọn tháng thống kê"
               value={periodMonth}
               onChange={(e) => setPeriodMonth(e.target.value)}

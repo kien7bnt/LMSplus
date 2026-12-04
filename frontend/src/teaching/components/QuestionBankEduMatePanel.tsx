@@ -37,7 +37,7 @@ import {
 } from '../ui';
 
 const TYPE_OPTIONS: Array<{ value: QuestionType | ''; label: string }> = [
-  { value: '', label: 'Tất cả loại câu hỏi' },
+  { value: '', label: 'Loại: Tất cả' },
   { value: 'SINGLE_CHOICE', label: 'Trắc nghiệm 1 đáp án' },
   { value: 'MULTIPLE_CHOICE', label: 'Trắc nghiệm nhiều đáp án' },
   { value: 'TRUE_FALSE', label: 'Đúng / Sai' },
@@ -46,7 +46,7 @@ const TYPE_OPTIONS: Array<{ value: QuestionType | ''; label: string }> = [
 ];
 
 const DIFF_OPTIONS: Array<{ value: QuestionDifficulty | ''; label: string }> = [
-  { value: '', label: 'Tất cả độ khó' },
+  { value: '', label: 'Mọi độ khó' },
   { value: 'EASY', label: 'Dễ' },
   { value: 'MEDIUM', label: 'Trung bình' },
   { value: 'HARD', label: 'Khó' },
@@ -54,7 +54,7 @@ const DIFF_OPTIONS: Array<{ value: QuestionDifficulty | ''; label: string }> = [
 ];
 
 const WORKFLOW_OPTIONS: Array<{ value: AssetWorkflowStatus | ''; label: string }> = [
-  { value: '', label: 'Tất cả trạng thái duyệt' },
+  { value: '', label: 'Trạng thái: Tất cả' },
   { value: 'OFFICIAL', label: 'Chính thức' },
   { value: 'APPROVED', label: 'Đã duyệt (chờ công bố)' },
   { value: 'REVIEW', label: 'Chờ duyệt' },
@@ -378,6 +378,25 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
     [items, selectedIds]
   );
 
+  const showInlineCalibration =
+    bankScope === 'EXAM_BANK' && clos.length === 0 && Boolean(onCalibrationFilterChange);
+
+  const calibrationSelectEl = onCalibrationFilterChange ? (
+    <select
+      className="t-input"
+      aria-label="Lọc theo trạng thái định cỡ"
+      value={calibrationFilter}
+      onChange={(e) => {
+        onCalibrationFilterChange(e.target.value as 'all' | 'calibrated' | 'uncalibrated');
+        onPageChange(1);
+      }}
+    >
+      <option value="all">Định cỡ: Tất cả</option>
+      <option value="calibrated">Đã có dữ liệu làm bài thực tế</option>
+      <option value="uncalibrated">Chưa có dữ liệu làm bài</option>
+    </select>
+  ) : null;
+
   return (
     <div className="em-qb-main-card">
       {/* 1. Header ngữ cảnh + dãy nút thao tác chuẩn EduMate */}
@@ -395,7 +414,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
             <h2 className="em-qb-heading">{scopeHeading}</h2>
             <p className="em-qb-subheading">
               {bankScope === 'EXAM_BANK'
-                ? 'Kho Khảo thí bảo mật — Câu hỏi kiểm tra chính thức, dùng cho Ma trận & Đề thi'
+                ? 'Kho Khảo thí bảo mật — Câu hỏi kiểm tra chính thức, phục vụ Ma trận & Đề\u00A0thi'
                 : 'Kho Giảng dạy — Câu hỏi luyện tập & ôn tập gắn trực tiếp vào bài giảng'}
             </p>
           </div>
@@ -454,13 +473,13 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
         </span>
       </div>
 
-      {/* 3. Hàng lọc 4 cột ngang (Tìm nội dung | Trạng thái duyệt | Loại câu hỏi | Độ khó) */}
-      <div className="em-qb-filters-4">
+      {/* 3. Hàng lọc ngang (4 hoặc 5 cột khi Kho Khảo thí không có danh sách CLO) */}
+      <div className={showInlineCalibration ? 'em-qb-filters-5' : 'em-qb-filters-4'}>
         <div className="em-qb-search-box">
           <input
             type="text"
             className="t-input"
-            placeholder="Tìm nội dung câu hỏi…"
+            placeholder="Tìm câu hỏi…"
             value={search}
             onChange={(e) => {
               onSearchChange(e.target.value);
@@ -524,12 +543,13 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
             <option key={o.value || 'ALL'} value={o.value}>{o.label}</option>
           ))}
         </select>
+        {showInlineCalibration && calibrationSelectEl}
       </div>
 
-      {/* Bộ lọc phụ cho Kho Khảo thí: CLO + Định cỡ câu hỏi */}
-      {bankScope === 'EXAM_BANK' && (clos.length > 0 || onCalibrationFilterChange) && (
+      {/* Bộ lọc phụ cho Kho Khảo thí khi có danh sách CLO */}
+      {bankScope === 'EXAM_BANK' && clos.length > 0 && (
         <div className="em-qb-exam-extras">
-          {clos.length > 0 && onCloFilterChange && (
+          {onCloFilterChange && (
             <select
               className="t-input"
               aria-label="Lọc theo Chuẩn đầu ra CLO"
@@ -545,21 +565,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
               ))}
             </select>
           )}
-          {onCalibrationFilterChange && (
-            <select
-              className="t-input"
-              aria-label="Lọc theo trạng thái định cỡ"
-              value={calibrationFilter}
-              onChange={(e) => {
-                onCalibrationFilterChange(e.target.value as 'all' | 'calibrated' | 'uncalibrated');
-                onPageChange(1);
-              }}
-            >
-              <option value="all">Định cỡ câu hỏi: Tất cả</option>
-              <option value="calibrated">Đã có dữ liệu làm bài thực tế</option>
-              <option value="uncalibrated">Chưa có dữ liệu làm bài</option>
-            </select>
-          )}
+          {calibrationSelectEl}
         </div>
       )}
 

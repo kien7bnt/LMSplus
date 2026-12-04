@@ -110,12 +110,12 @@ export const ClassDetailPage: React.FC = () => {
       <PageHeader
         title={displayClassTitle(cls)}
         subtitle={
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px 12px', flexWrap: 'wrap' }}>
             <Badge kind="class" value={cls.status} />
             <Badge kind="classOrigin" value={cls.class_origin || (cls.cohort_id ? 'COHORT_LINKED' : 'STANDALONE')} />
-            <span>· {label('delivery', cls.delivery_mode)}</span>
-            {cls.room ? <span>· {cls.room}</span> : null}
-            {cls.schedule_text ? <span>· {cls.schedule_text}</span> : null}
+            <span className="t-nowrap">{label('delivery', cls.delivery_mode)}</span>
+            {cls.room ? <span className="t-nowrap">{cls.room}</span> : null}
+            {cls.schedule_text ? <span className="t-nowrap">{cls.schedule_text}</span> : null}
             {cls.cohort && (
               <Link className="t-row-link" to={`/teaching/cohorts/${cls.cohort.id}`}>
                 Lớp khóa học: {cls.cohort.code}

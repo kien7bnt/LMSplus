@@ -713,7 +713,7 @@ export const ClassListPage: React.FC = () => {
                 </div>
               ) : (
                 <div className="t-card t-card--flush t-table-wrap" aria-busy={listReq.loading}>
-                  <table className="t-table t-course-table">
+                  <table className="t-table t-course-table t-sub-compact">
                     <thead>
                       <tr>
                         <th>Mã lớp</th>
@@ -750,9 +750,9 @@ export const ClassListPage: React.FC = () => {
                                 </Link>
                                 <Badge kind="classOrigin" value={cls.class_origin || (cls.cohort_id ? 'COHORT_LINKED' : 'STANDALONE')} />
                               </div>
-                              {dateRange && <div className="t-sub tabular-nums">{dateRange}</div>}
+                              {dateRange && <div className="t-sub t-nowrap tabular-nums">{dateRange}</div>}
                               {cls.next_session && (
-                                <div className="t-sub tabular-nums">
+                                <div className="t-sub t-nowrap tabular-nums">
                                   Buổi tới: {fmtDateTime(cls.next_session.scheduled_start_at)}
                                 </div>
                               )}
@@ -770,7 +770,12 @@ export const ClassListPage: React.FC = () => {
                               <div style={{ fontWeight: 600 }}>{primary?.full_name || '—'}</div>
                               <div className="t-sub">
                                 {label('delivery', cls.delivery_mode)}
-                                {cls.room ? ` · ${cls.room}` : ''}
+                                {cls.room ? (
+                                  <>
+                                    {' · '}
+                                    <span className="t-nowrap">{cls.room}</span>
+                                  </>
+                                ) : ''}
                               </div>
                             </td>
                             <td className="t-num-col tabular-nums">

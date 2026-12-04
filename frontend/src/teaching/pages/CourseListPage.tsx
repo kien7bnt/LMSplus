@@ -361,7 +361,7 @@ export const CourseListPage: React.FC = () => {
             </div>
           ) : (
             <div className="t-card t-card--flush t-table-wrap" aria-busy={loading}>
-              <table className="t-table t-course-table">
+              <table className="t-table t-course-table t-sub-compact">
                 <thead>
                   <tr>
                     <th>Mã môn</th>
@@ -370,9 +370,9 @@ export const CourseListPage: React.FC = () => {
                     <th>Đơn vị</th>
                     <th className="t-num-col">Chương</th>
                     <th className="t-num-col">Bài</th>
-                    <th className="t-num-col">Lớp sử dụng</th>
+                    <th className="t-num-col">Số lớp</th>
                     <th>Trạng thái</th>
-                    <th>Phiên bản &amp; Ban hành</th>
+                    <th>Phiên bản</th>
                     <th className="t-actions-col">Thao tác</th>
                   </tr>
                 </thead>
@@ -387,14 +387,22 @@ export const CourseListPage: React.FC = () => {
                         <td>
                           <span className="t-code-pill">{c.code}</span>
                         </td>
-                        <td>
+                        <td style={{ minWidth: 138 }}>
                           <Link to={`/teaching/courses/${c.id}`} className="t-course-table__link">
                             <strong>{c.title}</strong>
                           </Link>
                         </td>
-                        <td title={instr.full}>
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            <span>{instr.display}</span>
+                        <td title={instr.full} style={{ minWidth: 146 }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                            {instr.display.includes(', ') ? (
+                              instr.display.split(', ').map((name, idx, arr) => (
+                                <span key={`${name}-${idx}`} className="t-nowrap">
+                                  {name}{idx < arr.length - 1 ? ', ' : ''}
+                                </span>
+                              ))
+                            ) : (
+                              <span className="t-nowrap">{instr.display}</span>
+                            )}
                             {instr.extraCount > 0 && (
                               <span className="t-course-multi-badge tabular-nums">+{instr.extraCount}</span>
                             )}
@@ -425,7 +433,7 @@ export const CourseListPage: React.FC = () => {
                           <Badge kind="course" value={c.status} />
                         </td>
                         <td>
-                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+                          <div className="t-inline-pills">
                             <span className="t-version-pill tabular-nums">{c.version_code || 'v2026.1'}</span>
                             <Badge kind="lifecycleStatus" value={lifecycle} />
                           </div>

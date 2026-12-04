@@ -7,7 +7,7 @@
 
 import crypto from 'node:crypto';
 import {
-  fail, nowIso, text, intField, oneOf, dateField, tx, mapAsync,
+  fail, nowIso, text, intField, oneOf, dateField, isoDateTimeField, tx, mapAsync,
 } from './http.mjs';
 import {
   canManageCourse, canViewCourse, canApproveDepartmentAcademic, isAdmin, isStaff, isHeadOfDepartment, isInstructor, sameDept, safeJson,
@@ -486,7 +486,7 @@ export function registerTrainingPrepRoutes(route) {
       .prepare('SELECT id, lesson_id, question_type, difficulty, prompt, points FROM question_bank_items WHERE course_id = ? AND deleted_at IS NULL ORDER BY created_at DESC')
       .all(course.id);
     const assignments = await db
-      .prepare('SELECT id, lesson_id, title, submission_type, max_score, relative_due_days, is_mandatory FROM assignment_bank_items WHERE course_id = ? AND deleted_at IS NULL ORDER BY created_at DESC')
+      .prepare('SELECT id, lesson_id, title, submission_type, max_score, due_at, relative_due_days, is_mandatory FROM assignment_bank_items WHERE course_id = ? AND deleted_at IS NULL ORDER BY created_at DESC')
       .all(course.id);
     const resources = (await db
       .prepare('SELECT id, lesson_id, title, resource_type, storage_provider, storage_key, file_name, usage_type, tags_json FROM learning_resources WHERE course_id = ? AND deleted_at IS NULL ORDER BY created_at DESC')
@@ -553,13 +553,18 @@ export function registerTrainingPrepRoutes(route) {
     const course = await requireCourseRow(db, row.course_id);
     if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền chỉnh sửa bài tập mẫu.');
     assertCourseNotPendingApproval(course, 'cập nhật thông tin bài tập mẫu');
-    const relDays = body.relative_due_days === null || body.relative_due_days === ''
+    const dueAt = 'due_at' in body ? isoDateTimeField(body, 'due_at', { label: 'hạn nộp' }) : (row.due_at || null);
+    const relDays = ('due_at' in body && dueAt && !('relative_due_days' in body))
       ? null
-      : Math.max(0, Math.min(90, Math.round(Number(body.relative_due_days))));
+      : (body.relative_due_days === undefined
+          ? (row.relative_due_days ?? null)
+          : (body.relative_due_days === null || body.relative_due_days === ''
+              ? null
+              : Math.max(0, Math.min(90, Math.round(Number(body.relative_due_days))))));
     const isMandatory = body.is_mandatory === undefined ? Boolean(row.is_mandatory) : Boolean(body.is_mandatory);
-    await db.prepare('UPDATE assignment_bank_items SET relative_due_days = ?, is_mandatory = ?, updated_at = ? WHERE id = ?')
-      .run(relDays, isMandatory ? 1 : 0, nowIso(), row.id);
-    return { id: row.id, relative_due_days: relDays, is_mandatory: isMandatory };
+    await db.prepare('UPDATE assignment_bank_items SET due_at = ?, relative_due_days = ?, is_mandatory = ?, updated_at = ? WHERE id = ?')
+      .run(dueAt, relDays, isMandatory ? 1 : 0, nowIso(), row.id);
+    return { id: row.id, due_at: dueAt, relative_due_days: relDays, is_mandatory: isMandatory };
   });
 
   // 1.2.4 Chia buổi học cho Môn học

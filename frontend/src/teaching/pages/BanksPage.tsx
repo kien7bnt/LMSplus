@@ -62,7 +62,9 @@ import {
   errMsg,
   fmtBytes,
   fmtDateTime,
+  fromDateTimeLocal,
   label,
+  toDateTimeLocal,
   useAsync,
   useDebounced,
   useToast,
@@ -423,7 +425,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
               </span>
               <div>
                 <div className="em-vault-card__title">2. Kho Khảo thí (Câu hỏi thi, Ma trận &amp; Mã đề)</div>
-                <div className="em-vault-card__rule">Nháp → Duyệt Khoa → Duyệt Khảo thí → Chính thức mới được sinh đề &amp; mở thi</div>
+                <div className="em-vault-card__rule">Nháp → Duyệt Khoa → Duyệt Khảo thí → Chính thức mới được sinh đề &amp; mở{'\u00A0'}thi</div>
               </div>
             </div>
             <span className={`em-vault-badge ${bankScope === 'EXAM_BANK' ? 'is-active' : ''}`}>
@@ -635,32 +637,43 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
                           <tr>
                             <th>Bài tập mẫu</th>
                             <th>Bài học gắn kết</th>
-                            <th>Hình thức nộp</th>
-                            <th className="num">Thang điểm</th>
-                            <th>Quy trình</th>
-                            <th>Cập nhật</th>
+                            <th>Hình thức &amp; Điểm</th>
+                            <th>Quy trình &amp; Cập nhật</th>
                             <th className="actions">Thao tác</th>
                           </tr>
                         </thead>
                         <tbody>
                           {assignmentsRes.data.items.map((a) => (
                             <tr key={a.id}>
-                              <td style={{ minWidth: 200 }}>
+                              <td style={{ minWidth: 165 }}>
                                 <strong>{a.title}</strong>
                                 <div className="t-small t-muted">
                                   <MathText text={a.description || a.instructions.slice(0, 90)} />
                                 </div>
                               </td>
                               <td className="t-small">{a.course_code} › {a.lesson_title}</td>
-                              <td className="t-nowrap">{label('submissionType', a.submission_type)}</td>
-                              <td className="num tabular-nums">{a.max_score}</td>
+                              <td className="t-small">
+                                <div>{label('submissionType', a.submission_type)}</div>
+                                <div className="t-muted tabular-nums" style={{ marginTop: 2 }}>
+                                  Tối đa <strong>{a.max_score}</strong> điểm
+                                </div>
+                                <div className="t-muted tabular-nums" style={{ marginTop: 2 }}>
+                                  {a.due_at
+                                    ? `Hạn nộp: ${fmtDateTime(a.due_at)}`
+                                    : a.relative_due_days != null
+                                      ? `Hạn +${a.relative_due_days} ngày sau buổi học`
+                                      : 'Không giới hạn hạn nộp'}
+                                </div>
+                              </td>
                               <td>
                                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                                   <Badge kind="assetWorkflow" value={a.workflow_status || 'OFFICIAL'} />
                                   <span className="edu-code tabular-nums">v{a.current_version || 1}</span>
                                 </div>
+                                <div className="t-sub tabular-nums" style={{ margin: '4px 0 0', fontSize: 11 }}>
+                                  {fmtDateTime(a.updated_at)}
+                                </div>
                               </td>
-                              <td className="tabular-nums t-nowrap">{fmtDateTime(a.updated_at)}</td>
                               <td className="actions">
                                 <div className="t-actions">
                                   {a.asset_id && (
@@ -733,17 +746,16 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
                         <thead>
                           <tr>
                             <th>Tài liệu</th>
-                            <th>Loại</th>
                             <th>Bài học gắn kết</th>
                             <th>Quy trình</th>
-                            <th>Liên kết / Tệp</th>
+                            <th>Loại &amp; Liên kết</th>
                             <th className="actions">Thao tác</th>
                           </tr>
                         </thead>
                         <tbody>
                           {resourcesRes.data.items.map((r) => (
                             <tr key={r.id}>
-                              <td style={{ minWidth: 180 }}>
+                              <td style={{ minWidth: 160 }}>
                                 <strong>{r.title}</strong>
                                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
                                   <Badge kind="resourceUsage" value={r.usage_type || 'MANDATORY'} />
@@ -753,7 +765,6 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
                                 </div>
                                 {r.description && <div className="t-small t-muted">{r.description}</div>}
                               </td>
-                              <td><span className="edu-code">{({ VIDEO: 'Video', DOCUMENT: 'Tài liệu', SLIDE: 'Slide bài giảng', LINK: 'Liên kết', AUDIO: 'Âm thanh', IMAGE: 'Hình ảnh' } as Record<string, string>)[r.resource_type] ?? r.resource_type}</span></td>
                               <td className="t-small">{r.course_code} › {r.lesson_title || r.chapter_title}</td>
                               <td>
                                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -765,18 +776,22 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
                                 </div>
                               </td>
                               <td>
-                                {r.url ? (
-                                  <a href={r.url} target="_blank" rel="noopener noreferrer" className="t-row-link t-nowrap">Mở liên kết</a>
-                                ) : (
-                                  <Btn
-                                    small
-                                    variant="ghost"
-                                    onClick={() => handleDownloadBankResource(r.id, r.file_name || r.title)}
-                                  >
-                                    Tải về: {r.file_name || 'Tệp'}
-                                    {r.file_size_bytes ? ` (${fmtBytes(r.file_size_bytes)})` : ''}
-                                  </Btn>
-                                )}
+                                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+                                  <span className="edu-code">{({ VIDEO: 'Video', DOCUMENT: 'Tài liệu', SLIDE: 'Slide bài giảng', LINK: 'Liên kết', AUDIO: 'Âm thanh', IMAGE: 'Hình ảnh' } as Record<string, string>)[r.resource_type] ?? r.resource_type}</span>
+                                  {r.url ? (
+                                    <a href={r.url} target="_blank" rel="noopener noreferrer" className="t-row-link t-nowrap">Mở liên kết</a>
+                                  ) : (
+                                    <Btn
+                                      small
+                                      variant="ghost"
+                                      title={r.file_name || r.title}
+                                      style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis' }}
+                                      onClick={() => handleDownloadBankResource(r.id, r.file_name || r.title)}
+                                    >
+                                      Tải về{r.file_size_bytes ? ` (${fmtBytes(r.file_size_bytes)})` : ''}
+                                    </Btn>
+                                  )}
+                                </div>
                               </td>
                               <td className="actions">
                                 <div className="t-actions">
@@ -852,18 +867,16 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
                       <table className="t-table">
                         <thead>
                           <tr>
-                            <th>Học liệu & Phiên bản</th>
-                            <th>Môn học / Chủ sở hữu</th>
-                            <th>Gắn kết bài học</th>
-                            <th>Trạng thái quy trình</th>
-                            <th>Cập nhật</th>
+                            <th>Học liệu &amp; Phiên bản</th>
+                            <th>Môn học &amp; Gắn kết</th>
+                            <th>Quy trình &amp; Cập nhật</th>
                             <th className="actions">Thao tác</th>
                           </tr>
                         </thead>
                         <tbody>
                           {assetsRes.data.items.map((ast: ResourceAssetItem) => (
                             <tr key={ast.id}>
-                              <td style={{ minWidth: 220 }}>
+                              <td style={{ minWidth: 170 }}>
                                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
                                   <span className="edu-code">{ast.asset_code}</span>
                                   <span className="edu-code tabular-nums">v{ast.current_version_number}</span>
@@ -874,9 +887,9 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
                               <td className="t-small">
                                 <div><strong>{ast.course_code || 'Dùng chung độc lập'}</strong></div>
                                 <div className="t-muted">{ast.owner_name || 'Hệ thống'}</div>
-                              </td>
-                              <td className="tabular-nums">
-                                <span className="edu-code">{ast.links_count} bài học</span>
+                                <div style={{ marginTop: 4 }}>
+                                  <span className="edu-code tabular-nums">{ast.links_count} bài học</span>
+                                </div>
                               </td>
                               <td>
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
@@ -884,16 +897,18 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
                                   <span className="t-small t-muted tabular-nums">
                                     Duyệt: {ast.current_approval_level}/{ast.required_approval_levels}
                                   </span>
+                                  <span className="t-sub tabular-nums" style={{ margin: 0, fontSize: 11 }}>
+                                    {fmtDateTime(ast.updated_at)}
+                                  </span>
                                 </div>
                               </td>
-                              <td className="tabular-nums t-nowrap">{fmtDateTime(ast.updated_at)}</td>
                               <td className="actions">
                                 <div className="t-actions">
                                   <Btn small variant="primary" onClick={() => setWorkflowAssetId(ast.id)}>
                                     Quy trình
                                   </Btn>
                                   <Btn small variant="secondary" onClick={() => setShareAssetId(ast.id)}>
-                                    Liên kết / Chia sẻ
+                                    Liên kết
                                   </Btn>
                                   {ast.capabilities.can_delete && (
                                     <Btn
@@ -1755,9 +1770,7 @@ const CreateBankAssignmentModal: React.FC<{
   const [instructions, setInstructions] = useState(existing?.instructions || '');
   const [submissionType, setSubmissionType] = useState<AssignmentSubmissionType>(existing?.submission_type || 'MIXED');
   const [maxScore, setMaxScore] = useState(Number(existing?.max_score ?? 10));
-  const [relativeDueDays, setRelativeDueDays] = useState(
-    existing?.relative_due_days !== null && existing?.relative_due_days !== undefined ? Number(existing.relative_due_days) : 7
-  );
+  const [dueAt, setDueAt] = useState(toDateTimeLocal(existing?.due_at));
   const [isMandatory, setIsMandatory] = useState(existing ? Boolean(existing.is_mandatory) : true);
   const [maxScoreTouched, setMaxScoreTouched] = useState(Boolean(existing));
   const [selectedQuestions, setSelectedQuestions] = useState<BankQuestionAttachment[]>(existingAttachments);
@@ -1806,7 +1819,8 @@ const CreateBankAssignmentModal: React.FC<{
         instructions: finalInstructions,
         submission_type: submissionType,
         max_score: Number(maxScore) || 10,
-        relative_due_days: Number(relativeDueDays) || null,
+        due_at: fromDateTimeLocal(dueAt),
+        relative_due_days: null,
         is_mandatory: isMandatory,
         attachments: selectedQuestions as unknown as Array<Record<string, unknown>>,
       };
@@ -1863,14 +1877,19 @@ const CreateBankAssignmentModal: React.FC<{
             }}
           />
         </Field>
-        <Field label="Hạn nộp tương đối (ngày sau buổi học)" hint="Quy ra ngày cụ thể khi công bố TKB">
+        <Field
+          label="Hạn nộp (Ngày & giờ kết thúc)"
+          hint={
+            !dueAt && existing?.relative_due_days != null
+              ? `Đang dùng hạn tương đối +${existing.relative_due_days} ngày; chọn ngày giờ để đặt hạn cố định.`
+              : 'Để trống nếu không giới hạn thời gian nộp'
+          }
+        >
           <input
-            type="number"
-            min={0}
-            max={90}
+            type="datetime-local"
             className="t-input tabular-nums"
-            value={relativeDueDays}
-            onChange={(e) => setRelativeDueDays(Number(e.target.value))}
+            value={dueAt}
+            onChange={(e) => setDueAt(e.target.value)}
           />
         </Field>
         <Field label="Tính chất bài tập">

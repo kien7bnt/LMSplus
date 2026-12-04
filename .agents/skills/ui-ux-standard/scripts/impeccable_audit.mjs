@@ -42,7 +42,7 @@ const RULES = [
     id: 'no-overused-font',
     message: 'Generic default font family (Arial / Roboto) detected',
     pattern: /font-family:\s*['"]?(?:Arial|Roboto|Comic Sans)/i,
-    fix: "Use var(--font-sans) ('Plus Jakarta Sans'), var(--font-serif) ('Source Serif 4'), or var(--font-mono) ('JetBrains Mono').",
+    fix: "Use var(--font-sans) ('Inter'), var(--font-serif) ('Source Serif 4'), or var(--font-mono) ('JetBrains Mono').",
   },
   {
     severity: 'P2',

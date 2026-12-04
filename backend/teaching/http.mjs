@@ -92,6 +92,21 @@ export function timeField(body, field, { required = true, label = field } = {}) 
   return v;
 }
 
+export function isoDateTimeField(body, field, { required = false, label = field } = {}) {
+  const v = body?.[field];
+  if (v === undefined || v === null || (typeof v === 'string' && v.trim() === '')) {
+    if (required) fail(422, 'VALIDATION_ERROR', `Vui lòng chọn ${label}.`, { field });
+    return null;
+  }
+  if (typeof v !== 'string') fail(422, 'VALIDATION_ERROR', `${label} không hợp lệ.`, { field });
+  const trimmed = v.trim();
+  const parsed = Date.parse(trimmed);
+  if (trimmed.length > 40 || Number.isNaN(parsed)) {
+    fail(422, 'VALIDATION_ERROR', `${label} phải là ngày giờ hợp lệ.`, { field });
+  }
+  return new Date(parsed).toISOString();
+}
+
 export function httpsUrlField(body, field, { label = field } = {}) {
   const v = text(body, field, { max: 2048, label });
   if (!v) return null;

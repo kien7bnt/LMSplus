@@ -397,16 +397,23 @@ export const CurriculumDetailPage: React.FC = () => {
 
       <div className="t-split">
         <nav className="t-sidenav" aria-label="Mục quản lý khung chương trình">
-          {[
+          {([
             { id: 'overview', label: 'Chi tiết khung chương trình' },
             { id: 'structure', label: 'Giai đoạn & Tiên quyết', count: c.subjects.length },
             { id: 'subjects', label: 'Danh sách môn học', count: c.subjects.length },
-            { id: 'plo-matrix', label: 'Chuẩn đầu ra & Ma trận PLO–CLO' },
+            {
+              id: 'plo-matrix',
+              label: (
+                <span>
+                  Chuẩn đầu ra &amp; Ma trận <span className="t-nowrap">PLO–CLO</span>
+                </span>
+              ),
+            },
             { id: 'sessions', label: 'Chia buổi học' },
             { id: 'cohorts', label: 'Khóa học áp dụng', count: c.cohorts.length },
             { id: 'audit', label: 'Lịch sử', count: c.audit_logs.length },
             { id: 'lifecycle', label: 'Phiên bản & Ban hành' },
-          ].map((s) => (
+          ] as Array<{ id: string; label: React.ReactNode; count?: number }>).map((s) => (
             <button key={s.id} type="button" aria-current={tab === s.id} onClick={() => setTab(s.id)}>
               {s.label}
               <span className="t-sub tabular-nums" style={{ margin: 0 }}>
@@ -450,15 +457,13 @@ export const CurriculumDetailPage: React.FC = () => {
                 </div>
               ) : (
                 <div className="t-table-wrap">
-                  <table className="t-table t-course-table">
+                  <table className="t-table t-course-table t-sub-compact">
                     <thead>
                       <tr>
                         <th>Giai đoạn / Học kỳ</th>
                         <th>Môn học</th>
-                        <th>Trạng thái</th>
-                        <th>Phiên bản</th>
-                        <th className="t-num-col">Số tiết dự kiến</th>
-                        <th className="t-num-col">Số giờ</th>
+                        <th>Trạng thái &amp; Phiên bản</th>
+                        <th className="t-num-col">Thời lượng</th>
                         <th>Loại</th>
                         <th>Ghi chú</th>
                         <th className="t-actions-col">Thao tác</th>
@@ -472,12 +477,12 @@ export const CurriculumDetailPage: React.FC = () => {
                         const verText = s.course_version_code || (s.latest_version_number ? `v${s.latest_version_number}.0` : 'v2026.1');
                         return (
                           <tr key={s.id}>
-                            <td>
+                            <td style={{ minWidth: 112 }}>
                               <strong>{stageText}</strong>
                             </td>
-                            <td>
+                            <td style={{ minWidth: 180 }}>
                               <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                                   <span className="t-code-pill">{s.course_code}</span>
                                   <Link to={`/teaching/courses/${s.course_id}`} className="t-course-table__link">
                                     <strong>{s.course_title}</strong>
@@ -490,13 +495,15 @@ export const CurriculumDetailPage: React.FC = () => {
                               </div>
                             </td>
                             <td>
-                              <Badge kind="course" value={s.course_status} />
+                              <div className="t-inline-pills">
+                                <Badge kind="course" value={s.course_status} />
+                                <span className="t-version-pill tabular-nums">{verText}</span>
+                              </div>
                             </td>
-                            <td>
-                              <span className="t-version-pill tabular-nums">{verText}</span>
+                            <td className="t-num-col tabular-nums t-nowrap">
+                              <strong>{s.planned_periods} tiết</strong>
+                              <div className="t-sub t-nowrap tabular-nums" style={{ margin: 0 }}>{s.planned_hours} giờ</div>
                             </td>
-                            <td className="t-num-col tabular-nums t-nowrap">{s.planned_periods} tiết</td>
-                            <td className="t-num-col tabular-nums t-nowrap">{s.planned_hours} giờ</td>
                             <td className="t-nowrap">{s.is_mandatory ? 'Bắt buộc' : 'Tự chọn'}</td>
                             <td className="t-small">{s.note || '—'}</td>
                             <td className="t-actions-col">

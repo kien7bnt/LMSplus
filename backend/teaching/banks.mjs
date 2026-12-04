@@ -13,7 +13,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fail, pageParams, nowIso, text, intField, oneOf, tx , mapAsync} from './http.mjs';
+import { fail, pageParams, nowIso, text, intField, oneOf, isoDateTimeField, tx , mapAsync} from './http.mjs';
 import { validateUploadMagicBytes } from '../common/security.mjs';
 import { createStorageAdapter } from '../storage/adapter.mjs';
 
@@ -906,9 +906,12 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
     const maxScore = Number.isFinite(Number(body.max_score)) ? Math.max(1, Math.min(1000, Number(body.max_score))) : 10;
     const maxAttempts = intField(body, 'max_attempts', { min: 1, max: 20, label: 'số lần nộp tối đa' }) ?? 3;
     const allowResubmit = body.allow_resubmit === false ? 0 : 1;
-    const relDays = body.relative_due_days === undefined || body.relative_due_days === null || body.relative_due_days === ''
+    const dueAt = isoDateTimeField(body, 'due_at', { label: 'hạn nộp' });
+    const relDays = dueAt
       ? null
-      : Math.max(0, Math.min(90, Math.round(Number(body.relative_due_days))));
+      : (body.relative_due_days === undefined || body.relative_due_days === null || body.relative_due_days === ''
+        ? null
+        : Math.max(0, Math.min(90, Math.round(Number(body.relative_due_days)))));
     const isMandatory = body.is_mandatory === false ? 0 : 1;
     const workflowStatus = 'DRAFT';
     const rubric = Array.isArray(body.rubric) ? body.rubric.slice(0, 20) : [];
@@ -921,13 +924,13 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
       await db.prepare(
         `INSERT INTO assignment_bank_items (
            id, course_id, topic_id, chapter_id, lesson_id, title, description, instructions,
-           submission_type, max_score, max_attempts, allow_resubmit, relative_due_days, is_mandatory,
+           submission_type, max_score, max_attempts, allow_resubmit, due_at, relative_due_days, is_mandatory,
            rubric_json, attachments_json, tags_json, status, bank_scope, workflow_status, current_version,
            created_by, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, 1, ?, ?, ?)`
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, 1, ?, ?, ?)`
       ).run(
         id, course.id, topic?.id || null, chapter?.id || null, lesson?.id || null, title, description, instructions,
-        submissionType, maxScore, maxAttempts, allowResubmit, relDays, isMandatory,
+        submissionType, maxScore, maxAttempts, allowResubmit, dueAt, relDays, isMandatory,
         JSON.stringify(rubric), JSON.stringify(attachments), JSON.stringify(tags), bankScope, workflowStatus,
         user.id, now, now
       );
@@ -941,7 +944,7 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
         title,
         description,
         tags,
-        contentSnapshot: { title, description, instructions, submission_type: submissionType, max_score: maxScore, rubric },
+        contentSnapshot: { title, description, instructions, submission_type: submissionType, max_score: maxScore, due_at: dueAt, rubric },
         workflowStatus,
         lessonId: lesson?.id || null,
         resourceRole: 'ASSIGNMENT',
@@ -968,21 +971,22 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
         const instructions = text(raw, 'instructions', { required: true, max: 10000, label: 'hướng dẫn' });
         const submissionType = ['ONLINE_DIRECT', 'TEXT', 'FILE', 'LINK', 'MIXED'].includes(raw.submission_type) ? raw.submission_type : 'MIXED';
         const maxScore = Number(raw.max_score || 10);
+        const dueAt = isoDateTimeField(raw, 'due_at', { label: 'hạn nộp' });
         const rubric = Array.isArray(raw.rubric) ? raw.rubric : [];
         const tags = Array.isArray(raw.tags) ? raw.tags : [];
         const id = `ab_${crypto.randomBytes(5).toString('hex')}`;
         await db.prepare(
           `INSERT INTO assignment_bank_items (
              id, course_id, topic_id, chapter_id, lesson_id, title, description, instructions,
-             submission_type, max_score, max_attempts, allow_resubmit, rubric_json, attachments_json, tags_json, status,
+             submission_type, max_score, max_attempts, allow_resubmit, due_at, rubric_json, attachments_json, tags_json, status,
              bank_scope, workflow_status, current_version, created_by, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, 'ACTIVE', ?, ?, 1, ?, ?, ?)`
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, 'ACTIVE', ?, ?, 1, ?, ?, ?)`
         ).run(
           id, course.id, topic?.id || null, chapter?.id || null, lesson?.id || null, title,
           description, instructions,
           submissionType,
           maxScore, Number(raw.max_attempts || 3), raw.allow_resubmit === false ? 0 : 1,
-          JSON.stringify(rubric), JSON.stringify(tags),
+          dueAt, JSON.stringify(rubric), JSON.stringify(tags),
           bankScope, workflowStatus,
           user.id, now, now
         );
@@ -1032,6 +1036,12 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
     if ('max_score' in body) f.max_score = Number(body.max_score) || 10;
     if ('max_attempts' in body) f.max_attempts = intField(body, 'max_attempts', { min: 1, max: 20, required: true });
     if ('allow_resubmit' in body) f.allow_resubmit = body.allow_resubmit ? 1 : 0;
+    if ('due_at' in body) {
+      f.due_at = isoDateTimeField(body, 'due_at', { label: 'hạn nộp' });
+      if (f.due_at && !('relative_due_days' in body)) {
+        f.relative_due_days = null;
+      }
+    }
     if ('relative_due_days' in body) {
       f.relative_due_days = body.relative_due_days === undefined || body.relative_due_days === null || body.relative_due_days === ''
         ? null
@@ -1059,6 +1069,7 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
         instructions: updatedAb.instructions,
         submission_type: updatedAb.submission_type,
         max_score: updatedAb.max_score,
+        due_at: updatedAb.due_at || null,
         rubric: safeJson(updatedAb.rubric_json, []),
       },
     });

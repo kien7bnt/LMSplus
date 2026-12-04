@@ -14,7 +14,7 @@ import {
 } from '../components/LatexSupport';
 import {
   Badge, Btn, Card, ConfirmDialog, EmptyState, ErrorState, Field, Loading, Modal, ProgressMeter, SearchInput, StatCard, Tone,
-  displayClassTitle, errMsg, fmtDate, fmtDateTime, fmtPct, fmtTime, fmtWeekday, label, todayVn, useAsync, useToast,
+  displayClassTitle, errMsg, fmtDate, fmtDateTime, fmtPct, fmtTime, fmtWeekday, fromDateTimeLocal, label, todayVn, toDateTimeLocal, useAsync, useToast,
 } from '../ui';
 import { ClassLeaveRequestsPanel } from './LeaveRequestsPage';
 import { CourseContentSection } from './ClassRosterAndContentTabs';
@@ -950,8 +950,8 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
 
   const openPublishAssignModal = (a: ClassAssignmentItem) => {
     setPublishAssignTarget(a);
-    setAssignOpenAt(toDatetimeLocal(a.open_at));
-    setAssignDueAt(toDatetimeLocal(a.due_at));
+    setAssignOpenAt(toDateTimeLocal(a.open_at));
+    setAssignDueAt(toDateTimeLocal(a.due_at));
     setAssignMaxAttempts(a.max_attempts || 3);
     setAssignAllowResubmit(a.allow_resubmit !== false);
   };
@@ -967,8 +967,8 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
     const isOpening = publishAssignTarget.status === 'DRAFT';
     try {
       await masterApi.updateClassAssignment(publishAssignTarget.id, {
-        open_at: assignOpenAt ? new Date(assignOpenAt).toISOString() : null,
-        due_at: assignDueAt ? new Date(assignDueAt).toISOString() : null,
+        open_at: fromDateTimeLocal(assignOpenAt),
+        due_at: fromDateTimeLocal(assignDueAt),
         max_attempts: Number(assignMaxAttempts) || publishAssignTarget.max_attempts || 3,
         allow_resubmit: assignAllowResubmit,
         status: isOpening ? 'PUBLISHED' : publishAssignTarget.status,
@@ -1079,8 +1079,8 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
         instructions: finalInstructions,
         submission_type: subType,
         max_score: maxScore,
-        open_at: openAt ? new Date(openAt).toISOString() : undefined,
-        due_at: dueAt ? new Date(dueAt).toISOString() : undefined,
+        open_at: fromDateTimeLocal(openAt) ?? undefined,
+        due_at: fromDateTimeLocal(dueAt) ?? undefined,
         status: publishNow ? 'PUBLISHED' : 'DRAFT',
         rubric: validRubric.length > 0 ? validRubric : undefined,
         attachments: allAttachments.length > 0 ? allAttachments : undefined,
@@ -1275,6 +1275,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                       setInstructions(picked.instructions);
                       setSubType(picked.submission_type);
                       setMaxScore(picked.max_score);
+                      setDueAt(toDateTimeLocal(picked.due_at));
                       setSelectedQuestions(extractBankQuestionAttachments(picked.attachments));
                       setInlineQuestions([]);
                       setRubric(Array.isArray(picked.rubric) ? (picked.rubric as unknown as RubricItem[]) : []);

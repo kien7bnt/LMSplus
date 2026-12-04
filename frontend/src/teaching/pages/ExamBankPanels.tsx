@@ -40,6 +40,7 @@ import {
   Tabs,
   errMsg,
   fmtDateTime,
+  fromDateTimeLocal,
   label,
   useAsync,
   useDebounced,
@@ -396,16 +397,15 @@ export const ExamBankWorkspace: React.FC<{
                       <tr>
                         <th>Ma trận đề thi</th>
                         <th>Phân bổ 4 mức độ &amp; tiêu chí</th>
-                        <th className="num">Quy mô đề</th>
-                        <th>Trạng thái duyệt</th>
+                        <th className="num">Quy mô &amp; Duyệt</th>
                         <th className="actions">Thao tác</th>
                       </tr>
                     </thead>
                     <tbody>
                       {blueprintsReq.data.items.map((bp) => (
                         <tr key={bp.id}>
-                          <td style={{ minWidth: 220 }}>
-                            <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 4 }}>
+                          <td style={{ minWidth: 155 }}>
+                            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginBottom: 4 }}>
                               <span className="edu-code">{bp.code}</span>
                               <span className="t-small t-muted">{bp.course_code}</span>
                             </div>
@@ -425,17 +425,17 @@ export const ExamBankWorkspace: React.FC<{
                               )}
                             </div>
                           </td>
-                          <td className="num tabular-nums t-nowrap">
-                            <div><strong>{bp.total_questions}</strong> câu · <strong>{bp.total_points}</strong> điểm</div>
+                          <td className="num tabular-nums">
+                            <div><strong>{bp.total_questions}</strong> câu · <strong>{bp.total_points}</strong>đ</div>
                             <div className="t-small t-muted">{bp.duration_minutes} phút</div>
-                          </td>
-                          <td>
-                            <Badge kind="assetWorkflow" value={bp.workflow_status} />
+                            <div style={{ marginTop: 4, display: 'flex', justifyContent: 'flex-end' }}>
+                              <Badge kind="assetWorkflow" value={bp.workflow_status} />
+                            </div>
                           </td>
                           <td className="actions">
                             <div className="t-actions">
                               <Btn small variant="secondary" onClick={() => setDetailBp(bp)}>
-                                Xem chi tiết
+                                Chi tiết
                               </Btn>
                               <Btn small variant="primary" onClick={() => runPreviewGenerate(bp)}>
                                 Sinh thử đề
@@ -491,8 +491,8 @@ export const ExamBankWorkspace: React.FC<{
                     <tbody>
                       {paperSetsReq.data.items.map((ps) => (
                         <tr key={ps.id}>
-                          <td style={{ minWidth: 220 }}>
-                            <div style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 4 }}>
+                          <td style={{ minWidth: 155 }}>
+                            <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginBottom: 4 }}>
                               <span className="edu-code tabular-nums">{ps.code}</span>
                               {Number(ps.variants_count || 0) > 0 && (
                                 <span className="edu-code tabular-nums">{ps.variants_count} mã đề</span>
@@ -502,15 +502,15 @@ export const ExamBankWorkspace: React.FC<{
                             {ps.description && <div className="t-small t-muted">{ps.description}</div>}
                           </td>
                           <td className="t-small">{ps.course_code ? `${ps.course_code} — ${ps.course_title}` : '—'}</td>
-                          <td className="num tabular-nums t-nowrap">
-                            <div><strong>{ps.total_questions}</strong> câu · <strong>{ps.total_points}</strong> điểm</div>
+                          <td className="num tabular-nums">
+                            <div><strong>{ps.total_questions}</strong> câu · <strong>{ps.total_points}</strong>đ</div>
                             <div className="t-small t-muted">{ps.duration_minutes} phút · Đạt ≥ {ps.pass_score_pct}%</div>
                           </td>
                           <td><Badge kind="assetWorkflow" value={ps.workflow_status} /></td>
                           <td className="actions">
                             <div className="t-actions">
                               <Btn small variant="primary" onClick={() => setVariantsPaperSet(ps)}>
-                                Mã đề &amp; Mô phỏng
+                                Mã đề
                               </Btn>
                               {ps.asset_id && (
                                 <Btn small variant="secondary" onClick={() => onOpenWorkflow(ps.asset_id!)}>
@@ -549,8 +549,7 @@ export const ExamBankWorkspace: React.FC<{
                         <tr>
                           <th>Bài tập đánh giá</th>
                           <th>Môn học</th>
-                          <th>Hình thức nộp</th>
-                          <th className="num">Điểm tối đa</th>
+                          <th>Hình thức &amp; Điểm</th>
                           <th>Trạng thái duyệt</th>
                           <th className="actions">Thao tác</th>
                         </tr>
@@ -558,15 +557,24 @@ export const ExamBankWorkspace: React.FC<{
                       <tbody>
                         {examAssignmentsReq.data.items.map((a: AssignmentBankItem) => (
                           <tr key={a.id}>
-                            <td style={{ minWidth: 220 }}>
+                            <td style={{ minWidth: 160 }}>
                               <strong>{a.title}</strong>
                               <div className="t-small t-muted">
                                 <MathText text={(a.description || a.instructions || '').slice(0, 90)} />
                               </div>
                             </td>
                             <td className="t-small">{a.course_code ? `${a.course_code} — ${a.course_title}` : '—'}</td>
-                            <td className="t-nowrap">{label('submissionType', a.submission_type)}</td>
-                            <td className="num tabular-nums">{a.max_score}</td>
+                            <td className="t-small">
+                              <div>{label('submissionType', a.submission_type)}</div>
+                              <div className="t-muted tabular-nums" style={{ marginTop: 2 }}>
+                                Tối đa <strong>{a.max_score}</strong> điểm
+                              </div>
+                              {a.due_at && (
+                                <div className="t-muted tabular-nums" style={{ marginTop: 2 }}>
+                                  Hạn nộp: {fmtDateTime(a.due_at)}
+                                </div>
+                              )}
+                            </td>
                             <td><Badge kind="assetWorkflow" value={a.workflow_status || 'DRAFT'} /></td>
                             <td className="actions">
                               <div className="t-actions">
@@ -1000,6 +1008,7 @@ const CreateExamAssignmentModal: React.FC<{
   const [instructions, setInstructions] = useState('');
   const [submissionType, setSubmissionType] = useState<AssignmentSubmissionType>('MIXED');
   const [maxScore, setMaxScore] = useState(10);
+  const [dueAt, setDueAt] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -1019,6 +1028,7 @@ const CreateExamAssignmentModal: React.FC<{
         instructions: instructions.trim(),
         submission_type: submissionType,
         max_score: Number(maxScore) || 10,
+        due_at: fromDateTimeLocal(dueAt),
       });
       onCreated();
     } catch (ex) {
@@ -1063,6 +1073,9 @@ const CreateExamAssignmentModal: React.FC<{
         </Field>
         <Field label="Thang điểm tối đa">
           <input type="number" className="t-input tabular-nums" min={1} max={100} value={maxScore} onChange={(e) => setMaxScore(Number(e.target.value) || 10)} />
+        </Field>
+        <Field label="Hạn nộp (Ngày & giờ kết thúc)" hint="Để trống nếu không giới hạn thời gian nộp" wide>
+          <input type="datetime-local" className="t-input tabular-nums" value={dueAt} onChange={(e) => setDueAt(e.target.value)} />
         </Field>
         <Field label="Yêu cầu đề bài" required wide>
           <textarea className="t-input" rows={4} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="Mô tả chi tiết đề bài đánh giá…" required />

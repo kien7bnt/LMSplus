@@ -40,7 +40,7 @@
 
 ### 2.2. Typography Scale & Pairing
 
-- **Primary UI & Headings (`--font-sans`):** `'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif`
+- **Primary UI & Headings (`--font-sans`):** `'Inter', -apple-system, BlinkMacSystemFont, sans-serif`
 - **Long-form Reading / Lesson Notes (`--font-serif`):** `'Source Serif 4', Georgia, serif`
 - **Code, Timestamps & Metrics (`--font-mono`):** `'JetBrains Mono', monospace`
 

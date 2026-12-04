@@ -7,7 +7,7 @@
 
 import crypto from 'node:crypto';
 import path from 'node:path';
-import { fail, intField, nowIso, oneOf, pageParams, text, tx } from './http.mjs';
+import { fail, intField, isoDateTimeField, nowIso, oneOf, pageParams, text, tx } from './http.mjs';
 import { validateUploadMagicBytes } from '../common/security.mjs';
 import { createStorageAdapter } from '../storage/adapter.mjs';
 import {
@@ -630,7 +630,7 @@ export async function loadLessonLinkedBundle(db, { courseId, lessonId, classId =
     try {
       lessonAssignments = (await db
         .prepare(
-          `SELECT ab.id, ab.title, ab.submission_type, ab.max_score, ab.relative_due_days, ab.is_mandatory,
+          `SELECT ab.id, ab.title, ab.submission_type, ab.max_score, ab.due_at, ab.relative_due_days, ab.is_mandatory,
                   COALESCE(ra.workflow_status, ab.workflow_status, 'OFFICIAL') AS workflow_status
            FROM assignment_bank_items ab
            LEFT JOIN resource_assets ra ON ra.id = ab.asset_id
@@ -644,6 +644,7 @@ export async function loadLessonLinkedBundle(db, { courseId, lessonId, classId =
           title: a.title,
           submission_type: a.submission_type,
           max_score: Number(a.max_score || 10),
+          due_at: a.due_at || null,
           relative_due_days: a.relative_due_days ?? null,
           is_mandatory: Boolean(a.is_mandatory ?? 1),
           workflow_status: a.workflow_status,
@@ -1021,6 +1022,8 @@ async function hydrateAssetDetail(db, user, asset) {
         submission_type: ab.submission_type,
         max_score: Number(ab.max_score || 10),
         max_attempts: Number(ab.max_attempts || 3),
+        due_at: ab.due_at || null,
+        relative_due_days: ab.relative_due_days ?? null,
         rubric: safeJson(ab.rubric_json, []),
       };
     }
@@ -1371,9 +1374,12 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
         const maxScore = Number.isFinite(Number(body.max_score)) ? Math.max(1, Math.min(1000, Number(body.max_score))) : 10;
         const maxAttempts = intField(body, 'max_attempts', { min: 1, max: 20, label: 'số lần nộp tối đa' }) ?? 3;
         const allowResubmit = body.allow_resubmit === false ? 0 : 1;
-        const relDays = body.relative_due_days === undefined || body.relative_due_days === null || body.relative_due_days === ''
+        const dueAt = isoDateTimeField(body, 'due_at', { label: 'hạn nộp' });
+        const relDays = dueAt
           ? null
-          : Math.max(0, Math.min(90, Math.round(Number(body.relative_due_days))));
+          : (body.relative_due_days === undefined || body.relative_due_days === null || body.relative_due_days === ''
+            ? null
+            : Math.max(0, Math.min(90, Math.round(Number(body.relative_due_days)))));
         const isMandatory = body.is_mandatory === false ? 0 : 1;
         const rubric = Array.isArray(body.rubric) ? body.rubric.slice(0, 20) : [];
         const attachments = Array.isArray(body.attachments) ? body.attachments.slice(0, 20) : [];
@@ -1391,18 +1397,18 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
           await db.prepare(
             `INSERT INTO assignment_bank_items (
                id, course_id, topic_id, chapter_id, lesson_id, title, description, instructions,
-               submission_type, max_score, max_attempts, allow_resubmit, relative_due_days, is_mandatory,
+               submission_type, max_score, max_attempts, allow_resubmit, due_at, relative_due_days, is_mandatory,
                rubric_json, attachments_json, tags_json, status, bank_scope, asset_id, workflow_status, clo_id,
                current_version, created_by, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, 'DRAFT', ?, 1, ?, ?, ?)`
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, 'DRAFT', ?, 1, ?, ?, ?)`
           ).run(
             legacyId, courseId, topicId, chapterId, firstLessonId, title, description, instructions,
-            submissionType, maxScore, maxAttempts, allowResubmit, relDays, isMandatory,
+            submissionType, maxScore, maxAttempts, allowResubmit, dueAt, relDays, isMandatory,
             JSON.stringify(rubric), JSON.stringify(attachments), JSON.stringify(tags), bankScope, assetId, cloId,
             user.id, now, now
           );
         }
-        snapshot = { title, description, instructions, submission_type: submissionType, max_score: maxScore, max_attempts: maxAttempts, allow_resubmit: body.allow_resubmit !== false, rubric, tags };
+        snapshot = { title, description, instructions, submission_type: submissionType, max_score: maxScore, max_attempts: maxAttempts, allow_resubmit: body.allow_resubmit !== false, due_at: dueAt, rubric, tags };
       } else {
         title = text(body, 'title', { required: true, min: 2, max: 200, label: 'tên tài nguyên' });
         const visibility = oneOf(body, 'visibility', ['ENROLLED', 'INSTRUCTOR_ONLY'], { fallback: 'ENROLLED', label: 'quyền xem' });

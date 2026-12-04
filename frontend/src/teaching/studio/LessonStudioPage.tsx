@@ -44,6 +44,7 @@ import {
   errMsg,
   fmtBytes,
   fmtDateTime,
+  fromDateTimeLocal,
   label,
   useToast,
   useUnsavedWarning,
@@ -184,7 +185,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
   const [qaInstructions, setQaInstructions] = useState('');
   const [qaSubType, setQaSubType] = useState<'MIXED' | 'FILE' | 'TEXT' | 'LINK'>('MIXED');
   const [qaMaxScore, setQaMaxScore] = useState(10);
-  const [qaRelDueDays, setQaRelDueDays] = useState(7);
+  const [qaDueAt, setQaDueAt] = useState('');
   const [qaTimeLimit, setQaTimeLimit] = useState(30);
   const [qaMaxAttempts, setQaMaxAttempts] = useState(1);
   const [qaPassPct, setQaPassPct] = useState(50);
@@ -1195,7 +1196,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
     setQaInstructions('');
     setQaSubType('MIXED');
     setQaMaxScore(10);
-    setQaRelDueDays(7);
+    setQaDueAt('');
     setQaTimeLimit(30);
     setQaMaxAttempts(1);
     setQaPassPct(50);
@@ -1263,7 +1264,8 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
             instructions: qaInstructions.trim() || 'Thực hiện theo yêu cầu bài học.',
             submission_type: qaSubType,
             max_score: qaMaxScore,
-            relative_due_days: qaRelDueDays,
+            due_at: fromDateTimeLocal(qaDueAt),
+            relative_due_days: null,
             is_mandatory: true,
           });
         } else {
@@ -1273,6 +1275,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
             instructions: qaInstructions.trim() || 'Thực hiện theo yêu cầu bài học.',
             submission_type: qaSubType,
             max_score: qaMaxScore,
+            due_at: fromDateTimeLocal(qaDueAt) ?? undefined,
           });
         }
         toast({ tone: 'success', title: 'Đã thêm bài tập gắn bài học' });
@@ -4678,18 +4681,14 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                     onChange={(e) => setQaMaxScore(Math.max(1, Number(e.target.value) || 10))}
                   />
                 </Field>
-                {studioMode === 'COURSE' && (
-                  <Field label="Hạn nộp tương đối (số ngày sau buổi học)" wide>
-                    <input
-                      className="t-input tabular-nums"
-                      type="number"
-                      min={0}
-                      max={90}
-                      value={qaRelDueDays}
-                      onChange={(e) => setQaRelDueDays(Math.max(0, Number(e.target.value) || 0))}
-                    />
-                  </Field>
-                )}
+                <Field label="Hạn nộp (Ngày & giờ kết thúc)" hint="Để trống nếu không giới hạn thời gian nộp" wide>
+                  <input
+                    className="t-input tabular-nums"
+                    type="datetime-local"
+                    value={qaDueAt}
+                    onChange={(e) => setQaDueAt(e.target.value)}
+                  />
+                </Field>
               </>
             )}
 

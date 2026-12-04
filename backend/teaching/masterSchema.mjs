@@ -312,6 +312,7 @@ export async function ensureMasterLmsSchema(db) {
       rubric_json TEXT NOT NULL DEFAULT '[]',
       attachments_json TEXT NOT NULL DEFAULT '[]',
       tags_json TEXT NOT NULL DEFAULT '[]',
+      due_at TEXT NULL,
       status TEXT NOT NULL DEFAULT 'ACTIVE',
       created_by TEXT,
       created_at TEXT NOT NULL,
@@ -664,6 +665,7 @@ async function recreateAssignmentSubmissionCheckIfNeeded(db) {
           created_at TEXT NOT NULL,
           updated_at TEXT NOT NULL,
           deleted_at TEXT,
+          due_at TEXT NULL,
           relative_due_days INTEGER NULL,
           is_mandatory INTEGER NOT NULL DEFAULT 1
         )`,
@@ -925,7 +927,7 @@ export async function buildCourseSnapshotPayload(db, courseId) {
     .prepare("SELECT id, session_order, title, duration_minutes, periods_count, delivery_mode, required_room_type, lesson_ids_json, note FROM session_plan_items WHERE scope_type = 'COURSE' AND course_id = ? ORDER BY session_order")
     .all(courseId);
   const assignmentTemplates = await db
-    .prepare('SELECT id, topic_id, chapter_id, lesson_id, title, description, instructions, submission_type, max_score, max_attempts, allow_resubmit, relative_due_days, is_mandatory, attachments_json FROM assignment_bank_items WHERE course_id = ? AND deleted_at IS NULL ORDER BY created_at')
+    .prepare('SELECT id, topic_id, chapter_id, lesson_id, title, description, instructions, submission_type, max_score, max_attempts, allow_resubmit, due_at, relative_due_days, is_mandatory, attachments_json FROM assignment_bank_items WHERE course_id = ? AND deleted_at IS NULL ORDER BY created_at')
     .all(courseId);
   let examTemplates = [];
   try {
