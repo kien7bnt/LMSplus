@@ -72,6 +72,17 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   }, [location.pathname, location.search]);
 
   useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined;
+    const mq = window.matchMedia('(min-width: 1025px)');
+    const closeOnDesktop = () => {
+      if (mq.matches) setMobileOpen(false);
+    };
+    closeOnDesktop();
+    mq.addEventListener('change', closeOnDesktop);
+    return () => mq.removeEventListener('change', closeOnDesktop);
+  }, []);
+
+  useEffect(() => {
     const onGlobalKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -94,7 +105,6 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
           theme={theme}
           pathname={location.pathname}
           search={location.search}
-          flushHidden={isFlushWorkspace}
           mobileDrawerOpen={mobileOpen}
           onToggleDrawer={() => setMobileOpen((v) => !v)}
           onOpenHelp={() => setHelpOpen(true)}

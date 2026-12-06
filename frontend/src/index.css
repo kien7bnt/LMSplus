@@ -5764,8 +5764,12 @@ textarea.t-input {
   display: none;
 }
 
-.saas-icon-btn.saas-menu-toggle.is-flush-visible {
-  display: inline-flex;
+@media (min-width: 1025px) {
+  .saas-sidebar,
+  .saas-sidebar--drawer,
+  .saas-sidebar-backdrop {
+    display: none;
+  }
 }
 
 .saas-header__left {
