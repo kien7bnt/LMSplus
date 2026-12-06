@@ -13,8 +13,8 @@ import {
   QuestionType,
   masterApi,
 } from '../api';
-import type { LeafLessonOption } from '../pages/BankWorkflowAndSharingPanels';
-import { Btn, Field, Modal, errMsg, label, useAsync } from '../ui';
+import type { LeafLessonOption } from '../pages/banks/BankWorkflowAndSharingPanels';
+import { Btn, Field, Modal, errMsg, label, useAsync, UiSelect } from '../ui';
 
 interface ParsedImportItem {
   question_type: QuestionType;
@@ -498,18 +498,18 @@ export const QuickImportQuestionsModal: React.FC<QuickImportQuestionsModalProps>
       <div className="t-form-grid">
         {bankScope === 'TEACHING_BANK' ? (
           <Field label="Bài học đích (nút lá cuối cùng)" required wide>
-            <select className="t-input" value={lessonId} onChange={(e) => setLessonId(e.target.value)}>
+            <UiSelect className="t-input" value={lessonId} onChange={(e) => setLessonId(e.target.value)}>
               {lessonOptions.map((o) => (
                 <option key={o.lessonId} value={o.lessonId}>
                   {o.courseCode} › {o.chapterTitle} › {o.lessonTitle}
                 </option>
               ))}
-            </select>
+            </UiSelect>
           </Field>
         ) : (
           <>
             <Field label="Môn học" required>
-              <select
+              <UiSelect
                 className="t-input"
                 value={courseId}
                 onChange={(e) => {
@@ -524,20 +524,20 @@ export const QuickImportQuestionsModal: React.FC<QuickImportQuestionsModalProps>
                     {c.code} — {c.title}
                   </option>
                 ))}
-              </select>
+              </UiSelect>
             </Field>
             <Field label="Chuẩn đầu ra CLO (tùy chọn)">
-              <select className="t-input" value={cloId} onChange={(e) => setCloId(e.target.value)}>
+              <UiSelect className="t-input" value={cloId} onChange={(e) => setCloId(e.target.value)}>
                 <option value="">Không gắn CLO</option>
                 {clos.map((cl) => (
                   <option key={cl.id} value={cl.id}>
                     {cl.code} — {cl.title}
                   </option>
                 ))}
-              </select>
+              </UiSelect>
             </Field>
             <Field label="Chủ đề (tùy chọn)">
-              <select
+              <UiSelect
                 className="t-input"
                 value={topicId}
                 onChange={(e) => {
@@ -551,17 +551,17 @@ export const QuickImportQuestionsModal: React.FC<QuickImportQuestionsModalProps>
                     {t.title}
                   </option>
                 ))}
-              </select>
+              </UiSelect>
             </Field>
             <Field label="Chương (tùy chọn)">
-              <select className="t-input" value={chapterId} onChange={(e) => setChapterId(e.target.value)}>
+              <UiSelect className="t-input" value={chapterId} onChange={(e) => setChapterId(e.target.value)}>
                 <option value="">Không giới hạn chương</option>
                 {availableChapters.map((ch) => (
                   <option key={ch.id} value={ch.id}>
                     {ch.title}
                   </option>
                 ))}
-              </select>
+              </UiSelect>
             </Field>
           </>
         )}
@@ -652,7 +652,7 @@ export const QuickImportQuestionsModal: React.FC<QuickImportQuestionsModalProps>
                       </div>
                     </div>
                     <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-                      <select
+                      <UiSelect
                         className="t-input"
                         style={{ minHeight: 36, padding: '4px 8px', width: 120 }}
                         aria-label={`Độ khó câu ${idx + 1}`}
@@ -668,7 +668,7 @@ export const QuickImportQuestionsModal: React.FC<QuickImportQuestionsModalProps>
                         <option value="MEDIUM">Trung bình</option>
                         <option value="HARD">Khó</option>
                         <option value="VERY_HARD">Rất khó</option>
-                      </select>
+                      </UiSelect>
                       <input
                         type="number"
                         min={0.25}

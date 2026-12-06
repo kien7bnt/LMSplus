@@ -2,7 +2,10 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { extractImageUrlCandidates, isSafeImageDataUrl, normalizeImageUrl } from '../../../shared/imageUrl.mjs';
 import { ApiHttpError } from '../api/elearningClient';
 import { ThemeMode } from '../types/elearning';
-import { IconGraduation, IconMoon, IconSun } from './components/Icons';
+import { IconGraduation, IconMoon, IconSun, IconX } from './components/Icons';
+import { MultiSearchSelect, SearchableSelect, UiSelect } from './components/SearchableSelect';
+export { MultiSearchSelect, SearchableSelect, UiSelect };
+export type { SelectOption, UiSelectChangeEvent, UiSelectProps } from './components/SearchableSelect';
 
 // ------------------------------------------------------------------ formatting
 
@@ -126,7 +129,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             <strong>{t.title}</strong>
             {t.detail && <span>{t.detail}</span>}
             <button type="button" className="t-icon-btn" aria-label="Đóng thông báo" onClick={() => setToasts((p) => p.filter((x) => x.id !== t.id))}>
-              ✕
+              <IconX size={16} />
             </button>
           </div>
         ))}
@@ -141,16 +144,45 @@ type BtnProps = React.ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger' | 'quiet';
   loading?: boolean;
   small?: boolean;
+  icon?: React.ReactNode;
+  iconRight?: React.ReactNode;
 };
-export const Btn: React.FC<BtnProps> = ({ variant = 'secondary', loading, small, className = '', children, disabled, type = 'button', ...rest }) => (
+export const Btn: React.FC<BtnProps> = ({
+  variant = 'secondary',
+  loading,
+  small,
+  icon,
+  iconRight,
+  className = '',
+  children,
+  disabled,
+  type = 'button',
+  ...rest
+}) => (
   <button
     type={type}
-    className={`t-btn t-btn--${variant}${small ? ' t-btn--small' : ''} ${className}`}
+    className={`t-btn t-btn--${variant}${small ? ' t-btn--small' : ''}${className ? ` ${className}` : ''}`}
     disabled={disabled || loading}
     aria-busy={loading || undefined}
     {...rest}
   >
-    {loading ? 'Đang xử lý…' : children}
+    {loading ? (
+      'Đang xử lý…'
+    ) : (
+      <>
+        {icon && (
+          <span className="t-btn__icon" aria-hidden="true">
+            {icon}
+          </span>
+        )}
+        {children}
+        {iconRight && (
+          <span className="t-btn__icon" aria-hidden="true">
+            {iconRight}
+          </span>
+        )}
+      </>
+    )}
   </button>
 );
 
@@ -164,7 +196,6 @@ export const PageHeader: React.FC<{
     <div>
       {breadcrumb && <nav className="t-breadcrumb" aria-label="Vị trí">{breadcrumb}</nav>}
       <h1>{title}</h1>
-      {subtitle && <p>{subtitle}</p>}
     </div>
     {actions && <div className="t-actions">{actions}</div>}
   </header>
@@ -550,7 +581,7 @@ export const Field: React.FC<{ label: string; hint?: string; error?: string; req
     <Tag className={`t-field${wide ? ' t-field--wide' : ''}`}>
       <span className="t-field__label">
         {text}
-        {required && <span aria-hidden="true"> *</span>}
+        {required && <span aria-hidden="true" className="t-field__label-red"> *</span>}
       </span>
       {children}
       {hint && !error && <span className="t-field__hint">{hint}</span>}
@@ -574,23 +605,167 @@ export const Tabs: React.FC<{ tabs: Array<{ id: string; label: string; badge?: R
   </div>
 );
 
-export const Pagination: React.FC<{ page: number; pageSize: number; total: number; onChange: (p: number) => void }> = ({ page, pageSize, total, onChange }) => {
+function buildPaginationItems(page: number, totalPages: number): Array<number | 'ellipsis'> {
+  if (totalPages <= 5) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+  const items: Array<number | 'ellipsis'> = [];
+  if (page <= 2) {
+    items.push(1, 2, 'ellipsis', totalPages);
+  } else if (page >= totalPages - 1) {
+    items.push(1, 'ellipsis', totalPages - 1, totalPages);
+  } else {
+    items.push(1, 'ellipsis', page - 1, page, page + 1, 'ellipsis', totalPages);
+  }
+  return items;
+}
+
+export const Pagination: React.FC<{
+  page: number;
+  pageSize: number;
+  total: number;
+  onChange: (p: number) => void;
+  itemLabel?: string;
+  pageSizeOptions?: number[];
+  onPageSizeChange?: (nextSize: number) => void;
+  alwaysShow?: boolean;
+}> = ({
+  page,
+  pageSize,
+  total,
+  onChange,
+  itemLabel = 'mục',
+  pageSizeOptions = [12, 24, 50, 100],
+  onPageSizeChange,
+  alwaysShow = false,
+}) => {
   const pages = Math.max(1, Math.ceil(total / pageSize));
-  if (total <= pageSize) return null;
+  if (total === 0 || (!alwaysShow && !onPageSizeChange && total <= pageSize)) return null;
+
+  const start = Math.min(total, (page - 1) * pageSize + 1);
+  const end = Math.min(total, page * pageSize);
+  const pageItems = buildPaginationItems(page, pages);
+  const sizeOpts = pageSizeOptions.map((n) => ({ value: String(n), label: `${n} / trang` }));
+
   return (
     <nav className="t-pagination" aria-label="Phân trang">
-      <Btn small onClick={() => onChange(page - 1)} disabled={page <= 1}>
-        ‹ Trước
-      </Btn>
-      <span className="tabular-nums">
-        Trang {page}/{pages} · {total} mục
-      </span>
-      <Btn small onClick={() => onChange(page + 1)} disabled={page >= pages}>
-        Sau ›
-      </Btn>
+      <div className="t-pagination__left">
+        <span className="t-pagination__summary">
+          Hiển thị <strong className="tabular-nums">{start}–{end}</strong> trong tổng số{' '}
+          <strong className="tabular-nums">{total.toLocaleString('vi-VN')}</strong> {itemLabel}
+        </span>
+        {onPageSizeChange && (
+          <>
+            <span className="t-pagination__dot" aria-hidden="true">•</span>
+            <span className="t-pagination__size-label">Số dòng:</span>
+            <div className="t-pagination__size-select">
+              <SearchableSelect
+                value={String(pageSize)}
+                onChange={(val) => {
+                  const n = Number(val);
+                  if (!Number.isNaN(n) && n > 0 && n !== pageSize) onPageSizeChange(n);
+                }}
+                options={sizeOpts}
+                searchable={false}
+                ariaLabel="Số dòng mỗi trang"
+              />
+            </div>
+          </>
+        )}
+      </div>
+
+      <div className="t-pagination__controls">
+        <button
+          type="button"
+          className="t-pagination__btn t-pagination__btn--icon"
+          onClick={() => onChange(1)}
+          disabled={page <= 1}
+          aria-label="Trang đầu"
+          title="Trang đầu"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m11 17-5-5 5-5" />
+            <path d="m18 17-5-5 5-5" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          className="t-pagination__btn t-pagination__btn--icon"
+          onClick={() => onChange(page - 1)}
+          disabled={page <= 1}
+          aria-label="Trang trước"
+          title="Trang trước"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m15 18-6-6 6-6" />
+          </svg>
+        </button>
+
+        {pageItems.map((it, idx) =>
+          it === 'ellipsis' ? (
+            <span key={`el-${idx}`} className="t-pagination__ellipsis" aria-hidden="true">
+              …
+            </span>
+          ) : (
+            <button
+              key={it}
+              type="button"
+              className={`t-pagination__btn t-pagination__btn--num tabular-nums${it === page ? ' is-active' : ''}`}
+              aria-current={it === page ? 'page' : undefined}
+              onClick={() => it !== page && onChange(it)}
+            >
+              {it}
+            </button>
+          )
+        )}
+
+        <button
+          type="button"
+          className="t-pagination__btn t-pagination__btn--icon"
+          onClick={() => onChange(page + 1)}
+          disabled={page >= pages}
+          aria-label="Trang sau"
+          title="Trang sau"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m9 18 6-6-6-6" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          className="t-pagination__btn t-pagination__btn--icon"
+          onClick={() => onChange(pages)}
+          disabled={page >= pages}
+          aria-label="Trang cuối"
+          title="Trang cuối"
+        >
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="m13 17 5-5-5-5" />
+            <path d="m6 17 5-5-5-5" />
+          </svg>
+        </button>
+      </div>
     </nav>
   );
 };
+
+let openModalCount = 0;
+
+function lockBodyScroll() {
+  openModalCount += 1;
+  if (openModalCount === 1) {
+    document.documentElement.classList.add('t-modal-open');
+    document.body.classList.add('t-modal-open');
+  }
+}
+
+function unlockBodyScroll() {
+  openModalCount = Math.max(0, openModalCount - 1);
+  if (openModalCount === 0) {
+    document.documentElement.classList.remove('t-modal-open');
+    document.body.classList.remove('t-modal-open');
+  }
+}
 
 export const Modal: React.FC<{
   title: string;
@@ -603,6 +778,7 @@ export const Modal: React.FC<{
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   useEffect(() => {
+    lockBodyScroll();
     const prev = document.activeElement as HTMLElement | null;
     const first = ref.current?.querySelector<HTMLElement>(
       '[autofocus], input:not([type="hidden"]), textarea, select, button:not(.t-modal__close)'
@@ -615,6 +791,7 @@ export const Modal: React.FC<{
     };
     window.addEventListener('keydown', onKey);
     return () => {
+      unlockBodyScroll();
       window.removeEventListener('keydown', onKey);
       prev?.focus?.({ preventScroll: true });
     };
@@ -624,8 +801,8 @@ export const Modal: React.FC<{
       <div className="t-modal" role="dialog" aria-modal="true" aria-label={title} style={{ maxWidth: width }} ref={ref}>
         <div className="t-modal__head">
           <h2>{title}</h2>
-          <button type="button" className="t-icon-btn t-modal__close" aria-label="Đóng" onClick={onClose}>
-            ✕
+          <button type="button" className="t-icon-btn t-modal__close t-icon-action--danger" aria-label="Đóng" onClick={onClose}>
+            <IconX size={18} />
           </button>
         </div>
         <div className="t-modal__body">{children}</div>
@@ -690,9 +867,25 @@ export const ConfirmDialog: React.FC<{
   );
 };
 
-export const SearchInput: React.FC<{ value: string; onChange: (v: string) => void; placeholder: string; label?: string }> = ({ value, onChange, placeholder, label: aria }) => (
-  <div className="t-search-wrap">
-    <input type="search" className="t-input t-input--search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} aria-label={aria || placeholder} />
+export const SearchInput: React.FC<{
+  value: string;
+  onChange: (v: string) => void;
+  placeholder: string;
+  label?: string;
+  className?: string;
+  style?: React.CSSProperties;
+  autoFocus?: boolean;
+}> = ({ value, onChange, placeholder, label: aria, className = '', style, autoFocus }) => (
+  <div className={`t-search-wrap${className ? ` ${className}` : ''}`} style={style}>
+    <input
+      type="search"
+      className="t-input t-input--search"
+      value={value}
+      autoFocus={autoFocus}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={placeholder}
+      aria-label={aria || placeholder}
+    />
     <span className="t-search-wrap__icon" aria-hidden="true">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
         <circle cx="11" cy="11" r="7" />

@@ -10,7 +10,7 @@ import {
   VideoQuizMarker,
   VideoWatchProgress,
 } from '../api';
-import { Btn, Tone } from '../ui';
+import { Btn, Tone, UiSelect } from '../ui';
 import { LatexInputControl, MathText } from '../components/LatexSupport';
 import {
   IconCheck,
@@ -1491,7 +1491,7 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
           </div>
 
           <div className="t-actions">
-            <select
+            <UiSelect
               className="t-input ls-speed-select tabular-nums"
               aria-label="Tốc độ phát"
               value={String(pb.playbackRate)}
@@ -1502,7 +1502,7 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
                   {r}x
                 </option>
               ))}
-            </select>
+            </UiSelect>
             <button
               type="button"
               className="t-icon-btn"

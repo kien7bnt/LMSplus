@@ -379,7 +379,7 @@ export function registerClassRoutes(route) {
     if (!allowed) fail(403, 'USER_LOOKUP_FORBIDDEN', 'Bạn không có quyền tra cứu danh sách người dùng.');
     const q = (url.searchParams.get('q') || '').trim();
     const params = [`%"${role}"%`];
-    let where = "LOWER(roles_json) LIKE LOWER(?)";
+    let where = "LOWER(u.roles_json) LIKE LOWER(?)";
     if (!isAdmin(user)) {
       const depts = userDepartmentIds(user);
       if (isHeadOfDepartment(user) && depts.length === 0) {
@@ -387,16 +387,40 @@ export function registerClassRoutes(route) {
       }
       if (depts.length > 0) {
         const ph = depts.map(() => '?').join(',');
-        where += ` AND (department_id IN (${ph}) OR id IN (SELECT user_id FROM department_memberships WHERE department_id IN (${ph}) AND is_active = 1))`;
+        where += ` AND (u.department_id IN (${ph}) OR u.id IN (SELECT user_id FROM department_memberships WHERE department_id IN (${ph}) AND is_active = 1))`;
         params.push(...depts, ...depts);
       }
     }
     if (q) {
-      where += " AND (LOWER(full_name) LIKE LOWER(?) OR LOWER(code) LIKE LOWER(?) OR LOWER(email) LIKE LOWER(?))";
+      where += " AND (LOWER(u.full_name) LIKE LOWER(?) OR LOWER(u.code) LIKE LOWER(?) OR LOWER(u.email) LIKE LOWER(?))";
       params.push(`%${q}%`, `%${q}%`, `%${q}%`);
     }
-    const rows = await db.prepare(`SELECT id, code, full_name, email FROM users WHERE ${where} ORDER BY full_name LIMIT 50`).all(...params);
-    return { items: rows.map(publicUser) };
+    const rows = await db
+      .prepare(
+        `SELECT u.id, u.code, u.full_name, u.email, u.department_id,
+                COALESCE(
+                  d.name,
+                  (SELECT d2.name
+                   FROM department_memberships dm
+                   JOIN departments d2 ON d2.id = dm.department_id
+                   WHERE dm.user_id = u.id AND dm.is_active = 1
+                   ORDER BY dm.is_primary DESC, dm.created_at ASC
+                   LIMIT 1)
+                ) AS department_name
+         FROM users u
+         LEFT JOIN departments d ON d.id = u.department_id
+         WHERE ${where}
+         ORDER BY u.full_name
+         LIMIT 100`
+      )
+      .all(...params);
+    return {
+      items: rows.map((r) => ({
+        ...publicUser(r),
+        department_id: r.department_id || null,
+        department_name: r.department_name || null,
+      })),
+    };
   });
 
   // ---------- Danh sách lớp

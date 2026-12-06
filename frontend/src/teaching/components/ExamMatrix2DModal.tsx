@@ -16,8 +16,9 @@ import {
   WizardSliceConfig,
   masterApi,
 } from '../api';
-import type { SimpleCourseOption } from '../pages/BankWorkflowAndSharingPanels';
-import { Badge, Btn, Field, Loading, Modal, Tone, errMsg, label, useAsync, useToast } from '../ui';
+import type { SimpleCourseOption } from '../pages/banks/BankWorkflowAndSharingPanels';
+import { Badge, Btn, Field, Loading, Modal, Tone, errMsg, label, useAsync, useToast, UiSelect } from '../ui';
+import { IconPlus } from './Icons';
 
 const DIFF_ORDER: Record<QuestionDifficulty, number> = {
   EASY: 1,
@@ -597,7 +598,7 @@ export const ExamMatrix2DBuilderModal: React.FC<{
           <div className="t-stack" style={{ gap: 14 }}>
             <div className="t-form-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
               <Field label="Môn học áp dụng *">
-                <select
+                <UiSelect
                   className="t-input"
                   value={courseId}
                   disabled={Boolean(existing)}
@@ -607,7 +608,7 @@ export const ExamMatrix2DBuilderModal: React.FC<{
                   {courses.map((c) => (
                     <option key={c.id} value={c.id}>{c.code} · {c.title}</option>
                   ))}
-                </select>
+                </UiSelect>
               </Field>
               <Field label="Thời lượng làm bài (phút) *">
                 <input
@@ -746,11 +747,11 @@ export const ExamMatrix2DBuilderModal: React.FC<{
           <div className="t-stack" style={{ gap: 14 }}>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
               <span className="t-small t-muted" style={{ fontWeight: 600 }}>Thêm nhanh mục:</span>
-              <Btn small variant="secondary" onClick={() => handleAddSection('Phần I: Trắc nghiệm', 7)}>+ Trắc nghiệm (7đ)</Btn>
-              <Btn small variant="secondary" onClick={() => handleAddSection('Phần II: Tự luận', 3)}>+ Tự luận (3đ)</Btn>
-              <Btn small variant="secondary" onClick={() => handleAddSection('Phần: Tổng hợp', 5)}>+ Tổng hợp (5đ)</Btn>
+              <Btn small variant="secondary" onClick={() => handleAddSection('Phần I: Trắc nghiệm', 7)} icon={<IconPlus size={14} />}>Trắc nghiệm (7đ)</Btn>
+              <Btn small variant="secondary" onClick={() => handleAddSection('Phần II: Tự luận', 3)} icon={<IconPlus size={14} />}>Tự luận (3đ)</Btn>
+              <Btn small variant="secondary" onClick={() => handleAddSection('Phần: Tổng hợp', 5)} icon={<IconPlus size={14} />}>Tổng hợp (5đ)</Btn>
               <div style={{ marginLeft: 'auto' }}>
-                <Btn small variant="primary" onClick={() => handleAddSection()}>+ Thêm mục mới</Btn>
+                <Btn small variant="primary" onClick={() => handleAddSection()} icon={<IconPlus size={14} />}>Thêm mục mới</Btn>
               </div>
             </div>
 
@@ -867,8 +868,8 @@ export const ExamMatrix2DBuilderModal: React.FC<{
                             : '-- Chọn Chương để thêm --'}
                       </Btn>
                       {pendingForSec.length > 0 && (
-                        <Btn small variant="primary" onClick={() => addSelectedChaptersToSection(sec.id)}>
-                          + Thêm ({pendingForSec.length})
+                        <Btn small variant="primary" onClick={() => addSelectedChaptersToSection(sec.id)} icon={<IconPlus size={14} />}>
+                          Thêm ({pendingForSec.length})
                         </Btn>
                       )}
 
@@ -999,7 +1000,7 @@ export const ExamMatrix2DBuilderModal: React.FC<{
                                           </td>
                                           <td style={{ textAlign: 'center' }}>
                                             <div className="em-slice-picker">
-                                              <select
+                                              <UiSelect
                                                 className="em-slice-select tabular-nums"
                                                 aria-label={`Chọn số câu ${sl.type_label} mức ${sl.difficulty_label}`}
                                                 value={sl.selected_count || 0}
@@ -1010,7 +1011,7 @@ export const ExamMatrix2DBuilderModal: React.FC<{
                                                 {Array.from({ length: sl.available_count + 1 }, (_, n) => (
                                                   <option key={n} value={n}>{n}</option>
                                                 ))}
-                                              </select>
+                                              </UiSelect>
                                               <span className="t-small tabular-nums">/ {sl.available_count}</span>
                                             </div>
                                           </td>
@@ -1080,7 +1081,7 @@ export const ExamMatrix2DBuilderModal: React.FC<{
                 <strong className="t-small" style={{ textTransform: 'uppercase' }}>
                   Bảng Tổng kết và Đối soát toàn Ma trận
                 </strong>
-                <span className="edu-code">{materialPolicy}</span>
+                <span className="t-code-plain tabular-nums">{materialPolicy}</span>
               </div>
 
               <div className="t-table-wrap">

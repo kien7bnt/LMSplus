@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { BankQuestionRow, QuestionType, masterApi } from '../api';
-import { Btn, label, useAsync } from '../ui';
+import { Btn, SearchInput, label, useAsync } from '../ui';
 import { MathText } from './LatexSupport';
 
 export interface BankQuestionAttachment {
@@ -160,13 +160,11 @@ export const BankQuestionPicker: React.FC<BankQuestionPickerProps> = ({
       </div>
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
-        <input
-          type="search"
-          className="t-input"
-          aria-label="Tìm câu hỏi trong ngân hàng"
-          placeholder="Tìm theo nội dung câu hỏi hoặc bài học..."
+        <SearchInput
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={setSearch}
+          placeholder="Tìm theo nội dung câu hỏi hoặc bài học..."
+          label="Tìm câu hỏi trong ngân hàng"
           style={{ flex: '1 1 220px' }}
         />
         {lessonId && (

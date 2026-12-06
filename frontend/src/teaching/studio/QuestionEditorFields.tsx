@@ -13,8 +13,7 @@ import {
   LatexOptionsAssistant,
   MathText,
 } from '../components/LatexSupport';
-import {
-  Btn,
+import { Btn,
   ConfirmDialog,
   EmptyState,
   ErrorState,
@@ -26,8 +25,8 @@ import {
   errMsg,
   useAsync,
   useDebounced,
-  useToast,
-} from '../ui';
+  useToast, UiSelect } from '../ui';
+import { IconPlus } from '../components/Icons';
 
 export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   SINGLE_CHOICE: 'Trắc nghiệm 1 đáp án',
@@ -184,7 +183,7 @@ export const QuestionForm: React.FC<{
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div className="t-form-grid">
         <Field label="Loại câu hỏi">
-          <select
+          <UiSelect
             className="t-input"
             value={qType}
             disabled={disabled}
@@ -195,7 +194,7 @@ export const QuestionForm: React.FC<{
                 {QUESTION_TYPE_LABELS[t]}
               </option>
             ))}
-          </select>
+          </UiSelect>
         </Field>
         <Field label="Điểm số câu hỏi">
           <input
@@ -306,8 +305,8 @@ export const QuestionForm: React.FC<{
                     qType === 'SINGLE_CHOICE'
                   );
                 }}
-              >
-                + Thêm phương án
+               icon={<IconPlus size={14} />}>
+                Thêm phương án
               </Btn>
             </div>
           )}
@@ -558,7 +557,7 @@ export const QuestionBankModal: React.FC<{
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div className="t-form-grid">
             <Field label="Độ khó">
-              <select
+              <UiSelect
                 className="t-input"
                 value={editingItem.difficulty || 'MEDIUM'}
                 onChange={(e) =>
@@ -572,7 +571,7 @@ export const QuestionBankModal: React.FC<{
                 <option value="MEDIUM">Trung bình</option>
                 <option value="HARD">Khó</option>
                 <option value="VERY_HARD">Rất khó</option>
-              </select>
+              </UiSelect>
             </Field>
             <Field label="Nhãn chủ đề (cách nhau bởi dấu phẩy)">
               <input
@@ -612,7 +611,7 @@ export const QuestionBankModal: React.FC<{
               placeholder="Tìm theo nội dung câu hỏi…"
               label="Tìm câu hỏi trong ngân hàng"
             />
-            <select
+            <UiSelect
               className="t-input"
               value={filterType}
               onChange={(e) => setFilterType(e.target.value)}
@@ -624,10 +623,10 @@ export const QuestionBankModal: React.FC<{
                   {QUESTION_TYPE_LABELS[t]}
                 </option>
               ))}
-            </select>
+            </UiSelect>
             {(canEdit || bankReq.data?.can_edit) && (
-              <Btn variant="primary" onClick={startCreate}>
-                + Tạo câu hỏi mới
+              <Btn variant="primary" onClick={startCreate} icon={<IconPlus size={16} />}>
+                Tạo câu hỏi mới
               </Btn>
             )}
           </div>

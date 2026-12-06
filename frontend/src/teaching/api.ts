@@ -177,7 +177,7 @@ export const teachingApi = {
   me: () => get<TeachingMe>('/me'),
   dashboard: () => get<Dashboard>('/dashboard'),
   users: (role: 'STUDENT' | 'INSTRUCTOR' | 'TEACHING_ASSISTANT', q = '') =>
-    get<{ items: Array<{ id: string; code: string; full_name: string; email: string }> }>(`/users${qs({ role, q })}`),
+    get<{ items: Array<{ id: string; code: string; full_name: string; email: string; department_id?: string | null; department_name?: string | null }> }>(`/users${qs({ role, q })}`),
   listUsers: (p: { role?: string; q?: string; department_id?: string; include_inactive?: 1 | 0 } = {}) =>
     get<{ items: ManagedUserItem[]; total: number; role_labels?: Record<string, string>; capabilities: { can_create: boolean; can_manage: boolean } }>(`/users${qs(p)}`),
   createUser: (body: { full_name: string; email: string; code?: string; roles: string[]; department_id?: string | null; password: string }) =>
@@ -239,8 +239,19 @@ export const teachingApi = {
     send<{ user_id: string; primary_department_id: string | null; items: DepartmentMembershipItem[] }>('PUT', `/users/${userId}/memberships`, { items }),
 
   // Khóa học
-  courses: (p: { q?: string; subject?: string; department_id?: string; instructor_id?: string; status?: string; sort?: string; page?: number; page_size?: number }) =>
-    get<Paged<Course> & { subjects: string[] }>(`/courses${qs(p)}`),
+  courses: (p: {
+    q?: string;
+    subject?: string;
+    department_id?: string;
+    instructor_id?: string;
+    status?: string;
+    lifecycle_status?: string;
+    version_code?: string;
+    sort?: string;
+    page?: number;
+    page_size?: number;
+  }) =>
+    get<Paged<Course> & { subjects: string[]; versions?: string[] }>(`/courses${qs(p)}`),
   course: (id: string) => get<CourseDetail>(`/courses/${id}`),
   createCourse: (body: Partial<Course> & { instructor_id?: string; author_instructor_ids?: string[]; co_teaching_department_ids?: string[]; consumer_department_ids?: string[] }) => send<Course>('POST', '/courses', body),
   updateCourse: (id: string, body: Partial<Course> & { instructor_id?: string; author_instructor_ids?: string[]; co_teaching_department_ids?: string[]; consumer_department_ids?: string[] }) => send<Course>('PATCH', `/courses/${id}`, body),
