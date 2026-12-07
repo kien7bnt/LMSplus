@@ -47,6 +47,18 @@ function readInitialTheme(): ThemeMode {
   return 'airbnb-light';
 }
 
+const BanksRouteEntry: React.FC<{ isStudentOnly: boolean; homePath: string }> = ({ isStudentOnly, homePath }) => {
+  const loc = useLocation();
+  if (isStudentOnly) return <Navigate to={homePath} replace />;
+  const sp = new URLSearchParams(loc.search);
+  if (sp.get('scope') === 'EXAM_BANK') {
+    sp.delete('scope');
+    const query = sp.toString();
+    return <Navigate to={`/teaching/exam-bank${query ? `?${query}` : ''}`} replace />;
+  }
+  return <BanksPage key="teaching-bank" lockedScope="TEACHING_BANK" />;
+};
+
 export const App: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -208,7 +220,8 @@ export const App: React.FC = () => {
           <Route path="/teaching/curricula/:curriculumId" element={isStudentOnly ? <Navigate to="/learn" replace /> : <CurriculumDetailPage />} />
           <Route path="/teaching/cohorts" element={canCoordinateTraining ? <CohortListPage /> : <Navigate to={homePath} replace />} />
           <Route path="/teaching/cohorts/:cohortId" element={isStudentOnly ? <Navigate to="/learn" replace /> : <CohortDetailPage />} />
-          <Route path="/teaching/banks" element={isStudentOnly ? <Navigate to="/learn" replace /> : <BanksPage />} />
+          <Route path="/teaching/banks" element={<BanksRouteEntry isStudentOnly={isStudentOnly} homePath={homePath} />} />
+          <Route path="/teaching/exam-bank" element={isStudentOnly ? <Navigate to="/learn" replace /> : <BanksPage key="exam-bank" lockedScope="EXAM_BANK" />} />
           <Route path="/teaching/leave-requests" element={canReviewLeaves ? <StaffLeaveRequestsPage /> : <Navigate to={homePath} replace />} />
           <Route path="/teaching/courses" element={isStudentOnly ? <Navigate to="/learn" replace /> : <CourseListPage />} />
           <Route path="/teaching/courses/:courseId" element={isStudentOnly ? <Navigate to="/learn" replace /> : <CourseDetailPage />} />

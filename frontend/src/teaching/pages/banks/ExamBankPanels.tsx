@@ -47,6 +47,8 @@ import { Badge,
 import type { SimpleCourseOption } from './BankWorkflowAndSharingPanels';
 import { IconPlus } from '../../components/Icons';
 
+type ExamBankSubTab = 'questions' | 'blueprints' | 'paper_sets' | 'exam_templates' | 'assignments';
+
 export const ExamBankWorkspace: React.FC<{
   courses: SimpleCourseOption[];
   treeCourses: BankTreeCourse[];
@@ -57,6 +59,8 @@ export const ExamBankWorkspace: React.FC<{
   onSelectNode: (node: BankTreeSelectedNode) => void;
   hideCourseHeader?: boolean;
   editableCourseIds: Set<string>;
+  activeTab?: ExamBankSubTab;
+  onTabChange?: (next: ExamBankSubTab) => void;
   reloadNonce: number;
   onReload: () => void;
   onOpenWorkflow: (assetId: string) => void;
@@ -74,6 +78,8 @@ export const ExamBankWorkspace: React.FC<{
   onSelectNode,
   hideCourseHeader = false,
   editableCourseIds,
+  activeTab,
+  onTabChange,
   reloadNonce,
   onReload,
   onOpenWorkflow,
@@ -83,7 +89,12 @@ export const ExamBankWorkspace: React.FC<{
   onOpenCreateQuestion,
 }) => {
   const toast = useToast();
-  const [subTab, setSubTab] = useState<'questions' | 'blueprints' | 'paper_sets' | 'exam_templates' | 'assignments'>('questions');
+  const [localSubTab, setLocalSubTab] = useState<ExamBankSubTab>('questions');
+  const subTab = activeTab ?? localSubTab;
+  const setSubTab = (next: ExamBankSubTab) => {
+    if (onTabChange) onTabChange(next);
+    else setLocalSubTab(next);
+  };
   const [examTemplatesCount, setExamTemplatesCount] = useState<number | undefined>(undefined);
   const treeExamTemplatesTotal = treeCourses.reduce((sum, c) => sum + (c.exam_templates_count || 0), 0);
   const [cloFilter, setCloFilter] = useState('');
@@ -258,7 +269,7 @@ export const ExamBankWorkspace: React.FC<{
         />
       )}
 
-      <div>
+      <div className="em-bank-main">
         <Tabs
           active={subTab}
           onChange={(next) => {
@@ -311,7 +322,6 @@ export const ExamBankWorkspace: React.FC<{
             onDeleteQuestion={(item) => setDeleteTarget(item)}
             onOpenCreate={() => onOpenCreateQuestion(activeCourseId || undefined)}
             onOpenImport={onOpenImport}
-            onOpenScanDuplicates={(promptText) => onOpenScanDuplicates(promptText, activeCourseId || undefined)}
             canCreate={canCreateBp}
           />
         ) : subTab === 'exam_templates' ? (

@@ -34,7 +34,7 @@ import { Badge,
   errMsg,
   label,
   useToast, UiSelect } from '../ui';
-import { IconPlus } from './Icons';
+import { IconPlus, IconPrinter, IconUpload } from './Icons';
 
 const TYPE_OPTIONS: Array<{ value: QuestionType | ''; label: string }> = [
   { value: '', label: 'Loại: Tất cả' },
@@ -105,7 +105,6 @@ interface QuestionBankEduMatePanelProps {
   onDeleteQuestion?: (q: BankQuestionRow) => void;
   onOpenCreate: () => void;
   onOpenImport: () => void;
-  onOpenScanDuplicates: (prompt?: string) => void;
   canCreate?: boolean;
 }
 
@@ -146,7 +145,6 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
   onDeleteQuestion,
   onOpenCreate,
   onOpenImport,
-  onOpenScanDuplicates,
   canCreate = true,
 }) => {
   const toast = useToast();
@@ -360,19 +358,6 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
     }
   };
 
-  const handleOpenRecentLog = () => {
-    const withAsset = items.find((q) => Boolean(q.asset_id));
-    if (withAsset?.asset_id) {
-      onOpenWorkflow(withAsset.asset_id);
-      return;
-    }
-    toast({
-      title: 'Chọn câu hỏi để xem Nhật ký & Version',
-      detail: 'Nhấn biểu tượng đồng hồ trên từng câu hỏi để xem lịch sử kiểm duyệt và phiên bản.',
-      tone: 'info',
-    });
-  };
-
   const selectedQuestionObjects = useMemo(
     () => items.filter((q) => selectedIds.has(q.id)),
     [items, selectedIds]
@@ -421,16 +406,10 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
         </div>
 
         <div className="em-qb-toolbar-actions">
-          <Btn small variant="secondary" onClick={handleOpenRecentLog}>
-            Nhật ký &amp; Version
-          </Btn>
-          <Btn small variant="secondary" onClick={() => onOpenScanDuplicates('')}>
-            Quét trùng
-          </Btn>
-          <Btn small variant="secondary" className="em-btn-soft-azure" onClick={() => setExportOpen(true)}>
+          <Btn small variant="secondary" onClick={() => setExportOpen(true)} icon={<IconPrinter size={14} />}>
             Xuất / In rà soát câu hỏi
           </Btn>
-          <Btn small variant="secondary" className="em-btn-soft-emerald" disabled={!canCreate} onClick={onOpenImport}>
+          <Btn small variant="secondary" disabled={!canCreate} onClick={onOpenImport} icon={<IconUpload size={14} />}>
             Import câu hỏi
           </Btn>
           <Btn small variant="primary" disabled={!canCreate} onClick={onOpenCreate} icon={<IconPlus size={14} />}>
@@ -439,38 +418,52 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
         </div>
       </div>
 
-      {/* 2. Thanh thống kê nhanh theo loại, 4 mức độ khó và trạng thái duyệt */}
+      {/* 2. Thanh thống kê gọn nhẹ theo tổng quan, 4 mức độ khó và trạng thái duyệt */}
       <div className="em-stats-strip" aria-label="Thống kê nhanh ngân hàng câu hỏi">
-        <span className="em-stats-total tabular-nums">Tổng {effectiveStats.total_count} câu:</span>
-        <span className="em-stat-pill" data-tone="neutral">
-          Trắc nghiệm: <strong className="tabular-nums">{effectiveStats.mcq_count}</strong>
-        </span>
-        <span className="em-stat-pill" data-tone="amber">
-          Tự luận: <strong className="tabular-nums">{effectiveStats.essay_count}</strong>
-        </span>
-        <span className="em-stats-divider" aria-hidden="true">|</span>
-        <span className="em-stat-pill" data-tone="easy">
-          Dễ: <strong className="tabular-nums">{effectiveStats.easy_count}</strong>
-        </span>
-        <span className="em-stat-pill" data-tone="medium">
-          TB: <strong className="tabular-nums">{effectiveStats.medium_count}</strong>
-        </span>
-        <span className="em-stat-pill" data-tone="hard">
-          Khó: <strong className="tabular-nums">{effectiveStats.hard_count}</strong>
-        </span>
-        <span className="em-stat-pill" data-tone="vhard">
-          Rất khó: <strong className="tabular-nums">{effectiveStats.very_hard_count}</strong>
-        </span>
-        <span className="em-stats-divider" aria-hidden="true">|</span>
-        <span className="em-stat-pill" data-tone="official">
-          Chính thức: <strong className="tabular-nums">{effectiveStats.official_count}</strong>
-        </span>
-        <span className="em-stat-pill" data-tone="review">
-          Chờ duyệt: <strong className="tabular-nums">{effectiveStats.review_count + effectiveStats.approved_count}</strong>
-        </span>
-        <span className="em-stat-pill" data-tone="draft">
-          Nháp: <strong className="tabular-nums">{effectiveStats.draft_count}</strong>
-        </span>
+        <div className="em-stats-group em-stats-group--summary">
+          <span className="em-stats-total tabular-nums">Tổng {effectiveStats.total_count} câu</span>
+          <span className={`em-stat-item${effectiveStats.mcq_count === 0 ? ' is-zero' : ''}`}>
+            <span>Trắc nghiệm</span>
+            <strong className="tabular-nums">{effectiveStats.mcq_count}</strong>
+          </span>
+          <span className={`em-stat-item${effectiveStats.essay_count === 0 ? ' is-zero' : ''}`}>
+            <span>Tự luận</span>
+            <strong className="tabular-nums">{effectiveStats.essay_count}</strong>
+          </span>
+        </div>
+
+        <span className="em-stats-divider" aria-hidden="true" />
+
+        <div className="em-stats-group">
+          {[
+            { key: 'easy', label: 'Dễ', count: effectiveStats.easy_count },
+            { key: 'medium', label: 'TB', count: effectiveStats.medium_count },
+            { key: 'hard', label: 'Khó', count: effectiveStats.hard_count },
+            { key: 'vhard', label: 'Rất khó', count: effectiveStats.very_hard_count },
+          ].map((d) => (
+            <span key={d.key} className={`em-stat-item${d.count === 0 ? ' is-zero' : ''}`}>
+              <span className="em-stat-dot" data-tone={d.key} aria-hidden="true" />
+              <span>{d.label}</span>
+              <strong className="tabular-nums">{d.count}</strong>
+            </span>
+          ))}
+        </div>
+
+        <span className="em-stats-divider" aria-hidden="true" />
+
+        <div className="em-stats-group">
+          {[
+            { key: 'official', label: 'Chính thức', count: effectiveStats.official_count },
+            { key: 'review', label: 'Chờ duyệt', count: effectiveStats.review_count + effectiveStats.approved_count },
+            { key: 'draft', label: 'Nháp', count: effectiveStats.draft_count },
+          ].map((s) => (
+            <span key={s.key} className={`em-stat-item${s.count === 0 ? ' is-zero' : ''}`}>
+              <span className="em-stat-dot" data-tone={s.key} aria-hidden="true" />
+              <span>{s.label}</span>
+              <strong className="tabular-nums">{s.count}</strong>
+            </span>
+          ))}
+        </div>
       </div>
 
       {/* 3. Hàng lọc ngang (4 hoặc 5 cột khi Kho Khảo thí không có danh sách CLO) */}
@@ -554,7 +547,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
 
       {/* 4. Thanh chọn hàng loạt */}
       {items.length > 0 && (
-        <div className="em-select-bar">
+        <div className={`em-select-bar${selectedIds.size > 0 ? ' has-selection' : ''}`}>
           <div className="em-select-bar__checks">
             <label className="em-check-label">
               <input
@@ -657,6 +650,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
               item.actual_difficulty !== null && item.actual_difficulty !== undefined
                 ? Math.round(Number(item.actual_difficulty) * 100)
                 : null;
+            const isNeedsReview = (item.workflow_status || 'DRAFT') !== 'OFFICIAL';
 
             return (
               <article key={item.id} className={`em-qcard ${checked ? 'is-selected' : ''}`}>
@@ -664,21 +658,26 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                   <div className="em-qcard-badges">
                     <input
                       type="checkbox"
+                      className="em-qcard-checkbox"
                       checked={checked}
                       onChange={() => toggleSelectOne(item.id)}
                       aria-label={item.asset_code ? `Chọn câu hỏi ${item.asset_code}` : 'Chọn câu hỏi'}
                     />
                     <Badge kind="assetWorkflow" value={item.workflow_status || 'DRAFT'} />
                     {item.clo_code && <span className="em-qbadge em-qbadge--clo">{item.clo_code}</span>}
-                    <span className="em-qbadge em-qbadge--type">
+                    <span className="em-qbadge">
                       {label('questionType', item.question_type)}
                     </span>
-                    <span className="em-diff-dot" data-level={item.difficulty || 'MEDIUM'}>
-                      {label('difficulty', item.difficulty || 'MEDIUM')}
-                    </span>
-                    <span className="em-qbadge em-qbadge--score tabular-nums">{item.points}đ</span>
-                    <span className="em-qbadge em-qbadge--date tabular-nums">
-                      {fmtShortDate(item.updated_at || item.created_at)}
+                    <span className="em-qmeta-group">
+                      <span className="em-diff-dot" data-level={item.difficulty || 'MEDIUM'}>
+                        {label('difficulty', item.difficulty || 'MEDIUM')}
+                      </span>
+                      <span className="em-qmeta-sep" aria-hidden="true">·</span>
+                      <strong className="em-qmeta-score tabular-nums">{item.points}đ</strong>
+                      <span className="em-qmeta-sep" aria-hidden="true">·</span>
+                      <span className="em-qmeta-date tabular-nums">
+                        {fmtShortDate(item.updated_at || item.created_at)}
+                      </span>
                     </span>
                     {respCnt > 0 && actualPct !== null && (
                       <span className="em-qbadge em-qbadge--cal tabular-nums" title={`${respCnt} lượt làm bài`}>
@@ -690,7 +689,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                   <div className="em-qcard-actions">
                     <button
                       type="button"
-                      className="em-qact-btn em-qact-btn--azure"
+                      className="em-qact-btn"
                       onClick={() => onOpenDetailDrawer(item)}
                       title="Xem chi tiết câu hỏi & định cỡ"
                     >
@@ -699,22 +698,25 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                     {canEditItem && (
                       <button
                         type="button"
-                        className="em-qact-btn em-qact-btn--slate"
+                        className="em-qact-btn"
                         onClick={() => openMoveCurriculum([item])}
                         title="Chuyển câu hỏi sang Chương / Mục khác"
                       >
-                        Chuyển chương/mục
+                        Chuyển mục
                       </button>
                     )}
                     {item.asset_id && (
                       <button
                         type="button"
-                        className="em-qact-btn em-qact-btn--green"
+                        className={`em-qact-btn${isNeedsReview ? ' em-qact-btn--pending' : ''}`}
                         onClick={() => onOpenWorkflow(item.asset_id!)}
                         title="Phê duyệt & Công bố chính thức"
                       >
-                        Duyệt câu hỏi
+                        {isNeedsReview ? 'Duyệt' : 'Quy trình'}
                       </button>
+                    )}
+                    {(item.asset_id || (canEditItem && (onOpenEdit || onDeleteQuestion))) && (
+                      <span className="em-qact-sep" aria-hidden="true" />
                     )}
                     {item.asset_id && (
                       <button
@@ -724,7 +726,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                         title="Lịch sử duyệt & Phiên bản"
                         aria-label="Lịch sử duyệt và phiên bản"
                       >
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
                           <circle cx="12" cy="12" r="9" />
                           <path d="M12 7v5l3 2" />
                         </svg>
@@ -733,12 +735,12 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                     {canEditItem && onOpenEdit && (
                       <button
                         type="button"
-                        className="em-qact-icon em-qact-icon--azure"
+                        className="em-qact-icon"
                         onClick={() => onOpenEdit(item)}
                         title="Chỉnh sửa câu hỏi"
                         aria-label="Chỉnh sửa câu hỏi"
                       >
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
                           <path d="M12 20h9" />
                           <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
                         </svg>
@@ -752,7 +754,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                         title="Xóa câu hỏi"
                         aria-label="Xóa câu hỏi"
                       >
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
                           <path d="M3 6h18" />
                           <path d="M8 6V4h8v2" />
                           <path d="M19 6l-1 14H6L5 6" />
@@ -767,12 +769,12 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                 </div>
 
                 <div className="em-qcard-foot">
-                  <span className="t-small t-muted">
+                  <span className="em-qcard-path">
                     <strong>{item.course_code}</strong>
                     {item.topic_title ? ` › ${item.topic_title}` : ''}
                     {item.chapter_title ? ` › ${item.chapter_title}` : ' › Nội dung chung môn học'}
                     {item.lesson_title ? ` › ${item.lesson_title}` : ''}
-                    {item.asset_code ? ` · Mã ${item.asset_code}` : ''}
+                    {item.asset_code ? ` · ${item.asset_code}` : ''}
                   </span>
                   {(opts.length > 0 || item.explanation) && (
                     <button

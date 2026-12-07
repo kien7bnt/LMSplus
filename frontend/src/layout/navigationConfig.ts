@@ -120,7 +120,14 @@ export const TEACHING_NAV_GROUPS: NavGroupConfig[] = [
         to: '/teaching/banks',
         label: 'Ngân hàng học liệu',
         icon: 'banks',
-        keywords: ['ngan hang cau hoi', 'de thi', 'bai tap', 'tai nguyen', 'hoc lieu', 'banks'],
+        keywords: ['ngan hang hoc lieu', 'tai nguyen', 'bai tap', 'cau hoi luyen tap', 'kho giang day', 'banks'],
+      },
+      {
+        id: 'teaching-exam-bank',
+        to: '/teaching/exam-bank',
+        label: 'Kho Đề thi',
+        icon: 'examBank',
+        keywords: ['kho de thi', 'de thi', 'khao thi', 'cau hoi thi', 'ma tran de', 'bo de', 'ma de', 'exam bank'],
       },
     ],
   },
@@ -302,8 +309,18 @@ export function isNavChildActive(child: NavChildItem, pathname: string, search: 
   return true;
 }
 
-export function isNavItemActive(item: NavItemConfig, pathname: string, _search: string): boolean {
+export function isNavItemActive(item: NavItemConfig, pathname: string, search: string): boolean {
   const basePath = item.to.split('?')[0];
+  if (item.id === 'teaching-banks') {
+    const scope = new URLSearchParams(search).get('scope');
+    if (scope === 'EXAM_BANK') return false;
+    return pathname === '/teaching/banks' || pathname.startsWith('/teaching/banks/');
+  }
+  if (item.id === 'teaching-exam-bank') {
+    const scope = new URLSearchParams(search).get('scope');
+    if (pathname.startsWith('/teaching/banks') && scope === 'EXAM_BANK') return true;
+    return pathname === '/teaching/exam-bank' || pathname.startsWith('/teaching/exam-bank/');
+  }
   if (item.end) return pathname === basePath;
   return pathname === basePath || pathname.startsWith(`${basePath}/`);
 }
@@ -330,12 +347,12 @@ const EXTRA_SEARCH_SHORTCUTS: SearchShortcutSeed[] = [
   },
   {
     id: 'shortcut-exam-bank',
-    to: '/teaching/banks?scope=EXAM_BANK',
-    label: 'Kho Đề thi & Ma trận đề',
+    to: '/teaching/exam-bank?tab=blueprints',
+    label: 'Kho Đề thi → Ma trận đề thi',
     groupTitle: 'Đào tạo',
-    icon: 'banks',
+    icon: 'examBank',
     allowedRoles: TEACHING_ROLES,
-    keywords: ['kho de thi', 'exam bank', 'ma tran de', 'ngan hang de'],
+    keywords: ['kho de thi', 'exam bank', 'ma tran de', 'bo de', 'ngan hang de'],
   },
   {
     id: 'shortcut-banks-questions',
@@ -442,12 +459,24 @@ export function resolveBreadcrumbs(
     crumbs.push({ label: 'Kiểm tra, Bài tập & Điểm', to: '/teaching/classes?focus=assessment' });
   } else if (pathname.startsWith('/teaching/classes')) {
     crumbs.push({ label: 'Lớp môn học', to: '/teaching/classes' });
-  } else if (pathname.startsWith('/teaching/banks')) {
-    crumbs.push({ label: 'Ngân hàng học liệu', to: '/teaching/banks' });
-    if (tab === 'assignments') crumbs.push({ label: 'Ngân hàng bài tập' });
+  } else if (pathname.startsWith('/teaching/exam-bank')) {
+    crumbs.push({ label: 'Kho Đề thi', to: '/teaching/exam-bank' });
+    if (tab === 'blueprints') crumbs.push({ label: 'Ma trận Đề thi' });
+    else if (tab === 'paper_sets') crumbs.push({ label: 'Bộ đề gốc & Mã đề' });
     else if (tab === 'exam_templates') crumbs.push({ label: 'Ngân hàng bài kiểm tra' });
-    else if (tab === 'resources') crumbs.push({ label: 'Ngân hàng tài liệu' });
-    else if (tab === 'questions') crumbs.push({ label: 'Ngân hàng câu hỏi' });
+    else if (tab === 'assignments') crumbs.push({ label: 'Bài tập đánh giá' });
+    else if (tab === 'questions') crumbs.push({ label: 'Câu hỏi Khảo thí' });
+  } else if (pathname.startsWith('/teaching/banks')) {
+    const scope = sp.get('scope');
+    if (scope === 'EXAM_BANK') {
+      crumbs.push({ label: 'Kho Đề thi', to: '/teaching/exam-bank' });
+    } else {
+      crumbs.push({ label: 'Ngân hàng học liệu', to: '/teaching/banks' });
+      if (tab === 'assignments') crumbs.push({ label: 'Ngân hàng bài tập' });
+      else if (tab === 'exam_templates') crumbs.push({ label: 'Ngân hàng bài kiểm tra' });
+      else if (tab === 'resources') crumbs.push({ label: 'Ngân hàng tài liệu' });
+      else if (tab === 'questions') crumbs.push({ label: 'Ngân hàng câu hỏi' });
+    }
   } else if (pathname.startsWith('/teaching/timetable')) {
     crumbs.push({ label: 'Xếp thời khóa biểu', to: '/teaching/timetable' });
     if (tab === 'facilities') crumbs.push({ label: 'Cơ sở, Phòng & Lịch bận' });
@@ -508,7 +537,7 @@ const TOP_DIRECT_IDS = [
   'teaching-classes',
 ] as const;
 
-const TOP_ACADEMIC_IDS = ['teaching-curricula', 'teaching-cohorts', 'teaching-banks'] as const;
+const TOP_ACADEMIC_IDS = ['teaching-curricula', 'teaching-cohorts', 'teaching-banks', 'teaching-exam-bank'] as const;
 const TOP_OPERATIONS_IDS = [
   'teaching-timetable',
   'teaching-hours',

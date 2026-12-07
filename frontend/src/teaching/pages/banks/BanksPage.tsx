@@ -83,13 +83,17 @@ type LeafLessonOption = {
 
 type SelectedNode = BankTreeSelectedNode;
 
-export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCourseId }) => {
+export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: BankScope }> = ({
+  embeddedCourseId,
+  lockedScope,
+}) => {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialCourseId = embeddedCourseId || searchParams.get('course_id') || '';
   const initialLessonId = searchParams.get('lesson_id') || '';
   const rawScopeParam = searchParams.get('scope');
-  const bankScope: BankScope = rawScopeParam === 'EXAM_BANK' ? 'EXAM_BANK' : 'TEACHING_BANK';
+  const bankScope: BankScope = lockedScope || (rawScopeParam === 'EXAM_BANK' ? 'EXAM_BANK' : 'TEACHING_BANK');
   const setBankScope = (nextScope: BankScope) => {
+    if (lockedScope) return;
     const next = new URLSearchParams(searchParams);
     if (nextScope === 'TEACHING_BANK') next.delete('scope');
     else next.set('scope', nextScope);
@@ -100,19 +104,43 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
     rawTabParam === 'assignments' || rawTabParam === 'exam_templates' || rawTabParam === 'resources' || rawTabParam === 'assets'
       ? rawTabParam
       : 'questions';
+  const examTabFromUrl: 'questions' | 'blueprints' | 'paper_sets' | 'exam_templates' | 'assignments' =
+    rawTabParam === 'blueprints' ||
+    rawTabParam === 'paper_sets' ||
+    rawTabParam === 'exam_templates' ||
+    rawTabParam === 'assignments'
+      ? rawTabParam
+      : 'questions';
   const toast = useToast();
   const push = (title: string, detail = '', tone: 'success' | 'error' | 'info' = 'info') => toast({ title, detail: detail || undefined, tone });
 
   const meRes = useAsync(() => teachingApi.me(), []);
-  const teachingTreeRes = useAsync(() => masterApi.getBanksTree(embeddedCourseId || undefined, 'TEACHING_BANK'), [embeddedCourseId]);
-  const examTreeRes = useAsync(() => masterApi.getBanksTree(embeddedCourseId || undefined, 'EXAM_BANK'), [embeddedCourseId]);
+  const needTeachingTree = !lockedScope || lockedScope === 'TEACHING_BANK';
+  const needExamTree = !lockedScope || lockedScope === 'EXAM_BANK';
+  const teachingTreeRes = useAsync(
+    () => (needTeachingTree ? masterApi.getBanksTree(embeddedCourseId || undefined, 'TEACHING_BANK') : Promise.resolve(null)),
+    [embeddedCourseId, needTeachingTree]
+  );
+  const examTreeRes = useAsync(
+    () => (needExamTree ? masterApi.getBanksTree(embeddedCourseId || undefined, 'EXAM_BANK') : Promise.resolve(null)),
+    [embeddedCourseId, needExamTree]
+  );
   const treeRes = bankScope === 'EXAM_BANK' ? examTreeRes : teachingTreeRes;
   const [teachingExamCount, setTeachingExamCount] = useState<number | undefined>(undefined);
   const [teachingExamReloadNonce, setTeachingExamReloadNonce] = useState(0);
   const [selected, setSelected] = useState<SelectedNode>({ level: 'ALL' });
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const bankTab = activeTabFromUrl;
-  const setBankTab = (nextTab: 'questions' | 'assignments' | 'exam_templates' | 'resources' | 'assets') => {
+  const setBankTab = (
+    nextTab:
+      | 'questions'
+      | 'assignments'
+      | 'exam_templates'
+      | 'resources'
+      | 'assets'
+      | 'blueprints'
+      | 'paper_sets'
+  ) => {
     const next = new URLSearchParams(searchParams);
     if (nextTab === 'questions') next.delete('tab');
     else next.set('tab', nextTab);
@@ -317,8 +345,8 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
   }, [examTreeRes.data]);
 
   const reloadAll = () => {
-    teachingTreeRes.reload();
-    examTreeRes.reload();
+    if (needTeachingTree) teachingTreeRes.reload();
+    if (needExamTree) examTreeRes.reload();
     if (bankScope === 'EXAM_BANK') {
       setExamReloadNonce((n) => n + 1);
       return;
@@ -339,31 +367,35 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
         <div className="em-header-bar">
           <div className="em-header-title">
             <div>
-              <h1>Ngân hàng Học liệu &amp; Kho Đề thi</h1>
+              <h1>{bankScope === 'EXAM_BANK' ? 'Kho Đề thi' : 'Ngân hàng Học liệu'}</h1>
               <p className="em-header-sub">
-                Phân tách 2 kho chuyên biệt (Kho Giảng dạy &amp; Kho Khảo thí) theo cây Đề cương 4 cấp, thang độ khó 4 mức và quy trình duyệt đa cấp.
+                {bankScope === 'EXAM_BANK'
+                  ? 'Kho Khảo thí — Câu hỏi kiểm tra chuẩn hóa (CLO / 4 mức độ khó), Ma trận đề thi 2D, Bộ đề gốc & Sinh mã đề qua quy trình duyệt đa cấp.'
+                  : 'Kho Giảng dạy — Câu hỏi luyện tập, bài tập mẫu, bài kiểm tra & tài liệu gắn theo cây Đề cương 4 cấp và Kho dùng chung độc lập.'}
               </p>
             </div>
           </div>
           <div className="t-actions" style={{ flexWrap: 'wrap' }}>
-            <Btn variant="secondary" onClick={() => setWorkflowConfigOpen(true)}>
+            <Btn variant="quiet" onClick={() => setWorkflowConfigOpen(true)}>
               Cấu hình Quy trình
             </Btn>
             <Btn
-              variant="primary"
+              variant={bankScope === 'TEACHING_BANK' && bankTab === 'assets' ? 'primary' : 'secondary'}
               onClick={() => {
                 setIndependentDefaultCourse(selectedCourseIdForModals);
                 setCreateIndependentOpen(bankScope);
               }}
-             icon={<IconPlus size={16} />}>
-              Tạo học liệu độc lập
+              icon={<IconPlus size={16} />}
+            >
+              {bankScope === 'EXAM_BANK' ? 'Tạo câu hỏi Đề thi' : 'Tạo học liệu độc lập'}
             </Btn>
           </div>
         </div>
       )}
 
-      {/* Bộ chọn 2 Kho độc lập: Kho Giảng dạy vs Kho Khảo thí */}
-      <div className="em-vault-grid" role="tablist" aria-label="Chọn giữa Kho Giảng dạy và Kho Khảo thí">
+      {/* Bộ chọn 2 Kho độc lập chỉ hiện nếu không khóa phạm vi (fallback tương thích ngược) */}
+      {!lockedScope && (
+        <div className="em-vault-grid" role="tablist" aria-label="Chọn giữa Kho Giảng dạy và Kho Khảo thí">
         <button
           type="button"
           role="tab"
@@ -441,7 +473,8 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
             <span><strong>{examVaultStats.examTemplates}</strong> bài kiểm tra</span>
           </div>
         </button>
-      </div>
+        </div>
+      )}
 
       {bankScope === 'EXAM_BANK' ? (
         <ExamBankWorkspace
@@ -454,6 +487,11 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
           onSelectNode={(n) => setSelected(n)}
           hideCourseHeader={Boolean(embeddedCourseId)}
           editableCourseIds={editableCourseIds}
+          activeTab={examTabFromUrl}
+          onTabChange={(next) => {
+            setBankTab(next);
+            setPage(1);
+          }}
           reloadNonce={examReloadNonce}
           onReload={reloadAll}
           onOpenWorkflow={(assetId) => setWorkflowAssetId(assetId)}
@@ -489,7 +527,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
             />
           )}
 
-          <div>
+          <div className="em-bank-main">
             <Tabs
               active={bankTab}
               onChange={(t) => { setBankTab(t as typeof bankTab); setPage(1); }}
@@ -552,10 +590,6 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
                 }
                 onOpenCreate={() => setCreateQuestionOpen(true)}
                 onOpenImport={() => setImportQuestionOpen(true)}
-                onOpenScanDuplicates={(promptText) => {
-                  setDuplicateDefaultPrompt(promptText || '');
-                  setDuplicateOpen(true);
-                }}
                 canCreate={canCreateAny}
               />
             ) : bankTab === 'exam_templates' ? (
@@ -1116,8 +1150,10 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
           onCreated={(created) => {
             setCreateIndependentOpen(null);
             push(`Đã tạo ${created.asset_code} (Bản nháp v1)`, '', 'success');
-            if (created.bank_scope === 'TEACHING_BANK') {
+            if (!lockedScope && created.bank_scope === 'TEACHING_BANK') {
               setBankScope('TEACHING_BANK');
+              setBankTab('assets');
+            } else if (created.bank_scope === 'TEACHING_BANK' && bankScope === 'TEACHING_BANK') {
               setBankTab('assets');
             }
             reloadAll();
