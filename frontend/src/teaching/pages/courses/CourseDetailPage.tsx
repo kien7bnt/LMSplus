@@ -35,20 +35,22 @@ import { CourseWikiPanel } from '../shared/WikiPanel';
 import { CourseOwnershipPanel } from './CourseOwnershipPanel';
 import { BanksPage } from '../banks/BanksPage';
 
-type Section = 'info' | 'framework' | 'content' | 'banks' | 'versions' | 'wiki' | 'classes';
+type Section = 'info' | 'framework' | 'content' | 'banks' | 'exam-bank' | 'versions' | 'wiki' | 'classes';
 const SECTIONS: Array<{ id: Section; label: string }> = [
   { id: 'info', label: 'Thông tin môn học' },
   { id: 'framework', label: 'Khung môn học' },
   { id: 'content', label: 'Đề cương' },
   { id: 'banks', label: 'Ngân hàng học liệu' },
+  { id: 'exam-bank', label: 'Kho Đề thi' },
   { id: 'wiki', label: 'Wiki thuật ngữ' },
   { id: 'classes', label: 'Lớp môn học sử dụng' },
   { id: 'versions', label: 'Phiên bản & Ban hành' },
 ];
 
-function resolveSection(raw: string | null): Section {
+function resolveSection(raw: string | null, scope?: string | null): Section {
   if (raw === 'framework' || raw === 'training') return 'framework';
   if (raw === 'content') return 'content';
+  if (raw === 'exam-bank' || raw === 'exam_bank' || (raw === 'banks' && scope === 'EXAM_BANK')) return 'exam-bank';
   if (raw === 'banks' || raw === 'syllabus' || raw === 'resources') return 'banks';
   if (raw === 'versions') return 'versions';
   if (raw === 'wiki') return 'wiki';
@@ -1374,7 +1376,7 @@ const CourseExamTemplatesCard: React.FC<{ course: CourseDetail; canManage: boole
 export const CourseDetailPage: React.FC = () => {
   const { courseId = '' } = useParams();
   const [params, setParams] = useSearchParams();
-  const section = resolveSection(params.get('section'));
+  const section = resolveSection(params.get('section'), params.get('scope'));
   const navigate = useNavigate();
   const toast = useToast();
   const { data, setData, error, loading, reload } = useAsync(() => teachingApi.course(courseId), [courseId]);
@@ -1589,7 +1591,8 @@ export const CourseDetailPage: React.FC = () => {
           )}
 
           {section === 'content' && <OutlineEditor course={c} onChanged={reload} setOutline={(o) => setData({ ...c, outline: o })} />}
-          {section === 'banks' && <BanksPage embeddedCourseId={c.id} />}
+          {section === 'banks' && <BanksPage key={`course-banks-${c.id}`} embeddedCourseId={c.id} lockedScope="TEACHING_BANK" />}
+          {section === 'exam-bank' && <BanksPage key={`course-exam-bank-${c.id}`} embeddedCourseId={c.id} lockedScope="EXAM_BANK" />}
           {section === 'versions' && <VersionsSection course={c} onCourseChanged={reload} />}
           {section === 'wiki' && <CourseWikiPanel courseId={c.id} />}
 

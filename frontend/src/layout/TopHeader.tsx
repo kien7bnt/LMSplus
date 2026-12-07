@@ -15,7 +15,6 @@ interface TopHeaderProps {
   theme: ThemeMode;
   pathname: string;
   search: string;
-  flushHidden: boolean;
   mobileDrawerOpen: boolean;
   onToggleDrawer: () => void;
   onOpenHelp: () => void;
@@ -35,7 +34,6 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   theme,
   pathname,
   search,
-  flushHidden,
   mobileDrawerOpen,
   onToggleDrawer,
   onOpenHelp,
@@ -55,7 +53,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
         <div className="saas-header__left">
           <button
             type="button"
-            className={`saas-icon-btn saas-menu-toggle${flushHidden ? ' is-flush-visible' : ''}`}
+            className="saas-icon-btn saas-menu-toggle"
             aria-label="Đóng mở thanh điều hướng"
             aria-expanded={mobileDrawerOpen}
             onClick={onToggleDrawer}
@@ -79,7 +77,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
         </div>
 
         <div className="saas-header__center">
-          <TopNavBar roles={roles} pathname={pathname} search={search} hidden={flushHidden} />
+          <TopNavBar roles={roles} pathname={pathname} search={search} />
         </div>
 
         <div className="saas-header__right">

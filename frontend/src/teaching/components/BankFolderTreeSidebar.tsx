@@ -260,7 +260,7 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
         </div>
       )}
 
-      <div style={{ padding: '0 12px 10px' }}>
+      <div>
         <SearchInput
           value={search}
           onChange={setSearch}
@@ -289,9 +289,8 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
             selectAndClose({ level: 'ALL' });
           }}
         >
-          <span className="em-tree-item__name">
-            {rootLabel} (<span className="tabular-nums">{totalCount}</span>)
-          </span>
+          <span className="em-tree-item__name">{rootLabel}</span>
+          <span className="em-tree-count">{totalCount}</span>
         </button>
 
         {loading && courses.length === 0 && <Loading rows={4} />}
