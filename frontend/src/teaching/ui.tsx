@@ -289,10 +289,10 @@ const LABELS: Record<string, Record<string, [string, string]>> = {
     ARCHIVED: ['Đã lưu trữ', 'muted'],
   },
   class: {
-    DRAFT: ['Nháp', 'neutral'],
+    DRAFT: ['Bản nháp', 'warning'],
     UPCOMING: ['Sắp diễn ra', 'info'],
     ACTIVE: ['Đang học', 'success'],
-    COMPLETED: ['Đã kết thúc', 'muted'],
+    COMPLETED: ['Đã kết thúc', 'accent'],
     CANCELLED: ['Đã hủy', 'danger'],
     ARCHIVED: ['Đã lưu trữ', 'muted'],
   },
@@ -398,10 +398,10 @@ const LABELS: Record<string, Record<string, [string, string]>> = {
     ARCHIVED: ['Đã lưu trữ', 'muted'],
   },
   cohort: {
-    DRAFT: ['Bản nháp', 'neutral'],
-    PLANNING: ['Đang lập kế hoạch', 'neutral'],
+    DRAFT: ['Bản nháp', 'warning'],
+    PLANNING: ['Đang lập kế hoạch', 'info'],
     ACTIVE: ['Đang đào tạo', 'success'],
-    COMPLETED: ['Đã hoàn thành', 'info'],
+    COMPLETED: ['Đã hoàn thành', 'accent'],
     ARCHIVED: ['Đã lưu trữ', 'muted'],
   },
   enrollmentSource: {
@@ -461,6 +461,12 @@ const LABELS: Record<string, Record<string, [string, string]>> = {
   },
   lifecycleStatus: {
     DRAFT: ['Đang biên soạn', 'info'],
+    PENDING_APPROVAL: ['Chờ duyệt', 'warning'],
+    PUBLISHED: ['Đã ban hành', 'success'],
+    DEPRECATED: ['Ngừng áp dụng', 'danger'],
+  },
+  curriculumLifecycleStatus: {
+    DRAFT: ['Bản nháp', 'info'],
     PENDING_APPROVAL: ['Chờ duyệt', 'warning'],
     PUBLISHED: ['Đã ban hành', 'success'],
     DEPRECATED: ['Ngừng áp dụng', 'danger'],
@@ -563,7 +569,7 @@ export const Badge: React.FC<{ kind: string; value: string | null | undefined; c
   return <span className={`t-badge t-badge--${entry ? entry[1] : 'neutral'}`}>{children ?? (entry ? entry[0] : safeFallbackLabel(value))}</span>;
 };
 
-export const Tone: React.FC<{ tone: 'neutral' | 'success' | 'warning' | 'danger' | 'info' | 'muted'; children: React.ReactNode }> = ({ tone, children }) => (
+export const Tone: React.FC<{ tone: 'neutral' | 'success' | 'warning' | 'danger' | 'info' | 'accent' | 'muted'; children: React.ReactNode }> = ({ tone, children }) => (
   <span className={`t-badge t-badge--${tone}`}>{children}</span>
 );
 

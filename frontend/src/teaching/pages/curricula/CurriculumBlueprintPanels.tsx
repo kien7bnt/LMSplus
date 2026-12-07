@@ -312,7 +312,7 @@ export const CurriculumBlueprintWorkspace: React.FC<{
       const r = await masterApi.transitionCurriculumLifecycle(curriculumId, { action });
       toast({
         tone: 'success',
-        title: `Trạng thái Khung chương trình: ${label('lifecycleStatus', r.lifecycle_status)}`,
+        title: `Trạng thái Khung chương trình: ${label('curriculumLifecycleStatus', r.lifecycle_status)}`,
         detail: r.version_label || r.version,
       });
       req.reload();
@@ -347,7 +347,7 @@ export const CurriculumBlueprintWorkspace: React.FC<{
           <div className="t-stat">
             <span className="t-stat__label">Học phí áp dụng tuyển sinh</span>
             <strong className="t-stat__value tabular-nums" style={{ fontSize: 18 }}>{fmtMoney(isOverridden ? manualTuition : data.totals.auto_tuition_fee)}</strong>
-            <span className="t-stat__hint"><Badge kind="lifecycleStatus" value={data.curriculum.lifecycle_status} /></span>
+            <span className="t-stat__hint"><Badge kind="curriculumLifecycleStatus" value={data.curriculum.lifecycle_status} /></span>
           </div>
         </div>
 
@@ -1513,7 +1513,7 @@ export const CurriculumBlueprintWorkspace: React.FC<{
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <Card
         title="Phiên bản & Ban hành Khung chương trình (Chỉ Khung Đã ban hành mới mở được lớp)"
-        actions={<Badge kind="lifecycleStatus" value={lc} />}
+        actions={<Badge kind="curriculumLifecycleStatus" value={lc} />}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           <div>
