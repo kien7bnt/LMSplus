@@ -5,7 +5,7 @@
  */
 import React, { useMemo, useState } from 'react';
 import type { BankScope, BankTreeCourse } from '../api';
-import { ErrorState, Loading } from '../ui';
+import { ErrorState, Loading, SearchInput, UiSelect } from '../ui';
 
 export type BankTreeSelectedNode =
   | { level: 'ALL' }
@@ -244,7 +244,7 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
 
       {courses.length > 1 && (
         <div>
-          <select
+          <UiSelect
             className="t-input em-tree-course-select"
             aria-label="Chọn môn học hiển thị đề cương"
             value={activeFocusedCourseId}
@@ -256,25 +256,17 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                 {c.code} · {c.title} ({getCount(c)})
               </option>
             ))}
-          </select>
+          </UiSelect>
         </div>
       )}
 
-      <div className="em-tree-search-wrap">
-        <input
-          type="text"
-          className="em-tree-search em-tree-search--right-icon"
-          placeholder="Tìm nhánh đề cương…"
+      <div style={{ padding: '0 12px 10px' }}>
+        <SearchInput
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          aria-label="Tìm nhánh đề cương"
+          onChange={setSearch}
+          placeholder="Tìm nhánh đề cương…"
+          label="Tìm nhánh đề cương"
         />
-        <span className="em-tree-search-icon em-tree-search-icon--right" aria-hidden="true">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
-            <circle cx="11" cy="11" r="7" />
-            <path d="m21 21-4.3-4.3" />
-          </svg>
-        </span>
       </div>
 
       <div className={`em-tree-scroll${loading && courses.length > 0 ? ' em-refreshing' : ''}`}>

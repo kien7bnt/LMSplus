@@ -22,19 +22,19 @@ import {
 import { BankTreeSelectedNode } from './BankFolderTreeSidebar';
 import { MathText } from './LatexSupport';
 import { QuestionBankExportReviewModal } from './QuestionBankExportReviewModal';
-import {
-  Badge,
+import { Badge,
   Btn,
   EmptyState,
   ErrorState,
   Field,
+  SearchInput,
   Loading,
   Modal,
   Pagination,
   errMsg,
   label,
-  useToast,
-} from '../ui';
+  useToast, UiSelect } from '../ui';
+import { IconPlus } from './Icons';
 
 const TYPE_OPTIONS: Array<{ value: QuestionType | ''; label: string }> = [
   { value: '', label: 'Loại: Tất cả' },
@@ -382,7 +382,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
     bankScope === 'EXAM_BANK' && clos.length === 0 && Boolean(onCalibrationFilterChange);
 
   const calibrationSelectEl = onCalibrationFilterChange ? (
-    <select
+    <UiSelect
       className="t-input"
       aria-label="Lọc theo trạng thái định cỡ"
       value={calibrationFilter}
@@ -394,7 +394,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
       <option value="all">Định cỡ: Tất cả</option>
       <option value="calibrated">Đã có dữ liệu làm bài thực tế</option>
       <option value="uncalibrated">Chưa có dữ liệu làm bài</option>
-    </select>
+    </UiSelect>
   ) : null;
 
   return (
@@ -433,8 +433,8 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
           <Btn small variant="secondary" className="em-btn-soft-emerald" disabled={!canCreate} onClick={onOpenImport}>
             Import câu hỏi
           </Btn>
-          <Btn small variant="primary" disabled={!canCreate} onClick={onOpenCreate}>
-            + Tạo câu hỏi
+          <Btn small variant="primary" disabled={!canCreate} onClick={onOpenCreate} icon={<IconPlus size={14} />}>
+            Tạo câu hỏi
           </Btn>
         </div>
       </div>
@@ -475,34 +475,17 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
 
       {/* 3. Hàng lọc ngang (4 hoặc 5 cột khi Kho Khảo thí không có danh sách CLO) */}
       <div className={showInlineCalibration ? 'em-qb-filters-5' : 'em-qb-filters-4'}>
-        <div className="em-qb-search-box">
-          <input
-            type="text"
-            className="t-input"
-            placeholder="Tìm câu hỏi…"
-            value={search}
-            onChange={(e) => {
-              onSearchChange(e.target.value);
-              onPageChange(1);
-            }}
-            aria-label="Tìm nội dung câu hỏi"
-          />
-          {search && (
-            <button
-              type="button"
-              className="em-qb-search-clear"
-              onClick={() => {
-                onSearchChange('');
-                onPageChange(1);
-              }}
-              aria-label="Xóa từ khóa tìm kiếm"
-            >
-              ×
-            </button>
-          )}
-        </div>
+        <SearchInput
+          value={search}
+          onChange={(v) => {
+            onSearchChange(v);
+            onPageChange(1);
+          }}
+          placeholder="Tìm câu hỏi…"
+          label="Tìm nội dung câu hỏi"
+        />
 
-        <select
+        <UiSelect
           className="t-input"
           aria-label="Lọc theo trạng thái duyệt"
           value={workflowFilter}
@@ -514,9 +497,9 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
           {WORKFLOW_OPTIONS.map((o) => (
             <option key={o.value || 'ALL'} value={o.value}>{o.label}</option>
           ))}
-        </select>
+        </UiSelect>
 
-        <select
+        <UiSelect
           className="t-input"
           aria-label="Lọc theo loại câu hỏi"
           value={questionTypeFilter}
@@ -528,9 +511,9 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
           {TYPE_OPTIONS.map((o) => (
             <option key={o.value || 'ALL'} value={o.value}>{o.label}</option>
           ))}
-        </select>
+        </UiSelect>
 
-        <select
+        <UiSelect
           className="t-input"
           aria-label="Lọc theo độ khó"
           value={difficultyFilter}
@@ -542,7 +525,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
           {DIFF_OPTIONS.map((o) => (
             <option key={o.value || 'ALL'} value={o.value}>{o.label}</option>
           ))}
-        </select>
+        </UiSelect>
         {showInlineCalibration && calibrationSelectEl}
       </div>
 
@@ -550,7 +533,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
       {bankScope === 'EXAM_BANK' && clos.length > 0 && (
         <div className="em-qb-exam-extras">
           {onCloFilterChange && (
-            <select
+            <UiSelect
               className="t-input"
               aria-label="Lọc theo Chuẩn đầu ra CLO"
               value={cloFilter}
@@ -563,7 +546,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
               {clos.map((c) => (
                 <option key={c.id} value={c.id}>{c.code} · {c.title}</option>
               ))}
-            </select>
+            </UiSelect>
           )}
           {calibrationSelectEl}
         </div>
@@ -605,7 +588,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
               <Btn small variant="secondary" loading={bulkBusy} onClick={() => runBulkAction('submit_review')}>
                 Gửi duyệt
               </Btn>
-              <select
+              <UiSelect
                 className="t-input"
                 style={{ minHeight: 34, padding: '4px 10px', width: 'auto' }}
                 defaultValue=""
@@ -621,7 +604,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                 <option value="MEDIUM">Trung bình</option>
                 <option value="HARD">Khó</option>
                 <option value="VERY_HARD">Rất khó</option>
-              </select>
+              </UiSelect>
               <Btn small variant="danger" loading={bulkBusy} onClick={() => runBulkAction('delete')}>
                 Xóa đã chọn
               </Btn>
@@ -646,8 +629,8 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
           }
           action={
             <div className="t-actions" style={{ justifyContent: 'center' }}>
-              <Btn small variant="primary" disabled={!canCreate} onClick={onOpenCreate}>
-                + Tạo câu hỏi ngay
+              <Btn small variant="primary" disabled={!canCreate} onClick={onOpenCreate} icon={<IconPlus size={14} />}>
+                Tạo câu hỏi ngay
               </Btn>
               <Btn small variant="secondary" disabled={!canCreate} onClick={onOpenImport}>
                 Import câu hỏi
@@ -867,7 +850,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
         <form onSubmit={submitMoveCurriculum} className="t-stack">
           <div className="t-form-grid">
             <Field label="Chủ đề (tùy chọn)">
-              <select
+              <UiSelect
                 className="t-input"
                 value={moveTopicId}
                 onChange={(e) => {
@@ -880,10 +863,10 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                 {(moveCourseTree?.topics || []).map((t) => (
                   <option key={t.id} value={t.id}>{t.title}</option>
                 ))}
-              </select>
+              </UiSelect>
             </Field>
             <Field label="Chương">
-              <select
+              <UiSelect
                 className="t-input"
                 value={moveChapterId}
                 onChange={(e) => {
@@ -898,13 +881,13 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                 {moveChapters.map((c) => (
                   <option key={c.id} value={c.id}>{c.title}</option>
                 ))}
-              </select>
+              </UiSelect>
             </Field>
           </div>
 
           {moveLessons.length > 0 && (
             <Field label="Bài học cụ thể (nếu muốn gắn ở cấp lá)">
-              <select
+              <UiSelect
                 className="t-input"
                 value={moveLessonId}
                 onChange={(e) => setMoveLessonId(e.target.value)}
@@ -913,7 +896,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                 {moveLessons.map((l) => (
                   <option key={l.id} value={l.id}>{l.title}</option>
                 ))}
-              </select>
+              </UiSelect>
             </Field>
           )}
         </form>

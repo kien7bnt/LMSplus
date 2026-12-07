@@ -29,8 +29,7 @@ import {
 } from '../BlockRenderer';
 import { WikiAnnotatedText, WikiReaderProvider, WikiTermTrigger, findMatchedWikiTerms } from '../WikiText';
 import { LatexInputControl } from '../components/LatexSupport';
-import {
-  Badge,
+import { Badge,
   Btn,
   Card,
   ConfirmDialog,
@@ -40,6 +39,7 @@ import {
   ImageUrlInput,
   Loading,
   Modal,
+  SearchInput,
   Tone,
   errMsg,
   fmtBytes,
@@ -47,8 +47,7 @@ import {
   fromDateTimeLocal,
   label,
   useToast,
-  useUnsavedWarning,
-} from '../ui';
+  useUnsavedWarning, UiSelect } from '../ui';
 import { QuestionBankModal, QuestionForm, createDefaultQuestionSpec } from './QuestionEditorFields';
 import {
   BlockTypeIcon,
@@ -1653,26 +1652,13 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
             </div>
 
             {totalLessonsCount >= 3 && (
-              <div className="ls-tree-search">
-                <IconSearch size={14} />
-                <input
-                  type="search"
-                  className="ls-tree-search__input"
+              <div style={{ padding: '0 12px 10px' }}>
+                <SearchInput
                   value={treeSearch}
-                  onChange={(e) => setTreeSearch(e.target.value)}
+                  onChange={setTreeSearch}
                   placeholder="Tìm chương hoặc bài học…"
-                  aria-label="Tìm chương hoặc bài học"
+                  label="Tìm chương hoặc bài học"
                 />
-                {treeSearch && (
-                  <button
-                    type="button"
-                    className="ls-inline-clear"
-                    onClick={() => setTreeSearch('')}
-                    aria-label="Xóa tìm kiếm"
-                  >
-                    <IconX size={13} />
-                  </button>
-                )}
               </div>
             )}
 
@@ -2578,7 +2564,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                           {/* 1. HEADING */}
                           {b.block_type === 'heading' && (
                             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                              <select
+                              <UiSelect
                                 className="t-input"
                                 style={{ width: 150 }}
                                 disabled={!canEdit}
@@ -2588,7 +2574,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                               >
                                 <option value={2}>Tiêu đề lớn (H2)</option>
                                 <option value={3}>Tiêu đề mục (H3)</option>
-                              </select>
+                              </UiSelect>
                               <input
                                 className="t-input"
                                 style={{ flex: '1 1 200px', minWidth: 0, fontWeight: 700, fontSize: 16 }}
@@ -2796,7 +2782,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                                 />
                                               </label>
                                               {videoResources.length > 0 && (
-                                                <select
+                                                <UiSelect
                                                   className="t-input"
                                                   style={{ flex: '1 1 200px', minWidth: 0, maxWidth: '100%' }}
                                                   value={c.resource_id || ''}
@@ -2824,7 +2810,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                                       {vr.title} ({vr.duration_seconds ? formatTimestamp(vr.duration_seconds) : fmtBytes(vr.file_size_bytes)})
                                                     </option>
                                                   ))}
-                                                </select>
+                                                </UiSelect>
                                               )}
                                             </div>
                                           )}
@@ -2957,7 +2943,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                   {canEdit && (
                                     <div className="t-actions">
                                       <label className="t-btn t-btn--primary t-btn--small" style={{ cursor: 'pointer' }}>
-                                        {blockUpload ? 'Đang tải PDF…' : '+ Tải tệp PDF lên'}
+                                        {blockUpload ? 'Đang tải PDF…' : <><IconPlus size={14} /> Tải tệp PDF lên</>}
                                         <input
                                           type="file"
                                           accept="application/pdf,.pdf"
@@ -2970,7 +2956,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                         />
                                       </label>
                                       {pdfResources.length > 0 && (
-                                        <select
+                                        <UiSelect
                                           className="t-input"
                                           style={{ width: 'auto' }}
                                           value={c.resource_id || ''}
@@ -2992,7 +2978,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                               {pr.title}
                                             </option>
                                           ))}
-                                        </select>
+                                        </UiSelect>
                                       )}
                                     </div>
                                   )}
@@ -3030,7 +3016,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                           {b.block_type === 'file' && (
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                                <select
+                                <UiSelect
                                   className="t-input"
                                   style={{ flex: '1 1 240px' }}
                                   disabled={!canEdit}
@@ -3050,10 +3036,10 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                       {r.title} {r.file_name ? `(${r.file_name})` : ''}
                                     </option>
                                   ))}
-                                </select>
+                                </UiSelect>
                                 {canEdit && (
                                   <label className="t-btn t-btn--small t-btn--primary" style={{ cursor: 'pointer' }}>
-                                    {blockUpload ? 'Đang tải…' : '+ Tải tệp mới (≤ 10 MB)'}
+                                    {blockUpload ? 'Đang tải…' : <><IconPlus size={14} /> Tải tệp mới (≤ 10 MB)</>}
                                     <input
                                       type="file"
                                       style={{ display: 'none' }}
@@ -3180,8 +3166,8 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                           rows: [...tableRows, Array(colCount).fill('')],
                                         })
                                       }
-                                    >
-                                      + Thêm dòng
+                                     icon={<IconPlus size={14} />}>
+                                      Thêm dòng
                                     </Btn>
                                     <Btn
                                       small
@@ -3191,8 +3177,8 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                           rows: tableRows.map((r: string[]) => [...r, '']),
                                         })
                                       }
-                                    >
-                                      + Thêm cột
+                                     icon={<IconPlus size={14} />}>
+                                      Thêm cột
                                     </Btn>
                                     <label className="ls-check-row">
                                       <input
@@ -3280,7 +3266,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                           {b.block_type === 'callout' && (
                             <div className="t-form-grid">
                               <Field label="Kiểu hộp ghi chú">
-                                <select
+                                <UiSelect
                                   className="t-input"
                                   disabled={!canEdit}
                                   value={c.variant || 'note'}
@@ -3291,7 +3277,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                       {v}
                                     </option>
                                   ))}
-                                </select>
+                                </UiSelect>
                               </Field>
                               <Field label="Tiêu đề hộp">
                                 <input
@@ -3374,7 +3360,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                               <div className="t-form-grid">
                                 <Field label="Vị trí sư phạm của bài kiểm tra">
-                                  <select
+                                  <UiSelect
                                     className="t-input"
                                     disabled={!canEdit}
                                     value={c.quiz_kind || 'QUICK_CHECK'}
@@ -3385,7 +3371,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                         {QUIZ_KIND_LABELS[k]}
                                       </option>
                                     ))}
-                                  </select>
+                                  </UiSelect>
                                 </Field>
                                 <Field label="Tiêu đề bài kiểm tra">
                                   <input
@@ -3447,8 +3433,8 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                         questions: [...(c.questions || []), createDefaultQuestionSpec('SINGLE_CHOICE')],
                                       })
                                     }
-                                  >
-                                    + Thêm câu hỏi mới
+                                   icon={<IconPlus size={14} />}>
+                                    Thêm câu hỏi mới
                                   </Btn>
                                   {resolvedCourseId && (
                                     <Btn
@@ -3458,8 +3444,8 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                         setBankForQuizBlockId(b.id);
                                         setBankModalOpen(true);
                                       }}
-                                    >
-                                      + Lấy từ Ngân hàng câu hỏi
+                                     icon={<IconPlus size={14} />}>
+                                      Lấy từ Ngân hàng câu hỏi
                                     </Btn>
                                   )}
                                 </div>
@@ -3548,7 +3534,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                     />
                                   </Field>
                                   <Field label="Hình thức nộp bài">
-                                    <select
+                                    <UiSelect
                                       className="t-input"
                                       disabled={!canEdit}
                                       value={c.submission_type || 'BOTH'}
@@ -3559,7 +3545,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                           {v}
                                         </option>
                                       ))}
-                                    </select>
+                                    </UiSelect>
                                   </Field>
                                   <Field label="Thang điểm tối đa">
                                     <input
@@ -3663,8 +3649,8 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                         steps: [...cur, { title: `Bước ${cur.length + 1}`, explanation: '' }],
                                       });
                                     }}
-                                  >
-                                    + Thêm bước giải
+                                   icon={<IconPlus size={14} />}>
+                                    Thêm bước giải
                                   </Btn>
                                 </div>
                               )}
@@ -3733,14 +3719,14 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                         <div className="t-actions">
                           {canEdit && (
                             <>
-                              <Btn small variant="secondary" onClick={() => openQuickAssetModal('RESOURCE')}>
-                                + Tài liệu
+                              <Btn small variant="secondary" onClick={() => openQuickAssetModal('RESOURCE')} icon={<IconPlus size={14} />}>
+                                Tài liệu
                               </Btn>
-                              <Btn small variant="secondary" onClick={() => openQuickAssetModal('ASSIGNMENT')}>
-                                + Bài tập
+                              <Btn small variant="secondary" onClick={() => openQuickAssetModal('ASSIGNMENT')} icon={<IconPlus size={14} />}>
+                                Bài tập
                               </Btn>
-                              <Btn small variant="secondary" onClick={() => openQuickAssetModal('EXAM')}>
-                                + Kiểm tra
+                              <Btn small variant="secondary" onClick={() => openQuickAssetModal('EXAM')} icon={<IconPlus size={14} />}>
+                                Kiểm tra
                               </Btn>
                             </>
                           )}
@@ -3925,7 +3911,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                     {/* Mode B Anchor Position */}
                     {studioMode === 'CLASS' && (
                       <Field label="Vị trí chèn trong bài học của lớp">
-                        <select
+                        <UiSelect
                           className="t-input"
                           disabled={!canEdit}
                           value={selectedBlock.anchor_block_id || ''}
@@ -3939,7 +3925,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                               Ngay sau khối gốc #{idx + 1} ({BLOCK_TYPE_NAMES[ib.block_type] || ib.block_type})
                             </option>
                           ))}
-                        </select>
+                        </UiSelect>
                       </Field>
                     )}
 
@@ -4210,7 +4196,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                   </Field>
 
                   <Field label="Điều kiện ghi nhận hoàn thành bài học">
-                    <select
+                    <UiSelect
                       className="t-input"
                       disabled={!canEdit}
                       value={lessonMeta.completion_rule}
@@ -4228,7 +4214,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                       <option value="MANUAL">Tự xác nhận hoàn thành</option>
                       <option value="REVIEW_CORRECT">Trả lời đúng câu hỏi ôn tập</option>
                       <option value="VIDEO_AND_QUIZ">Xem đủ Video & hoàn thành Quiz bắt buộc</option>
-                    </select>
+                    </UiSelect>
                   </Field>
 
                   <Field label="Tỷ lệ xem video tối thiểu (%)">
@@ -4612,7 +4598,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
             {quickAssetModal === 'RESOURCE' && (
               <>
                 <Field label="Loại tài liệu" wide>
-                  <select
+                  <UiSelect
                     className="t-input"
                     value={qaResourceMode}
                     onChange={(e) => {
@@ -4622,7 +4608,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                   >
                     <option value="FILE">Tải tệp lên (PDF, Word, PPT, Excel, ZIP… tối đa 10 MB)</option>
                     <option value="LINK">Liên kết ngoài (URL)</option>
-                  </select>
+                  </UiSelect>
                 </Field>
                 {qaResourceMode === 'LINK' ? (
                   <Field label="Đường dẫn tài liệu (URL)" required wide>
@@ -4660,7 +4646,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                   />
                 </Field>
                 <Field label="Hình thức nộp">
-                  <select
+                  <UiSelect
                     className="t-input"
                     value={qaSubType}
                     onChange={(e) => setQaSubType(e.target.value as 'MIXED' | 'FILE' | 'TEXT' | 'LINK')}
@@ -4669,7 +4655,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                     <option value="FILE">Nộp tệp đính kèm</option>
                     <option value="TEXT">Nhập trực tiếp</option>
                     <option value="LINK">Nộp liên kết</option>
-                  </select>
+                  </UiSelect>
                 </Field>
                 <Field label="Thang điểm tối đa">
                   <input

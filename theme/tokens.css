@@ -1,63 +1,73 @@
 /**
  * ============================================================================
- * LMS E-LEARNING — 3-TIER MULTI-THEME DESIGN TOKENS
+ * LMS E-LEARNING — HỆ THỐNG BIẾN GIAO DIỆN (3-TIER MULTI-THEME DESIGN TOKENS)
  * Stack: UI/UX Pro Max × Impeccable × Airbnb DLS × Adaptive Theme Engine
+ * Quy ước đặt tên:
+ *   - Tầng 1 (Bảng màu gốc): --color-<tên-màu>-<độ-đậm> (VD: --color-red-500)
+ *   - Tầng 2 (Màu ngữ nghĩa): --bg-*, --text-*, --border-*, --brand-*, --status-*
+ *   - Font chữ: Thống nhất chỉ sử dụng duy nhất font Inter cho toàn dự án.
  * ============================================================================
  */
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
 :root {
   /* --------------------------------------------------------------------------
-   * TIER 1: PRIMITIVE TOKENS (Airbnb DLS Palette & Mathematical Scales)
+   * TẦNG 1: BẢNG MÀU GỐC (PRIMITIVE COLOR PALETTE)
+   * Đặt tên trực quan theo tông màu để dễ nhớ, dễ tra cứu khi phối màu.
    * -------------------------------------------------------------------------- */
-  --primitive-rausch-500: #FF385C;
-  --primitive-rausch-600: #E00B41;
-  --primitive-rausch-50:  #FFF0F3;
 
-  --primitive-babu-500:   #00A699;
-  --primitive-babu-600:   #008489;
-  --primitive-babu-400:   #00C2B3;
-  --primitive-babu-50:    #EBF8F7;
+  /* Tông Đỏ (Red) — dùng cho lỗi, cảnh báo nguy hiểm, nút xóa, điểm nhấn đỏ */
+  --color-red-500:    #F93232;  /* Đỏ tươi chủ đạo */
+  --color-red-600:    #E53535;  /* Đỏ đậm khi hover / nhấn */
+  --color-red-50:     #FFF0F0;  /* Nền đỏ rất nhạt cho badge / thông báo lỗi */
 
-  --primitive-arches-500: #FC642D;
-  --primitive-arches-400: #FF7E47;
-  --primitive-arches-50:  #FFF4EF;
+  /* Tông Xanh ngọc (Teal) — dùng cho tiến độ học tập, điểm nhấn theme Học viện */
+  --color-teal-500:   #00A699;  /* Xanh ngọc chủ đạo */
+  --color-teal-600:   #008489;  /* Xanh ngọc đậm khi hover */
+  --color-teal-400:   #00C2B3;  /* Xanh ngọc sáng */
+  --color-teal-50:    #EBF8F7;  /* Nền xanh ngọc rất nhạt cho thẻ / highlight */
 
-  --primitive-hof-900:    #222222;
-  --primitive-foggy-600:  #717171;
-  --primitive-foggy-400:  #8A8A8A;
-  --primitive-line-200:   #EBEBEB;
-  --primitive-line-300:   #DDDDDD;
-  --primitive-surface-50: #F7F7F7;
-  --primitive-surface-100:#F0F0F0;
-  --primitive-white:      #FFFFFF;
+  /* Tông Cam (Orange) — dùng cho chuỗi ngày học (streak), nhắc việc, cảnh báo nhẹ */
+  --color-orange-500: #FC642D;  /* Cam chủ đạo */
+  --color-orange-400: #FF7E47;  /* Cam sáng */
+  --color-orange-50:  #FFF4EF;  /* Nền cam rất nhạt */
 
-  /* Dark Obsidian Primitives (Warm Charcoal — Zero Neon) */
-  --primitive-obsidian-950: #121214;
-  --primitive-obsidian-900: #1A1A1E;
-  --primitive-obsidian-800: #222228;
-  --primitive-obsidian-700: #2A2A32;
-  --primitive-alabaster-50: #F5F5F7;
-  --primitive-zinc-400:     #A1A1AA;
-  --primitive-zinc-500:     #71717A;
+  /* Tông Xám sáng & Trắng (Gray & White) — dùng cho nền, chữ và viền ở Light Mode */
+  --color-gray-900:   #222222;  /* Xám rất đậm — chữ tiêu đề / nội dung chính */
+  --color-gray-600:   #717171;  /* Xám vừa — chữ mô tả phụ */
+  --color-gray-400:   #8A8A8A;  /* Xám nhạt — chữ mờ / placeholder */
+  --color-gray-300:   #DDDDDD;  /* Viền đậm / viền ô nhập liệu */
+  --color-gray-200:   #EBEBEB;  /* Viền mảnh phân cách thẻ, bảng */
+  --color-gray-100:   #F0F0F0;  /* Nền khi di chuột (hover) */
+  --color-gray-50:    #F7F7F7;  /* Nền phụ dịu mắt */
+  --color-white:      #FFFFFF;  /* Trắng tinh — nền trang chính & chữ trên nền thương hiệu */
 
-  /* Typography Families */
+  /* Tông Tối (Dark & Zinc) — dùng cho nền, thẻ, viền và chữ ở Dark Mode (không phát sáng neon) */
+  --color-dark-950:   #121214;  /* Nền trang chính Dark Mode (sâu nhất) */
+  --color-dark-900:   #1A1A1E;  /* Nền thẻ / hộp thoại / bảng Dark Mode */
+  --color-dark-800:   #222228;  /* Nền khối phụ / ô nhập liệu Dark Mode */
+  --color-dark-700:   #2A2A32;  /* Nền trạng thái hover Dark Mode */
+  --color-light-50:   #F5F5F7;  /* Trắng xám dịu — chữ chính trên nền tối */
+  --color-zinc-400:   #A1A1AA;  /* Xám sáng — chữ phụ trên nền tối */
+  --color-zinc-500:   #71717A;  /* Xám trung tính — chữ mờ trên nền tối */
+
+  /* --------------------------------------------------------------------------
+   * FONT CHỮ (TYPOGRAPHY) — Toàn bộ dự án chỉ sử dụng duy nhất font Inter
+   * -------------------------------------------------------------------------- */
   --font-sans:  'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-serif: 'Source Serif 4', Georgia, serif;
-  --font-mono:  'JetBrains Mono', monospace;
 
-  /* Fluid Type Scale (Major Third >= 1.25x Hierarchy) */
+  /* Thang cỡ chữ linh hoạt (Fluid Type Scale) */
   --text-display:    clamp(2rem, 3.5vw, 3rem);
   --text-h1:         clamp(1.625rem, 2.5vw, 2.25rem);
   --text-h2:         clamp(1.375rem, 2vw, 1.625rem);
   --text-h3:         1.125rem;   /* 18px */
-  --text-card-title: 0.9375rem;  /* 15px - Airbnb Listing Signature */
+  --text-card-title: 0.9375rem;  /* 15px */
   --text-body:       1rem;       /* 16px */
   --text-sm:         0.875rem;   /* 14px */
   --text-xs:         0.75rem;    /* 12px */
 
-  /* 4px / 8px Spatial Grid Scale */
+  /* Lưới khoảng cách chuẩn bội số 4px / 8px */
   --space-1:  0.25rem; /* 4px */
   --space-2:  0.5rem;  /* 8px */
   --space-3:  0.75rem; /* 12px */
@@ -70,7 +80,7 @@
   --space-16: 4rem;    /* 64px */
   --space-20: 5rem;    /* 80px */
 
-  /* Border Radii */
+  /* Bo góc (Border Radii) */
   --radius-xs:   6px;
   --radius-sm:   8px;
   --radius-md:   12px;
@@ -78,7 +88,7 @@
   --radius-xl:   24px;
   --radius-pill: 9999px;
 
-  /* Physical Motion Easing (Zero Bounce) */
+  /* Chuyển động vật lý mượt, không nảy lò xo */
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --duration-fast: 150ms;
@@ -86,114 +96,127 @@
   --duration-slow: 300ms;
 
   /* --------------------------------------------------------------------------
-   * TIER 2: SEMANTIC TOKENS — DEFAULT: AIRBNB DAYLIGHT (`airbnb-light`)
+   * TẦNG 2: MÀU NGỮ NGHĨA — GIAO DIỆN SÁNG MẶC ĐỊNH (`airbnb-light`)
    * -------------------------------------------------------------------------- */
-  --bg-canvas:         var(--primitive-white);
-  --bg-shell-canvas:   #F5F7FB;
-  --bg-surface:        var(--primitive-white);
-  --bg-surface-subtle: #F8FAFC;
-  --bg-surface-hover:  #F1F5F9;
-  --bg-glass-header:   rgba(255, 255, 255, 0.96);
 
-  --text-primary:      #1E293B;
-  --text-secondary:    #475569;
-  --text-muted:        #64748B;
-  --text-on-brand:     var(--primitive-white);
+  /* Nền trang & bề mặt (Backgrounds & Surfaces) */
+  --bg-canvas:         var(--color-white);         /* Nền gốc toàn trang (body) */
+  --bg-shell-canvas:   #F5F7FB;                    /* Nền vùng nội dung chính bên trong khung ứng dụng */
+  --bg-surface:        var(--color-white);         /* Nền thẻ (Card), bảng, modal, thanh công cụ */
+  --bg-surface-subtle: #F8FAFC;                    /* Nền khối phụ, đầu bảng (thead), vùng ghi chú */
+  --bg-surface-hover:  #F1F5F9;                    /* Nền khi di chuột qua hàng bảng, mục menu, nút phụ */
+  --bg-glass-header:   rgba(255, 255, 255, 0.96);  /* Nền thanh tiêu đề cố định trên cùng (TopHeader) */
 
-  --border-subtle:     #E6EAF0;
-  --border-strong:     #CBD5E1;
-  --border-focus:      #0277BD;
+  /* Màu chữ (Text Colors) */
+  --text-primary:      #1E293B;                    /* Chữ chính: tiêu đề, nội dung bài học, số liệu */
+  --text-secondary:    #475569;                    /* Chữ phụ: mô tả ngắn, nhãn thông tin */
+  --text-muted:        #64748B;                    /* Chữ mờ: thời gian, gợi ý (hint), placeholder */
+  --text-on-brand:     var(--color-white);         /* Chữ đặt trên nền nút chính (--brand-primary) */
+  --text-blue: #03369d;
 
-  /* Reference Azure Academic Palette (Light Mode) */
-  --brand-primary:       #026AA7;
-  --brand-primary-hover: #015486;
-  --brand-tint:          #EBF5FF;
-  --brand-ink:           #026AA7;
-  --accent-azure:        #0EA5E9;
-  --accent-azure-hover:  #0284C7;
+  /* Đường viền (Borders) */
+  --border-subtle:     #E6EAF0;                    /* Viền mảnh cho thẻ, bảng, đường kẻ phân cách */
+  --border-strong:     #CBD5E1;                    /* Viền đậm cho ô nhập liệu (input), nút phụ */
+  --border-focus:      #0277BD;                    /* Viền nổi bật khi focus bằng bàn phím */
 
-  --accent-learning:     #0D9488;
-  --accent-learning-tint:#CCFBF1;
-  --accent-streak:       #D97706;
-  --accent-streak-tint:  #FEF3C7;
+  /* Màu thương hiệu & điểm nhấn (Brand & Accents — Tông Xanh học thuật) */
+  --brand-primary:       #0170F0;                  /* Nút chính (CTA), liên kết, tab đang chọn */
+  --brand-primary-hover: #015486;                  /* Màu nút chính khi di chuột (hover) */
+  --brand-tint:          #EBF5FF;                  /* Nền xanh nhạt cho mục đang chọn, hộp thông tin */
+  --brand-ink:           #026AA7;                  /* Chữ màu thương hiệu đặt trên nền --brand-tint */
+  --accent-azure:        #0EA5E9;                  /* Xanh dương sáng phụ trợ (biểu đồ, icon) */
+  --accent-azure-hover:  #0284C7;                  /* Xanh dương sáng khi hover */
 
-  --status-success: #047857;
-  --status-warning: #B45309;
-  --status-danger:  #DC2626;
+  --accent-learning:     #0D9488;                  /* Xanh ngọc cho thanh tiến độ học tập, bài hoàn thành */
+  --accent-learning-tint:#CCFBF1;                  /* Nền xanh ngọc nhạt cho badge tiến độ */
+  --accent-streak:       #D97706;                  /* Vàng cam cho chuỗi ngày học (streak), nhắc việc */
+  --accent-streak-tint:  #FEF3C7;                  /* Nền vàng nhạt cho badge streak / cảnh báo */
 
-  /* EduDigital subtle surface & glassmorphism tokens */
-  --edu-glass-bg:      rgba(255, 255, 255, 0.90);
-  --edu-glass-border:  rgba(255, 255, 255, 0.72);
-  --edu-tint-primary:  rgba(2, 119, 189, 0.10);
-  --edu-tint-info:     rgba(14, 165, 233, 0.12);
-  --edu-tint-success:  rgba(16, 185, 129, 0.12);
-  --edu-tint-warning:  rgba(245, 158, 11, 0.14);
-  --edu-tint-danger:   rgba(220, 38, 38, 0.10);
-  --edu-tint-accent:   rgba(13, 148, 136, 0.12);
-  --hero-surface-bg:   linear-gradient(135deg, #EFF7FF 0%, #F5FAFF 60%, #FFFFFF 100%);
-  --hero-surface-border: #DCEBF9;
+  /* Màu trạng thái hệ thống (Status Colors) */
+  --status-success: #047857;                       /* Thành công: đã nộp, đạt yêu cầu, đang hoạt động */
+  --status-warning: #B45309;                       /* Cảnh báo: sắp hết hạn, chờ duyệt, bản nháp */
+  --status-danger:  #DC2626;                       /* Lỗi / nguy hiểm: quá hạn, từ chối, nút xóa */
 
-  /* Airbnb Multi-Layer Ambient Shadows */
-  --shadow-card:       0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.05);
-  --shadow-card-hover: 0 6px 20px rgba(0, 0, 0, 0.10);
-  --shadow-floating:   0 8px 28px rgba(0, 0, 0, 0.14);
+  /* Nền trong suốt & màu nhấn nhẹ cho thẻ/badge (Glass & Soft Tints) */
+  --edu-glass-bg:        rgba(255, 255, 255, 0.90); /* Nền thẻ dạng kính mờ */
+  --edu-glass-border:    rgba(255, 255, 255, 0.72); /* Viền sáng cho thẻ kính mờ */
+  --edu-tint-primary:    rgba(2, 119, 189, 0.10);   /* Nền badge / chip tông xanh chính */
+  --edu-tint-info:       rgba(14, 165, 233, 0.12);  /* Nền badge / thông báo tông thông tin */
+  --edu-tint-success:    rgba(16, 185, 129, 0.12);  /* Nền badge tông thành công */
+  --edu-tint-warning:    rgba(245, 158, 11, 0.14);  /* Nền badge tông cảnh báo */
+  --edu-tint-danger:     rgba(220, 38, 38, 0.10);   /* Nền badge tông lỗi / nguy hiểm */
+  --edu-tint-accent:     rgba(13, 148, 136, 0.12);  /* Nền badge tông điểm nhấn học tập */
+  --hero-surface-bg:     linear-gradient(135deg, #EFF7FF 0%, #F5FAFF 60%, #FFFFFF 100%); /* Nền thẻ Hero đầu trang */
+  --hero-surface-border: #DCEBF9;                   /* Viền thẻ Hero đầu trang */
 
-  /* Semantic Scrims & Layout Metrics */
-  --overlay-scrim:     rgba(18, 18, 20, 0.56);
-  --overlay-quiz:      rgba(18, 18, 20, 0.78);
-  --app-header-h:      64px;
-  --card-pad:          24px;
+  /* Đổ bóng phân lớp (Elevation Shadows) */
+  --shadow-card:       0 1px 2px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.05); /* Bóng thẻ mặc định */
+  --shadow-card-hover: 0 6px 20px rgba(0, 0, 0, 0.10);                                /* Bóng thẻ khi di chuột */
+  --shadow-floating:   0 8px 28px rgba(0, 0, 0, 0.14);                                /* Bóng dropdown, popover, modal */
+
+  /* Lớp phủ nền & kích thước khung bố cục (Scrims & Layout) */
+  --overlay-scrim:     rgba(18, 18, 20, 0.56);     /* Lớp phủ mờ phía sau Modal / Dialog */
+  --overlay-quiz:      rgba(18, 18, 20, 0.78);     /* Lớp phủ tối khi bật câu hỏi tương tác trên video */
+  --app-header-h:      64px;                       /* Chiều cao thanh TopHeader */
+  --card-pad:          24px;                       /* Padding chuẩn bên trong Card */
 }
 
 /* ----------------------------------------------------------------------------
- * THEME VARIANT 2: CINEMA FOCUS DARK MODE (`cinema-dark`)
- * Designed for distraction-free video lectures, late-night coding & quizzes.
- * Separates elevation via Surface Luminance + 1px hairline (Zero Neon Glow).
+ * BIẾN THỂ THEME 2: GIAO DIỆN TỐI TẬP TRUNG (`cinema-dark`)
+ * Dành cho xem bài giảng video, làm bài tập buổi tối; phân lớp bằng độ sáng nền.
  * ---------------------------------------------------------------------------- */
 [data-theme="cinema-dark"],
 .dark {
-  --bg-canvas:         var(--primitive-obsidian-950);
-  --bg-shell-canvas:   var(--primitive-obsidian-950);
-  --bg-surface:        var(--primitive-obsidian-900);
-  --bg-surface-subtle: var(--primitive-obsidian-800);
-  --bg-surface-hover:  var(--primitive-obsidian-700);
-  --bg-glass-header:   rgba(18, 18, 20, 0.92);
+  /* Nền trang & bề mặt Dark Mode */
+  --bg-canvas:         var(--color-dark-950);      /* Nền gốc toàn trang */
+  --bg-shell-canvas:   var(--color-dark-950);      /* Nền vùng nội dung chính */
+  --bg-surface:        var(--color-dark-900);      /* Nền thẻ, bảng, modal */
+  --bg-surface-subtle: var(--color-dark-800);      /* Nền khối phụ, đầu bảng */
+  --bg-surface-hover:  var(--color-dark-700);      /* Nền trạng thái hover */
+  --bg-glass-header:   rgba(18, 18, 20, 0.92);     /* Nền thanh TopHeader */
 
-  --text-primary:      var(--primitive-alabaster-50);
-  --text-secondary:    #C8CAD0;
-  --text-muted:        #A1A1AA;
-  --edu-glass-bg:      rgba(26, 26, 30, 0.90);
-  --edu-glass-border:  rgba(255, 255, 255, 0.10);
-  --edu-tint-primary:  rgba(56, 189, 248, 0.16);
-  --edu-tint-info:     rgba(56, 189, 248, 0.16);
-  --edu-tint-success:  rgba(52, 211, 153, 0.16);
-  --edu-tint-warning:  rgba(251, 191, 36, 0.16);
-  --edu-tint-danger:   rgba(248, 113, 113, 0.16);
-  --edu-tint-accent:   rgba(45, 212, 191, 0.16);
-  --hero-surface-bg:   linear-gradient(135deg, rgba(14, 165, 233, 0.12) 0%, #1A1A1E 70%, #1A1A1E 100%);
+  /* Màu chữ Dark Mode */
+  --text-primary:      var(--color-light-50);      /* Chữ chính sáng dịu */
+  --text-secondary:    #C8CAD0;                    /* Chữ phụ */
+  --text-muted:        var(--color-zinc-400);      /* Chữ mờ */
+  --text-on-brand:     var(--color-white);         /* Chữ trắng trên nút thương hiệu */
+
+  /* Đường viền Dark Mode */
+  --border-subtle:     rgba(255, 255, 255, 0.08);  /* Viền thẻ / bảng mảnh */
+  --border-strong:     rgba(255, 255, 255, 0.16);  /* Viền ô nhập liệu / nút phụ */
+  --border-focus:      #38BDF8;                    /* Viền focus bàn phím */
+
+  /* Màu thương hiệu & điểm nhấn Dark Mode */
+  --brand-primary:       #0170F0;                  /* Nút chính */
+  --brand-primary-hover: #0369A1;                  /* Nút chính khi hover */
+  --brand-tint:          rgba(56, 189, 248, 0.16); /* Nền highlight nhẹ */
+  --brand-ink:           #7DD3FC;                  /* Chữ thương hiệu trên nền tối */
+  --accent-azure:        #38BDF8;                  /* Xanh dương sáng phụ trợ */
+  --accent-azure-hover:  #0EA5E9;                  /* Xanh dương khi hover */
+
+  --accent-learning:      #38BDF8;                 /* Thanh tiến độ học tập */
+  --accent-learning-tint: rgba(56, 189, 248, 0.14);/* Nền badge tiến độ */
+  --accent-streak:        #FBBF24;                 /* Chuỗi ngày học (streak) */
+  --accent-streak-tint:   rgba(251, 191, 36, 0.14);/* Nền badge streak */
+
+  /* Màu trạng thái Dark Mode */
+  --status-success: #34D399;                       /* Thành công */
+  --status-warning: #FBBF24;                       /* Cảnh báo */
+  --status-danger:  #F87171;                       /* Lỗi / nguy hiểm */
+
+  /* Nền kính, tint & Hero Dark Mode */
+  --edu-glass-bg:        rgba(26, 26, 30, 0.90);
+  --edu-glass-border:    rgba(255, 255, 255, 0.10);
+  --edu-tint-primary:    rgba(56, 189, 248, 0.16);
+  --edu-tint-info:       rgba(56, 189, 248, 0.16);
+  --edu-tint-success:    rgba(52, 211, 153, 0.16);
+  --edu-tint-warning:    rgba(251, 191, 36, 0.16);
+  --edu-tint-danger:     rgba(248, 113, 113, 0.16);
+  --edu-tint-accent:     rgba(45, 212, 191, 0.16);
+  --hero-surface-bg:     linear-gradient(135deg, rgba(14, 165, 233, 0.12) 0%, #1A1A1E 70%, #1A1A1E 100%);
   --hero-surface-border: rgba(56, 189, 248, 0.22);
-  --text-on-brand:     var(--primitive-white);
 
-  --border-subtle:     rgba(255, 255, 255, 0.08);
-  --border-strong:     rgba(255, 255, 255, 0.16);
-  --border-focus:      #38BDF8;
-
-  --brand-primary:       #0277BD;
-  --brand-primary-hover: #0369A1;
-  --brand-tint:          rgba(56, 189, 248, 0.16);
-  --brand-ink:           #7DD3FC;
-  --accent-azure:        #38BDF8;
-  --accent-azure-hover:  #0EA5E9;
-
-  --accent-learning:      #38BDF8;
-  --accent-learning-tint: rgba(56, 189, 248, 0.14);
-  --accent-streak:        #FBBF24;
-  --accent-streak-tint:   rgba(251, 191, 36, 0.14);
-
-  --status-success: #34D399;
-  --status-warning: #FBBF24;
-  --status-danger:  #F87171;
-
+  /* Đổ bóng & lớp phủ Dark Mode */
   --shadow-card:       0 2px 8px rgba(0, 0, 0, 0.45);
   --shadow-card-hover: 0 8px 24px rgba(0, 0, 0, 0.60);
   --shadow-floating:   0 12px 36px rgba(0, 0, 0, 0.72);
@@ -202,31 +225,31 @@
 }
 
 /* ----------------------------------------------------------------------------
- * THEME VARIANT 3: BABU ACADEMY (`babu-academy`)
- * Shifts primary brand accent to Airbnb Babu Teal for academic/enterprise LMS.
+ * BIẾN THỂ THEME 3: HỌC VIỆN XANH NGỌC (`babu-academy`)
+ * Chuyển tông màu thương hiệu chính sang Xanh ngọc (Teal) cho đào tạo học thuật.
  * ---------------------------------------------------------------------------- */
 [data-theme="babu-academy"] {
-  --bg-shell-canvas:     #F4F9F9;
-  --bg-surface-subtle:   #F4F9F9;
-  --bg-surface-hover:    #E8F3F2;
-  --text-primary:        #182625;
-  --text-secondary:      #586E6C;
-  --border-subtle:       #E2ECEB;
-  --border-strong:       #C8D9D7;
-  --brand-primary:       #006E72;
-  --brand-primary-hover: #00575A;
-  --text-muted:          #506664;
-  --border-focus:        #182625;
-  --edu-tint-primary:    rgba(0, 110, 114, 0.10);
-  --brand-tint:          var(--primitive-babu-50);
-  --brand-ink:           #00575A;
+  --bg-shell-canvas:     #F4F9F9;                  /* Nền vùng nội dung chính ánh xanh ngọc */
+  --bg-surface-subtle:   #F4F9F9;                  /* Nền khối phụ */
+  --bg-surface-hover:    #E8F3F2;                  /* Nền hover */
+  --text-primary:        #182625;                  /* Chữ chính */
+  --text-secondary:      #586E6C;                  /* Chữ phụ */
+  --text-muted:          #506664;                  /* Chữ mờ */
+  --border-subtle:       #E2ECEB;                  /* Viền mảnh */
+  --border-strong:       #C8D9D7;                  /* Viền đậm */
+  --border-focus:        #182625;                  /* Viền focus */
+  --brand-primary:       #006E72;                  /* Nút chính tông xanh ngọc đậm */
+  --brand-primary-hover: #00575A;                  /* Nút chính khi hover */
+  --brand-tint:          var(--color-teal-50);     /* Nền highlight xanh ngọc nhạt */
+  --brand-ink:           #00575A;                  /* Chữ thương hiệu trên nền nhạt */
+  --edu-tint-primary:    rgba(0, 110, 114, 0.10);  /* Nền badge chính */
   --hero-surface-bg:     linear-gradient(135deg, #EAF7F6 0%, #F4F9F9 60%, #FFFFFF 100%);
   --hero-surface-border: #C8E2DF;
-  --accent-learning:     #0284C7;
+  --accent-learning:     #0284C7;                  /* Điểm nhấn tiến độ học tập */
 }
 
 /* ----------------------------------------------------------------------------
- * BASE RESET & IMPECCABLE TYPOGRAPHY GUARDRAILS
+ * BASE RESET & QUY TẮC HIỂN THỊ CHỮ (TYPOGRAPHY GUARDRAILS)
  * ---------------------------------------------------------------------------- */
 *,
 *::before,
@@ -248,13 +271,12 @@ body {
 }
 
 h1, h2, h3, h4 {
-  margin-top: 0;
   color: var(--text-primary);
   text-wrap: balance;
 }
 
 p, li {
-  max-width: 72ch; /* Impeccable readability measure */
+  max-width: 72ch; /* Giới hạn độ dài dòng đọc chuẩn dễ đọc */
 }
 
 .tabular-nums {
@@ -262,13 +284,13 @@ p, li {
   font-feature-settings: "tnum";
 }
 
-/* Accessible Focus Ring */
+/* Vòng focus bàn phím đạt chuẩn truy cập (WCAG) */
 :focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
 }
 
-/* Reduced Motion Respect (UI/UX Pro Max Priority 7) */
+/* Tôn trọng chế độ giảm chuyển động của hệ điều hành */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

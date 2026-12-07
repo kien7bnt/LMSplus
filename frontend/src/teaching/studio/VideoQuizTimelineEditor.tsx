@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MarkerBehavior, QuestionBankItem, VideoQuizMarker } from '../api';
-import { Btn, Field, Modal, Tone } from '../ui';
+import { Btn, Field, Modal, Tone, UiSelect } from '../ui';
 import { InteractiveVideoPlayer } from './InteractiveVideoPlayer';
 import { QUESTION_TYPE_LABELS, QuestionBankModal, QuestionForm, createDefaultQuestionSpec } from './QuestionEditorFields';
 import { IconDatabase, IconPlay, IconPlus } from './StudioIcons';
@@ -523,7 +523,7 @@ export const VideoQuizTimelineEditor: React.FC<VideoQuizTimelineEditorProps> = (
                 </Field>
 
                 <Field label="Hành vi khi video chạm mốc">
-                  <select
+                  <UiSelect
                     className="t-input"
                     disabled={!canEdit}
                     value={selectedMarker.behavior}
@@ -541,7 +541,7 @@ export const VideoQuizTimelineEditor: React.FC<VideoQuizTimelineEditorProps> = (
                     <option value="PAUSE_AND_ASK">Tạm dừng video & yêu cầu trả lời</option>
                     <option value="PAUSE_OPTIONAL">Tạm dừng video & cho phép bỏ qua</option>
                     <option value="INFO_ONLY">Chỉ hiển thị ghi chú kiến thức</option>
-                  </select>
+                  </UiSelect>
                 </Field>
               </div>
 

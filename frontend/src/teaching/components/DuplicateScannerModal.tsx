@@ -4,9 +4,9 @@
  */
 import React, { useEffect, useState } from 'react';
 import { BankScope, DuplicateQuestionScanResult, masterApi } from '../api';
-import type { SimpleCourseOption } from '../pages/BankWorkflowAndSharingPanels';
+import type { SimpleCourseOption } from '../pages/banks/BankWorkflowAndSharingPanels';
 import { MathText } from './LatexSupport';
-import { Badge, Btn, ConfirmDialog, Field, Modal, errMsg, label, useToast } from '../ui';
+import { Badge, Btn, ConfirmDialog, Field, Modal, errMsg, label, useToast, UiSelect } from '../ui';
 
 interface DuplicateScannerModalProps {
   open: boolean;
@@ -91,22 +91,22 @@ export const DuplicateScannerModal: React.FC<DuplicateScannerModalProps> = ({
       >
         <form onSubmit={runScan} className="t-form-grid">
           <Field label="Phạm vi môn học">
-            <select className="t-input" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
+            <UiSelect className="t-input" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
               <option value="">Tất cả môn học được phép</option>
               {courses.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.code} — {c.title}
                 </option>
               ))}
-            </select>
+            </UiSelect>
           </Field>
 
           <Field label="Phạm vi kho">
-            <select className="t-input" value={bankScope} onChange={(e) => setBankScope(e.target.value as BankScope | 'ALL')}>
+            <UiSelect className="t-input" value={bankScope} onChange={(e) => setBankScope(e.target.value as BankScope | 'ALL')}>
               <option value="ALL">Cả Kho Giảng dạy &amp; Kho Đề thi</option>
               <option value="TEACHING_BANK">Chỉ Ngân hàng Giảng dạy</option>
               <option value="EXAM_BANK">Chỉ Kho Đề thi &amp; Khảo thí</option>
-            </select>
+            </UiSelect>
           </Field>
 
           <Field label="Ngưỡng tương đồng tối thiểu (%)" wide>

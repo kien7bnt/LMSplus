@@ -433,7 +433,7 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
     const departmentId = (url.searchParams.get('department_id') || '').trim();
     if (departmentId) {
       where.push(
-        '(c.department_id = ? OR EXISTS (SELECT 1 FROM course_department_relations cdr WHERE cdr.course_id = c.id AND cdr.department_id = ? AND cdr.is_active = 1))'
+        "(c.department_id = ? OR EXISTS (SELECT 1 FROM course_department_relations cdr WHERE cdr.course_id = c.id AND cdr.department_id = ? AND cdr.relation_type = 'OWNER' AND cdr.is_active = 1))"
       );
       params.push(departmentId, departmentId);
     }
@@ -456,6 +456,16 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
       params.push(status);
     } else if (!status) {
       where.push("c.status <> 'ARCHIVED'");
+    }
+    const lifecycleStatus = (url.searchParams.get('lifecycle_status') || '').trim();
+    if (lifecycleStatus) {
+      where.push("COALESCE(NULLIF(c.lifecycle_status, ''), CASE WHEN c.status = 'PUBLISHED' THEN 'PUBLISHED' ELSE 'DRAFT' END) = ?");
+      params.push(lifecycleStatus);
+    }
+    const versionCode = (url.searchParams.get('version_code') || '').trim();
+    if (versionCode) {
+      where.push("COALESCE(NULLIF(c.version_code, ''), 'v2026.1') = ?");
+      params.push(versionCode);
     }
     const sortMap = {
       updated_desc: 'c.updated_at DESC',
@@ -481,7 +491,12 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
       .prepare(`SELECT DISTINCT c.subject FROM courses c WHERE ${scope.sql} AND c.subject IS NOT NULL AND c.subject <> '' ORDER BY c.subject`)
       .all(...scope.params))
       .map((r) => r.subject);
-    return { items, page, page_size: size, total, subjects };
+    const versions = (await db
+      .prepare(`SELECT DISTINCT COALESCE(NULLIF(c.version_code, ''), 'v2026.1') AS version_code FROM courses c WHERE ${scope.sql} ORDER BY version_code DESC`)
+      .all(...scope.params))
+      .map((r) => r.version_code)
+      .filter(Boolean);
+    return { items, page, page_size: size, total, subjects, versions };
   });
 
   // ---------- Tạo khóa học

@@ -5,7 +5,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { BankQuestionRow, BankScope, masterApi, saveBlob } from '../api';
 import { MathText } from './LatexSupport';
-import { Badge, Btn, EmptyState, Loading, Modal, errMsg, label, useAsync, useToast } from '../ui';
+import { Badge, Btn, EmptyState, Loading, Modal, errMsg, label, useAsync, useToast, UiSelect } from '../ui';
 
 interface QuestionBankExportReviewModalProps {
   open: boolean;
@@ -278,7 +278,7 @@ export const QuestionBankExportReviewModal: React.FC<QuestionBankExportReviewMod
               <input type="checkbox" checked={showMeta} onChange={(e) => setShowMeta(e.target.checked)} />
               <span>Hiện mức độ / điểm / trạng thái</span>
             </label>
-            <select
+            <UiSelect
               className="t-input"
               aria-label="Nhóm câu hỏi khi rà soát"
               style={{ minHeight: 36, width: 'auto' }}
@@ -287,7 +287,7 @@ export const QuestionBankExportReviewModal: React.FC<QuestionBankExportReviewMod
             >
               <option value="chapter">Nhóm theo Chương / Đề cương</option>
               <option value="type">Nhóm theo Loại câu hỏi</option>
-            </select>
+            </UiSelect>
           </div>
         </div>
 

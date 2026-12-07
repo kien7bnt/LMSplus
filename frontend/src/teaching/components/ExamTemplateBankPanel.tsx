@@ -10,8 +10,7 @@ import {
   ScoringPolicy,
   masterApi,
 } from '../api';
-import {
-  Btn,
+import { Btn,
   ConfirmDialog,
   EmptyState,
   ErrorState,
@@ -25,10 +24,10 @@ import {
   fmtDateTime,
   useAsync,
   useDebounced,
-  useToast,
-} from '../ui';
+  useToast, UiSelect } from '../ui';
 import { BankTreeSelectedNode } from './BankFolderTreeSidebar';
 import { MathText } from './LatexSupport';
+import { IconPlus } from './Icons';
 
 const SCOPE_LABELS: Record<ExamScopeType, string> = {
   COURSE: 'Toàn môn học',
@@ -188,7 +187,7 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
               placeholder="Tìm tên bài kiểm tra, mô tả..."
             />
           </div>
-          <select
+          <UiSelect
             className="t-select"
             style={{ width: 'auto', minWidth: 168 }}
             value={scopeFilter}
@@ -200,15 +199,15 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
             <option value="TOPIC">Theo Chủ đề</option>
             <option value="CHAPTER">Theo Chương</option>
             <option value="LESSON">Theo Bài học</option>
-          </select>
+          </UiSelect>
           <div className="t-actions" style={{ marginLeft: 'auto' }}>
             <Btn
               small
               variant="primary"
               disabled={!selectedCourseCanEdit}
               onClick={() => setCreateOpen(true)}
-            >
-              + Thêm bài kiểm tra
+             icon={<IconPlus size={14} />}>
+              Thêm bài kiểm tra
             </Btn>
           </div>
         </div>
@@ -232,8 +231,8 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
           }
           action={
             selectedCourseCanEdit && (
-              <Btn small variant="primary" onClick={() => setCreateOpen(true)}>
-                + Tạo bài kiểm tra ngay
+              <Btn small variant="primary" onClick={() => setCreateOpen(true)} icon={<IconPlus size={14} />}>
+                Tạo bài kiểm tra ngay
               </Btn>
             )
           }
@@ -285,8 +284,8 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
                       </td>
                       <td className="t-small" style={{ minWidth: 120 }}>
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                          <span className="edu-code">{src.kindLabel}</span>
-                          <span className="edu-code tabular-nums">{src.code}</span>
+                          <span className="t-code-plain tabular-nums">{src.kindLabel}</span>
+                          <span className="t-code-plain tabular-nums">{src.code}</span>
                           {src.status && (
                             <Tone tone={src.status === 'OFFICIAL' ? 'success' : 'warning'}>
                               {src.status === 'OFFICIAL' ? 'Chính thức' : 'Chưa chính thức'}
@@ -619,7 +618,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
     >
       <form id="exam-template-bank-form" className="t-form-grid" onSubmit={(e) => void handleSubmit(e)}>
         <Field label="Môn học" required wide={!isEditing}>
-          <select
+          <UiSelect
             className="t-select"
             value={courseId}
             disabled={isEditing}
@@ -630,11 +629,11 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
                 {c.code} · {c.title}
               </option>
             ))}
-          </select>
+          </UiSelect>
         </Field>
 
         <Field label="Phạm vi gắn kết" required>
-          <select
+          <UiSelect
             className="t-select"
             value={scopeType}
             onChange={(e) => setScopeType(e.target.value as ExamScopeType)}
@@ -643,12 +642,12 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
             <option value="TOPIC">Theo Chủ đề</option>
             <option value="CHAPTER">Theo Chương</option>
             <option value="LESSON">Theo Bài học</option>
-          </select>
+          </UiSelect>
         </Field>
 
         {scopeType !== 'COURSE' && (
           <Field label="Chủ đề" required={scopeType === 'TOPIC'}>
-            <select
+            <UiSelect
               className="t-select"
               value={topicId}
               onChange={(e) => {
@@ -661,13 +660,13 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
               {topics.map((t) => (
                 <option key={t.id} value={t.id}>{t.title}</option>
               ))}
-            </select>
+            </UiSelect>
           </Field>
         )}
 
         {(scopeType === 'CHAPTER' || scopeType === 'LESSON') && (
           <Field label="Chương" required={scopeType === 'CHAPTER' || scopeType === 'LESSON'}>
-            <select
+            <UiSelect
               className="t-select"
               value={chapterId}
               onChange={(e) => {
@@ -679,13 +678,13 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
               {chapters.map((ch) => (
                 <option key={ch.id} value={ch.id}>{ch.title}</option>
               ))}
-            </select>
+            </UiSelect>
           </Field>
         )}
 
         {scopeType === 'LESSON' && (
           <Field label="Bài học" required>
-            <select
+            <UiSelect
               className="t-select"
               value={lessonId}
               onChange={(e) => setLessonId(e.target.value)}
@@ -694,7 +693,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
               {lessons.map((l) => (
                 <option key={l.id} value={l.id}>{l.title}</option>
               ))}
-            </select>
+            </UiSelect>
           </Field>
         )}
 
@@ -753,7 +752,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
 
         {sourceMode === 'PAPER_SET' && (
           <Field label="Chọn Bộ đề kiểm tra" required wide>
-            <select
+            <UiSelect
               className="t-select"
               value={paperSetId}
               onChange={(e) => setPaperSetId(e.target.value)}
@@ -764,13 +763,13 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
                   {ps.code} · {ps.title} ({ps.total_questions} câu — {ps.workflow_status === 'OFFICIAL' ? 'Chính thức' : 'Chưa chính thức'})
                 </option>
               ))}
-            </select>
+            </UiSelect>
           </Field>
         )}
 
         {sourceMode === 'BLUEPRINT' && (
           <Field label="Chọn Ma trận đề thi" required wide>
-            <select
+            <UiSelect
               className="t-select"
               value={blueprintId}
               onChange={(e) => setBlueprintId(e.target.value)}
@@ -781,7 +780,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
                   {bp.code} · {bp.title} ({bp.total_questions} câu / {bp.total_points}đ)
                 </option>
               ))}
-            </select>
+            </UiSelect>
           </Field>
         )}
 
@@ -880,7 +879,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
         </Field>
 
         <Field label="Cách tính điểm">
-          <select
+          <UiSelect
             className="t-select"
             value={scoringPolicy}
             onChange={(e) => setScoringPolicy(e.target.value as ScoringPolicy)}
@@ -888,7 +887,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
             <option value="HIGHEST">Điểm cao nhất</option>
             <option value="LATEST">Lần làm gần nhất</option>
             <option value="AVERAGE">Trung bình cộng</option>
-          </select>
+          </UiSelect>
         </Field>
 
         <Field label="Ngưỡng đạt (%)" required>

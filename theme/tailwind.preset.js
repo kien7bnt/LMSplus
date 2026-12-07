@@ -50,8 +50,8 @@ module.exports = {
       },
       fontFamily: {
         sans: ['var(--font-sans)'],
-        serif: ['var(--font-serif)'],
-        mono: ['var(--font-mono)'],
+        serif: ['var(--font-sans)'],
+        mono: ['var(--font-sans)'],
       },
       fontSize: {
         display: ['var(--text-display)', { lineHeight: '1.12', letterSpacing: '-0.025em', fontWeight: '700' }],

@@ -6,14 +6,17 @@ export interface SelectOption {
   value: string;
   label: string;
   code?: string;
+  meta?: string;
   sublabel?: string;
   searchText?: string;
+  disabled?: boolean;
+  group?: string;
 }
 
 function matchesOption(opt: SelectOption, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
-  const hay = `${opt.code || ''} ${opt.label} ${opt.sublabel || ''} ${opt.searchText || ''}`.toLowerCase();
+  const hay = `${opt.code || ''} ${opt.label} ${opt.meta || ''} ${opt.sublabel || ''} ${opt.searchText || ''}`.toLowerCase();
   return hay.includes(q);
 }
 
@@ -181,27 +184,34 @@ export const SearchableSelect: React.FC<{
             {filtered.length === 0 ? (
               <div className="t-select-empty">{emptyText}</div>
             ) : (
-              filtered.map((opt) => {
+              filtered.map((opt, idx) => {
                 const active = opt.value === value;
+                const prevGroup = idx > 0 ? filtered[idx - 1].group : undefined;
+                const showGroup = Boolean(opt.group && opt.group !== prevGroup);
                 return (
-                  <button
-                    key={opt.value || '__empty__'}
-                    type="button"
-                    role="option"
-                    aria-selected={active}
-                    className={`t-select-option${active ? ' is-selected' : ''}`}
-                    onClick={() => {
-                      onChange(opt.value);
-                      setOpen(false);
-                    }}
-                  >
-                    <span className="t-select-option__content">
-                      {opt.code && <span className="t-select-option__code">{opt.code}</span>}
-                      <span className="t-select-option__label">{opt.label}</span>
-                      {opt.sublabel && <span className="t-select-option__sub">{opt.sublabel}</span>}
-                    </span>
-                    {active && <IconCheck size={15} className="t-select-option__check" />}
-                  </button>
+                  <React.Fragment key={`${opt.value || '__empty__'}__${idx}`}>
+                    {showGroup && <div className="t-select-group-label">{opt.group}</div>}
+                    <button
+                      type="button"
+                      role="option"
+                      disabled={opt.disabled}
+                      aria-selected={active}
+                      className={`t-select-option${active ? ' is-selected' : ''}`}
+                      onClick={() => {
+                        if (opt.disabled) return;
+                        onChange(opt.value);
+                        setOpen(false);
+                      }}
+                    >
+                      <span className="t-select-option__content">
+                        {opt.code && <span className="t-select-option__code">{opt.code}</span>}
+                        <span className="t-select-option__label">{opt.label}</span>
+                        {opt.meta && <span className="t-select-option__meta">· {opt.meta}</span>}
+                        {opt.sublabel && <span className="t-select-option__sub">{opt.sublabel}</span>}
+                      </span>
+                      {active && <IconCheck size={15} className="t-select-option__check" />}
+                    </button>
+                  </React.Fragment>
                 );
               })
             )}
@@ -309,7 +319,10 @@ export const MultiSearchSelect: React.FC<{
         <div className="t-select-chips">
           {selectedOptions.map((opt) => (
             <span key={opt.value} className="t-select-chip">
-              <span>{opt.code ? `${opt.code} · ${opt.label}` : opt.label}</span>
+              <span>
+                {opt.code ? `${opt.code} · ${opt.label}` : opt.label}
+                {opt.meta ? ` (${opt.meta})` : ''}
+              </span>
               {!disabled && (
                 <button
                   type="button"
@@ -365,6 +378,7 @@ export const MultiSearchSelect: React.FC<{
                     <span className="t-select-option__content">
                       {opt.code && <span className="t-select-option__code">{opt.code}</span>}
                       <span className="t-select-option__label">{opt.label}</span>
+                      {opt.meta && <span className="t-select-option__meta">· {opt.meta}</span>}
                       {opt.sublabel && <span className="t-select-option__sub">{opt.sublabel}</span>}
                     </span>
                   </label>
@@ -374,6 +388,139 @@ export const MultiSearchSelect: React.FC<{
           </div>
         </div>,
         document.body
+      )}
+    </div>
+  );
+};
+
+export type UiSelectChangeEvent = {
+  target: { value: string; name?: string };
+  currentTarget: { value: string; name?: string };
+};
+
+export interface UiSelectProps {
+  value?: string | number | readonly string[];
+  defaultValue?: string | number;
+  onChange?: (e: UiSelectChangeEvent) => void;
+  children?: React.ReactNode;
+  disabled?: boolean;
+  required?: boolean;
+  name?: string;
+  id?: string;
+  title?: string;
+  className?: string;
+  style?: React.CSSProperties;
+  'aria-label'?: string;
+  ariaLabel?: string;
+  searchable?: boolean;
+  placeholder?: string;
+  searchPlaceholder?: string;
+}
+
+function extractNodeText(node: React.ReactNode): string {
+  if (node === null || node === undefined || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(extractNodeText).join('');
+  if (React.isValidElement(node)) {
+    return extractNodeText((node.props as { children?: React.ReactNode }).children);
+  }
+  return '';
+}
+
+function parseSelectChildren(children: React.ReactNode, group?: string): SelectOption[] {
+  const out: SelectOption[] = [];
+  React.Children.forEach(children, (child) => {
+    if (!React.isValidElement(child)) return;
+    if (child.type === React.Fragment) {
+      out.push(...parseSelectChildren((child.props as { children?: React.ReactNode }).children, group));
+      return;
+    }
+    if (child.type === 'optgroup') {
+      const p = child.props as { label?: string; children?: React.ReactNode };
+      out.push(...parseSelectChildren(p.children, p.label || group));
+      return;
+    }
+    if (child.type === 'option') {
+      const p = child.props as { value?: string | number; disabled?: boolean; children?: React.ReactNode };
+      const labelText = extractNodeText(p.children).trim();
+      const val = p.value !== undefined ? String(p.value) : labelText;
+      out.push({
+        value: val,
+        label: labelText || val,
+        disabled: Boolean(p.disabled),
+        group,
+      });
+    }
+  });
+  return out;
+}
+
+/**
+ * Drop-in replacement cho thẻ <select> theo đúng chuẩn UI của dự án (t-select-box / SearchableSelect).
+ * Hỗ trợ trực tiếp các <option> / <optgroup> con, onChange({ target: { value } }) và HTML5 required.
+ */
+export const UiSelect: React.FC<UiSelectProps> = ({
+  value,
+  defaultValue,
+  onChange,
+  children,
+  disabled = false,
+  required = false,
+  name,
+  id,
+  title,
+  className = '',
+  style,
+  'aria-label': ariaLabelProp,
+  ariaLabel,
+  searchable,
+  placeholder = 'Chọn...',
+  searchPlaceholder = 'Tìm kiếm lựa chọn...',
+}) => {
+  const options = useMemo(() => parseSelectChildren(children), [children]);
+  const [uncontrolledVal, setUncontrolledVal] = useState<string>(
+    defaultValue !== undefined ? String(defaultValue) : (options[0]?.value ?? '')
+  );
+  const isControlled = value !== undefined;
+  const currentValue = isControlled ? String(value ?? '') : uncontrolledVal;
+  const effectiveSearchable = searchable !== undefined ? searchable : options.length >= 8;
+
+  const cleanedClassName = className
+    .split(/\s+/)
+    .filter((c) => c && c !== 't-input' && c !== 't-select')
+    .join(' ');
+
+  const handleSelect = (nextVal: string) => {
+    if (!isControlled) setUncontrolledVal(nextVal);
+    onChange?.({
+      target: { value: nextVal, name },
+      currentTarget: { value: nextVal, name },
+    });
+  };
+
+  return (
+    <div className={`t-ui-select-host ${cleanedClassName}`} style={style} title={title} id={id}>
+      <SearchableSelect
+        value={currentValue}
+        onChange={handleSelect}
+        options={options}
+        placeholder={placeholder}
+        searchPlaceholder={searchPlaceholder}
+        searchable={effectiveSearchable}
+        disabled={disabled}
+        ariaLabel={ariaLabel || ariaLabelProp || title || placeholder}
+      />
+      {required && (
+        <input
+          type="text"
+          name={name}
+          value={currentValue}
+          onChange={() => undefined}
+          required
+          tabIndex={-1}
+          aria-hidden="true"
+          className="t-select-native-required"
+        />
       )}
     </div>
   );
