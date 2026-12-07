@@ -160,6 +160,14 @@ export async function ensureClassCohortRosterShared(db, cls, actorUser = null) {
 async function curriculumDto(db, row) {
   const subjectsCount = (await db.prepare('SELECT COUNT(*) n FROM curriculum_subjects WHERE curriculum_id = ?').get(row.id)).n;
   const cohortsCount = (await db.prepare("SELECT COUNT(*) n FROM program_cohorts WHERE curriculum_id = ? AND status <> 'ARCHIVED'").get(row.id)).n;
+  const feeAgg = await db
+    .prepare(
+      `SELECT COUNT(*) AS cnt,
+              COALESCE(SUM(CASE WHEN is_mandatory = 1 THEN amount ELSE 0 END), 0) AS mandatory_sum
+         FROM curriculum_service_fees
+        WHERE curriculum_id = ?`
+    )
+    .get(row.id);
   const effLifecycle = getEffectiveCurriculumLifecycle(row);
   return {
     id: row.id,
@@ -178,6 +186,8 @@ async function curriculumDto(db, row) {
     delivery_mode: row.delivery_mode || 'HYBRID',
     standard_duration_text: row.standard_duration_text || '',
     final_tuition_fee: Number(row.final_tuition_fee || 0),
+    service_fees_count: Number(feeAgg?.cnt || 0),
+    service_fees_total: Number(feeAgg?.mandatory_sum || 0),
     subjects_count: subjectsCount,
     cohorts_count: cohortsCount,
     created_at: row.created_at,

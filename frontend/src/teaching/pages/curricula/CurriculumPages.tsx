@@ -29,19 +29,19 @@ import {
   fmtDate,
   fmtDateTime,
   fmtMoney,
-  label,
   useAsync,
   useDebounced,
   useToast,
 } from '../../ui';
 import { CohortInitializeWizardModal, CurriculumBlueprintWorkspace } from './CurriculumBlueprintPanels';
+import { CurriculumFormModal } from './CurriculumFormModal';
 import { CurriculumPloMatrixPanel } from './CurriculumPloMatrixPanel';
 import { IconEdit, IconEye, IconRocket, IconTrash, IconPlus } from '../../components/Icons';
 import { SearchableSelect, SelectOption } from '../../components/SearchableSelect';
 
 const CURRICULUM_STATUS_OPTIONS: SelectOption[] = [
   { value: '', label: 'Đang sử dụng (trừ ngừng áp dụng)' },
-  { value: 'DRAFT', label: 'Bản nháp' },
+  { value: 'DRAFT', label: 'Đang biên soạn' },
   { value: 'PENDING_APPROVAL', label: 'Chờ phê duyệt' },
   { value: 'PUBLISHED', label: 'Đã ban hành' },
   { value: 'DEPRECATED', label: 'Ngừng áp dụng' },
@@ -63,12 +63,14 @@ export const CurriculumListPage: React.FC = () => {
   const [status, setStatus] = useState('');
   const [sort, setSort] = useState('updated_desc');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(12);
   const [creating, setCreating] = useState(false);
+  const [editingTarget, setEditingTarget] = useState<CurriculumItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<CurriculumItem | null>(null);
 
   const list = useAsync(
-    () => masterApi.listCurricula({ q: dq, status, sort, page, page_size: 20 }),
-    [dq, status, sort, page]
+    () => masterApi.listCurricula({ q: dq, status, sort, page, page_size: pageSize }),
+    [dq, status, sort, page, pageSize]
   );
 
   const sortedItems = useMemo(() => {
@@ -145,39 +147,45 @@ export const CurriculumListPage: React.FC = () => {
                   <th>Tên khung chương trình</th>
                   <th>Phiên bản</th>
                   <th className="t-num-col">Số môn học</th>
-                  <th className="t-num-col">Khóa đang dùng</th>
-                  <th>Trạng thái</th>
-                  <th>Cập nhật</th>
-                  <th className="t-actions-col">Thao tác</th>
+                  <th className="t-num-col">Số khóa học</th>
+                  <th className="t-num-col">Học phí &amp; dịch vụ</th>
+                  <th className="t-actions-col t-padding-actions">Thao tác</th>
                 </tr>
               </thead>
               <tbody>
                 {sortedItems.map((c: CurriculumItem) => {
-                  const canDelete = c.cohorts_count === 0;
+                  const effLifecycle = c.lifecycle_status || (c.status === 'ACTIVE' ? 'PUBLISHED' : c.status === 'ARCHIVED' ? 'DEPRECATED' : 'DRAFT');
+                  const canManage = list.data?.capabilities?.can_manage ?? true;
+                  const isDraft = c.is_editable ?? effLifecycle === 'DRAFT';
+                  const canEdit = canManage && isDraft;
+                  const canDelete = canManage && isDraft && c.cohorts_count === 0;
+                  const tuition = typeof c.final_tuition_fee === 'number' ? c.final_tuition_fee : 0;
+                  const feeCount = Number(c.service_fees_count || 0);
+                  const feeTotal = Number(c.service_fees_total || 0);
                   return (
                     <tr key={c.id}>
+                      <td><span className="t-code-plain tabular-nums">{c.code}</span></td>
+                      <td><Link to={`/teaching/curricula/${c.id}`} className="t-course-table__link">{c.title}</Link></td>
                       <td>
-                        <span className="t-code-plain tabular-nums">{c.code}</span>
-                      </td>
-                      <td>
-                        <Link to={`/teaching/curricula/${c.id}`} className="t-course-table__link">
-                          <strong>{c.title}</strong>
-                        </Link>
-                      </td>
-                      <td>
-                        <span className="t-version-pill tabular-nums">
-                          {String(c.version || '').startsWith('v') ? c.version : `v${c.version}`}
-                        </span>
+                        <div className="t-inline-pills">
+                          <span className="t-version-pill tabular-nums">{c.version || '—'}</span>
+                          <Badge kind="lifecycleStatus" value={effLifecycle} />
+                        </div>
                       </td>
                       <td className="t-num-col tabular-nums">{c.subjects_count}</td>
                       <td className="t-num-col tabular-nums">{c.cohorts_count}</td>
-                      <td>
-                        <Badge kind="lifecycleStatus" value={c.lifecycle_status || (c.status === 'ACTIVE' ? 'PUBLISHED' : c.status === 'ARCHIVED' ? 'DEPRECATED' : 'DRAFT')} />
-                        {typeof c.final_tuition_fee === 'number' && c.final_tuition_fee > 0 && (
-                          <div className="t-muted t-small tabular-nums">{fmtMoney(c.final_tuition_fee)}</div>
+                      <td className="t-num-col tabular-nums">
+                        {tuition > 0 ? (
+                          <span>{fmtMoney(tuition)}</span>
+                        ) : (
+                          <span className="t-muted">—</span>
+                        )}
+                        {feeCount > 0 && (
+                          <div className="t-muted t-small tabular-nums">
+                            {feeCount} dịch vụ{feeTotal > 0 ? ` · ${fmtMoney(feeTotal)}` : ''}
+                          </div>
                         )}
                       </td>
-                      <td className="tabular-nums t-nowrap">{fmtDate(c.updated_at)}</td>
                       <td className="t-actions-col">
                         <div className="t-course-row-actions">
                           <button
@@ -191,11 +199,33 @@ export const CurriculumListPage: React.FC = () => {
                           </button>
                           <button
                             type="button"
+                            className="t-icon-action"
+                            disabled={!canEdit}
+                            onClick={() => setEditingTarget(c)}
+                            aria-label={`Chỉnh sửa khung chương trình ${c.title}`}
+                            title={
+                              canEdit
+                                ? 'Chỉnh sửa khung chương trình'
+                                : !canManage
+                                  ? 'Bạn không có quyền chỉnh sửa khung chương trình'
+                                  : 'Chỉ có thể chỉnh sửa khung chương trình ở trạng thái Đang biên soạn'
+                            }
+                          >
+                            <IconEdit size={16} />
+                          </button>
+                          <button
+                            type="button"
                             className="t-icon-action t-icon-action--danger"
                             disabled={!canDelete}
                             onClick={() => setDeleteTarget(c)}
                             aria-label={`Xóa khung chương trình ${c.title}`}
-                            title={canDelete ? 'Xóa khung chương trình' : 'Không thể xóa khung đang được khóa học sử dụng'}
+                            title={
+                              canDelete
+                                ? 'Xóa khung chương trình'
+                                : !isDraft
+                                  ? 'Chỉ có thể xóa khung chương trình ở trạng thái Đang biên soạn'
+                                  : 'Không thể xóa khung đang được khóa học sử dụng'
+                            }
                           >
                             <IconTrash size={16} />
                           </button>
@@ -207,17 +237,40 @@ export const CurriculumListPage: React.FC = () => {
               </tbody>
             </table>
           </div>
-          <Pagination page={page} pageSize={list.data.page_size} total={list.data.total} onChange={setPage} />
+          <Pagination
+            page={page}
+            pageSize={list.data.page_size}
+            total={list.data.total}
+            itemLabel="khung chương trình"
+            alwaysShow
+            onChange={setPage}
+            onPageSizeChange={(nextSize) => {
+              setPageSize(nextSize);
+              setPage(1);
+            }}
+          />
         </>
       )}
 
       {creating && (
-        <CreateCurriculumModal
+        <CurriculumFormModal
           onClose={() => setCreating(false)}
-          onCreated={(created) => {
+          onSaved={(created) => {
             setCreating(false);
             push('Đã tạo khung chương trình mới', created.title, 'success');
             nav(`/teaching/curricula/${created.id}`);
+          }}
+        />
+      )}
+
+      {editingTarget && (
+        <CurriculumFormModal
+          curr={editingTarget}
+          onClose={() => setEditingTarget(null)}
+          onSaved={() => {
+            setEditingTarget(null);
+            push('Đã cập nhật khung chương trình', '', 'success');
+            list.reload();
           }}
         />
       )}
@@ -242,76 +295,6 @@ export const CurriculumListPage: React.FC = () => {
         />
       )}
     </div>
-  );
-};
-
-const CreateCurriculumModal: React.FC<{ onClose: () => void; onCreated: (c: CurriculumItem) => void }> = ({
-  onClose,
-  onCreated,
-}) => {
-  const toast = useToast();
-  const push = (title: string, detail = '', tone: 'success' | 'error' | 'info' = 'info') => toast({ title, detail: detail || undefined, tone });
-  const [code, setCode] = useState('');
-  const [title, setTitle] = useState('');
-  const [version, setVersion] = useState('1.0');
-  const [effectiveDate, setEffectiveDate] = useState('');
-  const [description, setDescription] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setErr(null);
-    try {
-      const created = await masterApi.createCurriculum({
-        code: code.trim(),
-        title: title.trim(),
-        version: version.trim() || '1.0',
-        effective_date: effectiveDate || undefined,
-        description: description.trim(),
-      });
-      onCreated(created);
-    } catch (ex) {
-      setErr(errMsg(ex));
-      push('Không tạo được khung chương trình', errMsg(ex), 'error');
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal
-      title="Tạo khung chương trình mới"
-      onClose={onClose}
-      footer={
-        <>
-          <Btn variant="ghost" onClick={onClose} disabled={busy}>Hủy</Btn>
-          <Btn variant="primary" type="submit" form="curr-create-form" loading={busy}>Lưu khung chương trình</Btn>
-        </>
-      }
-    >
-      <form id="curr-create-form" className="t-form-grid" onSubmit={submit}>
-        <Field label="Mã khung chương trình" required hint="Ví dụ: CT-CNTT-2026">
-          <input className="t-input" value={code} onChange={(e) => setCode(e.target.value)} required maxLength={40} />
-        </Field>
-        <Field label="Phiên bản">
-          <input className="t-input" value={version} onChange={(e) => setVersion(e.target.value)} maxLength={24} />
-        </Field>
-        <Field label="Tên khung chương trình" required wide>
-          <input className="t-input" value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={200} />
-        </Field>
-        <Field label="Ngày hiệu lực">
-          <input type="date" className="t-input" value={effectiveDate} onChange={(e) => setEffectiveDate(e.target.value)} />
-        </Field>
-        <Field label="Trạng thái">
-          <span className="t-muted">Bản nháp — cần gửi duyệt và ban hành trước khi mở lớp</span>
-        </Field>
-        <Field label="Mô tả tổng quan" wide>
-          <textarea className="t-input" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={2000} />
-        </Field>
-        {err && <p className="t-field__error t-field--wide" role="alert">{err}</p>}
-      </form>
-    </Modal>
   );
 };
 
@@ -602,7 +585,7 @@ export const CurriculumDetailPage: React.FC = () => {
       </div>
 
       {editingInfo && (
-        <EditCurriculumModal
+        <CurriculumFormModal
           curr={c}
           onClose={() => setEditingInfo(false)}
           onSaved={() => {
@@ -665,60 +648,6 @@ export const CurriculumDetailPage: React.FC = () => {
         />
       )}
     </div>
-  );
-};
-
-const EditCurriculumModal: React.FC<{ curr: CurriculumDetail; onClose: () => void; onSaved: () => void }> = ({
-  curr,
-  onClose,
-  onSaved,
-}) => {
-  const [title, setTitle] = useState(curr.title);
-  const [version, setVersion] = useState(curr.version);
-  const [description, setDescription] = useState(curr.description);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setErr(null);
-    try {
-      await masterApi.updateCurriculum(curr.id, { title: title.trim(), version: version.trim(), description: description.trim() });
-      onSaved();
-    } catch (ex) {
-      setErr(errMsg(ex));
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal
-      title="Chỉnh sửa thông tin bản nháp khung chương trình"
-      onClose={onClose}
-      footer={
-        <>
-          <Btn variant="ghost" onClick={onClose} disabled={busy}>Hủy</Btn>
-          <Btn variant="primary" type="submit" form="curr-edit-form" loading={busy}>Lưu thay đổi</Btn>
-        </>
-      }
-    >
-      <form id="curr-edit-form" className="t-form-grid" onSubmit={submit}>
-        <Field label="Tên khung chương trình" required wide>
-          <input className="t-input" value={title} onChange={(e) => setTitle(e.target.value)} required />
-        </Field>
-        <Field label="Nhãn phiên bản nháp">
-          <input className="t-input" value={version} onChange={(e) => setVersion(e.target.value)} />
-        </Field>
-        <Field label="Trạng thái vòng đời">
-          <input className="t-input" value={label('lifecycleStatus', curr.lifecycle_status || 'DRAFT')} disabled />
-        </Field>
-        <Field label="Mô tả" wide>
-          <textarea className="t-input" rows={3} value={description} onChange={(e) => setDescription(e.target.value)} />
-        </Field>
-        {err && <p className="t-field__error t-field--wide" role="alert">{err}</p>}
-      </form>
-    </Modal>
   );
 };
 

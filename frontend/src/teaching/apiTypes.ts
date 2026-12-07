@@ -1225,6 +1225,8 @@ export interface CurriculumItem {
   delivery_mode?: DeliveryMode;
   standard_duration_text?: string;
   final_tuition_fee?: number;
+  service_fees_count?: number;
+  service_fees_total?: number;
   subjects_count: number;
   cohorts_count: number;
   created_at: string;

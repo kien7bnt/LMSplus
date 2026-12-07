@@ -131,6 +131,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
   const [calibrationFilter, setCalibrationFilter] = useState<'all' | 'calibrated' | 'uncalibrated'>('all');
   const [workflowFilter, setWorkflowFilter] = useState<AssetWorkflowStatus | ''>('');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
   const [mobileTreeOpen, setMobileTreeOpen] = useState(false);
   const [drawerQuestion, setDrawerQuestion] = useState<BankQuestionRow | null>(null);
@@ -177,7 +178,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
   }, [treeRes.data, initialCourseId, initialLessonId, selected.level]);
 
   const filterParams = useMemo(() => {
-    const base: Record<string, string | number | undefined> = { q: dq, page, page_size: 20 };
+    const base: Record<string, string | number | undefined> = { q: dq, page, page_size: pageSize };
     if (bankTab === 'questions') {
       if (difficultyFilter) base.difficulty = difficultyFilter;
       if (questionTypeFilter) base.question_type = questionTypeFilter;
@@ -190,7 +191,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
     if (selected.level === 'CHAPTER') { base.course_id = selected.courseId; base.chapter_id = selected.chapterId; }
     if (selected.level === 'LESSON') { base.course_id = selected.courseId; base.lesson_id = selected.lessonId; }
     return base;
-  }, [selected, embeddedCourseId, dq, page, bankTab, difficultyFilter, questionTypeFilter, calibrationFilter, workflowFilter]);
+  }, [selected, embeddedCourseId, dq, page, pageSize, bankTab, difficultyFilter, questionTypeFilter, calibrationFilter, workflowFilter]);
 
   const questionsRes = useAsync(
     () => (bankScope === 'TEACHING_BANK' && bankTab === 'questions' ? masterApi.listQuestionBank(filterParams) : Promise.resolve(null)),
@@ -214,10 +215,10 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
             workflow_status: workflowFilter || undefined,
             q: dq || undefined,
             page,
-            page_size: 20,
+            page_size: pageSize,
           })
         : Promise.resolve(null),
-    [bankScope, bankTab, selected, workflowFilter, dq, page]
+    [bankScope, bankTab, selected, workflowFilter, dq, page, pageSize]
   );
 
   const courseOptions = useMemo<SimpleCourseOption[]>(
@@ -526,6 +527,10 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
                 calibrationFilter={calibrationFilter}
                 onCalibrationFilterChange={setCalibrationFilter}
                 onPageChange={setPage}
+                onPageSizeChange={(nextSize) => {
+                  setPageSize(nextSize);
+                  setPage(1);
+                }}
                 onRetry={questionsRes.reload}
                 onReloadAll={reloadAll}
                 sidebarCollapsed={sidebarCollapsed}
@@ -725,7 +730,18 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
                         </tbody>
                       </table>
                     </div>
-                    <Pagination page={page} pageSize={assignmentsRes.data.page_size} total={assignmentsRes.data.total} onChange={setPage} />
+                    <Pagination
+                      page={page}
+                      pageSize={assignmentsRes.data.page_size}
+                      total={assignmentsRes.data.total}
+                      itemLabel="bài tập"
+                      alwaysShow
+                      onChange={setPage}
+                      onPageSizeChange={(nextSize) => {
+                        setPageSize(nextSize);
+                        setPage(1);
+                      }}
+                    />
                   </>
                 )}
               </>
@@ -844,7 +860,18 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
                         </tbody>
                       </table>
                     </div>
-                    <Pagination page={page} pageSize={resourcesRes.data.page_size} total={resourcesRes.data.total} onChange={setPage} />
+                    <Pagination
+                      page={page}
+                      pageSize={resourcesRes.data.page_size}
+                      total={resourcesRes.data.total}
+                      itemLabel="tài liệu"
+                      alwaysShow
+                      onChange={setPage}
+                      onPageSizeChange={(nextSize) => {
+                        setPageSize(nextSize);
+                        setPage(1);
+                      }}
+                    />
                   </>
                 )}
               </>
@@ -940,7 +967,18 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string }> = ({ embeddedCou
                         </tbody>
                       </table>
                     </div>
-                    <Pagination page={page} pageSize={assetsRes.data.page_size} total={assetsRes.data.total} onChange={setPage} />
+                    <Pagination
+                      page={page}
+                      pageSize={assetsRes.data.page_size}
+                      total={assetsRes.data.total}
+                      itemLabel="học liệu"
+                      alwaysShow
+                      onChange={setPage}
+                      onPageSizeChange={(nextSize) => {
+                        setPageSize(nextSize);
+                        setPage(1);
+                      }}
+                    />
                   </>
                 )}
               </>

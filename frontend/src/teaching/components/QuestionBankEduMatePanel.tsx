@@ -94,6 +94,7 @@ interface QuestionBankEduMatePanelProps {
   calibrationFilter?: 'all' | 'calibrated' | 'uncalibrated';
   onCalibrationFilterChange?: (v: 'all' | 'calibrated' | 'uncalibrated') => void;
   onPageChange: (p: number) => void;
+  onPageSizeChange?: (nextSize: number) => void;
   onRetry: () => void;
   onReloadAll: () => void;
   sidebarCollapsed: boolean;
@@ -135,6 +136,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
   calibrationFilter = 'all',
   onCalibrationFilterChange,
   onPageChange,
+  onPageSizeChange,
   onRetry,
   onReloadAll,
   sidebarCollapsed,
@@ -544,7 +546,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
             >
               <option value="">Tất cả Chuẩn đầu ra (CLO)</option>
               {clos.map((c) => (
-                <option key={c.id} value={c.id}>{c.code} · {c.title}</option>
+                <option key={c.id} value={c.id}>{c.code} - {c.title}</option>
               ))}
             </UiSelect>
           )}
@@ -811,7 +813,15 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
             );
           })}
 
-          <Pagination page={page} pageSize={pageSize} total={total} onChange={onPageChange} />
+          <Pagination
+            page={page}
+            pageSize={pageSize}
+            total={total}
+            itemLabel="câu hỏi"
+            alwaysShow
+            onChange={onPageChange}
+            onPageSizeChange={onPageSizeChange}
+          />
         </div>
       )}
 

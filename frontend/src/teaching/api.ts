@@ -580,7 +580,7 @@ function mapStudentOverview(raw: Omit<StudentOverviewData, 'upcoming_sessions' |
 export const masterApi = {
   // Khung chương trình (Level 1)
   listCurricula: (p: { q?: string; status?: string; sort?: string; page?: number; page_size?: number } = {}) =>
-    get<Paged<CurriculumItem>>(`/curricula${qs(p)}`),
+    get<Paged<CurriculumItem> & { capabilities?: { can_manage: boolean } }>(`/curricula${qs(p)}`),
   getCurriculum: (id: string) => get<CurriculumDetail>(`/curricula/${id}`),
   getCurriculumLegacyAudit: () =>
     get<{

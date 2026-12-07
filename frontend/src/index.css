@@ -71,7 +71,7 @@ li {
 }
 
 code {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 0.88em;
   padding: 4px 8px;
   border-radius: var(--radius-xs);
@@ -627,12 +627,11 @@ button:focus-visible:not(:disabled),
   cursor: not-allowed;
 }
 .t-btn:focus-visible,
-.t-input:focus-visible,
 .t-tab:focus-visible,
 .t-icon-btn:focus-visible,
 .t-seg button:focus-visible,
 .t-row-link:focus-visible {
-  outline: 2px solid var(--border-focus);
+  outline: 1px solid var(--brand-primary);
   outline-offset: 2px;
 }
 .t-btn--primary {
@@ -646,14 +645,16 @@ button:focus-visible:not(:disabled),
   border-color: transparent;
   box-shadow: 0 2px 6px rgba(1, 112, 240, 0.22);
 }
+
 .t-btn--secondary {
   background: var(--bg-surface);
   border-color: var(--border-strong);
   color: var(--text-primary);
 }
+
 .t-btn--secondary:hover:not(:disabled) {
   background: var(--bg-surface-hover);
-  border-color: var(--text-secondary);
+  border-color: var(--brand-primary);
 }
 .t-btn--ghost {
   border-color: transparent;
@@ -813,6 +814,7 @@ button:focus-visible:not(:disabled),
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
   gap: 24px;
 }
+
 @media (max-width: 960px) {
   .t-grid-2 {
     grid-template-columns: 1fr;
@@ -828,7 +830,6 @@ button:focus-visible:not(:disabled),
   border-radius: var(--radius-pill);
   font-size: 12px;
   font-weight: 600;
-  border: 1px solid var(--border-strong);
   background: var(--bg-surface-subtle);
   color: var(--text-secondary);
   white-space: nowrap;
@@ -838,33 +839,35 @@ button:focus-visible:not(:disabled),
   text-overflow: ellipsis;
   line-height: 16px;
 }
+
 .t-badge--success {
   background: var(--edu-tint-success);
-  border-color: rgba(4, 108, 78, 0.24);
   color: var(--status-success);
 }
+
 .t-badge--warning {
-  background: var(--edu-tint-warning);
-  border-color: rgba(180, 83, 9, 0.28);
-  color: var(--text-primary);
+  background: var(--accent-streak-tint);
+  color: var(--status-warning);
 }
+
 .t-badge--danger {
-  background: var(--brand-tint);
-  border-color: var(--status-danger);
+  background: var(--edu-tint-danger);
   color: var(--status-danger);
 }
+
 .t-badge--info {
-  background: var(--bg-surface);
-  border-color: var(--text-secondary);
-  color: var(--text-primary);
+  background: var(--brand-tint);
+  color: var(--brand-ink);
 }
+
 .t-badge--muted {
-  color: var(--text-muted);
+  background: var(--bg-surface-hover);
+  color: var(--text-secondary);
 }
+
 .t-badge--neutral {
   background: var(--bg-surface-subtle);
-  border-color: var(--border-subtle);
-  color: var(--text-secondary);
+  color: var(--text-primary);
 }
 
 /* Forms */
@@ -909,11 +912,16 @@ button:focus-visible:not(:disabled),
   padding: 8px 12px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
+  outline: none;
   background: var(--bg-surface);
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: 14px;
   box-sizing: border-box;
+}
+.t-input:focus-visible{
+  border-color: var(--brand-primary);
+  box-shadow: 0 0 0 3px var(--edu-tint-primary);
 }
 textarea.t-input {
   line-height: 1.5;
@@ -2244,7 +2252,7 @@ body:has(.t-modal-backdrop) {
   box-shadow: var(--shadow-card);
 }
 .t-code-display {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: clamp(28px, 8vw, 56px);
   letter-spacing: clamp(0.08em, 2vw, 0.2em);
   font-weight: 700;
@@ -9435,6 +9443,7 @@ button:hover .bento-card {
   padding: 0 44px 0 16px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
+  outline: none;
   background: var(--bg-surface);
   color: var(--text-primary);
   font-size: var(--text-sm);
@@ -9453,11 +9462,11 @@ button:hover .bento-card {
 }
 
 .t-search-wrap .t-input--search:hover {
-  border-color: var(--text-secondary);
+  border-color: var(--brand-primary);
 }
 
 .t-search-wrap .t-input--search:focus-visible {
-  border-color: var(--border-focus);
+  border-color: var(--brand-primary);
   box-shadow: 0 0 0 3px var(--edu-tint-primary);
 }
 
@@ -9533,7 +9542,7 @@ button:hover .bento-card {
 }
 
 .t-select-trigger:hover:not(:disabled) {
-  border-color: var(--text-secondary);
+  border-color: var(--brand-primary);
   filter: none;
 }
 
@@ -9543,7 +9552,7 @@ button:hover .bento-card {
 
 .t-select-box.is-open .t-select-trigger,
 .t-select-trigger:focus-visible {
-  border-color: var(--border-focus);
+  border-color: var(--brand-primary);
   box-shadow: 0 0 0 3px var(--edu-tint-primary);
 }
 
@@ -9702,10 +9711,8 @@ button:hover .bento-card {
 }
 
 .t-select-option__code {
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 12px;
-  font-weight: 600;
-  color: var(--brand-ink);
 }
 
 .t-select-option__label {
@@ -9718,6 +9725,70 @@ button:hover .bento-card {
   font-weight: 400;
   color: var(--text-muted);
   white-space: nowrap;
+}
+
+.t-select-option__sep {
+  color: var(--text-muted);
+  font-weight: 400;
+  flex-shrink: 0;
+}
+
+/* Toggle Switch (Bật / Tắt) */
+.t-switch-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.t-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 44px;
+  height: 24px;
+  padding: 2px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--border-strong);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 200ms var(--ease-standard);
+}
+
+.t-switch.is-on {
+  background: var(--brand-primary);
+}
+
+.t-switch:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.t-switch:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.t-switch__thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-pill);
+  background: var(--color-white);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+  transform: translateX(0);
+  transition: transform 200ms var(--ease-standard);
+}
+
+.t-switch.is-on .t-switch__thumb {
+  transform: translateX(20px);
+}
+
+.t-switch__label {
+  font-size: var(--text-sm);
+  color: var(--text-primary);
 }
 
 .t-select-option__sub {
@@ -10134,7 +10205,6 @@ button:hover .bento-card {
   padding: 2px 8px;
   border-radius: var(--radius-xs);
   background: var(--bg-surface-subtle);
-  border: 1px solid var(--border-subtle);
   font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 600;
@@ -10146,13 +10216,14 @@ button:hover .bento-card {
 .t-version-pill {
   display: inline-flex;
   align-items: center;
-  padding: 2px 8px;
+  padding: 4px 8px;
   border-radius: var(--radius-pill);
-  background: var(--edu-tint-info);
-  color: var(--brand-ink);
-  font-family: var(--font-mono);
+  background: var(--bg-surface-subtle);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 600;
+  line-height: 16px;
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -10188,7 +10259,7 @@ table.t-table td.center {
 table.t-table th.t-num-col,
 table.t-table td.t-num-col,
 .t-num-col {
-  text-align: center;
+  text-align: right;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -10216,6 +10287,9 @@ table.t-table td.actions .t-actions {
   gap: 6px;
 }
 
+.t-padding-actions{
+  padding-right: 31px !important;
+}
 /* ============================================================================
  * COURSE DETAIL: MINIMAL HIERARCHICAL OUTLINE TREE (CHỦ ĐỀ → CHƯƠNG → BÀI HỌC)
  * ============================================================================ */
@@ -10635,12 +10709,12 @@ table.t-table td.actions .t-actions {
 
 .t-rbac-role-check:hover {
   background: var(--bg-surface-hover);
-  border-color: var(--border-strong);
+  border-color: var(--brand-primary);
 }
 
 .t-rbac-role-check.is-checked {
   background: var(--bg-surface-subtle);
-  border-color: var(--text-primary);
+  border-color: var(--brand-primary);
   font-weight: 600;
 }
 

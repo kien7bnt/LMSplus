@@ -319,7 +319,7 @@ export const CourseOwnershipPanel: React.FC<{ courseId: string; onChanged?: () =
                     >
                       <option value="">-- Chọn đơn vị --</option>
                       {nonOwnerDepts.map((d) => (
-                        <option key={d.id} value={d.id}>{d.code} — {d.name}</option>
+                        <option key={d.id} value={d.id}>{d.code} - {d.name}</option>
                       ))}
                     </UiSelect>
                     <UiSelect
@@ -397,7 +397,7 @@ export const CourseOwnershipPanel: React.FC<{ courseId: string; onChanged?: () =
             <Field label="Chuyển giao sang đơn vị mới" required>
               <UiSelect className="t-input" value={toDeptId} onChange={(e) => setToDeptId(e.target.value)} required>
                 {nonOwnerDepts.map((d) => (
-                  <option key={d.id} value={d.id}>{d.code} — {d.name}</option>
+                  <option key={d.id} value={d.id}>{d.code} - {d.name}</option>
                 ))}
               </UiSelect>
             </Field>

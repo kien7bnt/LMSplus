@@ -290,7 +290,7 @@ export const ConfigureVirtualRoomModal: React.FC<{
               <UiSelect className="t-input" value={existingRoomId} onChange={(e) => setExistingRoomId(e.target.value)}>
                 {existingRooms.map((r) => (
                   <option key={r.id} value={r.id}>
-                    [{label('virtualProvider', r.provider)}] {r.room_title} — ID: {r.external_meeting_id || '—'}
+                    [{label('virtualProvider', r.provider)}] {r.room_title} - ID: {r.external_meeting_id || '—'}
                   </option>
                 ))}
               </UiSelect>
@@ -465,7 +465,7 @@ export const MapUnknownParticipantModal: React.FC<{
           <UiSelect className="t-input" value={selectedStudentId} onChange={(e) => setSelectedStudentId(e.target.value)}>
             {students.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.code} — {s.full_name} ({s.email})
+                {s.code} - {s.full_name} ({s.email})
               </option>
             ))}
           </UiSelect>
@@ -723,7 +723,7 @@ export const SimulateWebhookModal: React.FC<{
                 <option value="UNKNOWN_GUEST">— Người tham gia chưa rõ danh tính (UNKNOWN) —</option>
                 {students.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.code} · {s.full_name} ({s.email})
+                    {s.code} - {s.full_name} ({s.email})
                   </option>
                 ))}
               </UiSelect>

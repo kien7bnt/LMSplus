@@ -105,6 +105,7 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
   const dq = useDebounced(search, 250);
   const [scopeFilter, setScopeFilter] = useState<'' | ExamScopeType>('');
   const [page, setPage] = useState(1);
+  const [pageSizeState, setPageSizeState] = useState(20);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<CourseExamTemplateItem | null>(null);
@@ -129,9 +130,9 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
         scope_type: scopeFilter || undefined,
         q: dq.trim() || undefined,
         page,
-        page_size: 20,
+        page_size: pageSizeState,
       }),
-    [bankScope, selectedNode, scopeFilter, dq, page, reloadNonce, externalReloadNonce]
+    [bankScope, selectedNode, scopeFilter, dq, page, pageSizeState, reloadNonce, externalReloadNonce]
   );
 
   useEffect(() => {
@@ -146,7 +147,7 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
 
   const items = listReq.data?.items || [];
   const total = listReq.data?.total || 0;
-  const pageSize = listReq.data?.page_size || 20;
+  const pageSize = listReq.data?.page_size || pageSizeState;
 
   const isExamVault = bankScope === 'EXAM_BANK';
 
@@ -325,7 +326,18 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
               </tbody>
             </table>
           </div>
-          <Pagination page={page} pageSize={pageSize} total={total} onChange={setPage} />
+          <Pagination
+            page={page}
+            pageSize={pageSize}
+            total={total}
+            itemLabel="bài kiểm tra"
+            alwaysShow
+            onChange={setPage}
+            onPageSizeChange={(nextSize) => {
+              setPageSizeState(nextSize);
+              setPage(1);
+            }}
+          />
         </div>
       )}
 
@@ -626,7 +638,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
           >
             {courses.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.code} · {c.title}
+                {c.code} - {c.title}
               </option>
             ))}
           </UiSelect>
@@ -760,7 +772,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
               <option value="">-- Chọn Bộ đề kiểm tra --</option>
               {(paperSetsReq.data?.items || []).map((ps) => (
                 <option key={ps.id} value={ps.id}>
-                  {ps.code} · {ps.title} ({ps.total_questions} câu — {ps.workflow_status === 'OFFICIAL' ? 'Chính thức' : 'Chưa chính thức'})
+                  {ps.code} - {ps.title} ({ps.total_questions} câu - {ps.workflow_status === 'OFFICIAL' ? 'Chính thức' : 'Chưa chính thức'})
                 </option>
               ))}
             </UiSelect>
@@ -777,7 +789,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
               <option value="">-- Chọn Ma trận đề thi --</option>
               {(blueprintsReq.data?.items || []).map((bp) => (
                 <option key={bp.id} value={bp.id}>
-                  {bp.code} · {bp.title} ({bp.total_questions} câu / {bp.total_points}đ)
+                  {bp.code} - {bp.title} ({bp.total_questions} câu / {bp.total_points}đ)
                 </option>
               ))}
             </UiSelect>

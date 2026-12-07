@@ -438,7 +438,7 @@ const StudentCreateLeaveModal: React.FC<{
             <option value="">-- Không gắn buổi cụ thể / Nghỉ theo lý do chung --</option>
             {upcoming.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.title} — {fmtDateTime(s.start_at)}
+                {s.title} - {fmtDateTime(s.start_at)}
               </option>
             ))}
           </UiSelect>

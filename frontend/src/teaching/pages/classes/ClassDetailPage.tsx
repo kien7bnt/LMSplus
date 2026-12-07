@@ -330,7 +330,7 @@ export const ClassDetailPage: React.FC = () => {
                   <option value="">-- Chọn phiên bản Snapshot --</option>
                   {versionsReq.data.items.map((v) => (
                     <option key={v.id} value={v.id} disabled={v.id === cls.course_version_id}>
-                      {v.version_label} (#{v.version_number}) — {fmtDate(v.published_at)} {v.id === cls.course_version_id ? '(Đang dùng)' : ''}
+                      {v.version_label} (#{v.version_number}) - {fmtDate(v.published_at)} {v.id === cls.course_version_id ? '(Đang dùng)' : ''}
                     </option>
                   ))}
                 </UiSelect>

@@ -1336,7 +1336,7 @@ const CourseExamTemplatesCard: React.FC<{ course: CourseDetail; canManage: boole
                 <option value="">— Không dùng Bộ đề (chọn Ma trận bên dưới) —</option>
                 {(psReq.data?.items || []).map((ps) => (
                   <option key={ps.id} value={ps.id}>
-                    [{ps.workflow_status}] {ps.code} — {ps.title} ({ps.total_questions} câu)
+                    [{ps.workflow_status}] {ps.code} - {ps.title} ({ps.total_questions} câu)
                   </option>
                 ))}
               </UiSelect>
@@ -1347,7 +1347,7 @@ const CourseExamTemplatesCard: React.FC<{ course: CourseDetail; canManage: boole
                   <option value="">— Chọn Ma trận đề —</option>
                   {(bpReq.data?.items || []).map((bp) => (
                     <option key={bp.id} value={bp.id}>
-                      [{bp.workflow_status}] {bp.code} — {bp.title} ({bp.total_questions} câu)
+                      [{bp.workflow_status}] {bp.code} - {bp.title} ({bp.total_questions} câu)
                     </option>
                   ))}
                 </UiSelect>

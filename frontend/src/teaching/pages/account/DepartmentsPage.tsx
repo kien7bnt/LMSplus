@@ -22,8 +22,7 @@ import { Badge,
   useToast, UiSelect } from '../../ui';
 import { IconEdit, IconEye, IconLock, IconUnlock, IconPlus } from '../../components/Icons';
 import { SearchableSelect, SelectOption } from '../../components/SearchableSelect';
-
-type DepartmentOrgType = DepartmentItem['org_type'];
+import { DepartmentFormModal, DepartmentOrgType, ORG_TYPE_OPTIONS } from './DepartmentFormModal';
 
 const ORG_TYPE_LABELS: Record<DepartmentOrgType, string> = {
   ORGANIZATION: 'Đơn vị chủ quản',
@@ -32,13 +31,6 @@ const ORG_TYPE_LABELS: Record<DepartmentOrgType, string> = {
   CENTER: 'Trung tâm đào tạo',
 };
 
-const ORG_TYPE_OPTIONS: SelectOption[] = [
-  { value: 'ORGANIZATION', label: 'Đơn vị chủ quản' },
-  { value: 'FACULTY', label: 'Khoa chuyên môn' },
-  { value: 'DEPARTMENT', label: 'Bộ môn / Tổ chuyên môn' },
-  { value: 'CENTER', label: 'Trung tâm đào tạo' },
-];
-
 const ORG_TYPE_FILTER_OPTIONS: SelectOption[] = [
   { value: '', label: 'Tất cả loại hình' },
   ...ORG_TYPE_OPTIONS,
@@ -46,11 +38,6 @@ const ORG_TYPE_FILTER_OPTIONS: SelectOption[] = [
 
 const STATUS_FILTER_OPTIONS: SelectOption[] = [
   { value: '', label: 'Tất cả trạng thái' },
-  { value: 'active', label: 'Hoạt động' },
-  { value: 'inactive', label: 'Không hoạt động' },
-];
-
-const STATUS_FORM_OPTIONS: SelectOption[] = [
   { value: 'active', label: 'Hoạt động' },
   { value: 'inactive', label: 'Không hoạt động' },
 ];
@@ -96,15 +83,6 @@ export const DepartmentsPage: React.FC = () => {
   const [selectedId, setSelectedId] = useState<string>('');
   const [modalDept, setModalDept] = useState<null | 'new' | DepartmentItem>(null);
   const [deleteTarget, setDeleteTarget] = useState<DepartmentItem | null>(null);
-
-  const [code, setCode] = useState('');
-  const [name, setName] = useState('');
-  const [orgType, setOrgType] = useState<DepartmentOrgType>('DEPARTMENT');
-  const [headUserId, setHeadUserId] = useState<string>('');
-  const [description, setDescription] = useState('');
-  const [isActive, setIsActive] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [formErr, setFormErr] = useState<string | null>(null);
 
   const [assignOpen, setAssignOpen] = useState(false);
   const [assignUserId, setAssignUserId] = useState('');
@@ -175,18 +153,6 @@ export const DepartmentsPage: React.FC = () => {
     );
   }, [dataReq.data]);
 
-  const headOptions = useMemo<SelectOption[]>(
-    () => [
-      { value: '', label: 'Chưa bổ nhiệm' },
-      ...headCandidates.map((u) => ({
-        value: u.id,
-        code: u.code,
-        label: u.full_name,
-      })),
-    ],
-    [headCandidates]
-  );
-
   const openAssignModal = () => {
     const existingIds = new Set((summaryReq.data?.members || []).map((m) => m.id));
     const firstAvailable = staffCandidates.find((u) => !existingIds.has(u.id)) || staffCandidates[0];
@@ -224,77 +190,11 @@ export const DepartmentsPage: React.FC = () => {
   };
 
   const openCreate = () => {
-    setCode('');
-    setName('');
-    setOrgType('DEPARTMENT');
-    setHeadUserId('');
-    setDescription('');
-    setIsActive(true);
-    setFormErr(null);
     setModalDept('new');
   };
 
   const openEdit = (d: DepartmentItem) => {
-    setCode(d.code);
-    setName(d.name);
-    setOrgType(d.org_type);
-    setHeadUserId(d.head_user_id || '');
-    setDescription(d.description || '');
-    setIsActive(Boolean(d.is_active));
-    setFormErr(null);
     setModalDept(d);
-  };
-
-  const submitForm = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const normalizedCode = code.trim().toUpperCase();
-    if (!normalizedCode) {
-      setFormErr('Vui lòng nhập mã đơn vị.');
-      return;
-    }
-    const editingId = modalDept && modalDept !== 'new' ? modalDept.id : null;
-    const isDupCode = departments.some(
-      (d) => d.id !== editingId && d.code.trim().toUpperCase() === normalizedCode
-    );
-    if (isDupCode) {
-      setFormErr(`Mã đơn vị "${normalizedCode}" đã tồn tại. Vui lòng nhập mã khác.`);
-      return;
-    }
-    setBusy(true);
-    setFormErr(null);
-    try {
-      if (modalDept === 'new') {
-        const created = await teachingApi.createDepartment({
-          code: normalizedCode,
-          name: name.trim(),
-          org_type: orgType,
-          parent_id: null,
-          head_user_id: headUserId || null,
-          description: description.trim(),
-          is_active: isActive,
-        });
-        toast({ tone: 'success', title: `Đã tạo đơn vị "${created.name}"` });
-        setSelectedId(created.id);
-      } else if (modalDept) {
-        await teachingApi.updateDepartment(modalDept.id, {
-          code: normalizedCode,
-          name: name.trim(),
-          org_type: orgType,
-          parent_id: null,
-          head_user_id: headUserId || null,
-          description: description.trim(),
-          is_active: isActive,
-        });
-        toast({ tone: 'success', title: `Đã cập nhật đơn vị "${name.trim()}"` });
-      }
-      setModalDept(null);
-      dataReq.reload();
-      summaryReq.reload();
-    } catch (ex) {
-      setFormErr(errMsg(ex));
-    } finally {
-      setBusy(false);
-    }
   };
 
   const approveCourse = async (courseId: string, title: string) => {
@@ -395,8 +295,8 @@ export const DepartmentsPage: React.FC = () => {
                 <th>Trưởng đơn vị</th>
                 <th className="t-num-col">Môn học</th>
                 <th className="t-num-col">Cán bộ &amp; GV</th>
-                <th>Trạng thái</th>
-                <th className="t-actions-col">Thao tác</th>
+                <th className='center'>Trạng thái</th>
+                <th className='actions t-padding-actions'>Thao tác</th>
               </tr>
             </thead>
             <tbody>
@@ -432,7 +332,7 @@ export const DepartmentsPage: React.FC = () => {
                     <td>{d.head_user_name || <span className="t-muted t-small">Chưa bổ nhiệm</span>}</td>
                     <td className="t-num-col tabular-nums">{d.courses_count ?? 0}</td>
                     <td className="t-num-col tabular-nums">{d.members_count ?? 0}</td>
-                    <td>
+                    <td className='center'>
                       <Tone tone={isDeptActive ? 'success' : 'muted'}>
                         {isDeptActive ? 'Hoạt động' : 'Không hoạt động'}
                       </Tone>
@@ -690,78 +590,19 @@ export const DepartmentsPage: React.FC = () => {
       )}
 
       {modalDept && (
-        <Modal
-          title={modalDept === 'new' ? 'Thêm Đơn vị mới' : `Cập nhật ${modalDept.name}`}
+        <DepartmentFormModal
+          department={modalDept}
+          departments={departments}
+          headCandidates={headCandidates}
+          roleLabels={dataReq.data?.roleLabels}
           onClose={() => setModalDept(null)}
-          width={620}
-          footer={
-            <>
-              <Btn variant="ghost" onClick={() => setModalDept(null)} disabled={busy}>Hủy</Btn>
-              <Btn variant="primary" type="submit" form="dept-modal-form" loading={busy}>
-                {modalDept === 'new' ? 'Tạo đơn vị' : 'Lưu thay đổi'}
-              </Btn>
-            </>
-          }
-        >
-          <form id="dept-modal-form" className="t-form-grid" onSubmit={submitForm}>
-            <Field label="Mã đơn vị" required>
-              <input
-                className="t-input"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                required
-                placeholder="VD: DEPT-MATH"
-              />
-            </Field>
-            <Field label="Loại hình tổ chức" asDiv>
-              <SearchableSelect
-                value={orgType}
-                onChange={(val) => setOrgType(val as DepartmentOrgType)}
-                options={ORG_TYPE_OPTIONS}
-                searchable={false}
-                ariaLabel="Loại hình tổ chức"
-              />
-            </Field>
-            <Field label="Tên đơn vị" required wide>
-              <input
-                className="t-input"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                required
-                placeholder="VD: Khoa Công nghệ Thông tin"
-              />
-            </Field>
-            <Field label="Trưởng đơn vị" asDiv>
-              <SearchableSelect
-                value={headUserId}
-                onChange={setHeadUserId}
-                options={headOptions}
-                placeholder="Chọn trưởng đơn vị..."
-                searchPlaceholder="Tìm theo mã hoặc họ tên..."
-                ariaLabel="Trưởng đơn vị"
-              />
-            </Field>
-            <Field label="Trạng thái" asDiv>
-              <SearchableSelect
-                value={isActive ? 'active' : 'inactive'}
-                onChange={(val) => setIsActive(val === 'active')}
-                options={STATUS_FORM_OPTIONS}
-                searchable={false}
-                ariaLabel="Trạng thái đơn vị"
-              />
-            </Field>
-            <Field label="Mô tả" wide>
-              <textarea
-                className="t-input"
-                rows={3}
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder="Nhập mô tả chức năng, nhiệm vụ của đơn vị..."
-              />
-            </Field>
-            {formErr && <p className="t-field__error t-field--wide" role="alert">{formErr}</p>}
-          </form>
-        </Modal>
+          onSaved={(createdId) => {
+            if (createdId) setSelectedId(createdId);
+            setModalDept(null);
+            dataReq.reload();
+            summaryReq.reload();
+          }}
+        />
       )}
 
       {assignOpen && (
@@ -783,7 +624,7 @@ export const DepartmentsPage: React.FC = () => {
               <UiSelect className="t-input" value={assignUserId} onChange={(e) => setAssignUserId(e.target.value)} required>
                 {staffCandidates.map((u) => (
                   <option key={u.id} value={u.id}>
-                    {u.full_name} ({u.code} · {u.roles.map((r) => ROLE_LABELS[r] || dataReq.data?.roleLabels?.[r] || 'Thành viên').join(', ')})
+                    {u.full_name} ({u.code} - {u.roles.map((r) => ROLE_LABELS[r] || dataReq.data?.roleLabels?.[r] || 'Thành viên').join(', ')})
                   </option>
                 ))}
               </UiSelect>

@@ -625,7 +625,7 @@ export const CurriculumBlueprintWorkspace: React.FC<{
               <Field label="Mẫu chứng nhận / chứng chỉ hoàn thành (Biểu mẫu)" wide>
                 <UiSelect className="t-input" value={certCode} onChange={(e) => setCertCode(e.target.value)} disabled={!canManage}>
                   {data.certificate_templates.map((tpl) => (
-                    <option key={tpl.id} value={tpl.code}>{tpl.code} — {tpl.title} ({tpl.issuer_name})</option>
+                    <option key={tpl.id} value={tpl.code}>{tpl.code} - {tpl.title} ({tpl.issuer_name})</option>
                   ))}
                 </UiSelect>
               </Field>
@@ -1291,7 +1291,7 @@ export const CurriculumBlueprintWorkspace: React.FC<{
               <Field label="Chọn môn học trong khung">
                 <UiSelect className="t-input" value={selectedCourseId} onChange={(e) => setSelectedCourseId(e.target.value)}>
                   {subjects.map((s) => (
-                    <option key={s.course_id} value={s.course_id}>{s.course_code} — {s.course_title}</option>
+                    <option key={s.course_id} value={s.course_id}>{s.course_code} - {s.course_title}</option>
                   ))}
                 </UiSelect>
               </Field>
@@ -1742,7 +1742,7 @@ export const CohortInitializeWizardModal: React.FC<{
               <UiSelect className="t-input" value={effectiveCurrId} onChange={(e) => { setCurriculumId(e.target.value); setCurriculumVersionId(''); }}>
                 {publishedCurricula.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.code} — {c.title} ({c.version} · {c.subjects_count} môn · {fmtMoney(c.final_tuition_fee || 0)})
+                    {c.code} - {c.title} ({c.version} - {c.subjects_count} môn - {fmtMoney(c.final_tuition_fee || 0)})
                   </option>
                 ))}
               </UiSelect>
@@ -1752,7 +1752,7 @@ export const CohortInitializeWizardModal: React.FC<{
                 <UiSelect className="t-input" value={effectiveCurrVerId} onChange={(e) => setCurriculumVersionId(e.target.value)}>
                   {publishedVersions.map((v) => (
                     <option key={v.id} value={v.id}>
-                      {v.version_label} (#{v.version_number}) · Ban hành {fmtDateTime(v.published_at)}
+                      {v.version_label} (#{v.version_number}) - Ban hành {fmtDateTime(v.published_at)}
                     </option>
                   ))}
                 </UiSelect>
@@ -1776,7 +1776,7 @@ export const CohortInitializeWizardModal: React.FC<{
             <Field label="Cơ sở đào tạo mặc định" wide>
               <UiSelect className="t-input" value={effectiveCampusId} onChange={(e) => setCampusId(e.target.value)}>
                 {(facilitiesReq.data?.campuses || []).map((cp) => (
-                  <option key={cp.id} value={cp.id}>{cp.code} — {cp.name}</option>
+                  <option key={cp.id} value={cp.id}>{cp.code} - {cp.name}</option>
                 ))}
               </UiSelect>
             </Field>

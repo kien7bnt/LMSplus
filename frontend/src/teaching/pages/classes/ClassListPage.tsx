@@ -450,6 +450,7 @@ export const ClassListPage: React.FC = () => {
     }
   });
 
+  const [pageSize, setPageSize] = useState(12);
   const meReq = useAsync(() => teachingApi.me(), []);
   const coursesReq = useAsync(() => teachingApi.courses({ page_size: 100 }), []);
   const listReq = useAsync(
@@ -460,9 +461,9 @@ export const ClassListPage: React.FC = () => {
         course_id: courseId || undefined,
         class_origin: classOriginFilter || undefined,
         page,
-        page_size: 12,
+        page_size: pageSize,
       }),
-    [dq, status, courseId, classOriginFilter, page]
+    [dq, status, courseId, classOriginFilter, page, pageSize]
   );
 
   const changeViewMode = (next: ViewMode) => {
@@ -863,7 +864,13 @@ export const ClassListPage: React.FC = () => {
                 page={listReq.data.page}
                 pageSize={listReq.data.page_size}
                 total={listReq.data.total}
+                itemLabel="lớp môn học"
+                alwaysShow
                 onChange={(p) => updateParam('page', String(p))}
+                onPageSizeChange={(nextSize) => {
+                  setPageSize(nextSize);
+                  updateParam('page', '1');
+                }}
               />
             </>
           )}

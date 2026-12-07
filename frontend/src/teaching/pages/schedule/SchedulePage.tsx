@@ -285,7 +285,7 @@ export const SchedulePage: React.FC<{ studentMode?: boolean }> = ({ studentMode 
           <UiSelect className="t-input" aria-label="Chọn lớp môn học" value={classId} onChange={(e) => setClassId(e.target.value)}>
             <option value="">Tất cả lớp môn học</option>
             {(classesReq.data?.items || []).map((c) => (
-              <option key={c.id} value={c.id}>{c.code} — {c.title}</option>
+              <option key={c.id} value={c.id}>{c.code} - {c.title}</option>
             ))}
           </UiSelect>
         )}
@@ -301,7 +301,7 @@ export const SchedulePage: React.FC<{ studentMode?: boolean }> = ({ studentMode 
           <UiSelect className="t-input" aria-label="Chọn phòng học" value={classroomId} onChange={(e) => setClassroomId(e.target.value)}>
             <option value="">Tất cả phòng học</option>
             {(facilitiesReq.data?.classrooms || []).map((rm) => (
-              <option key={rm.id} value={rm.id}>{rm.code} — {rm.name}</option>
+              <option key={rm.id} value={rm.id}>{rm.code} - {rm.name}</option>
             ))}
           </UiSelect>
         )}
@@ -309,7 +309,7 @@ export const SchedulePage: React.FC<{ studentMode?: boolean }> = ({ studentMode 
           <UiSelect className="t-input" aria-label="Chọn cơ sở" value={campusId} onChange={(e) => setCampusId(e.target.value)}>
             <option value="">Tất cả cơ sở</option>
             {(facilitiesReq.data?.campuses || []).map((cp) => (
-              <option key={cp.id} value={cp.id}>{cp.code} — {cp.name}</option>
+              <option key={cp.id} value={cp.id}>{cp.code} - {cp.name}</option>
             ))}
           </UiSelect>
         )}
@@ -317,14 +317,14 @@ export const SchedulePage: React.FC<{ studentMode?: boolean }> = ({ studentMode 
         <UiSelect className="t-input" aria-label="Lọc theo khóa học" value={cohortId} onChange={(e) => setCohortId(e.target.value)}>
           <option value="">Tất cả khóa học</option>
           {(cohortsReq.data?.items || []).map((ch) => (
-            <option key={ch.id} value={ch.id}>{ch.code} — {ch.title}</option>
+            <option key={ch.id} value={ch.id}>{ch.code} - {ch.title}</option>
           ))}
         </UiSelect>
 
         <UiSelect className="t-input" aria-label="Lọc theo môn học" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
           <option value="">Tất cả môn học</option>
           {(coursesReq.data?.items || []).map((cr) => (
-            <option key={cr.id} value={cr.id}>{cr.code} — {cr.title}</option>
+            <option key={cr.id} value={cr.id}>{cr.code} - {cr.title}</option>
           ))}
         </UiSelect>
 

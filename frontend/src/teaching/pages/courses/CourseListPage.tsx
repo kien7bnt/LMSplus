@@ -109,8 +109,8 @@ export const CourseListPage: React.FC = () => {
       { value: '', label: 'Tất cả đơn vị' },
       ...depts.map((d) => ({
         value: d.id,
-        label: d.code ? `${d.code} - ${d.name}` : d.name,
-        searchText: `${d.code || ''} ${d.name}`,
+        code: d.code,
+        label: d.name,
       })),
     ],
     [depts]
@@ -122,8 +122,8 @@ export const CourseListPage: React.FC = () => {
       if (u?.id) {
         byId.set(u.id, {
           value: u.id,
-          label: u.code ? `${u.code} - ${u.full_name}` : u.full_name,
-          searchText: `${u.code || ''} ${u.full_name}`,
+          code: u.code,
+          label: u.full_name,
         });
       }
     }
@@ -132,8 +132,8 @@ export const CourseListPage: React.FC = () => {
         if (u?.id && !byId.has(u.id)) {
           byId.set(u.id, {
             value: u.id,
-            label: u.code ? `${u.code} - ${u.full_name}` : u.full_name,
-            searchText: `${u.code || ''} ${u.full_name}`,
+            code: u.code,
+            label: u.full_name,
           });
         }
       }
@@ -240,11 +240,11 @@ export const CourseListPage: React.FC = () => {
                   <th>Mã môn</th>
                   <th>Tên môn</th>
                   <th>Giảng viên</th>
-                  <th>Đơn vị</th>
-                  <th>Số lớp</th>
+                  <th>Đơn vị</th> 
                   <th>Trạng thái</th>
                   <th>Phiên bản</th>
-                  <th>Thao tác</th>
+                  <th className='center'>Số lớp</th>
+                  <th className='actions t-padding-actions'>Thao tác</th>
                 </tr>
               </thead>
               <tbody>
@@ -255,9 +255,7 @@ export const CourseListPage: React.FC = () => {
                   const canDelete = c.classes_count === 0 && c.can_manage !== false && c.can_delete !== false;
                   return (
                     <tr key={c.id}>
-                      <td>
-                        <span className="tabular-nums">{c.code}</span>
-                      </td>
+                      <td><span className="tabular-nums">{c.code}</span></td>
                       <td style={{ minWidth: 160, maxWidth: 240 }}>
                         <Link to={`/teaching/courses/${c.id}`} className="t-course-table__link">
                           <span>{c.title}</span>
@@ -282,16 +280,14 @@ export const CourseListPage: React.FC = () => {
                       <td title={primaryDept || 'Chưa phân đơn vị'}>
                         {primaryDept || '—'}
                       </td>
-                      <td className="tabular-nums">{c.classes_count}</td>
-                      <td>
-                        <Badge kind="course" value={c.status} />
-                      </td>
+                      <td><Badge kind="course" value={c.status} /></td>
                       <td>
                         <div className="t-inline-pills">
                           <span className="t-version-pill tabular-nums">{c.version_code || 'v2026.1'}</span>
                           <Badge kind="lifecycleStatus" value={lifecycle} />
                         </div>
                       </td>
+                      <td className="center">{c.classes_count}</td>
                       <td className="t-actions-col">
                         <div className="t-course-row-actions">
                           <Link

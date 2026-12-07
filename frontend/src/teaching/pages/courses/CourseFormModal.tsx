@@ -37,7 +37,7 @@ const fromCourse = (c?: Partial<Course>): FormState => {
 };
 
 const STATUS_OPTIONS: SelectOption[] = [
-  { value: 'DRAFT', label: 'Bản nháp', sublabel: 'Chỉ giảng viên & quản lý thấy' },
+  { value: 'DRAFT', label: 'Bản nháp'},
   { value: 'PUBLISHED', label: 'Xuất bản', sublabel: 'Sẵn sàng đưa vào lớp học' },
 ];
 
@@ -193,7 +193,7 @@ export const CourseFormModal: React.FC<{
               if (errors.code) setErrors((prev) => ({ ...prev, code: '' }));
             }}
             maxLength={40}
-            placeholder="vd: TOAN10-CB"
+            placeholder="VD: TOAN10-CB"
             style={{ textTransform: 'uppercase' }}
           />
         </Field>
@@ -207,7 +207,7 @@ export const CourseFormModal: React.FC<{
               if (errors.title) setErrors((prev) => ({ ...prev, title: '' }));
             }}
             maxLength={200}
-            placeholder="vd: Toán học lớp 10"
+            placeholder="VD: Toán học lớp 10"
           />
         </Field>
 

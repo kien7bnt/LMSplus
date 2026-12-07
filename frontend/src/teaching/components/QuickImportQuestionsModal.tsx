@@ -521,7 +521,7 @@ export const QuickImportQuestionsModal: React.FC<QuickImportQuestionsModalProps>
               >
                 {courses.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.code} — {c.title}
+                    {c.code} - {c.title}
                   </option>
                 ))}
               </UiSelect>
@@ -531,7 +531,7 @@ export const QuickImportQuestionsModal: React.FC<QuickImportQuestionsModalProps>
                 <option value="">Không gắn CLO</option>
                 {clos.map((cl) => (
                   <option key={cl.id} value={cl.id}>
-                    {cl.code} — {cl.title}
+                    {cl.code} - {cl.title}
                   </option>
                 ))}
               </UiSelect>

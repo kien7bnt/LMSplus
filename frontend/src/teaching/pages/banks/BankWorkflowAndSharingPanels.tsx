@@ -800,7 +800,7 @@ export const AssetShareAndLinksModal: React.FC<{
                 <UiSelect className="t-input" value={copyCourseId} onChange={(e) => { setCopyCourseId(e.target.value); setCopyLessonId(''); }}>
                   <option value="">Giữ nguyên / Môn gốc</option>
                   {uniqueCourses.map((c) => (
-                    <option key={c.id} value={c.id}>{c.code} — {c.title}</option>
+                    <option key={c.id} value={c.id}>{c.code} - {c.title}</option>
                   ))}
                 </UiSelect>
               </Field>
@@ -890,7 +890,7 @@ export const AssetShareAndLinksModal: React.FC<{
                     ) : subjType === 'DEPARTMENT' && departments.length > 0 ? (
                       <UiSelect className="t-input" value={subjId} onChange={(e) => setSubjId(e.target.value)}>
                         {departments.map((d) => (
-                          <option key={d.id} value={d.id}>{d.code} — {d.name}</option>
+                          <option key={d.id} value={d.id}>{d.code} - {d.name}</option>
                         ))}
                       </UiSelect>
                     ) : (
@@ -1273,7 +1273,7 @@ export const CreateIndependentAssetModal: React.FC<{
           <UiSelect className="t-input" value={courseId} onChange={(e) => { setCourseId(e.target.value); setLessonId(''); setCloId(''); }}>
             <option value="">Kho dùng chung toàn trường / đơn vị</option>
             {courses.map((c) => (
-              <option key={c.id} value={c.id}>{c.code} — {c.title}</option>
+              <option key={c.id} value={c.id}>{c.code} - {c.title}</option>
             ))}
           </UiSelect>
         </Field>
@@ -1312,7 +1312,7 @@ export const CreateIndependentAssetModal: React.FC<{
               <UiSelect className="t-input" value={cloId} onChange={(e) => setCloId(e.target.value)}>
                 <option value="">Chưa gắn CLO</option>
                 {clos.map((c) => (
-                  <option key={c.id} value={c.id}>{c.code} — {c.title}</option>
+                  <option key={c.id} value={c.id}>{c.code} - {c.title}</option>
                 ))}
               </UiSelect>
             </Field>

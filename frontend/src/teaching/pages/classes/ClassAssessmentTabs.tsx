@@ -496,7 +496,7 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                     <option value="">— Chọn Bộ đề Chính thức —</option>
                     {officialPaperSets.map((ps) => (
                       <option key={ps.id} value={ps.id}>
-                        {ps.code} — {ps.title} ({ps.total_questions} câu · {ps.total_points} điểm)
+                        {ps.code} - {ps.title} ({ps.total_questions} câu - {ps.total_points} điểm)
                       </option>
                     ))}
                   </UiSelect>
@@ -515,7 +515,7 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                     <option value="">— Chọn Ma trận đề Chính thức —</option>
                     {officialBlueprints.map((bp) => (
                       <option key={bp.id} value={bp.id}>
-                        {bp.code} — {bp.title} ({bp.total_questions} câu · {bp.total_points} điểm)
+                        {bp.code} - {bp.title} ({bp.total_questions} câu - {bp.total_points} điểm)
                       </option>
                     ))}
                   </UiSelect>

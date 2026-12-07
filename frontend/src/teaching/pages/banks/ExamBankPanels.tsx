@@ -94,6 +94,7 @@ export const ExamBankWorkspace: React.FC<{
   const [q, setQ] = useState('');
   const dq = useDebounced(q);
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
 
   const [mobileTreeOpen, setMobileTreeOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -148,7 +149,7 @@ export const ExamBankWorkspace: React.FC<{
             calibration_status: calibrationFilter,
             q: dq || undefined,
             page,
-            page_size: 20,
+            page_size: pageSize,
           })
         : Promise.resolve(null),
     [
@@ -164,6 +165,7 @@ export const ExamBankWorkspace: React.FC<{
       calibrationFilter,
       dq,
       page,
+      pageSize,
       reloadNonce,
     ]
   );
@@ -196,10 +198,10 @@ export const ExamBankWorkspace: React.FC<{
             workflow_status: statusFilter || undefined,
             q: dq || undefined,
             page,
-            page_size: 20,
+            page_size: pageSize,
           })
         : Promise.resolve(null),
-    [subTab, activeCourseId, activeTopicId, activeChapterId, activeLessonId, statusFilter, dq, page, reloadNonce]
+    [subTab, activeCourseId, activeTopicId, activeChapterId, activeLessonId, statusFilter, dq, page, pageSize, reloadNonce]
   );
 
   const runPreviewGenerate = async (bp: ExamBlueprintItem) => {
@@ -301,6 +303,10 @@ export const ExamBankWorkspace: React.FC<{
             calibrationFilter={calibrationFilter}
             onCalibrationFilterChange={setCalibrationFilter}
             onPageChange={setPage}
+            onPageSizeChange={(nextSize) => {
+              setPageSize(nextSize);
+              setPage(1);
+            }}
             onRetry={questionsReq.reload}
             onReloadAll={onReload}
             sidebarCollapsed={sidebarCollapsed}
@@ -589,7 +595,18 @@ export const ExamBankWorkspace: React.FC<{
                       </tbody>
                     </table>
                   </div>
-                  <Pagination page={page} pageSize={examAssignmentsReq.data.page_size} total={examAssignmentsReq.data.total} onChange={setPage} />
+                  <Pagination
+                    page={page}
+                    pageSize={examAssignmentsReq.data.page_size}
+                    total={examAssignmentsReq.data.total}
+                    itemLabel="bài tập đánh giá"
+                    alwaysShow
+                    onChange={setPage}
+                    onPageSizeChange={(nextSize) => {
+                      setPageSize(nextSize);
+                      setPage(1);
+                    }}
+                  />
                 </>
               )}
             </>
@@ -908,7 +925,7 @@ const CreatePaperSetModal: React.FC<{
         <Field label="Môn học" required>
           <UiSelect className="t-input" value={courseId} onChange={(e) => { setCourseId(e.target.value); setSelectedPoints({}); }}>
             {courses.map((c) => (
-              <option key={c.id} value={c.id}>{c.code} — {c.title}</option>
+              <option key={c.id} value={c.id}>{c.code} - {c.title}</option>
             ))}
           </UiSelect>
         </Field>
@@ -1054,7 +1071,7 @@ const CreateExamAssignmentModal: React.FC<{
         <Field label="Môn học" required wide>
           <UiSelect className="t-input" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
             {courses.map((c) => (
-              <option key={c.id} value={c.id}>{c.code} — {c.title}</option>
+              <option key={c.id} value={c.id}>{c.code} - {c.title}</option>
             ))}
           </UiSelect>
         </Field>

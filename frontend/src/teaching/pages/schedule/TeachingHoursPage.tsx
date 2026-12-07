@@ -227,7 +227,7 @@ export const TeachingHoursPage: React.FC = () => {
             <UiSelect className="t-input" aria-label="Lọc môn học" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
               <option value="">Tất cả môn học</option>
               {(coursesReq.data?.items || []).map((c) => (
-                <option key={c.id} value={c.id}>{c.code} — {c.title}</option>
+                <option key={c.id} value={c.id}>{c.code} - {c.title}</option>
               ))}
             </UiSelect>
             <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: 'pointer' }}>

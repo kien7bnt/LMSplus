@@ -253,7 +253,7 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
             <option value="">Tất cả môn học ({courses.length})</option>
             {courses.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.code} · {c.title} ({getCount(c)})
+                {c.code} - {c.title} ({getCount(c)})
               </option>
             ))}
           </UiSelect>

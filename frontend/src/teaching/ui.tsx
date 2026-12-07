@@ -278,10 +278,10 @@ export const EmptyState: React.FC<{ title: string; text?: string; action?: React
 
 const LABELS: Record<string, Record<string, [string, string]>> = {
   course: {
-    DRAFT: ['Bản nháp', 'neutral'],
+    DRAFT: ['Bản nháp', 'warning'],
     PUBLISHED: ['Đã xuất bản', 'success'],
     ARCHIVED: ['Đã lưu trữ', 'muted'],
-    INACTIVE: ['Ngừng hoạt động', 'warning'],
+    INACTIVE: ['Ngừng hoạt động', 'danger'],
   },
   lesson: {
     DRAFT: ['Bản nháp', 'neutral'],
@@ -460,10 +460,10 @@ const LABELS: Record<string, Record<string, [string, string]>> = {
     EXPERIENCE: ['Chia sẻ kinh nghiệm', 'success'],
   },
   lifecycleStatus: {
-    DRAFT: ['Đang biên soạn', 'neutral'],
+    DRAFT: ['Đang biên soạn', 'info'],
     PENDING_APPROVAL: ['Chờ duyệt', 'warning'],
     PUBLISHED: ['Đã ban hành', 'success'],
-    DEPRECATED: ['Ngừng áp dụng', 'muted'],
+    DEPRECATED: ['Ngừng áp dụng', 'danger'],
   },
   roomType: {
     THEORY_ROOM: ['Phòng lý thuyết', 'neutral'],
@@ -645,7 +645,8 @@ export const Pagination: React.FC<{
   const start = Math.min(total, (page - 1) * pageSize + 1);
   const end = Math.min(total, page * pageSize);
   const pageItems = buildPaginationItems(page, pages);
-  const sizeOpts = pageSizeOptions.map((n) => ({ value: String(n), label: `${n} / trang` }));
+  const normalizedSizes = Array.from(new Set([...pageSizeOptions, pageSize])).sort((a, b) => a - b);
+  const sizeOpts = normalizedSizes.map((n) => ({ value: String(n), label: `${n} / trang` }));
 
   return (
     <nav className="t-pagination" aria-label="Phân trang">

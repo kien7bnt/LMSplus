@@ -115,6 +115,7 @@ export const CohortListPage: React.FC = () => {
   const [status, setStatus] = useState('');
   const [sort, setSort] = useState('updated_desc');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(12);
   const [creating, setCreating] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<CohortSummary | null>(null);
@@ -122,8 +123,8 @@ export const CohortListPage: React.FC = () => {
 
   const curriculaReq = useAsync(() => masterApi.listCurricula({ status: 'ALL', page_size: 100 }), []);
   const list = useAsync(
-    () => masterApi.listCohorts({ q: dq, curriculum_id: curriculumId || undefined, status, sort, page, page_size: 20 }),
-    [dq, curriculumId, status, sort, page]
+    () => masterApi.listCohorts({ q: dq, curriculum_id: curriculumId || undefined, status, sort, page, page_size: pageSize }),
+    [dq, curriculumId, status, sort, page, pageSize]
   );
 
   const curriculumOptions = useMemo<SelectOption[]>(() => {
@@ -326,7 +327,18 @@ export const CohortListPage: React.FC = () => {
               </tbody>
             </table>
           </div>
-          <Pagination page={page} pageSize={list.data.page_size} total={list.data.total} onChange={setPage} />
+          <Pagination
+            page={page}
+            pageSize={list.data.page_size}
+            total={list.data.total}
+            itemLabel="khóa học"
+            alwaysShow
+            onChange={setPage}
+            onPageSizeChange={(nextSize) => {
+              setPageSize(nextSize);
+              setPage(1);
+            }}
+          />
         </>
       )}
 

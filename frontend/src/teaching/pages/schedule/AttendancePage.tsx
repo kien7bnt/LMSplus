@@ -470,7 +470,7 @@ export const AttendancePage: React.FC = () => {
             >
               {sessions.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {fmtDate(s.start_at)} ({fmtTime(s.start_at)}–{fmtTime(s.end_at)}) · {s.title} — {label('attendanceState', s.attendance_state)}
+                  {fmtDate(s.start_at)} ({fmtTime(s.start_at)}–{fmtTime(s.end_at)}) - {s.title} - {label('attendanceState', s.attendance_state)}
                 </option>
               ))}
             </UiSelect>

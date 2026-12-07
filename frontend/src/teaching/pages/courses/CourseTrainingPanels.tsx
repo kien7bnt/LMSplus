@@ -1689,7 +1689,7 @@ export const CourseLifecycleAndDiffPanel: React.FC<{ course: CourseDetail; onCha
             <Field label="Chọn phiên bản ban hành đích" required>
               <UiSelect className="t-input" value={targetVerId} onChange={(e) => setTargetVerId(e.target.value)}>
                 {versions.map((v) => (
-                  <option key={v.id} value={v.id}>{v.version_label} — {v.changelog_note}</option>
+                  <option key={v.id} value={v.id}>{v.version_label} - {v.changelog_note}</option>
                 ))}
               </UiSelect>
             </Field>

@@ -6,18 +6,17 @@ import { Btn,
   ConfirmDialog,
   EmptyState,
   ErrorState,
-  Field,
   Loading,
-  Modal,
   PageHeader,
   Pagination,
   SearchInput,
   Tone,
   errMsg,
   useAsync,
-  useToast, UiSelect } from '../../ui';
+  useToast } from '../../ui';
 import { IconEdit, IconLock, IconUnlock, IconPlus } from '../../components/Icons';
 import { SearchableSelect, SelectOption } from '../../components/SearchableSelect';
+import { AccountFormModal } from './AccountFormModal';
 
 const DEFAULT_ROLE_KEYS = [
   'STUDENT',
@@ -42,7 +41,16 @@ const ACCOUNT_SORT_OPTIONS: SelectOption[] = [
   { value: 'code_asc', label: 'Mã số A → Z' },
 ];
 
-const PAGE_SIZE = 10;
+const ROLE_TONE_MAP: Record<string, 'success' | 'warning' | 'danger' | 'info' | 'muted' | 'neutral'> = {
+  SUPER_ADMIN: 'danger',
+  ADMIN: 'danger',
+  INSTRUCTOR: 'info',
+  TEACHING_ASSISTANT: 'info',
+  ASSISTANT: 'info',
+  STUDENT: 'warning',
+  HEAD_OF_DEPARTMENT: 'success',
+  ACADEMIC_STAFF: 'success',
+};
 
 export const AdminAccountsPage: React.FC = () => {
   const navigate = useNavigate();
@@ -53,18 +61,9 @@ export const AdminAccountsPage: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'' | 'active' | 'inactive'>('');
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'name_asc' | 'code_asc'>('newest');
   const [page, setPage] = useState<number>(1);
+  const [pageSize, setPageSize] = useState(12);
   const [modalUser, setModalUser] = useState<null | 'new' | ManagedUserItem>(null);
   const [deactivateTarget, setDeactivateTarget] = useState<ManagedUserItem | null>(null);
-
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [code, setCode] = useState('');
-  const [selectedRoles, setSelectedRoles] = useState<string[]>(['STUDENT']);
-  const [departmentId, setDepartmentId] = useState<string>('');
-  const [isActive, setIsActive] = useState(true);
-  const [password, setPassword] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [formErr, setFormErr] = useState<string | null>(null);
 
   const dataReq = useAsync(async () => {
     const [usersRes, deptRes, rbacRes] = await Promise.all([
@@ -141,95 +140,11 @@ export const AdminAccountsPage: React.FC = () => {
   );
 
   const openCreate = () => {
-    setFullName('');
-    setEmail('');
-    setCode('');
-    setSelectedRoles(['STUDENT']);
-    setDepartmentId('');
-    setIsActive(true);
-    setPassword('');
-    setFormErr(null);
     setModalUser('new');
   };
 
   const openEdit = (u: ManagedUserItem) => {
-    const validKeys = new Set(assignableRoles.map((r) => r.key));
-    const initialRoles = (u.roles || []).filter((r) => validKeys.has(r));
-    const normalizedRoles = initialRoles.length > 0 ? initialRoles : ['STUDENT'];
-    const isPureStudent = isPureStudentRoles(normalizedRoles);
-    setFullName(u.full_name);
-    setEmail(u.email);
-    setCode(u.code);
-    setSelectedRoles(normalizedRoles);
-    setDepartmentId(isPureStudent ? '' : u.department_id || '');
-    setIsActive(u.is_active);
-    setPassword('');
-    setFormErr(null);
     setModalUser(u);
-  };
-
-  const toggleFormRole = (targetRole: string) => {
-    setSelectedRoles((prev) => {
-      const exists = prev.includes(targetRole);
-      if (exists) {
-        if (prev.length <= 1) return prev;
-        const next = prev.filter((r) => r !== targetRole);
-        if (isPureStudentRoles(next)) setDepartmentId('');
-        return next;
-      }
-      return [...prev, targetRole];
-    });
-  };
-
-  const submitForm = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFormErr(null);
-    if (!fullName.trim() || !email.trim()) {
-      setFormErr('Vui lòng nhập đầy đủ họ tên và email.');
-      return;
-    }
-    if (selectedRoles.length === 0) {
-      setFormErr('Vui lòng chọn ít nhất một vai trò cho tài khoản.');
-      return;
-    }
-    setBusy(true);
-    const isPureStudent = isPureStudentRoles(selectedRoles);
-    const effectiveDept = isPureStudent ? null : (departmentId || null);
-    try {
-      if (modalUser === 'new') {
-        if (password.length < 6) {
-          setFormErr('Mật khẩu cần tối thiểu 6 ký tự.');
-          setBusy(false);
-          return;
-        }
-        await teachingApi.createUser({
-          full_name: fullName.trim(),
-          email: email.trim(),
-          code: code.trim() || undefined,
-          roles: selectedRoles,
-          department_id: effectiveDept,
-          password,
-        });
-        toast({ tone: 'success', title: 'Đã tạo tài khoản người dùng mới' });
-      } else if (modalUser) {
-        await teachingApi.updateUser(modalUser.id, {
-          full_name: fullName.trim(),
-          email: email.trim(),
-          code: code.trim(),
-          roles: selectedRoles,
-          department_id: effectiveDept,
-          is_active: isActive,
-          password: password.trim() || undefined,
-        });
-        toast({ tone: 'success', title: 'Đã cập nhật thông tin & vai trò tài khoản' });
-      }
-      setModalUser(null);
-      dataReq.reload();
-    } catch (err) {
-      setFormErr(errMsg(err));
-    } finally {
-      setBusy(false);
-    }
   };
 
   const items = useMemo(() => {
@@ -251,9 +166,9 @@ export const AdminAccountsPage: React.FC = () => {
     }
     return list;
   }, [dataReq.data?.users, statusFilter, roleFilter, deptFilter, q, sortBy]);
-  const totalPages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
   const safePage = Math.min(page, totalPages);
-  const pagedItems = items.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const pagedItems = items.slice((safePage - 1) * pageSize, safePage * pageSize);
   const canManage = dataReq.data?.canManage ?? false;
 
   return (
@@ -354,8 +269,8 @@ export const AdminAccountsPage: React.FC = () => {
                     <th>Email</th>
                     <th>Vai trò</th>
                     <th>Đơn vị</th>
-                    <th>Trạng thái</th>
-                    <th className="t-actions-col">Thao tác</th>
+                    <th className="center">Trạng thái</th>
+                    <th className="actions t-padding-actions">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -363,15 +278,13 @@ export const AdminAccountsPage: React.FC = () => {
                     const isProtectedAdmin = u.roles.includes('ADMIN') || u.roles.includes('SUPER_ADMIN');
                     return (
                       <tr key={u.id}>
-                        <td>
-                          <span className="t-code-plain tabular-nums">{u.code}</span>
-                        </td>
-                        <td><strong>{u.full_name}</strong></td>
+                        <td><span className="t-code-plain tabular-nums">{u.code}</span></td>
+                        <td>{u.full_name}</td>
                         <td className="t-nowrap">{u.email}</td>
                         <td>
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                             {u.roles.map((r) => (
-                              <Tone key={r} tone={roleMetaMap.get(r)?.tone || 'neutral'}>
+                              <Tone key={r} tone={ROLE_TONE_MAP[r] || roleMetaMap.get(r)?.tone || 'neutral'}>
                                 {getRoleDisplayName(r, roleLabelsMap)}
                               </Tone>
                             ))}
@@ -384,7 +297,7 @@ export const AdminAccountsPage: React.FC = () => {
                               ? deptMap.get(u.department_id) || 'Đơn vị không xác định'
                               : 'Toàn hệ thống / Chưa gán'}
                         </td>
-                        <td>
+                        <td className="center">
                           <Tone tone={u.is_active ? 'success' : 'danger'}>
                             {u.is_active ? 'Đang hoạt động' : 'Đã vô hiệu'}
                           </Tone>
@@ -422,103 +335,34 @@ export const AdminAccountsPage: React.FC = () => {
                   })}
                 </tbody>
               </table>
+              <Pagination
+                page={safePage}
+                pageSize={pageSize}
+                total={items.length}
+                itemLabel="tài khoản"
+                alwaysShow
+                onChange={setPage}
+                onPageSizeChange={(nextSize) => {
+                  setPageSize(nextSize);
+                  setPage(1);
+                }}
+              />
             </div>
-            {items.length > PAGE_SIZE && (
-              <Pagination page={safePage} pageSize={PAGE_SIZE} total={items.length} onChange={setPage} />
-            )}
           </>
         )
       )}
 
       {modalUser && (
-        <Modal
-          title={modalUser === 'new' ? 'Tạo tài khoản mới' : 'Chỉnh sửa tài khoản & Quyền'}
+        <AccountFormModal
+          user={modalUser}
+          assignableRoles={assignableRoles}
+          departments={dataReq.data?.departments || []}
           onClose={() => setModalUser(null)}
-          width={560}
-          footer={
-            <>
-              <Btn variant="ghost" onClick={() => setModalUser(null)} disabled={busy}>Hủy</Btn>
-              <Btn variant="primary" onClick={submitForm} loading={busy}>Lưu thay đổi</Btn>
-            </>
-          }
-        >
-          <form onSubmit={submitForm} className="t-form-grid">
-            <Field label="Họ và tên" required wide>
-              <input className="t-input" value={fullName} onChange={(e) => setFullName(e.target.value)} />
-            </Field>
-            <Field label="Email đăng nhập" required wide>
-              <input className="t-input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-            </Field>
-            <Field label="Mã định danh" hint="Để trống nếu tạo mới để hệ thống tự cấp">
-              <input className="t-input tabular-nums" value={code} onChange={(e) => setCode(e.target.value)} />
-            </Field>
-            <Field label="Vai trò người dùng" hint="Có thể chọn nhiều vai trò kiêm nhiệm (tối thiểu 1)" required wide asDiv>
-              <div className="t-rbac-chip-grid" role="group" aria-label="Chọn vai trò cho tài khoản">
-                {assignableRoles.map((r) => {
-                  const checked = selectedRoles.includes(r.key);
-                  return (
-                    <label
-                      key={r.key}
-                      className={`t-rbac-role-check${checked ? ' is-checked' : ''}`}
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleFormRole(r.key)}
-                      />
-                      <span style={{ flex: 1, minWidth: 0 }}>{r.name}</span>
-                      {r.is_custom && (
-                        <span style={{ fontSize: 11, color: 'var(--text-secondary)', fontWeight: 500 }}>
-                          Tùy biến
-                        </span>
-                      )}
-                    </label>
-                  );
-                })}
-              </div>
-            </Field>
-            {isPureStudentRoles(selectedRoles) ? (
-              <div style={{ gridColumn: '1 / -1' }}>
-                <p className="t-sub" style={{ margin: 0 }}>
-                  Học viên được quản lý theo Lớp khóa học &amp; Lớp môn học, không gắn vào nhân sự bộ môn.
-                </p>
-              </div>
-            ) : (
-              <Field label="Đơn vị" wide>
-                <UiSelect className="t-input" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
-                  <option value="">-- Không giới hạn / Chưa gắn đơn vị --</option>
-                  {(dataReq.data?.departments || []).map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name} ({d.code})
-                    </option>
-                  ))}
-                </UiSelect>
-              </Field>
-            )}
-            {modalUser !== 'new' && (
-              <Field label="Trạng thái hoạt động" wide>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: 'pointer' }}>
-                  <input type="checkbox" checked={isActive} onChange={(e) => setIsActive(e.target.checked)} />
-                  Tài khoản đang hoạt động (bỏ chọn để khóa và thu hồi JWT ngay)
-                </label>
-              </Field>
-            )}
-            <Field
-              label={modalUser === 'new' ? 'Mật khẩu khởi tạo' : 'Đặt lại mật khẩu mới (tùy chọn)'}
-              required={modalUser === 'new'}
-              wide
-            >
-              <input
-                className="t-input"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder={modalUser === 'new' ? 'Tối thiểu 6 ký tự (8+ ở Production)' : 'Để trống nếu giữ nguyên mật khẩu hiện tại'}
-              />
-            </Field>
-            {formErr && <p className="t-field__error t-field--wide" role="alert">{formErr}</p>}
-          </form>
-        </Modal>
+          onSaved={() => {
+            setModalUser(null);
+            dataReq.reload();
+          }}
+        />
       )}
 
       {deactivateTarget && (

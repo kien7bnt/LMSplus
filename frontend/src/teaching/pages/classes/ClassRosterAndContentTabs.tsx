@@ -409,7 +409,7 @@ export const StudentsTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
                 <option value="">— Chọn học viên —</option>
                 {(candidateStudentsReq.data?.items || []).map((u) => (
                   <option key={u.id} value={u.id}>
-                    {u.code} · {u.full_name} ({u.email})
+                    {u.code} - {u.full_name} ({u.email})
                   </option>
                 ))}
               </UiSelect>
@@ -547,7 +547,7 @@ export const StudentsTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
               <option value="">— Chọn tài khoản —</option>
               {(candidateStaffReq.data?.items || []).map((u) => (
                 <option key={u.id} value={u.id}>
-                  {u.full_name} ({u.code} · {u.email})
+                  {u.full_name} ({u.code} - {u.email})
                 </option>
               ))}
             </UiSelect>

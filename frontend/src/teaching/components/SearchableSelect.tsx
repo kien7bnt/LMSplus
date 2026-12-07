@@ -13,6 +13,10 @@ export interface SelectOption {
   group?: string;
 }
 
+function formatOptionDisplay(opt: SelectOption): string {
+  return [opt.code, opt.label, opt.meta].filter(Boolean).join(' - ');
+}
+
 function matchesOption(opt: SelectOption, query: string): boolean {
   const q = query.trim().toLowerCase();
   if (!q) return true;
@@ -153,7 +157,7 @@ export const SearchableSelect: React.FC<{
         onClick={() => !disabled && setOpen((prev) => !prev)}
       >
         <span className={`t-select-trigger__text${selected ? '' : ' is-placeholder'}`}>
-          {selected ? (selected.code ? `${selected.code} — ${selected.label}` : selected.label) : placeholder}
+          {selected ? formatOptionDisplay(selected) : placeholder}
         </span>
         <IconChevronDown size={16} className="t-select-trigger__chevron" />
       </button>
@@ -204,9 +208,19 @@ export const SearchableSelect: React.FC<{
                       }}
                     >
                       <span className="t-select-option__content">
-                        {opt.code && <span className="t-select-option__code">{opt.code}</span>}
+                        {opt.code && (
+                          <>
+                            <span className="t-select-option__code">{opt.code}</span>
+                            <span className="t-select-option__sep" aria-hidden="true">-</span>
+                          </>
+                        )}
                         <span className="t-select-option__label">{opt.label}</span>
-                        {opt.meta && <span className="t-select-option__meta">· {opt.meta}</span>}
+                        {opt.meta && (
+                          <>
+                            <span className="t-select-option__sep" aria-hidden="true">-</span>
+                            <span className="t-select-option__meta">{opt.meta}</span>
+                          </>
+                        )}
                         {opt.sublabel && <span className="t-select-option__sub">{opt.sublabel}</span>}
                       </span>
                       {active && <IconCheck size={15} className="t-select-option__check" />}
@@ -309,7 +323,7 @@ export const MultiSearchSelect: React.FC<{
           {selectedOptions.length === 0
             ? placeholder
             : selectedOptions.length === 1
-              ? (selectedOptions[0].code ? `${selectedOptions[0].code} — ${selectedOptions[0].label}` : selectedOptions[0].label)
+              ? formatOptionDisplay(selectedOptions[0])
               : `Đã chọn ${selectedOptions.length} mục`}
         </span>
         <IconChevronDown size={16} className="t-select-trigger__chevron" />
@@ -319,10 +333,7 @@ export const MultiSearchSelect: React.FC<{
         <div className="t-select-chips">
           {selectedOptions.map((opt) => (
             <span key={opt.value} className="t-select-chip">
-              <span>
-                {opt.code ? `${opt.code} · ${opt.label}` : opt.label}
-                {opt.meta ? ` (${opt.meta})` : ''}
-              </span>
+              <span>{formatOptionDisplay(opt)}</span>
               {!disabled && (
                 <button
                   type="button"
@@ -376,9 +387,19 @@ export const MultiSearchSelect: React.FC<{
                       onChange={() => toggle(opt.value)}
                     />
                     <span className="t-select-option__content">
-                      {opt.code && <span className="t-select-option__code">{opt.code}</span>}
+                      {opt.code && (
+                        <>
+                          <span className="t-select-option__code">{opt.code}</span>
+                          <span className="t-select-option__sep" aria-hidden="true">-</span>
+                        </>
+                      )}
                       <span className="t-select-option__label">{opt.label}</span>
-                      {opt.meta && <span className="t-select-option__meta">· {opt.meta}</span>}
+                      {opt.meta && (
+                        <>
+                          <span className="t-select-option__sep" aria-hidden="true">-</span>
+                          <span className="t-select-option__meta">{opt.meta}</span>
+                        </>
+                      )}
                       {opt.sublabel && <span className="t-select-option__sub">{opt.sublabel}</span>}
                     </span>
                   </label>

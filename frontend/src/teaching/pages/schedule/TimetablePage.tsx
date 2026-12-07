@@ -302,7 +302,7 @@ export const TimetablePage: React.FC = () => {
             <UiSelect className="t-input" aria-label="Lọc cơ sở đào tạo" value={campusId} onChange={(e) => { setCampusId(e.target.value); setClassroomId(''); }}>
               <option value="">Tất cả cơ sở</option>
               {(facilitiesReq.data?.campuses || []).map((cp) => (
-                <option key={cp.id} value={cp.id}>{cp.code} — {cp.name}</option>
+                <option key={cp.id} value={cp.id}>{cp.code} - {cp.name}</option>
               ))}
             </UiSelect>
 
@@ -310,7 +310,7 @@ export const TimetablePage: React.FC = () => {
               <option value="">Tất cả phòng (hoặc chọn phòng đích)</option>
               {roomsInCampus.map((rm) => (
                 <option key={rm.id} value={rm.id}>
-                  {rm.code} ({label('roomType', rm.room_type)} · {rm.capacity} chỗ)
+                  {rm.code} ({label('roomType', rm.room_type)} - {rm.capacity} chỗ)
                 </option>
               ))}
             </UiSelect>
@@ -318,14 +318,14 @@ export const TimetablePage: React.FC = () => {
             <UiSelect className="t-input" aria-label="Lọc khóa học" value={cohortId} onChange={(e) => setCohortId(e.target.value)}>
               <option value="">Tất cả khóa học</option>
               {(cohortsReq.data?.items || []).map((ch) => (
-                <option key={ch.id} value={ch.id}>{ch.code} — {ch.title}</option>
+                <option key={ch.id} value={ch.id}>{ch.code} - {ch.title}</option>
               ))}
             </UiSelect>
 
             <UiSelect className="t-input" aria-label="Lọc lớp môn học" value={classId} onChange={(e) => setClassId(e.target.value)}>
               <option value="">Tất cả lớp môn học</option>
               {(classesReq.data?.items || []).map((cl) => (
-                <option key={cl.id} value={cl.id}>{cl.code} — {cl.title}</option>
+                <option key={cl.id} value={cl.id}>{cl.code} - {cl.title}</option>
               ))}
             </UiSelect>
           </div>
@@ -651,7 +651,7 @@ const RecurrenceScheduleModal: React.FC<{
         <Field label="Lớp môn học" required wide>
           <UiSelect className="t-input" value={subjectClassId} onChange={(e) => setSubjectClassId(e.target.value)}>
             {classes.map((c) => (
-              <option key={c.id} value={c.id}>{c.code} — {c.title}</option>
+              <option key={c.id} value={c.id}>{c.code} - {c.title}</option>
             ))}
           </UiSelect>
         </Field>
@@ -682,7 +682,7 @@ const RecurrenceScheduleModal: React.FC<{
         <Field label="Cơ sở">
           <UiSelect className="t-input" value={campusId} onChange={(e) => setCampusId(e.target.value)}>
             {(facilities?.campuses || []).map((cp: CampusItem) => (
-              <option key={cp.id} value={cp.id}>{cp.code} — {cp.name}</option>
+              <option key={cp.id} value={cp.id}>{cp.code} - {cp.name}</option>
             ))}
           </UiSelect>
         </Field>
@@ -691,7 +691,7 @@ const RecurrenceScheduleModal: React.FC<{
             {(facilities?.classrooms || [])
               .filter((r: ClassroomItem) => r.campus_id === campusId)
               .map((r: ClassroomItem) => (
-                <option key={r.id} value={r.id}>{r.code} ({label('roomType', r.room_type)} · {r.capacity} chỗ)</option>
+                <option key={r.id} value={r.id}>{r.code} ({label('roomType', r.room_type)} - {r.capacity} chỗ)</option>
               ))}
           </UiSelect>
         </Field>
@@ -752,7 +752,7 @@ const AutoScheduleModal: React.FC<{
         <Field label="Chọn Khóa học cần xếp" required wide>
           <UiSelect className="t-input" value={cohortId} onChange={(e) => setCohortId(e.target.value)}>
             {cohorts.map((c) => (
-              <option key={c.id} value={c.id}>{c.code} — {c.title}</option>
+              <option key={c.id} value={c.id}>{c.code} - {c.title}</option>
             ))}
           </UiSelect>
         </Field>
@@ -765,7 +765,7 @@ const AutoScheduleModal: React.FC<{
         <Field label="Cơ sở đào tạo" wide>
           <UiSelect className="t-input" value={campusId} onChange={(e) => setCampusId(e.target.value)}>
             {campuses.map((cp) => (
-              <option key={cp.id} value={cp.id}>{cp.code} — {cp.name}</option>
+              <option key={cp.id} value={cp.id}>{cp.code} - {cp.name}</option>
             ))}
           </UiSelect>
         </Field>
@@ -830,7 +830,7 @@ const CopyTimetableModal: React.FC<{
             <Field label="Lớp môn học" wide>
               <UiSelect className="t-input" value={classId} onChange={(e) => setClassId(e.target.value)}>
                 {classes.map((c) => (
-                  <option key={c.id} value={c.id}>{c.code} — {c.title}</option>
+                  <option key={c.id} value={c.id}>{c.code} - {c.title}</option>
                 ))}
               </UiSelect>
             </Field>
@@ -846,14 +846,14 @@ const CopyTimetableModal: React.FC<{
             <Field label="Lớp nguồn">
               <UiSelect className="t-input" value={sourceClassId} onChange={(e) => setSourceClassId(e.target.value)}>
                 {classes.map((c) => (
-                  <option key={c.id} value={c.id}>{c.code} — {c.title}</option>
+                  <option key={c.id} value={c.id}>{c.code} - {c.title}</option>
                 ))}
               </UiSelect>
             </Field>
             <Field label="Lớp đích">
               <UiSelect className="t-input" value={targetClassId} onChange={(e) => setTargetClassId(e.target.value)}>
                 {classes.map((c) => (
-                  <option key={c.id} value={c.id}>{c.code} — {c.title}</option>
+                  <option key={c.id} value={c.id}>{c.code} - {c.title}</option>
                 ))}
               </UiSelect>
             </Field>
@@ -952,7 +952,7 @@ const AdjustSessionModal: React.FC<{
           <UiSelect className="t-input" value={classroomId} onChange={(e) => setClassroomId(e.target.value)}>
             <option value="">-- Giữ phòng hiện tại --</option>
             {(facilities?.classrooms || []).map((r: ClassroomItem) => (
-              <option key={r.id} value={r.id}>{r.code} — {r.name} ({r.capacity} chỗ)</option>
+              <option key={r.id} value={r.id}>{r.code} - {r.name} ({r.capacity} chỗ)</option>
             ))}
           </UiSelect>
         </Field>
@@ -1110,7 +1110,7 @@ const FacilitiesAndAvailabilityPanel: React.FC<{ data: FacilitiesOverview; onCha
               <Field label="Cơ sở">
                 <UiSelect className="t-input" value={effectiveRmCampus} onChange={(e) => setRmCampus(e.target.value)}>
                   {data.campuses.map((c: CampusItem) => (
-                    <option key={c.id} value={c.id}>{c.code} — {c.name}</option>
+                    <option key={c.id} value={c.id}>{c.code} - {c.name}</option>
                   ))}
                 </UiSelect>
               </Field>

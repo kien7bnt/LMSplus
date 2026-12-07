@@ -606,7 +606,7 @@ export const ExamMatrix2DBuilderModal: React.FC<{
                 >
                   <option value="">Chọn môn học…</option>
                   {courses.map((c) => (
-                    <option key={c.id} value={c.id}>{c.code} · {c.title}</option>
+                    <option key={c.id} value={c.id}>{c.code} - {c.title}</option>
                   ))}
                 </UiSelect>
               </Field>
