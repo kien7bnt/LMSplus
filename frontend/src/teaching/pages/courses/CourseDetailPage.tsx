@@ -1169,6 +1169,7 @@ const CourseExamTemplatesCard: React.FC<{ course: CourseDetail; canManage: boole
     try {
       await masterApi.createCourseExamTemplate(course.id, {
         title: title.trim(),
+        bank_scope: 'EXAM_BANK',
         scope_type: scopeType,
         chapter_id: scopeType === 'CHAPTER' ? chapterId || null : null,
         lesson_id: scopeType === 'LESSON' ? lessonId || null : null,
@@ -1599,12 +1600,20 @@ export const CourseDetailPage: React.FC = () => {
           {section === 'classes' && (
             <Card
               title="Lớp học đang sử dụng môn học"
-              actions={me.data?.can_create_class && c.status !== 'ARCHIVED' && c.status !== 'INACTIVE' && (
-                <Link className="t-btn t-btn--primary t-btn--small" to={`/teaching/classes?new=1&course=${c.id}`}><IconPlus size={14} /> Tạo lớp dùng môn học này</Link>
-              )}
+              actions={
+                <Link className="t-btn t-btn--secondary t-btn--small" to="/teaching/curricula">
+                  Mở Khung chương trình
+                </Link>
+              }
             >
+              <div className="m-semantic-notice" data-tone="info" style={{ marginBottom: 14 }}>
+                Môn học luôn được đóng gói vào <strong>Khung chương trình</strong>. Khi tạo <strong>Khóa học</strong> từ khung đã ban hành, hệ thống tự động tạo lớp môn học tương ứng.
+              </div>
               {c.classes.length === 0 ? (
-                <EmptyState title="Chưa có lớp nào sử dụng môn học" />
+                <EmptyState
+                  title="Chưa có lớp môn học nào áp dụng môn học này"
+                  text="Hãy đưa môn học này vào một Khung chương trình, ban hành khung rồi tạo Khóa học để tự động sinh lớp môn học."
+                />
               ) : (
                 <div className="t-table-wrap">
                   <table className="t-table">

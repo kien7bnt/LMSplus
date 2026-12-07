@@ -12,6 +12,7 @@
 
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -21,7 +22,7 @@ process.env.LMSPLUS_DB_PATH = path.join(TMP_DIR, `edumate-suite-${process.pid}.s
 process.env.LMSPLUS_UPLOADS_DIR = path.join(TMP_DIR, `uploads-edumate-${process.pid}`);
 process.env.LMSPLUS_DISABLE_OEMBED = '1';
 
-const { initSchemaAndSeed, invokeApi, invokeApiAsync, db } = await import('../backend/server_fallback.mjs');
+const { initSchemaAndSeed, invokeApi, invokeApiAsync, handleApiRequest, db } = await import('../backend/server_fallback.mjs');
 await initSchemaAndSeed(true);
 
 let passed = 0;
@@ -461,16 +462,69 @@ await t('EDM-05', 'Tạo Bộ đề từ Ma trận, chặn sinh mã đề khi DR
 });
 
 await t('EDM-06', 'Kỳ thi lớp chế độ Question Pool chống trùng + đảo đáp án + chấm chính xác + tự cập nhật Định cỡ câu hỏi', async () => {
-  const cls = expectStatus(await api('POST', '/classes', STAFF, {
-    course_id: courseId,
-    class_origin: 'STANDALONE',
-    standalone_reason: 'Lớp chuyên đề khảo thí EduMate',
-    code: 'CLS-EDM-01',
-    title: 'Lớp chuyên đề Toán Rời Rạc',
-    delivery_mode: 'ONLINE',
+  // Đóng gói môn học vào Khung chương trình (2 môn) -> tạo Khóa học tự sinh đủ 2 lớp môn học (1-1), chặn tạo lớp lẻ từ môn
+  await approveAssetToOfficial(teachingQuestionAssetId);
+  expectStatus(await api('POST', `/courses/${courseId}/lifecycle`, GV, { action: 'SUBMIT_REVIEW' }), 200);
+  expectStatus(await api('POST', `/courses/${courseId}/lifecycle`, ADMIN, { action: 'APPROVE_PUBLISH', version_label: 'v1.0' }), 200);
+
+  const crs2 = expectStatus(await api('POST', '/courses', STAFF, {
+    code: 'TIN-EDM-2',
+    title: 'Tin học cơ sở (EduMate 1-1)',
+    subject: 'Tin học',
+    department_id: deptId,
     instructor_id: gvId,
   }), 201);
-  classId = cls.id;
+  expectStatus(await api('POST', `/courses/${crs2.id}/lifecycle`, GV, { action: 'SUBMIT_REVIEW' }), 200);
+  expectStatus(await api('POST', `/courses/${crs2.id}/lifecycle`, ADMIN, { action: 'APPROVE_PUBLISH', version_label: 'v1.0' }), 200);
+
+  const currEdm = expectStatus(await api('POST', '/curricula', STAFF, {
+    code: 'KCT-EDM-01',
+    title: 'Khung chương trình EduMate (2 môn)',
+    department_id: deptId,
+  }), 201);
+  expectStatus(await api('POST', `/curricula/${currEdm.id}/subjects`, STAFF, { course_id: courseId, planned_periods: 30 }), 201);
+  expectStatus(await api('POST', `/curricula/${currEdm.id}/subjects`, STAFF, { course_id: crs2.id, planned_periods: 30 }), 201);
+  expectStatus(await api('POST', `/curricula/${currEdm.id}/lifecycle`, STAFF, { action: 'SUBMIT_REVIEW' }), 200);
+  expectStatus(await api('POST', `/curricula/${currEdm.id}/lifecycle`, ADMIN, { action: 'APPROVE_PUBLISH', version_label: 'v1.0' }), 200);
+
+  // Chặn tạo lớp trực tiếp từ môn học (STANDALONE hoặc POST /classes lẻ)
+  expectStatus(await api('POST', '/classes', STAFF, {
+    course_id: courseId,
+    class_origin: 'STANDALONE',
+    standalone_reason: 'Không cho phép mở lớp ngoài khung',
+    code: 'CLS-BLOCK-DIRECT',
+    title: 'Lớp mở trực tiếp từ môn bị chặn',
+    instructor_id: gvId,
+  }), 422, 'CLASS_CREATION_REQUIRES_COHORT_CURRICULUM');
+
+  // Tạo Khóa học từ Khung 2 môn -> tự động sinh đúng 2 lớp môn học (kể cả không truyền generate_classes)
+  const cohEdm = expectStatus(await api('POST', '/cohorts', STAFF, {
+    curriculum_id: currEdm.id,
+    code: 'COH-EDM-01',
+    title: 'Khóa EduMate 2026',
+    delivery_mode: 'ONLINE',
+    status: 'ACTIVE',
+  }), 201);
+  assert.equal(cohEdm.classes.length, 2, 'Tạo khóa từ khung 2 môn phải tự sinh đủ 2 lớp môn học (1-1)');
+  assert.equal(cohEdm.subject_classes_count, 2);
+  const linkedClass = cohEdm.classes.find((c) => c.course_id === courseId);
+  assert.ok(linkedClass, 'Phải tìm thấy lớp môn tương ứng với môn Toán Rời Rạc');
+  classId = linkedClass.id;
+
+  // Chặn tách lớp ra độc lập hoặc xóa lẻ lớp môn khỏi khóa
+  expectStatus(await api('PATCH', `/classes/${classId}`, STAFF, { class_origin: 'STANDALONE', cohort_id: null }), 422, 'CLASS_CREATION_REQUIRES_COHORT_CURRICULUM');
+  expectStatus(await api('DELETE', `/classes/${classId}`, STAFF), 409, 'COHORT_CLASS_LOCKED');
+
+  // Tạo thêm Khóa nháp chưa vận hành -> có thể xóa sạch cả Khóa lẫn các lớp nháp tự sinh
+  const cohDraftDel = expectStatus(await api('POST', '/cohorts', STAFF, {
+    curriculum_id: currEdm.id,
+    code: 'COH-EDM-DRAFT-DEL',
+    title: 'Khóa nháp xóa được',
+    status: 'DRAFT',
+  }), 201);
+  assert.equal(cohDraftDel.classes.length, 2);
+  assert.equal(cohDraftDel.can_delete, true);
+  expectStatus(await api('DELETE', `/cohorts/${cohDraftDel.id}`, STAFF), 200);
 
   expectStatus(await api('POST', `/classes/${classId}/students`, STAFF, {
     students: ['HS-EDM1', 'HS-EDM2'],
@@ -748,6 +802,241 @@ await t('EDM-08', 'Ngân hàng bài kiểm tra: phân tách 2 Kho, lọc Đề c
   expectStatus(await api('DELETE', `/courses/${courseId}/exam-templates/${teachingTpl.id}`, GV), 200);
   const afterDelete = expectStatus(await api('GET', `/banks/exam-templates?bank_scope=TEACHING_BANK&course_id=${courseId}`, GV), 200);
   assert.ok(!afterDelete.items.some((i) => i.id === teachingTpl.id));
+});
+
+await t('EDM-09', '8 dạng câu hỏi (Sắp xếp, Ghép đôi, Điền khuyết nhiều ô, Câu hỏi chùm), Upload Media HMAC & Chấm tự động', async () => {
+  // 1. Upload ảnh PNG & audio MP3 + kiểm tra magic bytes
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]);
+  const mp3Bytes = Buffer.concat([Buffer.from('ID3\x03\x00\x00\x00\x00\x00\x0a'), Buffer.from('AUDIO_PAYLOAD_123456')]);
+
+  const pngRes = expectStatus(await api('POST', '/banks/question-media', GV, {
+    course_id: courseId,
+    file_name: 'hinh-minh-hoa.png',
+    data_base64: `data:image/png;base64,${pngBytes.toString('base64')}`,
+  }), 201);
+  assert.equal(pngRes.media_type, 'image');
+  assert.ok(String(pngRes.url).includes('?st='), 'Upload must return HMAC signed url');
+  assert.ok(String(pngRes.canonical_url).startsWith('/api/v1/teaching/banks/question-media/'));
+
+  const mp3Res = expectStatus(await api('POST', '/banks/question-media', GV, {
+    course_id: courseId,
+    file_name: 'nghe-hieu.mp3',
+    data_base64: mp3Bytes.toString('base64'),
+  }), 201);
+  assert.equal(mp3Res.media_type, 'audio');
+
+  expectStatus(await api('POST', '/banks/question-media', GV, {
+    course_id: courseId,
+    file_name: 'gia-mao.png',
+    data_base64: Buffer.from('<svg onload=alert(1)>').toString('base64'),
+  }), 422, 'INVALID_FILE_CONTENT');
+
+  // Kiểm tra phát trực tiếp qua HTTP với HMAC ?st=... và Range 206
+  const srv = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => handleApiRequest(req, res, Buffer.concat(chunks).toString('utf8')));
+  });
+  await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve));
+  try {
+    const port = srv.address().port;
+    const baseOrigin = `http://127.0.0.1:${port}`;
+    const imgHttp = await fetch(`${baseOrigin}${pngRes.url}`);
+    assert.equal(imgHttp.status, 200);
+    assert.equal(imgHttp.headers.get('content-type'), 'image/png');
+    const fetchedPng = Buffer.from(await imgHttp.arrayBuffer());
+    assert.deepEqual(fetchedPng, pngBytes);
+
+    const noTokenHttp = await fetch(`${baseOrigin}${pngRes.canonical_url}`);
+    assert.equal(noTokenHttp.status, 401);
+
+    const badTokenHttp = await fetch(`${baseOrigin}${pngRes.canonical_url}?st=tampered.token`);
+    assert.equal(badTokenHttp.status, 401);
+
+    const rangeHttp = await fetch(`${baseOrigin}${mp3Res.url}`, { headers: { Range: 'bytes=0-3' } });
+    assert.equal(rangeHttp.status, 206);
+    const partialBuf = Buffer.from(await rangeHttp.arrayBuffer());
+    assert.equal(partialBuf.toString('ascii'), 'ID3\x03');
+  } finally {
+    await new Promise((resolve) => srv.close(resolve));
+  }
+
+  // 2. Tạo 4 dạng câu hỏi mới trong EXAM_BANK và duyệt OFFICIAL
+  const qOrdering = expectStatus(await api('POST', '/banks/questions', GV, {
+    bank_scope: 'EXAM_BANK',
+    course_id: courseId,
+    topic_id: topic1Id,
+    chapter_id: chapter1Id,
+    clo_id: clo1Id,
+    question_type: 'ORDERING',
+    prompt: 'Sắp xếp thành câu hoàn chỉnh: / Toán / rời rạc / rất / thú vị /',
+    media_url: pngRes.canonical_url,
+    media_type: 'image',
+    answer_key: {
+      ordering_items: ['Toán', 'rời rạc', 'rất', 'thú vị'],
+      correct_sentence: 'Toán rời rạc rất thú vị',
+      case_sensitive: false,
+    },
+    difficulty: 'EASY',
+    points: 2,
+  }), 201);
+  await approveAssetToOfficial(qOrdering.asset_id);
+
+  const qMatching = expectStatus(await api('POST', '/banks/questions', GV, {
+    bank_scope: 'EXAM_BANK',
+    course_id: courseId,
+    topic_id: topic1Id,
+    chapter_id: chapter1Id,
+    clo_id: clo1Id,
+    question_type: 'MATCHING',
+    prompt: 'Ghép phép toán logic với tên gọi tương ứng:',
+    answer_key: {
+      left_items: [
+        { id: 'L1', text: 'P ∧ Q' },
+        { id: 'L2', text: 'P ∨ Q' },
+      ],
+      right_items: [
+        { id: 'R1', text: 'Phép tuyển' },
+        { id: 'R2', text: 'Phép hội' },
+      ],
+      correct_pairs: [
+        { left_id: 'L1', right_id: 'R2' },
+        { left_id: 'L2', right_id: 'R1' },
+      ],
+    },
+    difficulty: 'MEDIUM',
+    points: 2,
+  }), 201);
+  await approveAssetToOfficial(qMatching.asset_id);
+
+  const qFill = expectStatus(await api('POST', '/banks/questions', GV, {
+    bank_scope: 'EXAM_BANK',
+    course_id: courseId,
+    topic_id: topic1Id,
+    chapter_id: chapter1Id,
+    clo_id: clo1Id,
+    question_type: 'FILL_BLANK',
+    prompt: 'Phương trình có tổng nghiệm bằng [5] và tích nghiệm bằng [6].',
+    answer_key: {
+      blanks: [
+        { index: 1, acceptable_answers: ['5', 'năm'] },
+        { index: 2, acceptable_answers: ['6', 'sáu'] },
+      ],
+      case_sensitive: false,
+    },
+    difficulty: 'MEDIUM',
+    points: 2,
+  }), 201);
+  await approveAssetToOfficial(qFill.asset_id);
+
+  const qGroup = expectStatus(await api('POST', '/banks/questions', GV, {
+    bank_scope: 'EXAM_BANK',
+    course_id: courseId,
+    topic_id: topic1Id,
+    chapter_id: chapter1Id,
+    clo_id: clo1Id,
+    question_type: 'QUESTION_GROUP',
+    group_title: 'Đoạn nghe hiểu Toán học',
+    prompt: 'Nghe đoạn audio và trả lời 2 câu hỏi bên dưới:',
+    media_url: mp3Res.canonical_url,
+    media_type: 'audio',
+    child_questions: [
+      {
+        id: 'cg_1',
+        question_type: 'SINGLE_CHOICE',
+        prompt: 'Chủ đề chính là gì?',
+        options: [
+          { id: 'a', text: 'Số nguyên tố', is_correct: true },
+          { id: 'b', text: 'Hình học không gian', is_correct: false },
+        ],
+        points: 2,
+      },
+      {
+        id: 'cg_2',
+        question_type: 'FILL_BLANK',
+        prompt: 'Số nguyên tố chẵn duy nhất là [2].',
+        answer_key: { blanks: [{ index: 1, acceptable_answers: ['2'] }] },
+        points: 2,
+      },
+    ],
+    difficulty: 'HARD',
+    points: 4,
+  }), 201);
+  await approveAssetToOfficial(qGroup.asset_id);
+
+  // Kiểm tra GET /banks/questions trả về đúng media HMAC ?st= và child_questions
+  const listAfter = expectStatus(await api('GET', `/banks/questions?bank_scope=EXAM_BANK&course_id=${courseId}&page_size=50`, GV), 200);
+  const hydratedGroup = listAfter.items.find((i) => i.id === qGroup.id);
+  assert.ok(hydratedGroup && String(hydratedGroup.media_url).includes('?st='), 'Group media_url must be HMAC-signed');
+  assert.equal(hydratedGroup.child_questions.length, 2);
+
+  // 3. Tạo kỳ thi với cả 4 câu hỏi mới -> Kiểm tra stripQuestionForStudent & chấm điểm tự động
+  const examNew = expectStatus(await api('POST', `/classes/${classId}/exams`, GV, {
+    title: 'Đề thi 8 dạng câu hỏi mới',
+    time_limit_minutes: 30,
+    max_attempts: 2,
+    pass_score_pct: 50,
+    shuffle_questions: false,
+    shuffle_options: false,
+    bank_question_ids: [qOrdering.id, qMatching.id, qFill.id, qGroup.id],
+    status: 'PUBLISHED',
+  }), 201);
+
+  const s1 = expectStatus(await api('POST', `/learn/exams/${examNew.id}/start`, STU1, {}), 201);
+  assert.equal(s1.attempt.questions.length, 4);
+  const sqOrd = s1.attempt.questions.find((q) => q.question_type === 'ORDERING');
+  const sqMat = s1.attempt.questions.find((q) => q.question_type === 'MATCHING');
+  const sqFil = s1.attempt.questions.find((q) => q.question_type === 'FILL_BLANK');
+  const sqGrp = s1.attempt.questions.find((q) => q.question_type === 'QUESTION_GROUP');
+  assert.ok(sqOrd && sqMat && sqFil && sqGrp);
+  assert.ok(!('answer_key' in sqOrd) && !('correct_sentence' in sqOrd), 'Must NOT leak ordering correct_sentence');
+  assert.ok(String(sqOrd.media_url).includes('?st='), 'Student view must receive HMAC signed media URL');
+  assert.ok(!('correct_pairs' in (sqMat.matching_data || {})), 'Must NOT leak matching correct_pairs');
+  assert.equal(sqFil.blank_count, 2);
+  assert.ok(!sqFil.prompt.includes('[5]') && !sqFil.prompt.includes('[6]'), 'Must mask [answer] markers in student FILL_BLANK prompt');
+  assert.equal(sqGrp.child_questions.length, 2);
+  assert.ok(String(sqGrp.media_url).includes('?st='), 'Student group audio URL must be signed');
+  assert.ok(!sqGrp.child_questions[1].prompt.includes('[2]'), 'Must mask markers inside group child FILL_BLANK');
+
+  // HV1 làm đúng toàn bộ 10/10 điểm (2 + 2 + 2 + 4)
+  const sub1 = expectStatus(await api('POST', `/learn/exam-attempts/${s1.attempt.id}/submit`, STU1, {
+    answers: {
+      [sqOrd.id]: { ordered_items: ['Toán', 'rời rạc', 'rất', 'thú vị'] },
+      [sqMat.id]: { pairs: [{ left_id: 'L1', right_id: 'R2' }, { left_id: 'L2', right_id: 'R1' }] },
+      [sqFil.id]: { blank_answers: ['năm', '6'] },
+      [sqGrp.id]: {
+        children: {
+          cg_1: { selected_option_id: 'a' },
+          cg_2: { blank_answers: ['2'] },
+        },
+      },
+    },
+  }), 200);
+  assert.equal(sub1.attempt.total_score, 10);
+  assert.equal(sub1.attempt.max_score, 10);
+  assert.equal(sub1.attempt.passed, true);
+
+  // HV2 làm sai ORDERING, MATCHING, FILL_BLANK và đúng 1/2 câu chùm -> 2/10 điểm
+  const s2 = expectStatus(await api('POST', `/learn/exams/${examNew.id}/start`, STU2, {}), 201);
+  const sq2Ord = s2.attempt.questions.find((q) => q.question_type === 'ORDERING');
+  const sq2Mat = s2.attempt.questions.find((q) => q.question_type === 'MATCHING');
+  const sq2Fil = s2.attempt.questions.find((q) => q.question_type === 'FILL_BLANK');
+  const sq2Grp = s2.attempt.questions.find((q) => q.question_type === 'QUESTION_GROUP');
+  const sub2 = expectStatus(await api('POST', `/learn/exam-attempts/${s2.attempt.id}/submit`, STU2, {
+    answers: {
+      [sq2Ord.id]: { ordered_items: ['rất', 'Toán', 'thú vị', 'rời rạc'] },
+      [sq2Mat.id]: { pairs: [{ left_id: 'L1', right_id: 'R1' }, { left_id: 'L2', right_id: 'R2' }] },
+      [sq2Fil.id]: { blank_answers: ['5', '999'] },
+      [sq2Grp.id]: {
+        children: {
+          cg_1: { selected_option_id: 'a' },
+          cg_2: { blank_answers: ['99'] },
+        },
+      },
+    },
+  }), 200);
+  assert.equal(sub2.attempt.total_score, 2);
+  assert.equal(sub2.attempt.passed, false);
 });
 
 console.log(`\nSummary: ${passed} passed, ${failed} failed\n`);

@@ -168,7 +168,7 @@ export const BankQuestionPicker: React.FC<BankQuestionPickerProps> = ({
           style={{ flex: '1 1 220px' }}
         />
         {lessonId && (
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: 'pointer' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 32, cursor: 'pointer' }}>
             <input
               type="checkbox"
               checked={onlyCurrentLesson}
@@ -220,7 +220,7 @@ export const BankQuestionPicker: React.FC<BankQuestionPickerProps> = ({
                   gap: 12,
                   alignItems: 'flex-start',
                   padding: '8px 12px',
-                  minHeight: 44,
+                  minHeight: 32,
                   cursor: 'pointer',
                   borderBottom: '1px solid var(--border-subtle)',
                 }}

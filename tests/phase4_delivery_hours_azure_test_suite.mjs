@@ -118,19 +118,29 @@ console.log('===================================================================
   courseAId = await publishCourse('P4-CRS-A', 'Kiến trúc Phần mềm P4', deptAId, gvAId);
   const courseBId = await publishCourse('P4-CRS-B', 'Quản trị Mạng P4', deptBId, gvBId);
 
-  const clsA = expectStatus(await api('POST', '/classes', ADMIN, {
-    code: 'LOP-P4-A', title: 'Lớp Phần mềm A', course_id: courseAId, instructor_id: gvAId,
-    class_origin: 'STANDALONE', standalone_reason: 'Kiểm thử Phase 4',
-    delivery_mode: 'OFFLINE', start_date: todayYmd, end_date: '2027-03-30',
-  }), 201);
-  classAId = clsA.id;
+  const mkCurrCohortClass = async (currCode, cohCode, crsId, deptId, instrId, deliveryMode = 'OFFLINE') => {
+    const curr = expectStatus(await api('POST', '/curricula', ADMIN, { code: currCode, title: `Khung ${currCode}`, department_id: deptId }), 201);
+    expectStatus(await api('POST', `/curricula/${curr.id}/subjects`, ADMIN, { course_id: crsId, planned_periods: 30 }), 201);
+    expectStatus(await api('POST', `/curricula/${curr.id}/lifecycle`, ADMIN, { action: 'SUBMIT_REVIEW' }), 200);
+    expectStatus(await api('POST', `/curricula/${curr.id}/lifecycle`, ADMIN, { action: 'APPROVE_PUBLISH', version_label: 'v1.0' }), 200);
+    const coh = expectStatus(await api('POST', '/cohorts', ADMIN, {
+      curriculum_id: curr.id,
+      code: cohCode,
+      title: `Khóa ${cohCode}`,
+      delivery_mode: deliveryMode,
+      start_date: todayYmd,
+      end_date: '2027-03-30',
+      status: 'ACTIVE',
+      class_configs: { [crsId]: { instructor_id: instrId } },
+    }), 201);
+    assert.equal(coh.classes.length, 1);
+    return { currId: curr.id, classId: coh.classes[0].id };
+  };
 
-  const clsB = expectStatus(await api('POST', '/classes', ADMIN, {
-    code: 'LOP-P4-B', title: 'Lớp Mạng B', course_id: courseBId, instructor_id: gvBId,
-    class_origin: 'STANDALONE', standalone_reason: 'Kiểm thử Phase 4',
-    delivery_mode: 'OFFLINE', start_date: todayYmd, end_date: '2027-03-30',
-  }), 201);
-  classBId = clsB.id;
+  const setupA = await mkCurrCohortClass('KCT-P4-A', 'COH-P4-A', courseAId, deptAId, gvAId, 'OFFLINE');
+  const setupB = await mkCurrCohortClass('KCT-P4-B', 'COH-P4-B', courseBId, deptBId, gvBId, 'OFFLINE');
+  classAId = setupA.classId;
+  classBId = setupB.classId;
 
   const sA = expectStatus(await api('POST', `/classes/${classAId}/sessions`, ADMIN, {
     title: 'Buổi 1 Phần mềm A',
@@ -239,6 +249,31 @@ await t('P4-02-TIMETABLE-DEPT-SCOPE', 'Siết Data Scope cho timetable/slot-hint
   }), 200);
   assert.ok(Array.isArray(hintsOk.slots), 'slot-hints trong đúng đơn vị phải trả danh sách slots');
 
+  // Kiểm tra schema chuẩn của /timetable/audit & đồng nhất đếm xung đột với /timetable/publish (all_scoped)
+  const auditA0 = expectStatus(await api('GET', `/timetable/audit?class_id=${classAId}`, onlyA), 200);
+  assert.equal(auditA0.checked_classes, 1, 'Phải trả về checked_classes rõ ràng');
+  assert.equal(typeof auditA0.classes[0].planned_periods, 'number', 'Phải trả về planned_periods dạng số');
+  assert.equal(typeof auditA0.classes[0].unscheduled_sessions, 'number', 'Phải trả về unscheduled_sessions dạng số');
+
+  // Tạo tạm 1 ngày nghỉ đúng ngày buổi học của classAId qua API để kiểm tra conflicts dạng phẳng & khớp tổng đếm khi Publish
+  const sesADate = String((await db.prepare('SELECT scheduled_start_at FROM sessions WHERE session_id = ?').get(sesAId)).scheduled_start_at).slice(0, 10);
+  const tmpHol = expectStatus(await api('POST', '/facilities/holidays', ADMIN, { title: 'Nghỉ kiểm thử xung đột TKB', start_date: sesADate, end_date: sesADate }), 201);
+  try {
+    const auditAConflict = expectStatus(await api('GET', `/timetable/audit?class_id=${classAId}`, onlyA), 200);
+    assert.ok(auditAConflict.total_conflicts >= 1, 'Phải phát hiện ít nhất 1 xung đột ngày nghỉ');
+    assert.ok(auditAConflict.classes[0].conflicts[0]?.date && auditAConflict.classes[0].conflicts[0]?.message, 'Mỗi phần tử conflicts phải có date và message rõ ràng');
+
+    const auditAllAdmin = expectStatus(await api('GET', '/timetable/audit', ADMIN), 200);
+    assert.equal(auditAllAdmin.checked_classes, auditAllAdmin.classes.length);
+    const pubRaw = await api('POST', '/timetable/publish', ADMIN, { all_scoped: true });
+    assert.equal(pubRaw.status, 422);
+    assert.equal(pubRaw.body?.detail?.code, 'TIMETABLE_HAS_CONFLICTS');
+    assert.ok(pubRaw.body?.detail?.message?.includes(`Còn ${auditAllAdmin.total_conflicts} xung đột`), 'Tổng xung đột giữa audit và publish phải khớp nhau 100%');
+    assert.equal(pubRaw.body?.detail?.audit?.checked_classes, auditAllAdmin.checked_classes);
+  } finally {
+    await api('DELETE', `/facilities/holidays/${tmpHol.id}`, ADMIN);
+  }
+
   // Chặn đọc timesheet ID thuộc đơn vị khác
   await db.prepare(
     "UPDATE sessions SET confirmation_status = 'CONFIRMED' WHERE session_id = ?"
@@ -265,12 +300,17 @@ await t('P4-03-DASHBOARD-REAL-ANALYTICS', 'GET /dashboard trả về số liệu
     'Buổi học hôm nay phải xuất hiện trong calendar_sessions thật'
   );
 
-  // Mở thêm 1 lớp ONLINE và 1 buổi học trong kỳ -> Dashboard phải phản ánh ngay lập tức
-  const clsOnline = expectStatus(await api('POST', '/classes', ADMIN, {
-    code: 'LOP-P4-ONL', title: 'Lớp Online Azure P4', course_id: courseAId, instructor_id: gvAId,
-    class_origin: 'STANDALONE', standalone_reason: 'Lớp trực tuyến độc lập P4',
-    delivery_mode: 'ONLINE', start_date: todayYmd, end_date: '2027-03-30',
+  // Mở thêm 1 Khóa ONLINE qua Khung CT và 1 buổi học trong kỳ -> Dashboard phải phản ánh ngay lập tức
+  const currOnl = expectStatus(await api('POST', '/curricula', ADMIN, { code: 'KCT-P4-ONL', title: 'Khung Online P4', department_id: deptAId }), 201);
+  expectStatus(await api('POST', `/curricula/${currOnl.id}/subjects`, ADMIN, { course_id: courseAId, planned_periods: 30 }), 201);
+  expectStatus(await api('POST', `/curricula/${currOnl.id}/lifecycle`, ADMIN, { action: 'SUBMIT_REVIEW' }), 200);
+  expectStatus(await api('POST', `/curricula/${currOnl.id}/lifecycle`, ADMIN, { action: 'APPROVE_PUBLISH', version_label: 'v1.0' }), 200);
+  const cohOnline = expectStatus(await api('POST', '/cohorts', ADMIN, {
+    curriculum_id: currOnl.id, code: 'COH-P4-ONL', title: 'Khóa Online Azure P4',
+    delivery_mode: 'ONLINE', start_date: todayYmd, end_date: '2027-03-30', status: 'ACTIVE',
+    class_configs: { [courseAId]: { instructor_id: gvAId } },
   }), 201);
+  const clsOnline = cohOnline.classes[0];
   const sesOnl = expectStatus(await api('POST', `/classes/${clsOnline.id}/sessions`, ADMIN, {
     title: 'Buổi Online Live Azure',
     date: todayYmd,

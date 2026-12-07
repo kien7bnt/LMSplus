@@ -3,7 +3,7 @@
  * - Bố cục Split-pane: Cây thư mục Môn -> Chủ đề -> Chương -> Bài bên trái + Workspace bên phải
  * - 4 phân hệ: Câu hỏi thi (có Định cỡ & Drawer), Ma trận đề thi 2D, Bộ đề & Sinh mã đề, Bài tập đánh giá.
  */
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AssignmentBankItem,
   AssignmentSubmissionType,
@@ -18,7 +18,7 @@ import {
   QuestionType,
   masterApi,
 } from '../../api';
-import { BankFolderTreeSidebar, BankTreeSelectedNode } from '../../components/BankFolderTreeSidebar';
+import { BankFolderTreeSidebar, BankTreeSelectedNode, countExamTemplatesInNode } from '../../components/BankFolderTreeSidebar';
 import { ExamMatrix2DBuilderModal, ExamMatrixDetailModal } from '../../components/ExamMatrix2DModal';
 import { ExamTemplateBankPanel } from '../../components/ExamTemplateBankPanel';
 import { LatexInputControl, MathText } from '../../components/LatexSupport';
@@ -68,6 +68,7 @@ export const ExamBankWorkspace: React.FC<{
   onOpenImport: () => void;
   onOpenScanDuplicates: (prompt?: string, courseId?: string) => void;
   onOpenCreateQuestion: (courseId?: string) => void;
+  onOpenEditQuestion?: (item: BankQuestionRow) => void;
 }> = ({
   courses,
   treeCourses,
@@ -87,6 +88,7 @@ export const ExamBankWorkspace: React.FC<{
   onOpenImport,
   onOpenScanDuplicates,
   onOpenCreateQuestion,
+  onOpenEditQuestion,
 }) => {
   const toast = useToast();
   const [localSubTab, setLocalSubTab] = useState<ExamBankSubTab>('questions');
@@ -96,7 +98,13 @@ export const ExamBankWorkspace: React.FC<{
     else setLocalSubTab(next);
   };
   const [examTemplatesCount, setExamTemplatesCount] = useState<number | undefined>(undefined);
-  const treeExamTemplatesTotal = treeCourses.reduce((sum, c) => sum + (c.exam_templates_count || 0), 0);
+  const treeExamTemplatesTotal = useMemo(
+    () => countExamTemplatesInNode(treeCourses, selectedNode),
+    [treeCourses, selectedNode]
+  );
+  useEffect(() => {
+    setExamTemplatesCount(undefined);
+  }, [selectedNode, reloadNonce, subTab]);
   const [cloFilter, setCloFilter] = useState('');
   const [questionTypeFilter, setQuestionTypeFilter] = useState<QuestionType | ''>('');
   const [difficultyFilter, setDifficultyFilter] = useState<QuestionDifficulty | ''>('');
@@ -108,7 +116,6 @@ export const ExamBankWorkspace: React.FC<{
   const [pageSize, setPageSize] = useState(20);
 
   const [mobileTreeOpen, setMobileTreeOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [drawerQuestion, setDrawerQuestion] = useState<BankQuestionRow | null>(null);
 
   const [createBpOpen, setCreateBpOpen] = useState(false);
@@ -251,25 +258,22 @@ export const ExamBankWorkspace: React.FC<{
   const questionItems = questionsReq.data?.items || [];
 
   return (
-    <div className={`em-bank-shell ${sidebarCollapsed ? 'is-collapsed' : ''}`}>
-      {!sidebarCollapsed && (
-        <BankFolderTreeSidebar
-          className="em-tree-desktop"
-          bankScope="EXAM_BANK"
-          courses={treeCourses}
-          loading={treeLoading}
-          error={treeError}
-          onRetry={onRetryTree}
-          hideCourseHeader={hideCourseHeader}
-          onCollapseSidebar={() => setSidebarCollapsed(true)}
-          selected={selectedNode}
-          onSelect={(node) => {
-            onSelectNode(node);
-            setCloFilter('');
-            setPage(1);
-          }}
-        />
-      )}
+    <div className="em-bank-shell">
+      <BankFolderTreeSidebar
+        className="em-tree-desktop"
+        bankScope="EXAM_BANK"
+        courses={treeCourses}
+        loading={treeLoading}
+        error={treeError}
+        onRetry={onRetryTree}
+        hideCourseHeader={hideCourseHeader}
+        selected={selectedNode}
+        onSelect={(node) => {
+          onSelectNode(node);
+          setCloFilter('');
+          setPage(1);
+        }}
+      />
 
       <div className="em-bank-main">
         <Tabs
@@ -282,7 +286,11 @@ export const ExamBankWorkspace: React.FC<{
             { id: 'questions', label: 'Câu hỏi Khảo thí', badge: questionsReq.data?.total },
             { id: 'blueprints', label: 'Ma trận Đề thi', badge: blueprintsReq.data?.items.length },
             { id: 'paper_sets', label: 'Bộ đề gốc & Mã đề', badge: paperSetsReq.data?.items.length },
-            { id: 'exam_templates', label: 'Ngân hàng bài kiểm tra', badge: examTemplatesCount ?? treeExamTemplatesTotal },
+            {
+              id: 'exam_templates',
+              label: 'Ngân hàng bài kiểm tra',
+              badge: subTab === 'exam_templates' ? (examTemplatesCount ?? treeExamTemplatesTotal) : undefined,
+            },
             { id: 'assignments', label: 'Bài tập đánh giá', badge: examAssignmentsReq.data?.total },
           ]}
         />
@@ -320,11 +328,10 @@ export const ExamBankWorkspace: React.FC<{
             }}
             onRetry={questionsReq.reload}
             onReloadAll={onReload}
-            sidebarCollapsed={sidebarCollapsed}
-            onShowSidebar={() => setSidebarCollapsed(false)}
             onOpenMobileTree={() => setMobileTreeOpen(true)}
             onOpenDetailDrawer={(item) => setDrawerQuestion(item)}
             onOpenWorkflow={onOpenWorkflow}
+            onOpenEdit={onOpenEditQuestion}
             onDeleteQuestion={(item) => setDeleteTarget(item)}
             onOpenCreate={() => onOpenCreateQuestion(activeCourseId || undefined)}
             onOpenImport={onOpenImport}
@@ -336,8 +343,6 @@ export const ExamBankWorkspace: React.FC<{
               bankScope="EXAM_BANK"
               courses={treeCourses}
               selectedNode={selectedNode}
-              sidebarCollapsed={sidebarCollapsed}
-              onShowSidebar={() => setSidebarCollapsed(false)}
               onOpenMobileTree={() => setMobileTreeOpen(true)}
               onChanged={onReload}
               onTotalChange={setExamTemplatesCount}
@@ -347,11 +352,6 @@ export const ExamBankWorkspace: React.FC<{
           <>
             <div className="em-filter-card">
               <div className="t-toolbar" style={{ flexWrap: 'wrap' }}>
-                {sidebarCollapsed && (
-                  <Btn small variant="secondary" onClick={() => setSidebarCollapsed(false)}>
-                    Hiện đề cương
-                  </Btn>
-                )}
                 <Btn small variant="secondary" className="em-mobile-tree-btn" onClick={() => setMobileTreeOpen(true)}>
                   Đề cương ({selectedNode.level === 'ALL' ? 'Tất cả' : selectedNode.title})
                 </Btn>
@@ -648,8 +648,12 @@ export const ExamBankWorkspace: React.FC<{
 
       <QuestionDetailDrawer
         question={drawerQuestion}
-        canEdit={false}
+        canEdit={Boolean(onOpenEditQuestion && drawerQuestion?.course_id && editableCourseIds.has(drawerQuestion.course_id))}
         onClose={() => setDrawerQuestion(null)}
+        onEdit={(qRow) => {
+          setDrawerQuestion(null);
+          onOpenEditQuestion?.(qRow);
+        }}
         onOpenWorkflow={(assetId) => {
           setDrawerQuestion(null);
           onOpenWorkflow(assetId);
@@ -955,7 +959,7 @@ const CreatePaperSetModal: React.FC<{
           <input className="t-input" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Ghi chú phạm vi và đối tượng sử dụng…" />
         </Field>
         <div className="t-field t-field--wide">
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: 'pointer' }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 32, cursor: 'pointer' }}>
             <input type="checkbox" checked={shuffleQuestions} onChange={(e) => setShuffleQuestions(e.target.checked)} />
             <span>Trộn thứ tự câu hỏi khi mở thi</span>
           </label>
@@ -985,7 +989,7 @@ const CreatePaperSetModal: React.FC<{
                       background: picked ? 'var(--bg-surface-subtle)' : 'var(--bg-surface)',
                     }}
                   >
-                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minHeight: 44, cursor: 'pointer' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minHeight: 32, cursor: 'pointer' }}>
                       <input type="checkbox" checked={picked} onChange={() => toggleQuestion(item.id, Number(item.points ?? 1))} />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div className="t-small" style={{ fontWeight: 600 }}><MathText text={item.prompt} /></div>

@@ -5,6 +5,8 @@
 import React, { useEffect } from 'react';
 import type { BankQuestionRow } from '../api';
 import { MathText } from './LatexSupport';
+import { MatchingConnectBoard } from './MatchingConnectBoard';
+import { QuestionMediaPreview } from './QuestionMediaControl';
 import { Badge, Btn, fmtDateTime, label } from '../ui';
 
 interface QuestionDetailDrawerProps {
@@ -102,7 +104,19 @@ export const QuestionDetailDrawer: React.FC<QuestionDetailDrawerProps> = ({
                 maxWidth: '72ch',
               }}
             >
-              <MathText text={question.prompt} />
+              {question.question_type === 'QUESTION_GROUP' && question.group_title && (
+                <div style={{ fontWeight: 700, marginBottom: 6, color: 'var(--brand-ink)' }}>
+                  {question.group_title}
+                </div>
+              )}
+              <MathText
+                text={
+                  question.question_type === 'FILL_BLANK'
+                    ? question.prompt.replace(/\[([^\]]+)\]/g, ' [ ___ ] ')
+                    : question.prompt
+                }
+              />
+              {question.media_url && <QuestionMediaPreview url={question.media_url} mediaType={question.media_type} />}
             </div>
           </div>
 
@@ -127,6 +141,7 @@ export const QuestionDetailDrawer: React.FC<QuestionDetailDrawerProps> = ({
                           <div style={{ fontWeight: isCorr ? 700 : 400, color: 'var(--text-primary)' }}>
                             <MathText text={opt.text} />
                           </div>
+                          {opt.media_url && <QuestionMediaPreview url={opt.media_url} mediaType={opt.media_type} compact />}
                           {opt.feedback && (
                             <div className="t-small t-muted" style={{ marginTop: 4 }}>
                               {opt.feedback}
@@ -141,6 +156,91 @@ export const QuestionDetailDrawer: React.FC<QuestionDetailDrawerProps> = ({
               </div>
             )}
 
+          {question.question_type === 'ORDERING' && (
+            <div>
+              <div className="t-small t-muted" style={{ fontWeight: 700, marginBottom: 8 }}>
+                Cụm từ &amp; Câu đáp án đúng
+              </div>
+              <div className="em-option-box is-correct" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
+                {Array.isArray(question.answer_key?.ordering_items) && (
+                  <div className="qd-chip-row">
+                    {question.answer_key.ordering_items.map((tok, idx) => (
+                      <span key={`${tok}-${idx}`} className="qd-order-chip">{tok}</span>
+                    ))}
+                  </div>
+                )}
+                <div>
+                  <strong>Câu đúng:</strong>{' '}
+                  <span style={{ color: 'var(--status-success)', fontWeight: 700 }}>
+                    {question.answer_key?.correct_sentence || '—'}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {question.question_type === 'MATCHING' && Array.isArray(question.answer_key?.left_items) && (
+            <div>
+              <div className="t-small t-muted" style={{ fontWeight: 700, marginBottom: 8 }}>
+                Các cặp ghép đôi chuẩn
+              </div>
+              <MatchingConnectBoard
+                leftItems={question.answer_key.left_items || []}
+                rightItems={question.answer_key.right_items || []}
+                pairs={question.answer_key.correct_pairs || []}
+                readonly
+                showSummary
+              />
+            </div>
+          )}
+
+          {question.question_type === 'QUESTION_GROUP' && Array.isArray(question.child_questions) && (
+            <div>
+              <div className="t-small t-muted" style={{ fontWeight: 700, marginBottom: 8 }}>
+                Danh sách câu hỏi con ({question.child_questions.length})
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {question.child_questions.map((cq, idx) => (
+                  <div
+                    key={cq.id || idx}
+                    style={{
+                      padding: 12,
+                      borderRadius: 'var(--radius-sm)',
+                      border: '1px solid var(--border-subtle)',
+                      background: 'var(--bg-surface)',
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 6 }}>
+                      <strong>Câu con #{idx + 1} · {label('questionType', cq.question_type)}</strong>
+                      <span className="t-small t-muted tabular-nums">{cq.points ?? 1}đ</span>
+                    </div>
+                    <MathText text={cq.prompt || ''} />
+                    {Array.isArray(cq.options) && cq.options.length > 0 && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                        {cq.options.map((o, oi) => (
+                          <span
+                            key={o.id || oi}
+                            className="t-small"
+                            style={{
+                              padding: '2px 8px',
+                              borderRadius: 'var(--radius-xs)',
+                              border: '1px solid var(--border-subtle)',
+                              background: o.is_correct ? 'var(--edu-tint-success)' : 'var(--bg-surface-subtle)',
+                              color: o.is_correct ? 'var(--status-success)' : 'var(--text-secondary)',
+                              fontWeight: o.is_correct ? 700 : 400,
+                            }}
+                          >
+                            {String.fromCharCode(65 + oi)}. {o.text}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {(question.question_type === 'FILL_BLANK' || question.question_type === 'SHORT_ANSWER') && (
             <div>
               <div className="t-small t-muted" style={{ fontWeight: 700, marginBottom: 8 }}>
@@ -148,8 +248,17 @@ export const QuestionDetailDrawer: React.FC<QuestionDetailDrawerProps> = ({
               </div>
               <div className="em-option-box is-correct">
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  {Array.isArray(question.answer_key?.accepted_texts) && question.answer_key.accepted_texts.length > 0 && (
-                    <div>Chấp nhận: <strong>{question.answer_key.accepted_texts.join(' | ')}</strong></div>
+                  {Array.isArray(question.answer_key?.blanks) && question.answer_key.blanks.length > 0 ? (
+                    question.answer_key.blanks.map((b) => (
+                      <div key={b.index}>
+                        <strong className="tabular-nums">Ô #{b.index}:</strong>{' '}
+                        <strong>{(b.acceptable_answers || []).join(' | ')}</strong>
+                      </div>
+                    ))
+                  ) : (
+                    Array.isArray(question.answer_key?.accepted_texts) && question.answer_key.accepted_texts.length > 0 && (
+                      <div>Chấp nhận: <strong>{question.answer_key.accepted_texts.join(' | ')}</strong></div>
+                    )
                   )}
                   {Array.isArray(question.answer_key?.keywords) && question.answer_key.keywords.length > 0 && (
                     <div>Từ khóa: <strong>{question.answer_key.keywords.join(', ')}</strong></div>
@@ -157,7 +266,8 @@ export const QuestionDetailDrawer: React.FC<QuestionDetailDrawerProps> = ({
                   {question.answer_key?.sample_answer && (
                     <div>Đáp án mẫu: <MathText text={String(question.answer_key.sample_answer)} /></div>
                   )}
-                  {!question.answer_key?.accepted_texts?.length &&
+                  {!question.answer_key?.blanks?.length &&
+                    !question.answer_key?.accepted_texts?.length &&
                     !question.answer_key?.keywords?.length &&
                     !question.answer_key?.sample_answer && (
                       <span className="t-small t-muted">Giảng viên chấm tự luận trực tiếp.</span>

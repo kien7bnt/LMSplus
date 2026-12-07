@@ -18,7 +18,12 @@ import { InteractiveVideoPlayer } from './studio/InteractiveVideoPlayer';
 import { gradeQuestionInMemory } from './studio/videoAdapter';
 import { Btn, SmartImage, Tone } from './ui';
 import { WikiAnnotatedText, WikiReaderProvider } from './WikiText';
-import { LatexFormula, LatexInputControl, MathText } from './components/LatexSupport';
+import { LatexFormula, MathText } from './components/LatexSupport';
+import {
+  StudentQuestionInputItem,
+  isStudentResponseFilled,
+  toStudentRenderQuestion,
+} from './components/StudentQuestionInputs';
 import { IconClipboard, IconFile, IconLink, IconPuzzle } from './components/Icons';
 
 /**
@@ -262,18 +267,9 @@ const StandaloneQuizBlockView: React.FC<{ block: LessonBlock; ctx: RenderCtx }> 
       const q = questions[i];
       const qKey = q.id || `q_${i + 1}`;
       const r = responses[qKey] || {};
-      if (q.question_type === 'SINGLE_CHOICE' || q.question_type === 'TRUE_FALSE') {
-        if (!r.selected_option_id) {
-          setErrorMsg(`Vui lòng chọn đáp án cho câu ${i + 1}.`);
-          return;
-        }
-      } else if (q.question_type === 'MULTIPLE_CHOICE') {
-        if (!Array.isArray(r.selected_option_ids) || r.selected_option_ids.length === 0) {
-          setErrorMsg(`Vui lòng chọn ít nhất một đáp án cho câu ${i + 1}.`);
-          return;
-        }
-      } else if (!String(r.text || '').trim()) {
-        setErrorMsg(`Vui lòng nhập câu trả lời cho câu ${i + 1}.`);
+      const rq = toStudentRenderQuestion({ ...q, id: qKey });
+      if (!isStudentResponseFilled(r, rq)) {
+        setErrorMsg(`Vui lòng hoàn thành câu trả lời cho câu ${i + 1}.`);
         return;
       }
     }
@@ -370,85 +366,23 @@ const StandaloneQuizBlockView: React.FC<{ block: LessonBlock; ctx: RenderCtx }> 
         const itemRes = result?.items.find((it) => it.question_id === qKey);
         const locked = quizLocked;
 
+        const rq = toStudentRenderQuestion({ ...q, id: qKey });
+
         return (
           <div key={qKey} className="ls-quiz-qcard">
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-              <strong>
-                Câu {qi + 1}. <MathText text={q.prompt} />
-              </strong>
+              <strong>Câu {qi + 1}.</strong>
               <span className="t-sub tabular-nums">{q.points || 1} đ</span>
             </div>
 
-            {(q.question_type === 'SINGLE_CHOICE' || q.question_type === 'TRUE_FALSE') && (
-              <div className="ls-quiz-options">
-                {(q.options || []).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    className="t-option"
-                    disabled={submitting || locked}
-                    aria-pressed={r.selected_option_id === opt.id}
-                    onClick={() => setQuestionResp(qKey, { selected_option_id: opt.id })}
-                  >
-                    <MathText text={opt.text} />
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {q.question_type === 'MULTIPLE_CHOICE' && (
-              <div className="ls-quiz-options">
-                {(q.options || []).map((opt) => {
-                  const selIds: string[] = Array.isArray(r.selected_option_ids) ? r.selected_option_ids : [];
-                  const checked = selIds.includes(opt.id);
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      className="t-option"
-                      disabled={submitting || locked}
-                      aria-pressed={checked}
-                      onClick={() =>
-                        setQuestionResp(qKey, {
-                          selected_option_ids: checked
-                            ? selIds.filter((x) => x !== opt.id)
-                            : [...selIds, opt.id],
-                        })
-                      }
-                    >
-                      {checked ? '☑ ' : '☐ '}
-                      <MathText text={opt.text} />
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {q.question_type === 'FILL_BLANK' && (
-              <LatexInputControl
-                as="input"
-                allowBareLatex
-                disabled={submitting || locked}
-                value={typeof r.text === 'string' ? r.text : ''}
-                onChange={(next) => setQuestionResp(qKey, { text: next })}
-                placeholder="Nhập câu trả lời (có thể chèn công thức LaTeX)…"
-                ariaLabel={`Câu trả lời câu ${qi + 1}`}
-                toggleLabel="Công thức LaTeX"
-              />
-            )}
-
-            {q.question_type === 'SHORT_ANSWER' && (
-              <LatexInputControl
-                as="textarea"
-                rows={3}
-                disabled={submitting || locked}
-                value={typeof r.text === 'string' ? r.text : ''}
-                onChange={(next) => setQuestionResp(qKey, { text: next })}
-                placeholder="Trình bày câu trả lời (có thể chèn công thức LaTeX)…"
-                ariaLabel={`Tự luận câu ${qi + 1}`}
-                toggleLabel="Công thức LaTeX"
-              />
-            )}
+            <StudentQuestionInputItem
+              q={rq}
+              value={r}
+              namePrefix={`blk_${block.id}_${qKey}`}
+              labelPrefix={`Câu ${qi + 1}`}
+              disabled={submitting || locked}
+              onChange={(nextVal) => setQuestionResp(qKey, nextVal)}
+            />
 
             {itemRes && (
               <div className={`ls-quiz-feedback ${itemRes.is_correct ? 'is-correct' : 'is-wrong'}`}>

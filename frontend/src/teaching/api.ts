@@ -675,6 +675,16 @@ export const masterApi = {
   createQuestionBankItem: (body: Record<string, unknown>) => send<BankQuestionRow>('POST', '/banks/questions', body),
   updateQuestionBankItem: (id: string, body: Record<string, unknown>) => send<BankQuestionRow>('PATCH', `/banks/questions/${id}`, body),
   deleteQuestionBankItem: (id: string) => send<{ deleted_id: string }>('DELETE', `/banks/questions/${id}`),
+  uploadQuestionMedia: (body: { course_id?: string; file_name: string; data_base64: string }) =>
+    send<{
+      id: string;
+      media_type: 'image' | 'audio' | 'video';
+      file_name: string;
+      mime_type: string;
+      file_size_bytes: number;
+      canonical_url: string;
+      url: string;
+    }>('POST', '/banks/question-media', body),
   importQuestionBank: (body: {
     lesson_id?: string;
     course_id?: string;
@@ -1114,7 +1124,7 @@ export const masterApi = {
     send<{ copied_count: number; skipped_count: number }>('POST', '/timetable/copy', body),
   auditTimetable: (p: { cohort_id?: string; class_id?: string } = {}) =>
     get<TimetableAuditReport>(`/timetable/audit${qs(p)}`),
-  publishTimetable: (body: { cohort_id?: string; class_ids?: string[]; allow_with_warnings?: boolean }) =>
+  publishTimetable: (body: { cohort_id?: string; class_ids?: string[]; all_scoped?: boolean; allow_with_warnings?: boolean }) =>
     send<{ published_sessions: number; assignments_due_resolved: number; notifications_sent: number; audit: TimetableAuditReport }>(
       'POST',
       '/timetable/publish',

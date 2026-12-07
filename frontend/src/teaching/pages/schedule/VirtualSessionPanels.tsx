@@ -351,7 +351,7 @@ export const ConfigureVirtualRoomModal: React.FC<{
             <Field label="Mật khẩu phòng (Passcode)" hint="Để trống nếu phòng không yêu cầu mật khẩu.">
               <input className="t-input tabular-nums" value={passcode} onChange={(e) => setPasscode(e.target.value)} placeholder="Tùy chọn" />
             </Field>
-            <label className="t-field--wide" style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: 'pointer' }}>
+            <label className="t-field--wide" style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 32, cursor: 'pointer' }}>
               <input
                 type="checkbox"
                 checked={isRecurringRoom}
@@ -911,7 +911,7 @@ export const RulesAndProvidersPanel: React.FC<{
           </Field>
 
           <div className="t-field--wide" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 32 }}>
               <input
                 type="checkbox"
                 disabled={!canManage}
@@ -920,7 +920,7 @@ export const RulesAndProvidersPanel: React.FC<{
               />
               <span>Cho phép giảng viên điều chỉnh kết quả điểm danh (bắt buộc nhập lý do)</span>
             </label>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 32 }}>
               <input
                 type="checkbox"
                 disabled={!canManage}

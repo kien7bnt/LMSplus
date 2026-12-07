@@ -135,8 +135,8 @@ export const TeachingDashboard: React.FC = () => {
           </div>
 
           {me.data?.can_create_class && (
-            <Link className="bento-pill-action bento-pill-action--primary" to="/teaching/classes?new=1">
-              <IconPlus size={16} /> Tạo lớp học
+            <Link className="bento-pill-action bento-pill-action--primary" to="/teaching/cohorts">
+              <IconPlus size={16} /> Tạo khóa học
             </Link>
           )}
         </div>

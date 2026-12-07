@@ -1035,7 +1035,7 @@ export const WorkflowConfigModal: React.FC<{
                     </UiSelect>
                   </Field>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8, justifyContent: 'center' }}>
-                    <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44, cursor: canConfigure ? 'pointer' : 'default' }}>
+                    <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 32, cursor: canConfigure ? 'pointer' : 'default' }}>
                       <input
                         type="checkbox"
                         disabled={!canConfigure}
@@ -1044,7 +1044,7 @@ export const WorkflowConfigModal: React.FC<{
                       />
                       <span>Yêu cầu bước Công bố Chính thức sau khi Đã duyệt</span>
                     </label>
-                    <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44, cursor: canConfigure ? 'pointer' : 'default' }}>
+                    <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 32, cursor: canConfigure ? 'pointer' : 'default' }}>
                       <input
                         type="checkbox"
                         disabled={!canConfigure}
@@ -1053,7 +1053,7 @@ export const WorkflowConfigModal: React.FC<{
                       />
                       <span>Bắt buộc trạng thái Chính thức khi sinh đề thi</span>
                     </label>
-                    <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44, cursor: canConfigure ? 'pointer' : 'default' }}>
+                    <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 32, cursor: canConfigure ? 'pointer' : 'default' }}>
                       <input
                         type="checkbox"
                         disabled={!canConfigure}

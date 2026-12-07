@@ -645,17 +645,33 @@ let testClassId;
 
 await t('VIDEO QUIZ LEARNER', 'Ẩn tuyệt đối đáp án phía học viên, lưu Resume Playback, chống gửi trùng idempotency_key & giới hạn số lần thử', async () => {
   const GA = STAFF; // Giáo vụ khoa
-  testClassId = expectStatus(
-    await api('POST', '/classes', GV, {
-      code: 'STUDIO-5A1',
-      title: 'Lớp Thực nghiệm Video Quiz 5A1',
-      course_id: studioCourseId,
-      class_origin: 'STANDALONE',
-      standalone_reason: 'Lớp thực nghiệm Lesson Studio',
-      status: 'ACTIVE',
-    }),
-    201
-  ).id;
+  const adminRow = await db.prepare("SELECT * FROM users WHERE email = 'admin@lmsplus.edu.vn'").get();
+  const ADMIN_TOK = createJwtToken({
+    id: adminRow.id,
+    code: adminRow.code,
+    email: adminRow.email,
+    full_name: adminRow.full_name,
+    roles: JSON.parse(adminRow.roles_json),
+    department_id: adminRow.department_id,
+  });
+  expectStatus(await api('POST', `/courses/${studioCourseId}/lifecycle`, GV, { action: 'SUBMIT_REVIEW' }), 200);
+  expectStatus(await api('POST', `/courses/${studioCourseId}/lifecycle`, ADMIN_TOK, { action: 'APPROVE_PUBLISH', version_label: 'v1.0' }), 200);
+  const studioCurr = expectStatus(await api('POST', '/curricula', ADMIN_TOK, {
+    code: 'KCT-STUDIO-01',
+    title: 'Khung Lesson Studio',
+    department_id: 'khoi_5',
+  }), 201);
+  expectStatus(await api('POST', `/curricula/${studioCurr.id}/subjects`, ADMIN_TOK, { course_id: studioCourseId, planned_periods: 10 }), 201);
+  expectStatus(await api('POST', `/curricula/${studioCurr.id}/lifecycle`, ADMIN_TOK, { action: 'SUBMIT_REVIEW' }), 200);
+  expectStatus(await api('POST', `/curricula/${studioCurr.id}/lifecycle`, ADMIN_TOK, { action: 'APPROVE_PUBLISH', version_label: 'v1.0' }), 200);
+  const studioCoh = expectStatus(await api('POST', '/cohorts', ADMIN_TOK, {
+    curriculum_id: studioCurr.id,
+    code: 'STUDIO-K1',
+    title: 'Khóa Thực nghiệm Video Quiz',
+    status: 'ACTIVE',
+  }), 201);
+  assert.equal(studioCoh.classes.length, 1);
+  testClassId = studioCoh.classes[0].id;
 
   expectStatus(await api('POST', `/classes/${testClassId}/students`, GA, { students: ['HS50101'] }), 200);
 

@@ -14,6 +14,31 @@ export type BankTreeSelectedNode =
   | { level: 'CHAPTER'; courseId: string; topicId?: string; chapterId: string; title: string; canEdit: boolean }
   | { level: 'LESSON'; courseId: string; topicId: string; chapterId: string; lessonId: string; title: string; canEdit: boolean };
 
+/** Đếm tổng số bài kiểm tra mẫu khớp đúng nút Đề cương đang chọn. */
+export function countExamTemplatesInNode(courses: BankTreeCourse[], node: BankTreeSelectedNode): number {
+  if (node.level === 'ALL') {
+    return courses.reduce((sum, c) => sum + (c.exam_templates_count || 0), 0);
+  }
+  const crs = courses.find((c) => c.id === node.courseId);
+  if (!crs) return 0;
+  if (node.level === 'COURSE') return crs.exam_templates_count || 0;
+  if (node.level === 'TOPIC') {
+    return crs.topics.find((t) => t.id === node.topicId)?.exam_templates_count || 0;
+  }
+  for (const tp of crs.topics) {
+    for (const ch of tp.chapters) {
+      if (node.level === 'CHAPTER' && ch.id === node.chapterId) {
+        return ch.exam_templates_count || 0;
+      }
+      if (node.level === 'LESSON') {
+        const l = ch.lessons.find((item) => item.id === node.lessonId);
+        if (l) return l.exam_templates_count || 0;
+      }
+    }
+  }
+  return 0;
+}
+
 interface BankFolderTreeSidebarProps {
   bankScope: BankScope;
   courses: BankTreeCourse[];
@@ -24,7 +49,6 @@ interface BankFolderTreeSidebarProps {
   onSelect: (node: BankTreeSelectedNode) => void;
   hideCourseHeader?: boolean;
   onCloseMobile?: () => void;
-  onCollapseSidebar?: () => void;
   className?: string;
 }
 
@@ -38,7 +62,6 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
   onSelect,
   hideCourseHeader = false,
   onCloseMobile,
-  onCollapseSidebar,
   className = '',
 }) => {
   const [search, setSearch] = useState('');
@@ -59,20 +82,6 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
     }
     return courses;
   }, [courses, activeFocusedCourseId]);
-
-  const allExpandableIds = useMemo(() => {
-    const ids: string[] = [];
-    for (const c of displayedCourses) {
-      if (!hideCourseHeader && !activeFocusedCourseId) ids.push(c.id);
-      for (const tp of c.topics) {
-        if (tp.chapters.length > 0) ids.push(tp.id);
-        for (const ch of tp.chapters) {
-          if (ch.lessons.length > 0) ids.push(ch.id);
-        }
-      }
-    }
-    return ids;
-  }, [displayedCourses, hideCourseHeader, activeFocusedCourseId]);
 
   const nodeTags = useMemo(() => {
     const topicTags = new Map<string, string>();
@@ -101,18 +110,6 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
     if (activeFocusedCourseId && id === activeFocusedCourseId) return true;
     if (hideCourseHeader && courses[0]?.topics[0]?.id === id) return true;
     return courses[0]?.id === id;
-  };
-
-  const isAllExpanded = useMemo(() => {
-    if (allExpandableIds.length === 0) return false;
-    return allExpandableIds.every((id) => isExpanded(id));
-  }, [allExpandableIds, expanded, search, activeFocusedCourseId, courses]);
-
-  const toggleExpandAll = () => {
-    const nextVal = !isAllExpanded;
-    const nextMap: Record<string, boolean> = {};
-    for (const id of allExpandableIds) nextMap[id] = nextVal;
-    setExpanded(nextMap);
   };
 
   const toggleExpand = (id: string) => {
@@ -201,35 +198,8 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
           </svg>
           <span>Đề cương</span>
         </div>
-        <div className="em-tree-head-actions">
-          <button
-            type="button"
-            className="em-tree-tool-btn"
-            onClick={toggleExpandAll}
-            title={isAllExpanded ? 'Thu gọn tất cả nhánh' : 'Mở rộng tất cả nhánh'}
-          >
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-              <path d="m7 15 5 5 5-5" />
-              <path d="m7 9 5-5 5 5" />
-            </svg>
-            <span>{isAllExpanded ? 'Thu gọn' : 'Mở rộng'}</span>
-          </button>
-          {onCollapseSidebar && (
-            <button
-              type="button"
-              className="em-tree-icon-btn"
-              onClick={onCollapseSidebar}
-              title="Thu gọn khung Đề cương"
-              aria-label="Thu gọn khung Đề cương"
-            >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
-                <rect x="3" y="3" width="18" height="18" rx="2" />
-                <path d="M9 3v18" />
-                <path d="m15 15-3-3 3-3" />
-              </svg>
-            </button>
-          )}
-          {onCloseMobile && (
+        {onCloseMobile && (
+          <div className="em-tree-head-actions">
             <button
               type="button"
               className="em-tree-tool-btn"
@@ -238,8 +208,8 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
             >
               Đóng
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {courses.length > 1 && (

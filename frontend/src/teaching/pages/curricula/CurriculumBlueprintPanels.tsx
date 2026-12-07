@@ -552,7 +552,7 @@ export const CurriculumBlueprintWorkspace: React.FC<{
                           />
                         </td>
                         <td>
-                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
+                          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 32 }}>
                             <input
                               type="checkbox"
                               checked={f.is_mandatory}
@@ -580,7 +580,7 @@ export const CurriculumBlueprintWorkspace: React.FC<{
 
             <div className="t-form-grid">
               <Field label="Chế độ tính học phí toàn khung">
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: canManage ? 'pointer' : 'default' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 32, cursor: canManage ? 'pointer' : 'default' }}>
                   <input type="checkbox" checked={isOverridden} onChange={(e) => setIsOverridden(e.target.checked)} disabled={!canManage} />
                   <span>Chỉnh sửa học phí trọn gói thủ công (thay cho tổng tự động {fmtMoney(data.totals.auto_tuition_fee)})</span>
                 </label>
@@ -608,7 +608,7 @@ export const CurriculumBlueprintWorkspace: React.FC<{
           <Card title="Điều kiện tốt nghiệp & Mẫu chứng nhận hoàn thành">
             <div className="t-form-grid">
               <Field label="Môn bắt buộc">
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 32 }}>
                   <input type="checkbox" checked={passAllMandatory} onChange={(e) => setPassAllMandatory(e.target.checked)} disabled={!canManage} />
                   <span>Phải đạt 100% các môn học bắt buộc trong khung</span>
                 </label>
@@ -1900,7 +1900,7 @@ export const CohortInitializeWizardModal: React.FC<{
 
               {recurrenceMode !== 'UNSCHEDULED' && (
                 <Field label="Công bố Thời khóa biểu ngay" wide>
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: 'pointer' }}>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 32, cursor: 'pointer' }}>
                     <input type="checkbox" checked={publishNow} onChange={(e) => setPublishNow(e.target.checked)} />
                     <span>Công bố ngay cho Giảng viên/Học viên và tự động quy đổi hạn nộp tương đối của bài tập ra ngày cụ thể</span>
                   </label>

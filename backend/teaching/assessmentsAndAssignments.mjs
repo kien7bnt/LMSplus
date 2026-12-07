@@ -265,6 +265,7 @@ import { getClassContentVersionKey, resolveLessonTreeIds } from './masterSchema.
 import {
   normalizeQuestionSpec,
   stripQuestionForStudent,
+  hydrateQuestionMedia,
   publicCorrectAnswer,
   gradeQuestionResponse,
   QuizValidationError,
@@ -388,6 +389,9 @@ async function pushNotification(db, userId, type, title, bodyText, linkUrl) {
 function mapBankRowToSpec(row, overridePoints) {
   const opts = safeJson(row.options_json, []);
   const key = safeJson(row.answer_key_json, {});
+  const mediaItems = safeJson(row.media_items_json, []);
+  const childQs = safeJson(row.child_questions_json, []);
+  const meta = safeJson(row.metadata_json, {});
   return normalizeQuestionSpec(
     {
       question_id: row.id,
@@ -399,6 +403,11 @@ function mapBankRowToSpec(row, overridePoints) {
       explanation: row.explanation || '',
       correct_feedback: row.correct_feedback || '',
       wrong_feedback: row.wrong_feedback || '',
+      media_url: row.media_url || null,
+      media_type: row.media_type || null,
+      media_items: Array.isArray(mediaItems) ? mediaItems : [],
+      child_questions: Array.isArray(childQs) ? childQs : [],
+      group_title: meta?.group_title || key?.group_title || '',
     },
     'Câu hỏi từ ngân hàng'
   );
@@ -719,7 +728,7 @@ function checkAttemptWindowExpired(exam, attempt) {
   return Date.now() > startedMs + limitMin * 60000 + 15000;
 }
 
-function studentAttemptDto(attempt, exam, qRows, revealAnswers = false) {
+function studentAttemptDto(attempt, exam, qRows, revealAnswers = false, jwtSecret = null) {
   const order = safeJson(attempt.question_order_json, []);
   const optionShuffles = safeJson(attempt.option_shuffles_json, {});
   const byId = new Map(qRows.map((q) => [q.id, q]));
@@ -735,19 +744,27 @@ function studentAttemptDto(attempt, exam, qRows, revealAnswers = false) {
     const spec = safeJson(r.question_snapshot_json, {});
     const pts = Number(r.points ?? spec.points ?? 1);
     const gItem = itemGrades[r.id] || null;
-    const isAutoGradedItem = spec.question_type !== 'SHORT_ANSWER' || gItem?.grading_status === 'GRADED';
-    if (gItem?.grading_status === 'PENDING_REVIEW' || (!submitted && spec.question_type === 'SHORT_ANSWER' && spec.answer_key?.manual_review !== false)) {
+    const hasEssayChild =
+      spec.question_type === 'QUESTION_GROUP' &&
+      Array.isArray(spec.child_questions) &&
+      spec.child_questions.some((cq) => cq?.question_type === 'SHORT_ANSWER' && cq?.answer_key?.manual_review !== false);
+    const isAutoGradedItem = (!['SHORT_ANSWER'].includes(spec.question_type) && !hasEssayChild) || gItem?.grading_status === 'GRADED';
+    if (
+      gItem?.grading_status === 'PENDING_REVIEW' ||
+      (!submitted && ((spec.question_type === 'SHORT_ANSWER' && spec.answer_key?.manual_review !== false) || hasEssayChild))
+    ) {
       manualMaxScore += pts;
     } else {
       autoMaxScore += pts;
     }
-    const st = stripQuestionForStudent(
+    const stripped = stripQuestionForStudent(
       { ...spec, id: r.id, points: pts },
       {
         revealAnswer: submitted && (revealAnswers || (isAutoGradedItem && gItem?.grading_status === 'GRADED')),
         revealExplanation: submitted,
       }
     );
+    const st = hydrateQuestionMedia(stripped, jwtSecret, attempt.student_id);
     const optOrder = Array.isArray(optionShuffles[r.id]) ? optionShuffles[r.id] : null;
     if (optOrder && Array.isArray(st.options) && st.options.length > 1) {
       const optMap = new Map(st.options.map((o) => [o.id, o]));
@@ -805,7 +822,7 @@ function studentAttemptDto(attempt, exam, qRows, revealAnswers = false) {
   };
 }
 
-export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
+export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecret } = {}) {
   const store = storage || createStorageAdapter();
   // =========================================================================
   // 1. BÀI KIỂM TRA THEO LỚP MÔN HỌC (STAFF / INSTRUCTOR)
@@ -1375,7 +1392,7 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
       } else {
         return {
           exam: await hydrateExamDto(db, exam),
-          attempt: studentAttemptDto(inProgress, exam, qRows, false),
+          attempt: studentAttemptDto(inProgress, exam, qRows, false, jwtSecret),
         };
       }
     }
@@ -1439,7 +1456,7 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
       201,
       {
         exam: await hydrateExamDto(db, exam),
-        attempt: studentAttemptDto(created, exam, qRows, false),
+        attempt: studentAttemptDto(created, exam, qRows, false, jwtSecret),
       },
     ];
   });
@@ -1461,7 +1478,7 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
     const reveal = Boolean(attempt.submitted_at) && (attempt.grading_status !== 'PENDING_MANUAL' || exam.status === 'CLOSED');
     return {
       exam: await hydrateExamDto(db, exam),
-      attempt: studentAttemptDto(attempt, exam, qRows, reveal),
+      attempt: studentAttemptDto(attempt, exam, qRows, reveal, jwtSecret),
     };
   });
 
@@ -1494,14 +1511,14 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
 
     if (attempt.submitted_at && attempt.grading_status !== 'IN_PROGRESS') {
       const reveal = attempt.grading_status !== 'PENDING_MANUAL' || exam.status === 'CLOSED';
-      return { exam: await hydrateExamDto(db, exam), attempt: studentAttemptDto(attempt, exam, qRows, reveal) };
+      return { exam: await hydrateExamDto(db, exam), attempt: studentAttemptDto(attempt, exam, qRows, reveal, jwtSecret) };
     }
 
     const finalAttempt = await tx(db, async () => await finalizeExamAttempt(db, exam, attempt, body?.answers || null));
     const reveal = finalAttempt.grading_status !== 'PENDING_MANUAL' || exam.status === 'CLOSED';
     return {
       exam: await hydrateExamDto(db, exam),
-      attempt: studentAttemptDto(finalAttempt, exam, qRows, reveal),
+      attempt: studentAttemptDto(finalAttempt, exam, qRows, reveal, jwtSecret),
     };
   });
 
@@ -1875,7 +1892,7 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage } = {}) {
       const dto = await hydrateAssignmentDto(db, a);
       const qSpecs = await resolveAssignmentQuestionSpecs(db, dto.attachments);
       const studentQuestions = qSpecs
-        .map((q) => stripQuestionForStudent({ ...q.spec, id: q.id }, { revealAnswer: false, revealExplanation: false }))
+        .map((q) => hydrateQuestionMedia(stripQuestionForStudent({ ...q.spec, id: q.id }, { revealAnswer: false, revealExplanation: false }), jwtSecret, user.id))
         .filter(Boolean);
       const safeAttachments = Array.isArray(dto.attachments)
         ? dto.attachments.map(stripQuestionKeysFromAttachment)

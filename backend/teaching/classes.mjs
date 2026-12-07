@@ -463,104 +463,14 @@ export function registerClassRoutes(route) {
     return { items: await mapAsync(rows, async (r) => await classDto(db, r, user)), page, page_size: size, total };
   });
 
-  // ---------- Tạo lớp
-  route('POST', '/classes', async ({ db, user, body, log }) => {
-    if (!canCreateClass(user)) fail(403, 'CLASS_CREATE_FORBIDDEN', 'Bạn chưa được cấp quyền tạo lớp học.');
-    const f = await readClassFields(db, user, body, { partial: false });
-    assertDates(f.start_date, f.end_date);
-    if (await db.prepare('SELECT 1 FROM subject_classes WHERE UPPER(code) = ?').get(f.code)) {
-      fail(409, 'CLASS_CODE_EXISTS', `Mã lớp "${f.code}" đã tồn tại.`, { field: 'code' });
-    }
-    // Giảng viên phụ trách
-    let instructor;
-    if ((isAdmin(user) || isStaff(user)) && body.instructor_id) {
-      instructor = await resolveClassInstructor(db, user, body.instructor_id, f.course_id);
-    } else if (isInstructor(user)) {
-      instructor = await db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
-    } else {
-      fail(422, 'VALIDATION_ERROR', 'Vui lòng chọn giảng viên phụ trách.', { field: 'instructor_id' });
-    }
-    const status = f.status || 'UPCOMING';
-    if (!['DRAFT', 'UPCOMING', 'ACTIVE'].includes(status)) fail(422, 'VALIDATION_ERROR', 'Lớp mới chỉ có thể ở trạng thái Nháp, Sắp diễn ra hoặc Đang học.');
-    const id = `sc_${crypto.randomBytes(5).toString('hex')}`;
-    const now = nowIso();
-    const course = f.course_id ? await db.prepare('SELECT * FROM courses WHERE id = ?').get(f.course_id) : null;
-
-    const classOrigin = oneOf(body || {}, 'class_origin', CLASS_ORIGINS, {
-      fallback: 'COHORT_LINKED',
-      label: 'nguồn lớp môn',
-    });
-    let cohortId = classOrigin === 'STANDALONE'
-      ? null
-      : (text(body, 'cohort_id', { max: 80, label: 'lớp khóa học' }) || null);
-    const standaloneReason = classOrigin === 'STANDALONE'
-      ? (text(body, 'standalone_reason', { max: 500, label: 'lý do mở lớp độc lập' }) || '')
-      : '';
-
-    if (classOrigin === 'COHORT_LINKED' && !cohortId) {
-      fail(
-        422,
-        'COHORT_REQUIRED_FOR_LINKED_CLASS',
-        'Lớp môn học mặc định phải gắn với một Lớp khóa học. Nếu tạo lớp ngắn hạn hoặc chuyên đề mở, vui lòng chọn chế độ Lớp môn độc lập (STANDALONE).',
-        { field: 'cohort_id' }
-      );
-    }
-
-    let cohortRow = null;
-    if (cohortId) {
-      cohortRow = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(cohortId);
-      if (!cohortRow) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy lớp khóa học liên kết.');
-      const userDepts = userDepartmentIds(user);
-      if (!isAdmin(user) && cohortRow.department_id && userDepts.length > 0 && !userDepts.includes(cohortRow.department_id)) {
-        fail(403, 'OUT_OF_SCOPE', 'Lớp khóa học không thuộc đơn vị của bạn.');
-      }
-    }
-
-    let courseVersionId = null;
-    let courseVersionNumber = null;
-    let versionPinStatus = 'PINNED';
-    if (f.course_id) {
-      const requestedVerId = text(body, 'course_version_id', { max: 80, label: 'phiên bản môn học' }) || null;
-      const verRow = requestedVerId
-        ? await db.prepare("SELECT id, version_number, status FROM course_versions WHERE id = ? AND course_id = ?").get(requestedVerId, f.course_id)
-        : await db.prepare("SELECT id, version_number, status FROM course_versions WHERE course_id = ? AND status = 'PUBLISHED' ORDER BY version_number DESC LIMIT 1").get(f.course_id);
-      if (requestedVerId && (!verRow || (verRow.status && verRow.status !== 'PUBLISHED'))) {
-        fail(422, 'COURSE_VERSION_NOT_FOUND', 'Phiên bản môn học được chọn không tồn tại hoặc chưa ban hành.');
-      }
-      if (verRow) {
-        courseVersionId = verRow.id;
-        courseVersionNumber = verRow.version_number;
-      } else {
-        versionPinStatus = 'LEGACY_NEEDS_REVIEW';
-      }
-    }
-
-    await tx(db, async () => {
-      await db.prepare(
-        `INSERT INTO subject_classes (id, course_id, cohort_id, class_origin, standalone_reason, course_version_id, course_version_number, curriculum_version_id, version_pin_status, code, title, subject, description, instructor_name, ta_names_json,
-           schedule_text, room, student_count, start_date, end_date, max_students, delivery_mode, status, department_id,
-           created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      ).run(id, f.course_id || null, cohortId, classOrigin, standaloneReason, courseVersionId, courseVersionNumber, cohortRow?.curriculum_version_id || null, versionPinStatus, f.code, f.title, f.subject || (course ? course.subject : null), f.description,
-        instructor.full_name, f.schedule_text, f.room, f.start_date, f.end_date, f.max_students, f.delivery_mode,
-        status, instructor.department_id || user.department_id || (course ? course.department_id : null), user.id, now, now);
-      await db.prepare(
-        `INSERT INTO teaching_staff_assignments (id, subject_class_id, user_id, staff_role, permissions_json, is_active,
-           assigned_by, created_at, updated_at) VALUES (?, ?, ?, 'PRIMARY_INSTRUCTOR', ?, 1, ?, ?, ?)`
-      ).run(crypto.randomUUID(), id, instructor.id, '{"can_manage_materials":true,"can_take_attendance":true}', user.id, now, now);
-      if (cohortId) {
-        await syncCohortRosterToClasses(db, cohortId, user, [id]);
-      }
-      if (f.course_id && body?.skip_template_inheritance !== true) {
-        const createdCls = await getClass(db, id);
-        await inheritCourseTemplatesToClass(db, createdCls, user);
-        if (body?.skip_unscheduled_seed !== true) {
-          await seedUnscheduledSessionsForClass(db, createdCls, { user });
-        }
-      }
-    });
-    log('INFO', `[teaching] class created ${f.code} by ${user.id}`);
-    return [201, await classDto(db, await getClass(db, id), user)];
+  // ---------- Tạo lớp (Bị chặn tạo trực tiếp từ môn học hoặc tách lẻ — mọi lớp môn phải được đóng gói qua Khung chương trình & Khóa học)
+  route('POST', '/classes', async ({ user }) => {
+    if (!canCreateClass(user)) fail(403, 'CLASS_CREATE_FORBIDDEN', 'Bạn chưa được cấp quyền thao tác lớp học.');
+    fail(
+      422,
+      'CLASS_CREATION_REQUIRES_COHORT_CURRICULUM',
+      'Không hỗ trợ tạo lớp môn học trực tiếp từ môn học hoặc tạo lớp lẻ ngoài Khung chương trình. Vui lòng đóng gói môn học vào Khung chương trình đã ban hành và tạo Khóa học.'
+    );
   });
 
   // ---------- Chi tiết lớp + việc cần xử lý
@@ -613,34 +523,31 @@ export function registerClassRoutes(route) {
       : (body && 'cohort_id' in body && body.cohort_id ? 'COHORT_LINKED' : currentOrigin);
 
     if (body && ('cohort_id' in body || 'class_origin' in body || 'standalone_reason' in body)) {
-      if (nextOrigin === 'STANDALONE') {
-        nextCohortId = null;
-        if ('standalone_reason' in body) {
-          f.standalone_reason = text(body, 'standalone_reason', { max: 500, label: 'lý do mở lớp độc lập' }) || '';
-        }
-      } else {
-        if ('cohort_id' in body) {
-          nextCohortId = body.cohort_id ? text(body, 'cohort_id', { max: 80, label: 'lớp khóa học' }) : null;
-        }
-        if (!nextCohortId) {
-          fail(
-            422,
-            'COHORT_REQUIRED_FOR_LINKED_CLASS',
-            'Lớp môn học gắn với Lớp khóa học phải chọn cohort_id.',
-            { field: 'cohort_id' }
-          );
-        }
-        f.standalone_reason = '';
+      if (nextOrigin === 'STANDALONE' || ('cohort_id' in body && !body.cohort_id && cls.cohort_id)) {
+        fail(
+          422,
+          'CLASS_CREATION_REQUIRES_COHORT_CURRICULUM',
+          'Không cho phép chuyển hoặc tách lớp môn học ra khỏi Khóa học và Khung chương trình.'
+        );
       }
+      if ('cohort_id' in body) {
+        nextCohortId = body.cohort_id ? text(body, 'cohort_id', { max: 80, label: 'lớp khóa học' }) : null;
+      }
+      if (!nextCohortId) {
+        fail(
+          422,
+          'COHORT_REQUIRED_FOR_LINKED_CLASS',
+          'Lớp môn học bắt buộc phải gắn với một Lớp khóa học thuộc Khung chương trình.',
+          { field: 'cohort_id' }
+        );
+      }
+      f.standalone_reason = '';
 
-      let cohortRow = null;
-      if (nextCohortId) {
-        cohortRow = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(nextCohortId);
-        if (!cohortRow) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy lớp khóa học liên kết.');
-        const userDepts = userDepartmentIds(user);
-        if (!isAdmin(user) && cohortRow.department_id && userDepts.length > 0 && !userDepts.includes(cohortRow.department_id)) {
-          fail(403, 'OUT_OF_SCOPE', 'Lớp khóa học không thuộc đơn vị của bạn.');
-        }
+      const cohortRow = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(nextCohortId);
+      if (!cohortRow) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy lớp khóa học liên kết.');
+      const userDepts = userDepartmentIds(user);
+      if (!isAdmin(user) && cohortRow.department_id && userDepts.length > 0 && !userDepts.includes(cohortRow.department_id)) {
+        fail(403, 'OUT_OF_SCOPE', 'Lớp khóa học không thuộc đơn vị của bạn.');
       }
       if (nextOrigin !== cls.class_origin) {
         f.class_origin = nextOrigin;
@@ -700,6 +607,16 @@ export function registerClassRoutes(route) {
 
   route('DELETE', '/classes/:id', async ({ db, user, params, log }) => {
     const { cls } = await requireClassAccess(db, user, params.id, 'can_manage_class');
+    if (cls.cohort_id) {
+      const parentCohort = await db.prepare('SELECT id FROM program_cohorts WHERE id = ?').get(cls.cohort_id);
+      if (parentCohort) {
+        fail(
+          409,
+          'COHORT_CLASS_LOCKED',
+          'Lớp môn học thuộc Khóa học được sinh đồng bộ 1-1 theo Khung chương trình nên không thể xóa lẻ. Hãy xóa hoặc lưu trữ toàn bộ Khóa học nếu không vận hành.'
+        );
+      }
+    }
     if (cls.status !== 'DRAFT') {
       const enrollCnt = Number(
         (await db.prepare(`SELECT COUNT(*) AS n FROM class_enrollments WHERE subject_class_id = ? AND status = 'ACTIVE'`).get(cls.id))?.n || 0

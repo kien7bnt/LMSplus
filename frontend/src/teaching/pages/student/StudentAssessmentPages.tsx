@@ -24,6 +24,13 @@ import {
   MathText,
 } from '../../components/LatexSupport';
 import {
+  StudentQuestionInputItem,
+  StudentRenderQuestion,
+  formatReadableStudentCorrectAnswer,
+  formatReadableStudentResponse,
+  isStudentResponseFilled,
+} from '../../components/StudentQuestionInputs';
+import {
   Badge,
   Btn,
   Card,
@@ -50,64 +57,26 @@ const readFileAsBase64 = (file: File) =>
     r.readAsDataURL(file);
   });
 
-type ReadableCorrectAnswer = {
-  correct_option_ids?: string[];
-  accepted_texts?: string[];
-  sample_answer?: string;
-  keywords?: string[];
-};
-
 const formatReadableAnswer = (
   questionType: QuestionType,
   resp: Record<string, unknown> | null | undefined,
-  options: Array<{ id: string; text: string }> = []
-): string => {
-  const safe = resp || {};
-  if (typeof safe.text === 'string' && safe.text.trim()) return safe.text.trim();
-  if (Array.isArray(safe.selected_option_ids) && safe.selected_option_ids.length > 0) {
-    return (safe.selected_option_ids as string[])
-      .map((id) => options.find((o) => o.id === id)?.text || id)
-      .join(', ');
-  }
-  const singleId = typeof safe.selected_option_id === 'string'
-    ? safe.selected_option_id
-    : typeof safe.option_id === 'string'
-      ? safe.option_id
-      : '';
-  if (singleId) {
-    if (questionType === 'TRUE_FALSE') return singleId === 'true' ? 'Đúng' : singleId === 'false' ? 'Sai' : singleId;
-    return options.find((o) => o.id === singleId)?.text || singleId;
-  }
-  if (typeof safe.boolean_answer === 'boolean') return safe.boolean_answer ? 'Đúng' : 'Sai';
-  if (typeof safe.value === 'boolean') return safe.value ? 'Đúng' : 'Sai';
-  return 'Chưa trả lời';
-};
+  options: Array<{ id: string; text: string }> = [],
+  q?: Partial<StudentRenderQuestion>
+): string => formatReadableStudentResponse(questionType, resp, options, q);
 
 const formatReadableCorrectAnswer = (
   questionType: QuestionType,
-  ca: ReadableCorrectAnswer | undefined,
-  options: Array<{ id: string; text: string }> = []
-): string => {
-  if (!ca) return '';
-  if (Array.isArray(ca.correct_option_ids) && ca.correct_option_ids.length > 0) {
-    return ca.correct_option_ids
-      .map((id) => {
-        if (questionType === 'TRUE_FALSE') return id === 'true' ? 'Đúng' : 'Sai';
-        return options.find((o) => o.id === id)?.text || id;
-      })
-      .join(', ');
-  }
-  if (Array.isArray(ca.accepted_texts) && ca.accepted_texts.length > 0) return ca.accepted_texts.join(' / ');
-  if (ca.sample_answer) return ca.sample_answer;
-  return '';
-};
+  ca: Record<string, unknown> | undefined,
+  options: Array<{ id: string; text: string }> = [],
+  q?: Partial<StudentRenderQuestion>
+): string => formatReadableStudentCorrectAnswer(questionType, ca, options, q);
 
 const formatStudentAnswerText = (
   grade: AssignmentItemGrade,
   questions: AssignmentQuestionItem[] = []
 ): string => {
   const q = questions.find((x) => x.id === grade.question_id);
-  return formatReadableAnswer(grade.question_type, grade.student_response, q?.options || []);
+  return formatReadableAnswer(grade.question_type, grade.student_response, q?.options || [], q);
 };
 
 const formatCorrectAnswerText = (
@@ -115,130 +84,37 @@ const formatCorrectAnswerText = (
   questions: AssignmentQuestionItem[] = []
 ): string => {
   const q = questions.find((x) => x.id === grade.question_id);
-  return formatReadableCorrectAnswer(grade.question_type, grade.correct_answer, q?.options || []);
+  return formatReadableCorrectAnswer(grade.question_type, grade.correct_answer as Record<string, unknown> | undefined, q?.options || [], q);
 };
 
-const isQuestionAnswered = (resp: Record<string, unknown> | undefined): boolean => {
-  if (!resp) return false;
-  if (typeof resp.selected_option_id === 'string' && resp.selected_option_id.trim() !== '') return true;
-  if (typeof resp.option_id === 'string' && resp.option_id.trim() !== '') return true;
-  if (Array.isArray(resp.selected_option_ids) && resp.selected_option_ids.length > 0) return true;
-  if (typeof resp.boolean_answer === 'boolean' || typeof resp.value === 'boolean') return true;
-  if (typeof resp.text === 'string' && resp.text.trim() !== '') return true;
-  return false;
-};
+const isQuestionAnswered = (
+  resp: Record<string, unknown> | undefined,
+  q?: Partial<StudentRenderQuestion>
+): boolean => isStudentResponseFilled(resp, q);
 
 const QuestionResponseInputs: React.FC<{
-  questions: Array<{ id: string; question_type: QuestionType; prompt: string; points: number; options: Array<{ id: string; text: string }> }>;
+  questions: StudentRenderQuestion[];
   answers: Record<string, Record<string, unknown>>;
   namePrefix: string;
   anchorPrefix?: string;
   onSetAnswer: (qId: string, val: Record<string, unknown>) => void;
 }> = ({ questions, answers, namePrefix, anchorPrefix, onSetAnswer }) => (
   <div className="t-list">
-    {questions.map((q, idx) => {
-      const ans = answers[q.id] || {};
-      const selectedIds = Array.isArray(ans.selected_option_ids)
-        ? (ans.selected_option_ids as string[])
-        : typeof ans.selected_option_id === 'string'
-          ? [ans.selected_option_id]
-          : typeof ans.option_id === 'string'
-            ? [ans.option_id]
-            : [];
-      const pickedSingleId =
-        typeof ans.selected_option_id === 'string'
-          ? ans.selected_option_id
-          : typeof ans.option_id === 'string'
-            ? ans.option_id
-            : '';
-
-      return (
-        <div key={q.id} id={anchorPrefix ? `${anchorPrefix}_${q.id}` : undefined} className="ls-block-surface">
-          <div style={{ marginBottom: 8 }}>
-            <strong>Câu {idx + 1}</strong>{' '}
-            <span className="t-muted t-small tabular-nums">({q.points} điểm)</span>
-            <div className="m-measure" style={{ marginTop: 4 }}><MathText text={q.prompt} /></div>
-          </div>
-
-          {q.question_type === 'SINGLE_CHOICE' && (
-            <div className="t-list">
-              {q.options.map((opt) => (
-                <label key={opt.id} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, cursor: 'pointer' }}>
-                  <input
-                    type="radio"
-                    name={`${namePrefix}_q_${q.id}`}
-                    checked={pickedSingleId === opt.id}
-                    onChange={() => onSetAnswer(q.id, { selected_option_id: opt.id })}
-                  />
-                  <span><MathText text={opt.text} /></span>
-                </label>
-              ))}
-            </div>
-          )}
-
-          {q.question_type === 'MULTIPLE_CHOICE' && (
-            <div className="t-list">
-              {q.options.map((opt) => {
-                const checked = selectedIds.includes(opt.id);
-                return (
-                  <label key={opt.id} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 44, cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => {
-                        const next = checked ? selectedIds.filter((id) => id !== opt.id) : [...selectedIds, opt.id];
-                        onSetAnswer(q.id, { selected_option_ids: next });
-                      }}
-                    />
-                    <span><MathText text={opt.text} /></span>
-                  </label>
-                );
-              })}
-            </div>
-          )}
-
-          {q.question_type === 'TRUE_FALSE' && (
-            <div className="t-actions">
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: 'pointer' }}>
-                <input
-                  type="radio"
-                  name={`${namePrefix}_tf_${q.id}`}
-                  checked={ans.boolean_answer === true || ans.selected_option_id === 'true'}
-                  onChange={() => onSetAnswer(q.id, { boolean_answer: true, selected_option_id: 'true', value: true })}
-                />
-                Đúng
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: 'pointer' }}>
-                <input
-                  type="radio"
-                  name={`${namePrefix}_tf_${q.id}`}
-                  checked={ans.boolean_answer === false || ans.selected_option_id === 'false'}
-                  onChange={() => onSetAnswer(q.id, { boolean_answer: false, selected_option_id: 'false', value: false })}
-                />
-                Sai
-              </label>
-            </div>
-          )}
-
-          {(q.question_type === 'FILL_BLANK' || q.question_type === 'SHORT_ANSWER') && (
-            <LatexInputControl
-              as="textarea"
-              rows={q.question_type === 'SHORT_ANSWER' ? 4 : 2}
-              allowBareLatex={q.question_type === 'FILL_BLANK'}
-              value={typeof ans.text === 'string' ? ans.text : ''}
-              onChange={(next) => onSetAnswer(q.id, { text: next })}
-              placeholder={
-                q.question_type === 'FILL_BLANK'
-                  ? 'Nhập đáp án ngắn gọn (có thể dùng nút Chèn công thức LaTeX)…'
-                  : 'Nhập câu trả lời của bạn (có thể chèn công thức LaTeX)…'
-              }
-              ariaLabel={`Trả lời câu ${idx + 1}`}
-              toggleLabel="Chèn công thức LaTeX"
-            />
-          )}
+    {questions.map((q, idx) => (
+      <div key={q.id} id={anchorPrefix ? `${anchorPrefix}_${q.id}` : undefined} className="ls-block-surface">
+        <div style={{ marginBottom: 8 }}>
+          <strong>Câu {idx + 1}</strong>{' '}
+          <span className="t-muted t-small tabular-nums">({q.points} điểm)</span>
         </div>
-      );
-    })}
+        <StudentQuestionInputItem
+          q={q}
+          value={answers[q.id] || {}}
+          namePrefix={namePrefix}
+          labelPrefix={`Câu ${idx + 1}`}
+          onChange={(val) => onSetAnswer(q.id, val)}
+        />
+      </div>
+    ))}
   </div>
 );
 
@@ -453,7 +329,7 @@ export const StudentExamAttemptPage: React.FC = () => {
   }
 
   const questions = attempt.questions || [];
-  const answeredCount = questions.filter((q) => isQuestionAnswered(answers[q.id])).length;
+  const answeredCount = questions.filter((q) => isQuestionAnswered(answers[q.id], q)).length;
   const isUrgent = !isSubmitted && remainingSec <= 60;
 
   return (
@@ -553,8 +429,8 @@ export const StudentExamAttemptPage: React.FC = () => {
           <Card title={`Chi tiết bài làm & đáp án (${questions.length} câu)`}>
             <div className="t-list">
               {questions.map((q: ExamQuestionAttemptItem, idx) => {
-                const stuText = formatReadableAnswer(q.question_type, q.response, q.options);
-                const correctText = formatReadableCorrectAnswer(q.question_type, q.correct_answer, q.options);
+                const stuText = formatReadableAnswer(q.question_type, q.response, q.options, q);
+                const correctText = formatReadableCorrectAnswer(q.question_type, q.correct_answer as Record<string, unknown> | undefined, q.options, q);
                 return (
                   <div key={q.id} className="ls-block-surface">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12 }}>
@@ -610,7 +486,7 @@ export const StudentExamAttemptPage: React.FC = () => {
               </div>
               <div className="exam-q-nav-grid" style={{ marginBottom: 16 }}>
                 {questions.map((q, idx) => {
-                  const answered = isQuestionAnswered(answers[q.id]);
+                  const answered = isQuestionAnswered(answers[q.id], q);
                   return (
                     <button
                       key={q.id}
@@ -1304,7 +1180,7 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
                 <Field asDiv label="Đính kèm tệp bài làm (PDF, DOCX, XLSX, ZIP, Ảnh — tối đa 15MB)" wide>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     <div>
-                      <label className="t-btn t-btn--small" style={{ cursor: 'pointer', minHeight: 44 }}>
+                      <label className="t-btn t-btn--small" style={{ cursor: 'pointer' }}>
                         {uploadingFile ? 'Đang tải tệp…' : <><IconPlus size={14} /> Chọn tệp bài làm</>}
                         <input
                           type="file"

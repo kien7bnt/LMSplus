@@ -442,7 +442,7 @@ const CreateThreadModal: React.FC<{
         </Field>
         {canModerate && (
           <Field label="Ghim bài viết">
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 32 }}>
               <input type="checkbox" checked={isPinned} onChange={(e) => setIsPinned(e.target.checked)} />
               Ghim lên đầu diễn đàn
             </label>

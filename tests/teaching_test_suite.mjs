@@ -222,17 +222,39 @@ await t('CURRICULUM', 'Sắp xếp kéo thả: từ chối bài học không thu
 
 // ---------------------------------------------------------------- Class flow
 let classId;
-await t('CLASS', 'Giảng viên tạo lớp liên kết khóa học, trùng mã lớp bị từ chối', async () => {
-  const d = expectStatus(await api('POST', '/classes', GV, {
-    code: '5a1-nc', title: 'Bồi dưỡng Toán 5A1', course_id: courseId, start_date: '2026-11-01', end_date: '2027-01-31',
-    class_origin: 'STANDALONE', standalone_reason: 'Lớp bồi dưỡng chuyên đề 5A1',
-    max_students: 30, delivery_mode: 'HYBRID', status: 'ACTIVE',
+await t('CLASS', 'Đóng gói môn vào Khung chương trình, tạo Khóa tự sinh đủ lớp môn & chặn tạo lớp lẻ từ môn học', async () => {
+  expectStatus(await api('POST', '/classes', GV, {
+    code: 'BLOCK-DIRECT', title: 'Chặn tạo lớp trực tiếp từ môn', course_id: courseId,
+    class_origin: 'STANDALONE', standalone_reason: 'Không hợp lệ',
+  }), 422, 'CLASS_CREATION_REQUIRES_COHORT_CURRICULUM');
+
+  expectStatus(await api('POST', `/courses/${courseId}/lifecycle`, GV, { action: 'SUBMIT_REVIEW' }), 200);
+  expectStatus(await api('POST', `/courses/${courseId}/lifecycle`, ADMIN, { action: 'APPROVE_PUBLISH', version_label: 'v1.0' }), 200);
+  const currTch = expectStatus(await api('POST', '/curricula', ADMIN, {
+    code: 'KCT-TCH-01', title: 'Khung Toán nâng cao', department_id: 'khoi_5',
   }), 201);
-  classId = d.id;
-  assert.equal(d.code, '5A1-NC');
-  assert.equal(d.staff[0].staff_role, 'PRIMARY_INSTRUCTOR');
-  expectStatus(await api('POST', '/classes', GV, { code: '5A1', title: 'Trùng' }), 409, 'CLASS_CODE_EXISTS');
-  expectStatus(await api('POST', '/classes', GV, { code: 'BAD', title: 'Ngày sai', start_date: '2026-12-01', end_date: '2026-11-01' }), 422);
+  expectStatus(await api('POST', `/curricula/${currTch.id}/subjects`, ADMIN, { course_id: courseId, planned_periods: 12 }), 201);
+  expectStatus(await api('POST', `/curricula/${currTch.id}/lifecycle`, ADMIN, { action: 'SUBMIT_REVIEW' }), 200);
+  expectStatus(await api('POST', `/curricula/${currTch.id}/lifecycle`, ADMIN, { action: 'APPROVE_PUBLISH', version_label: 'v1.0' }), 200);
+
+  const gvRow = await db.prepare("SELECT id FROM users WHERE email = 'thuha.gv@lmsplus.edu.vn'").get();
+  const coh = expectStatus(await api('POST', '/cohorts', ADMIN, {
+    curriculum_id: currTch.id,
+    code: '5A1-NC',
+    title: 'Khóa Bồi dưỡng Toán 5A1',
+    start_date: '2026-11-01',
+    end_date: '2027-01-31',
+    max_students: 30,
+    delivery_mode: 'HYBRID',
+    status: 'ACTIVE',
+    class_configs: { [courseId]: { instructor_id: gvRow.id } },
+  }), 201);
+  assert.equal(coh.classes.length, 1);
+  classId = coh.classes[0].id;
+  const clsDetail = expectStatus(await api('GET', `/classes/${classId}`, GV), 200);
+  assert.equal(clsDetail.staff[0].staff_role, 'PRIMARY_INSTRUCTOR');
+  expectStatus(await api('PATCH', `/classes/${classId}`, GV, { code: '5A1' }), 409, 'CLASS_CODE_EXISTS');
+  expectStatus(await api('PATCH', `/classes/${classId}`, GV, { start_date: '2026-12-01', end_date: '2026-11-01' }), 422);
 });
 
 await t('CLASS', 'Giảng viên không được thêm học viên khi chính sách chỉ cho Giáo vụ (403)', async () => {
@@ -306,8 +328,9 @@ await t('LEARN', 'Học viên không truy cập được lớp chưa ghi danh ho
   expectStatus(await api('GET', `/learn/classes/sc_toan5_5a2`, HS1), 403, 'NOT_ENROLLED');
   const draft = expectStatus(await api('POST', `/chapters/${chapterId}/lessons`, GV, { title: 'Bài chưa xuất bản' }), 201).id;
   expectStatus(await api('GET', `/learn/classes/${classId}/lessons/${draft}`, HS1), 403, 'LESSON_NOT_AVAILABLE');
+  // Lớp sinh từ Khung chương trình khóa cứng theo snapshot phiên bản (course_version_id), nên lưu trữ bài trên bản nháp môn học vẫn bảo toàn nội dung lớp đang chạy
   expectStatus(await api('POST', `/lessons/${lessonId}/archive`, GV), 200);
-  expectStatus(await api('GET', `/learn/classes/${classId}/lessons/${lessonId}`, HS1), 403, 'LESSON_NOT_AVAILABLE');
+  expectStatus(await api('GET', `/learn/classes/${classId}/lessons/${lessonId}`, HS1), 200);
   expectStatus(await api('POST', `/lessons/${lessonId}/restore`, GV), 200);
 });
 
@@ -521,37 +544,44 @@ await t('SCHEDULE', 'Lịch dạy theo tuần chỉ gồm lớp trong phạm vi'
 });
 
 await t('IMAGE LINK', 'Tự bóc link ảnh gốc từ Bing Images, Google Images, Google Drive và hỗ trợ Data URL bitmap an toàn', async () => {
+  const imgCourseId = expectStatus(
+    await api('POST', '/courses', GV, { code: 'TOAN5-IMG-DRAFT', title: 'Toán 5 test ảnh bìa', owner_department_id: 'khoi_5' }),
+    201
+  ).id;
+  const imgChapId = expectStatus(await api('POST', `/courses/${imgCourseId}/chapters`, GV, { title: 'Chương 1' }), 201).id;
+  const imgLessonId = expectStatus(await api('POST', `/chapters/${imgChapId}/lessons`, GV, { title: 'Bài 1 ảnh' }), 201).id;
+
   const bingWrapper =
     'https://www.bing.com/images/search?view=detailV2&mediaurl=https%3a%2f%2fvstatic.vietnam.vn%2fvietnam%2fphoto.webp&cdnurl=https%3a%2f%2fth.bing.com%2fth%2fid%2fR.12345%3fpid%3dImgRaw%26r%3d0';
-  const c1 = expectStatus(await api('PATCH', `/courses/${courseId}`, GV, { thumbnail_url: bingWrapper }), 200);
+  const c1 = expectStatus(await api('PATCH', `/courses/${imgCourseId}`, GV, { thumbnail_url: bingWrapper }), 200);
   assert.equal(c1.thumbnail_url, 'https://vstatic.vietnam.vn/vietnam/photo.webp');
 
   const googleWrapper =
     'https://www.google.com/imgres?imgurl=https%3A%2F%2Fimages.example.org%2Fcover.jpg&tbnid=Abc123';
-  const c2 = expectStatus(await api('PATCH', `/courses/${courseId}`, GV, { thumbnail_url: googleWrapper }), 200);
+  const c2 = expectStatus(await api('PATCH', `/courses/${imgCourseId}`, GV, { thumbnail_url: googleWrapper }), 200);
   assert.equal(c2.thumbnail_url, 'https://images.example.org/cover.jpg');
 
   const driveShare = 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view?usp=sharing';
-  const c3 = expectStatus(await api('PATCH', `/courses/${courseId}`, GV, { thumbnail_url: driveShare }), 200);
+  const c3 = expectStatus(await api('PATCH', `/courses/${imgCourseId}`, GV, { thumbnail_url: driveShare }), 200);
   assert.equal(c3.thumbnail_url, 'https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz');
 
   const tinyPngDataUrl =
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
-  const c4 = expectStatus(await api('PATCH', `/courses/${courseId}`, GV, { thumbnail_url: tinyPngDataUrl }), 200);
+  const c4 = expectStatus(await api('PATCH', `/courses/${imgCourseId}`, GV, { thumbnail_url: tinyPngDataUrl }), 200);
   assert.equal(c4.thumbnail_url, tinyPngDataUrl);
 
   // Chặn SVG chứa script dưới dạng Data URL để chống XSS
   expectStatus(
-    await api('PATCH', `/courses/${courseId}`, GV, {
+    await api('PATCH', `/courses/${imgCourseId}`, GV, {
       thumbnail_url: 'data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9ImFsZXJ0KDEpIj48L3N2Zz4=',
     }),
     422
   );
 
   // Kiểm tra khối image trong bài học cũng tự bóc link & nhận Data URL bitmap
-  const curLesson = expectStatus(await api('GET', `/lessons/${lessonId}`, GV), 200);
+  const curLesson = expectStatus(await api('GET', `/lessons/${imgLessonId}`, GV), 200);
   const savedDraft = expectStatus(
-    await api('PUT', `/lessons/${lessonId}/content`, GV, {
+    await api('PUT', `/lessons/${imgLessonId}/content`, GV, {
       base_revision: curLesson.revision,
       blocks: [
         { id: 'img_bing', block_type: 'image', content: { url: bingWrapper, alt: 'Ảnh Bing', caption: '' } },

@@ -795,6 +795,99 @@ export async function ensureTrainingLifecycleSchema(db) {
   await addColumn(db, 'question_bank_items', 'correct_count', 'INTEGER NOT NULL DEFAULT 0');
   await addColumn(db, 'question_bank_items', 'actual_difficulty', 'REAL NULL');
   await addColumn(db, 'question_bank_items', 'last_calibrated_at', 'TEXT NULL');
+  await addColumn(db, 'question_bank_items', 'media_url', 'TEXT NULL');
+  await addColumn(db, 'question_bank_items', 'media_type', 'TEXT NULL');
+  await addColumn(db, 'question_bank_items', 'media_items_json', "TEXT NOT NULL DEFAULT '[]'");
+  await addColumn(db, 'question_bank_items', 'child_questions_json', "TEXT NOT NULL DEFAULT '[]'");
+  await addColumn(db, 'question_bank_items', 'metadata_json', "TEXT NOT NULL DEFAULT '{}'");
+
+  const qbTblRow = db.sqlite.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'question_bank_items'").get();
+  if (qbTblRow && !String(qbTblRow.sql || '').includes('QUESTION_GROUP')) {
+    const existingCols = (await columnNames(db, 'question_bank_items')).map((c) => c.name);
+    const targetCols = [
+      'id', 'course_id', 'topic_id', 'chapter_id', 'lesson_id', 'subject', 'question_type',
+      'prompt', 'options_json', 'answer_key_json', 'points', 'explanation', 'correct_feedback',
+      'wrong_feedback', 'difficulty', 'tags_json', 'bank_scope', 'asset_id', 'workflow_status',
+      'clo_id', 'bloom_level', 'current_version', 'usage_count', 'response_count', 'correct_count',
+      'actual_difficulty', 'last_calibrated_at', 'media_url', 'media_type', 'media_items_json',
+      'child_questions_json', 'metadata_json', 'created_by', 'created_at', 'updated_at', 'deleted_at',
+    ];
+    const copyCols = targetCols.filter((c) => existingCols.includes(c));
+    db.sqlite.exec('PRAGMA foreign_keys = OFF');
+    try {
+      db.sqlite.exec(`
+        BEGIN;
+        DROP TABLE IF EXISTS question_bank_items__new;
+        CREATE TABLE question_bank_items__new (
+          id TEXT PRIMARY KEY,
+          course_id TEXT NULL REFERENCES courses(id) ON DELETE CASCADE,
+          topic_id TEXT NULL,
+          chapter_id TEXT NULL,
+          lesson_id TEXT NULL,
+          subject TEXT,
+          question_type TEXT NOT NULL
+            CHECK (question_type IN ('SINGLE_CHOICE','MULTIPLE_CHOICE','TRUE_FALSE','FILL_BLANK','SHORT_ANSWER','ORDERING','MATCHING','QUESTION_GROUP')),
+          prompt TEXT NOT NULL,
+          options_json TEXT NOT NULL DEFAULT '[]',
+          answer_key_json TEXT NOT NULL DEFAULT '{}',
+          points REAL NOT NULL DEFAULT 1,
+          explanation TEXT,
+          correct_feedback TEXT,
+          wrong_feedback TEXT,
+          difficulty TEXT NOT NULL DEFAULT 'MEDIUM',
+          tags_json TEXT NOT NULL DEFAULT '[]',
+          bank_scope TEXT NOT NULL DEFAULT 'TEACHING_BANK',
+          asset_id TEXT NULL,
+          workflow_status TEXT NOT NULL DEFAULT 'OFFICIAL',
+          clo_id TEXT NULL,
+          bloom_level TEXT NULL,
+          current_version INTEGER NOT NULL DEFAULT 1,
+          usage_count INTEGER NOT NULL DEFAULT 0,
+          response_count INTEGER NOT NULL DEFAULT 0,
+          correct_count INTEGER NOT NULL DEFAULT 0,
+          actual_difficulty REAL NULL,
+          last_calibrated_at TEXT NULL,
+          media_url TEXT NULL,
+          media_type TEXT NULL,
+          media_items_json TEXT NOT NULL DEFAULT '[]',
+          child_questions_json TEXT NOT NULL DEFAULT '[]',
+          metadata_json TEXT NOT NULL DEFAULT '{}',
+          created_by TEXT,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          deleted_at TEXT
+        );
+        INSERT INTO question_bank_items__new (${copyCols.join(', ')})
+        SELECT ${copyCols.join(', ')} FROM question_bank_items;
+        DROP TABLE question_bank_items;
+        ALTER TABLE question_bank_items__new RENAME TO question_bank_items;
+        CREATE INDEX IF NOT EXISTS idx_question_bank_course ON question_bank_items(course_id, deleted_at);
+        COMMIT;
+      `);
+    } catch (err) {
+      try { db.sqlite.exec('ROLLBACK'); } catch { /* ignore */ }
+      throw err;
+    } finally {
+      db.sqlite.exec('PRAGMA foreign_keys = ON');
+    }
+  }
+
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS question_media_files (
+      id TEXT PRIMARY KEY,
+      course_id TEXT NULL REFERENCES courses(id) ON DELETE CASCADE,
+      owner_user_id TEXT NULL REFERENCES users(id) ON DELETE SET NULL,
+      media_type TEXT NOT NULL CHECK (media_type IN ('image', 'audio', 'video')),
+      file_name TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      file_size_bytes INTEGER NOT NULL,
+      storage_provider TEXT NOT NULL DEFAULT 'LOCAL_DISK',
+      storage_key TEXT NOT NULL,
+      checksum_sha256 TEXT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_question_media_course ON question_media_files(course_id);
+  `);
 
   await addColumn(db, 'assignment_bank_items', 'bank_scope', "TEXT NOT NULL DEFAULT 'TEACHING_BANK'");
   await addColumn(db, 'assignment_bank_items', 'asset_id', 'TEXT NULL');
@@ -1216,10 +1309,137 @@ export async function clearTrainingLifecycleData(db) {
   `);
 }
 
+export async function ensureStarterExamTemplates(db) {
+  const markerKey = 'exam_templates_starter_v1';
+  const already = await db.prepare('SELECT 1 FROM app_meta WHERE key = ?').get(markerKey);
+  if (already) return;
+
+  const now = new Date().toISOString();
+  try {
+    // Khắc phục nhãn mô tả seed chứa mã kỹ thuật OFFICIAL
+    await db.prepare(
+      `UPDATE exam_blueprints
+       SET description = 'Phân bổ câu hỏi thi từ Kho Đề thi (yêu cầu câu hỏi đạt trạng thái Chính thức).'
+       WHERE id = 'bp_toan5_gk' AND description LIKE '%OFFICIAL%'`
+    ).run();
+
+    const activeCount = Number(
+      (await db.prepare("SELECT COUNT(*) n FROM course_exam_templates WHERE COALESCE(status, 'ACTIVE') <> 'ARCHIVED' AND deleted_at IS NULL").get())?.n || 0
+    );
+    if (activeCount === 0) {
+      const toan = await db.prepare("SELECT id FROM courses WHERE id = 'crs_toan5' LIMIT 1").get();
+      const tv = await db.prepare("SELECT id FROM courses WHERE id = 'crs_tv5' LIMIT 1").get();
+      const staff = await db.prepare("SELECT id FROM users WHERE roles_json LIKE '%ADMIN%' OR roles_json LIKE '%INSTRUCTOR%' LIMIT 1").get();
+      const actorId = staff?.id || null;
+
+      if (toan) {
+        const toanLeaf = await db
+          .prepare(
+            `SELECT l.id AS lesson_id, ch.id AS chapter_id, ch.topic_id
+             FROM lessons l JOIN chapters ch ON ch.id = l.chapter_id
+             WHERE ch.course_id = ? ORDER BY ch.sort_order, l.sort_order LIMIT 1`
+          )
+          .get(toan.id);
+        const toanTeachQs = await db
+          .prepare(
+            `SELECT id FROM question_bank_items
+             WHERE course_id = ? AND COALESCE(bank_scope, 'TEACHING_BANK') = 'TEACHING_BANK' AND deleted_at IS NULL
+             ORDER BY created_at LIMIT 3`
+          )
+          .all(toan.id);
+        if (toanTeachQs.length > 0) {
+          await db.prepare(
+            `INSERT INTO course_exam_templates (
+               id, course_id, bank_scope, scope_type, topic_id, chapter_id, lesson_id,
+               paper_set_id, blueprint_id, question_ids_json,
+               title, description, time_limit_minutes, max_attempts, shuffle_questions, scoring_policy, pass_score_pct,
+               is_mandatory, sort_order, status, created_by, created_at, updated_at
+             ) VALUES (
+               'cet_seed_toan5_quick', ?, 'TEACHING_BANK', ?, ?, ?, ?,
+               NULL, NULL, ?,
+               'Bài kiểm tra nhanh: Ôn tập Phân số & Số thập phân',
+               'Kiểm tra luyện tập nhanh gắn theo bài học mở đầu Toán lớp 5 (Kho Giảng dạy).',
+               15, 3, 1, 'HIGHEST', 60, 1, 10, 'ACTIVE', ?, ?, ?
+             ) ON CONFLICT DO NOTHING`
+          ).run(
+            toan.id,
+            toanLeaf ? 'LESSON' : 'COURSE',
+            toanLeaf?.topic_id || null,
+            toanLeaf?.chapter_id || null,
+            toanLeaf?.lesson_id || null,
+            JSON.stringify(toanTeachQs.map((q) => q.id)),
+            actorId,
+            now,
+            now
+          );
+        }
+
+        const bpExists = await db.prepare("SELECT id FROM exam_blueprints WHERE id = 'bp_toan5_gk' AND deleted_at IS NULL").get();
+        if (bpExists) {
+          await db.prepare(
+            `INSERT INTO course_exam_templates (
+               id, course_id, bank_scope, scope_type, topic_id, chapter_id, lesson_id,
+               paper_set_id, blueprint_id, question_ids_json,
+               title, description, time_limit_minutes, max_attempts, shuffle_questions, scoring_policy, pass_score_pct,
+               is_mandatory, sort_order, status, created_by, created_at, updated_at
+             ) VALUES (
+               'cet_seed_toan5_midterm', ?, 'EXAM_BANK', 'COURSE', NULL, NULL, NULL,
+               NULL, 'bp_toan5_gk', '[]',
+               'Đề kiểm tra Giữa kỳ chuẩn Toán 5',
+               'Đề khảo thí chuẩn gắn Ma trận đề Kiểm tra Giữa kỳ Toán 5 để kế thừa tự động vào Lớp môn học.',
+               45, 1, 1, 'HIGHEST', 50, 1, 10, 'ACTIVE', ?, ?, ?
+             ) ON CONFLICT DO NOTHING`
+          ).run(toan.id, actorId, now, now);
+        }
+      }
+
+      if (tv) {
+        const tvTeachQs = await db
+          .prepare(
+            `SELECT id, topic_id, chapter_id, lesson_id FROM question_bank_items
+             WHERE course_id = ? AND COALESCE(bank_scope, 'TEACHING_BANK') = 'TEACHING_BANK' AND deleted_at IS NULL
+             ORDER BY created_at LIMIT 2`
+          )
+          .all(tv.id);
+        if (tvTeachQs.length > 0) {
+          await db.prepare(
+            `INSERT INTO course_exam_templates (
+               id, course_id, bank_scope, scope_type, topic_id, chapter_id, lesson_id,
+               paper_set_id, blueprint_id, question_ids_json,
+               title, description, time_limit_minutes, max_attempts, shuffle_questions, scoring_policy, pass_score_pct,
+               is_mandatory, sort_order, status, created_by, created_at, updated_at
+             ) VALUES (
+               'cet_seed_tv5_quick', ?, 'TEACHING_BANK', ?, ?, ?, ?,
+               NULL, NULL, ?,
+               'Phiếu kiểm tra Từ đồng nghĩa',
+               'Bài luyện tập nhận diện từ đồng nghĩa hoàn toàn và không hoàn toàn (Kho Giảng dạy).',
+               10, 3, 1, 'HIGHEST', 60, 0, 20, 'ACTIVE', ?, ?, ?
+             ) ON CONFLICT DO NOTHING`
+          ).run(
+            tv.id,
+            tvTeachQs[0]?.lesson_id ? 'LESSON' : 'COURSE',
+            tvTeachQs[0]?.topic_id || null,
+            tvTeachQs[0]?.chapter_id || null,
+            tvTeachQs[0]?.lesson_id || null,
+            JSON.stringify(tvTeachQs.map((q) => q.id)),
+            actorId,
+            now,
+            now
+          );
+        }
+      }
+    }
+    await db.prepare(`INSERT INTO app_meta (key, value) VALUES (?, '1') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`).run(markerKey);
+  } catch { /* ignore if optional tables absent in early unit suite */ }
+}
+
 export async function seedTrainingLifecycleStarterData(db) {
   await ensureTrainingLifecycleSchema(db);
   const done = await db.prepare(`SELECT 1 FROM app_meta WHERE key = '${TRAINING_LIFECYCLE_SEED_MARKER}'`).get();
-  if (done) return;
+  if (done) {
+    await ensureStarterExamTemplates(db);
+    return;
+  }
 
   const now = new Date().toISOString();
   await db.tx(async () => {
@@ -1671,7 +1891,7 @@ export async function seedTrainingLifecycleStarterData(db) {
            workflow_status, created_by, created_at, updated_at
          ) VALUES (
            'bp_toan5_gk', ?, ?, 'MT-TOAN5-GK', 'Ma trận đề Kiểm tra Giữa kỳ Toán 5',
-           'Phân bổ câu hỏi thi từ Kho Đề thi (yêu cầu câu hỏi đạt trạng thái OFFICIAL).',
+           'Phân bổ câu hỏi thi từ Kho Đề thi (yêu cầu câu hỏi đạt trạng thái Chính thức).',
            45, 2, 4, ?, 'OFFICIAL', ?, ?, ?
          ) ON CONFLICT DO NOTHING`
       ).run(
@@ -1688,6 +1908,7 @@ export async function seedTrainingLifecycleStarterData(db) {
     }
 
     await backfillAssetCoreFromLegacy(db);
+    await ensureStarterExamTemplates(db);
     await db.prepare(`INSERT INTO app_meta (key, value) VALUES (?, '1') ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`).run(TRAINING_LIFECYCLE_SEED_MARKER);
   });
 }

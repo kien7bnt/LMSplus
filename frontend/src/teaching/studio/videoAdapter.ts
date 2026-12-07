@@ -708,18 +708,74 @@ export function gradeQuestionInMemory(
       ? question.correct_feedback || 'Chính xác! Bạn đã chọn đầy đủ các phương án đúng.'
       : question.wrong_feedback || 'Chưa đầy đủ hoặc có phương án chưa đúng.';
   } else if (qType === 'FILL_BLANK') {
-    const rawText = typeof response.text === 'string' ? response.text : String(response.text || '');
-    const candidate = normalizeCompare(rawText, Boolean(key.case_sensitive));
-    const accepted = (key.accepted_texts || []).map((t) => normalizeCompare(t, Boolean(key.case_sensitive)));
-    isCorrect = Boolean(candidate) && accepted.includes(candidate);
-    if (!isCorrect && candidate && (rawText.includes('$') || rawText.includes('\\') || (key.accepted_texts || []).some((t) => /[$\\]/.test(String(t))))) {
-      const candidateMath = normalizeMathCompare(rawText, Boolean(key.case_sensitive));
-      const acceptedMath = (key.accepted_texts || []).map((t) => normalizeMathCompare(t, Boolean(key.case_sensitive)));
-      isCorrect = Boolean(candidateMath) && acceptedMath.includes(candidateMath);
+    const structuredBlanks = Array.isArray(key.blanks) && key.blanks.length > 0 ? key.blanks : null;
+    if (structuredBlanks && structuredBlanks.length > 1) {
+      const ansArr = Array.isArray(response.blank_answers) ? response.blank_answers.map((v) => String(v ?? '')) : [];
+      let matched = 0;
+      for (let i = 0; i < structuredBlanks.length; i += 1) {
+        const candidate = normalizeCompare(ansArr[i] || '', Boolean(key.case_sensitive));
+        const acc = (structuredBlanks[i].acceptable_answers || []).map((t) => normalizeCompare(t, Boolean(key.case_sensitive)));
+        if (candidate && acc.includes(candidate)) matched += 1;
+      }
+      isCorrect = matched === structuredBlanks.length;
+      feedback = isCorrect
+        ? question.correct_feedback || `Chính xác tất cả ${structuredBlanks.length} ô trống!`
+        : question.wrong_feedback || `Đúng ${matched}/${structuredBlanks.length} ô trống.`;
+    } else {
+      const rawText = Array.isArray(response.blank_answers) && response.blank_answers.length > 0
+        ? String(response.blank_answers[0] ?? '')
+        : typeof response.text === 'string'
+          ? response.text
+          : String(response.text || '');
+      const acceptedList = structuredBlanks?.[0]?.acceptable_answers?.length
+        ? structuredBlanks[0].acceptable_answers
+        : (key.accepted_texts || []);
+      const candidate = normalizeCompare(rawText, Boolean(key.case_sensitive));
+      const accepted = acceptedList.map((t) => normalizeCompare(t, Boolean(key.case_sensitive)));
+      isCorrect = Boolean(candidate) && accepted.includes(candidate);
+      if (!isCorrect && candidate && (rawText.includes('$') || rawText.includes('\\') || acceptedList.some((t) => /[$\\]/.test(String(t))))) {
+        const candidateMath = normalizeMathCompare(rawText, Boolean(key.case_sensitive));
+        const acceptedMath = acceptedList.map((t) => normalizeMathCompare(t, Boolean(key.case_sensitive)));
+        isCorrect = Boolean(candidateMath) && acceptedMath.includes(candidateMath);
+      }
+      feedback = isCorrect
+        ? question.correct_feedback || 'Chính xác!'
+        : question.wrong_feedback || 'Đáp án điền vào chưa khớp.';
     }
+  } else if (qType === 'ORDERING') {
+    const ordered = Array.isArray(response.ordered_items)
+      ? (response.ordered_items as string[]).map((s) => String(s || '').trim()).filter(Boolean).join(' ')
+      : String(response.text || '').trim();
+    const expected = normalizeCompare(key.correct_sentence || '', Boolean(key.case_sensitive));
+    const cand = normalizeCompare(ordered, Boolean(key.case_sensitive));
+    isCorrect = Boolean(cand) && Boolean(expected) && cand === expected;
     feedback = isCorrect
       ? question.correct_feedback || 'Chính xác!'
-      : question.wrong_feedback || 'Đáp án điền vào chưa khớp.';
+      : question.wrong_feedback || 'Thứ tự sắp xếp chưa chính xác.';
+  } else if (qType === 'MATCHING') {
+    const pairs = Array.isArray(response.pairs) ? (response.pairs as Array<{ left_id: string; right_id: string }>) : [];
+    const correctPairs = Array.isArray(key.correct_pairs) ? key.correct_pairs : [];
+    const correctSet = new Set(correctPairs.map((p) => `${p.left_id}::${p.right_id}`));
+    let matched = 0;
+    for (const p of pairs) {
+      if (correctSet.has(`${p.left_id}::${p.right_id}`)) matched += 1;
+    }
+    isCorrect = correctPairs.length > 0 && matched === correctPairs.length && pairs.length === correctPairs.length;
+    feedback = isCorrect
+      ? question.correct_feedback || 'Chính xác tất cả các cặp ghép đôi!'
+      : question.wrong_feedback || `Đúng ${matched}/${correctPairs.length} cặp ghép.`;
+  } else if (qType === 'QUESTION_GROUP') {
+    const childQs = Array.isArray(question.child_questions) ? question.child_questions : [];
+    const childResps = (response.children && typeof response.children === 'object' ? response.children : {}) as Record<string, Record<string, unknown>>;
+    let matchedCount = 0;
+    for (const cq of childQs) {
+      const cg = gradeQuestionInMemory(cq, childResps[cq.id || ''] || {}, opts);
+      if (cg.is_correct) matchedCount += 1;
+    }
+    isCorrect = childQs.length > 0 && matchedCount === childQs.length;
+    feedback = isCorrect
+      ? `Chính xác cả ${childQs.length} câu hỏi trong chùm!`
+      : `Đúng ${matchedCount}/${childQs.length} câu hỏi trong chùm.`;
   } else if (qType === 'SHORT_ANSWER') {
     const txt = String(response.text || '').trim();
     const lowered = normalizeCompare(txt, false);

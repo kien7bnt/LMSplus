@@ -17,6 +17,7 @@ import {
   assertDepartmentScope, sameDept, safeJson, userDepartmentIds,
 } from './scope.mjs';
 import { getAttendancePolicy, rateFromCounts } from './attendance.mjs';
+import { buildPloCloCoverageReport } from './outcomesService.mjs';
 import {
   assertCurriculumEditable,
   getEffectiveCurriculumLifecycle,
@@ -199,6 +200,44 @@ function todayVnIso() {
   return new Date(Date.now() + 7 * 3600000).toISOString().slice(0, 10);
 }
 
+async function inspectCohortDeletability(db, cohortId) {
+  const totalEnrollments = Number(
+    (await db.prepare('SELECT COUNT(*) n FROM cohort_enrollments WHERE cohort_id = ?').get(cohortId))?.n || 0
+  );
+  const linkedClasses = await db.prepare('SELECT id, status FROM subject_classes WHERE cohort_id = ?').all(cohortId);
+  if (totalEnrollments > 0) {
+    return {
+      canDelete: false,
+      totalEnrollments,
+      linkedClasses,
+      reason: `Không thể xóa khóa học đã có ${totalEnrollments} lượt ghi danh học viên. Hãy chuyển sang Lưu trữ thay vì xóa.`,
+    };
+  }
+  for (const sc of linkedClasses) {
+    if (sc.status && !['DRAFT', 'CANCELLED', 'ARCHIVED'].includes(sc.status)) {
+      return {
+        canDelete: false,
+        totalEnrollments,
+        linkedClasses,
+        reason: `Không thể xóa khóa học vì lớp môn học đã được mở (${sc.status}). Hãy chuyển sang Lưu trữ thay vì xóa.`,
+      };
+    }
+    const clsEnroll = Number((await db.prepare('SELECT COUNT(*) n FROM class_enrollments WHERE subject_class_id = ?').get(sc.id))?.n || 0);
+    const clsSess = Number((await db.prepare("SELECT COUNT(*) n FROM sessions WHERE subject_class_id = ? AND session_status <> 'CANCELLED' AND COALESCE(schedule_state, 'PUBLISHED') <> 'UNSCHEDULED'").get(sc.id))?.n || 0);
+    const clsExams = Number((await db.prepare("SELECT COUNT(*) n FROM class_exams WHERE subject_class_id = ? AND (source_template_id IS NULL OR status <> 'DRAFT')").get(sc.id))?.n || 0);
+    const clsAssigns = Number((await db.prepare("SELECT COUNT(*) n FROM class_assignments WHERE subject_class_id = ? AND (assignment_bank_item_id IS NULL OR status <> 'DRAFT')").get(sc.id))?.n || 0);
+    if (clsEnroll > 0 || clsSess > 0 || clsExams > 0 || clsAssigns > 0) {
+      return {
+        canDelete: false,
+        totalEnrollments,
+        linkedClasses,
+        reason: 'Không thể xóa khóa học đã có học viên, buổi học hoặc bài kiểm tra/bài tập đang vận hành trên lớp môn.',
+      };
+    }
+  }
+  return { canDelete: true, totalEnrollments, linkedClasses, reason: '' };
+}
+
 async function cohortSummaryDto(db, row) {
   const curr = await db.prepare('SELECT id, code, title, version, lifecycle_status FROM curricula WHERE id = ?').get(row.curriculum_id);
   const pinnedVer = row.curriculum_version_id
@@ -207,15 +246,11 @@ async function cohortSummaryDto(db, row) {
   const activeStudents = (await db
     .prepare("SELECT COUNT(DISTINCT student_id) n FROM cohort_enrollments WHERE cohort_id = ? AND status = 'ACTIVE'")
     .get(row.id)).n;
-  const totalEnrollments = (await db
-    .prepare('SELECT COUNT(*) n FROM cohort_enrollments WHERE cohort_id = ?')
-    .get(row.id)).n;
   const classesCount = (await db
     .prepare("SELECT COUNT(*) n FROM subject_classes WHERE cohort_id = ? AND status NOT IN ('ARCHIVED','CANCELLED')")
     .get(row.id)).n;
-  const totalClasses = (await db
-    .prepare('SELECT COUNT(*) n FROM subject_classes WHERE cohort_id = ?')
-    .get(row.id)).n;
+  const deletability = await inspectCohortDeletability(db, row.id);
+  const totalClasses = deletability.linkedClasses.length;
   return {
     id: row.id,
     code: row.code,
@@ -240,9 +275,9 @@ async function cohortSummaryDto(db, row) {
     status: row.status,
     active_students_count: activeStudents,
     subject_classes_count: classesCount,
-    total_enrollments_count: totalEnrollments,
+    total_enrollments_count: deletability.totalEnrollments,
     total_classes_count: totalClasses,
-    can_delete: totalEnrollments === 0 && totalClasses === 0,
+    can_delete: deletability.canDelete,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };
@@ -624,7 +659,9 @@ export function registerCurriculaAndCohortRoutes(route) {
     const deptId = body.department_id || curr.department_id || user.department_id || 'khoi_5';
     requireAdminOrStaff(user, deptId);
     const requestedVerId = text(body, 'curriculum_version_id', { max: 64, label: 'phiên bản khung' }) || null;
-    const initMode = body.generate_classes ? 'CREATE_AND_INITIALIZE' : 'CREATE_COHORT_ONLY';
+    const initMode = (body?.quick_schedule || body?.generate_sessions)
+      ? 'CREATE_AND_INITIALIZE'
+      : 'CREATE_COHORT_WITH_CLASSES';
     const res = await initializeOrGenerateCohortClasses(db, user, {
       mode: initMode,
       curriculumId: curr.id,
@@ -886,6 +923,11 @@ export function registerCurriculaAndCohortRoutes(route) {
       .all(cohort.id))
       .map((l) => ({ ...l, payload: safeJson(l.payload_json, {}) }));
 
+    const parentCurr = await db.prepare('SELECT * FROM curricula WHERE id = ?').get(cohort.curriculum_id);
+    const outcomesReport = parentCurr
+      ? await buildPloCloCoverageReport(db, parentCurr, pinnedSnap?.versionRow?.id || null)
+      : null;
+
     return {
       ...summary,
       pinned_curriculum_version: pinnedSnap
@@ -900,6 +942,22 @@ export function registerCurriculaAndCohortRoutes(route) {
             total_periods: pinnedSnap.snapshot.total_periods ?? null,
             total_hours: pinnedSnap.snapshot.total_hours ?? null,
             final_tuition_fee: pinnedSnap.snapshot.final_tuition_fee ?? summary.tuition_fee_snapshot,
+          }
+        : null,
+      outcomes: outcomesReport
+        ? {
+            scope_version_id: outcomesReport.scope_version_id,
+            scope_version_label: outcomesReport.versionRow?.version_label || null,
+            source: outcomesReport.versionRow ? 'PINNED_SNAPSHOT' : 'LEGACY_LIVE_FALLBACK',
+            graduation_criteria:
+              pinnedSnap?.snapshot?.graduation_criteria ||
+              safeJson(parentCurr?.graduation_criteria_json, null),
+            summary: outcomesReport.summary,
+            plos: outcomesReport.plo_report,
+            subjects: outcomesReport.subjects,
+            mappings: outcomesReport.mappings,
+            uncovered_plos: outcomesReport.uncovered_plos,
+            course_report: outcomesReport.course_report,
           }
         : null,
       students: studentProgressRows,
@@ -1024,19 +1082,24 @@ export function registerCurriculaAndCohortRoutes(route) {
     const cohort = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(params.id);
     if (!cohort) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy lớp khóa học.');
     requireAdminOrStaff(user, cohort.department_id);
-    const enrollCount = (await db.prepare('SELECT COUNT(*) n FROM cohort_enrollments WHERE cohort_id = ?').get(cohort.id)).n;
-    const classCount = (await db.prepare('SELECT COUNT(*) n FROM subject_classes WHERE cohort_id = ?').get(cohort.id)).n;
-    if (enrollCount > 0 || classCount > 0) {
-      fail(
-        409,
-        'COHORT_IN_USE',
-        `Không thể xóa khóa học đã có ${enrollCount} lượt ghi danh hoặc ${classCount} lớp môn học liên kết. Hãy chuyển sang Lưu trữ thay vì xóa.`
-      );
+    const deletability = await inspectCohortDeletability(db, cohort.id);
+    if (!deletability.canDelete) {
+      fail(409, 'COHORT_IN_USE', deletability.reason);
     }
+    const { linkedClasses } = deletability;
     await tx(db, async () => {
+      for (const sc of linkedClasses) {
+        await db.prepare('DELETE FROM teaching_staff_assignments WHERE subject_class_id = ?').run(sc.id);
+        await db.prepare('DELETE FROM sessions WHERE subject_class_id = ?').run(sc.id);
+        await db.prepare('DELETE FROM class_exams WHERE subject_class_id = ?').run(sc.id);
+        await db.prepare('DELETE FROM class_assignments WHERE subject_class_id = ?').run(sc.id);
+        await db.prepare('DELETE FROM class_lesson_customs WHERE subject_class_id = ?').run(sc.id);
+        await db.prepare('DELETE FROM class_lesson_blocks WHERE subject_class_id = ?').run(sc.id);
+        await db.prepare('DELETE FROM subject_classes WHERE id = ?').run(sc.id);
+      }
       await db.prepare('DELETE FROM program_cohorts WHERE id = ?').run(cohort.id);
     });
-    return { deleted_id: cohort.id };
+    return { deleted_id: cohort.id, deleted_classes_count: linkedClasses.length };
   });
 
   async function enrollStudentsInCohort(db, user, cohort, identifiers) {

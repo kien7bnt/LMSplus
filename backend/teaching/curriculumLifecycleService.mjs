@@ -821,8 +821,8 @@ export async function initializeOrGenerateCohortClasses(db, user, options) {
     syncCohortRoster,
   } = options;
 
-  const isCreateMode = mode === 'CREATE_COHORT_ONLY' || mode === 'CREATE_AND_INITIALIZE';
-  const shouldGenerateClasses = mode === 'CREATE_AND_INITIALIZE' || mode === 'GENERATE_MISSING_CLASSES';
+  const isCreateMode = ['CREATE_COHORT_ONLY', 'CREATE_COHORT_WITH_CLASSES', 'CREATE_AND_INITIALIZE'].includes(mode);
+  const shouldGenerateClasses = ['CREATE_COHORT_WITH_CLASSES', 'CREATE_AND_INITIALIZE', 'GENERATE_MISSING_CLASSES'].includes(mode);
   const isWizardRichMode = mode === 'CREATE_AND_INITIALIZE';
 
   let curr;
@@ -934,7 +934,6 @@ export async function initializeOrGenerateCohortClasses(db, user, options) {
   const campusId = body.campus_id || defaultCampusRow?.id || null;
   const defaultClassroomId = body.classroom_id || null;
   const publishScheduleNow = Boolean(body.publish_schedule);
-  const selectedCourseIds = Array.isArray(body?.course_ids) && body.course_ids.length ? new Set(body.course_ids) : null;
 
   const cohortId = isCreateMode ? `coh_${crypto.randomBytes(5).toString('hex')}` : cohortRow.id;
   const tuitionSnapshot = Number(snapshot?.final_tuition_fee ?? curr.final_tuition_fee ?? 0);
@@ -995,8 +994,6 @@ export async function initializeOrGenerateCohortClasses(db, user, options) {
       let rollingCursorMs = Date.parse(`${anchorStartDate}T12:00:00+07:00`);
 
       for (const s of snapSubjects) {
-        if (selectedCourseIds && !selectedCourseIds.has(s.course_id)) continue;
-
         if (!isCreateMode) {
           const already = await db
             .prepare("SELECT id FROM subject_classes WHERE cohort_id = ? AND course_id = ? AND status NOT IN ('ARCHIVED','CANCELLED')")
@@ -1050,6 +1047,7 @@ export async function initializeOrGenerateCohortClasses(db, user, options) {
         }
         const clsId = `sc_${crypto.randomBytes(5).toString('hex')}`;
         const plannedPeriods = Number(s.planned_periods ?? s.periods ?? 30);
+        const initialClassStatus = isCreateMode && cohortStatus === 'DRAFT' ? 'DRAFT' : 'ACTIVE';
 
         await db.prepare(
           `INSERT INTO subject_classes (
@@ -1058,7 +1056,7 @@ export async function initializeOrGenerateCohortClasses(db, user, options) {
              code, title, subject, description, instructor_name, ta_names_json,
              schedule_text, room, student_count, start_date, end_date, max_students, delivery_mode, status,
              department_id, created_by, created_at, updated_at
-           ) VALUES (?, ?, ?, 'COHORT_LINKED', ?, ?, ?, 'PINNED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?)`
+           ) VALUES (?, ?, ?, 'COHORT_LINKED', ?, ?, ?, 'PINNED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).run(
           clsId,
           crs.id,
@@ -1081,6 +1079,7 @@ export async function initializeOrGenerateCohortClasses(db, user, options) {
           cohortEnd,
           cohortMaxStudents,
           cohortDelivery,
+          initialClassStatus,
           cohortDeptId || crs.department_id,
           user.id,
           now,

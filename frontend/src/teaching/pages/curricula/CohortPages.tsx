@@ -3,7 +3,7 @@
  * và đồng bộ quân số xuống các Lớp môn học (Cấp 3) giữ nguyên học viên học bù/học lại.
  */
 import React, { useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useBreadcrumbTrail } from '../../../layout/BreadcrumbContext';
 import {
   ClassStatus,
@@ -13,6 +13,7 @@ import {
   CohortSummary,
   CurriculumItem,
   DeliveryMode,
+  PloMappingLevel,
   masterApi,
   saveBlob,
   teachingApi,
@@ -314,7 +315,7 @@ export const CohortListPage: React.FC = () => {
                             title={
                               canDelete
                                 ? 'Xóa khóa học chưa sử dụng'
-                                : 'Không thể xóa khóa học đã có học viên hoặc lớp môn học'
+                                : 'Không thể xóa khóa học đã có học viên hoặc lớp môn đang vận hành'
                             }
                           >
                             <IconTrash size={16} />
@@ -347,7 +348,12 @@ export const CohortListPage: React.FC = () => {
           onClose={() => setCreating(false)}
           onCreated={(c) => {
             setCreating(false);
-            push('Đã tạo khóa học (Bản nháp)', c.title, 'success');
+            const clsCount = c.classes?.length ?? c.subject_classes_count;
+            push(
+              'Đã tạo khóa học (Bản nháp)',
+              clsCount > 0 ? `${c.title} · Tự động sinh ${clsCount} lớp môn học` : c.title,
+              'success'
+            );
             nav(`/teaching/cohorts/${c.id}`);
           }}
         />
@@ -367,7 +373,7 @@ export const CohortListPage: React.FC = () => {
       {deleteTarget && (
         <ConfirmDialog
           title={`Xóa khóa học "${deleteTarget.title}"?`}
-          message="Khóa học chưa có học viên và chưa có lớp môn học liên kết sẽ bị xóa vĩnh viễn."
+          message="Khóa học chưa có học viên và các lớp môn chưa vận hành sẽ bị xóa vĩnh viễn cùng các lớp nháp tự sinh."
           confirmLabel="Xóa khóa học"
           danger
           onCancel={() => setDeleteTarget(null)}
@@ -425,17 +431,29 @@ const CreateCohortModal: React.FC<{ onClose: () => void; onCreated: (c: CohortSu
       items.map((curr) => ({
         value: curr.id,
         code: curr.code,
-        label: `${curr.title} (${curr.version})`,
+        label: `${curr.title} (${curr.version} · ${curr.subjects_count} môn)`,
       })),
     [items]
   );
 
   const selectedCurriculumId = curriculumId || items[0]?.id || '';
+  const selectedCurr = items.find((curr) => curr.id === selectedCurriculumId) || null;
+  const bpReq = useAsync(
+    () => (selectedCurriculumId ? masterApi.getCurriculumBlueprint(selectedCurriculumId) : Promise.resolve(null)),
+    [selectedCurriculumId]
+  );
+  const currSubjects = bpReq.data?.subjects || [];
+  const currPlos = bpReq.data?.plos || [];
+  const hasEmptySubjects = Boolean(selectedCurriculumId && !bpReq.loading && currSubjects.length === 0);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedCurriculumId) {
       setErr('Cần có ít nhất 1 Khung chương trình ở trạng thái "Đã ban hành" trước khi mở khóa học.');
+      return;
+    }
+    if (hasEmptySubjects) {
+      setErr('Khung chương trình được chọn chưa có môn học nào để sinh lớp.');
       return;
     }
     setBusy(true);
@@ -468,7 +486,13 @@ const CreateCohortModal: React.FC<{ onClose: () => void; onCreated: (c: CohortSu
       footer={
         <>
           <Btn variant="ghost" onClick={onClose} disabled={busy}>Hủy</Btn>
-          <Btn variant="primary" type="submit" form="cohort-create-form" loading={busy} disabled={items.length === 0}>
+          <Btn
+            variant="primary"
+            type="submit"
+            form="cohort-create-form"
+            loading={busy}
+            disabled={items.length === 0 || hasEmptySubjects || bpReq.loading}
+          >
             Tạo khóa học
           </Btn>
         </>
@@ -489,6 +513,45 @@ const CreateCohortModal: React.FC<{ onClose: () => void; onCreated: (c: CohortSu
               ariaLabel="Khung chương trình đã ban hành"
             />
           </Field>
+          <div className="t-field t-field--wide">
+            <div
+              className="m-semantic-notice"
+              data-tone={hasEmptySubjects ? 'warning' : 'info'}
+              style={{ padding: 12 }}
+            >
+              {bpReq.loading ? (
+                <span>Đang tải danh sách môn học của khung chương trình…</span>
+              ) : currSubjects.length === 0 ? (
+                <span>
+                  Khung chương trình <strong>{selectedCurr?.code}</strong> chưa có môn học nào. Hãy đóng gói ít nhất 1 môn học vào khung trước khi tạo khóa.
+                </span>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>
+                  <strong>
+                    Đóng gói 1-1 theo Khung: tự động tạo {currSubjects.length} lớp môn học tương ứng
+                    {currPlos.length > 0 ? ` · ${currPlos.length} chuẩn đầu ra (PLO)` : ''}
+                  </strong>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                    {currSubjects.map((s) => (
+                      <span key={s.id} className="t-code-plain" style={{ fontSize: 12 }}>
+                        {s.course_code} · {s.course_title}
+                      </span>
+                    ))}
+                  </div>
+                  {currPlos.length > 0 && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                      <span className="t-small t-muted">Chuẩn đầu ra:</span>
+                      {currPlos.map((p) => (
+                        <span key={p.id} className="t-badge t-badge--info" style={{ fontSize: 12 }} title={p.description}>
+                          {p.code}: {p.title || p.description}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
           <Field label="Mã khóa học" required>
             <input className="t-input" value={code} onChange={(e) => setCode(e.target.value)} required placeholder="VD: K26-TOAN5-A" />
           </Field>
@@ -524,7 +587,7 @@ const CreateCohortModal: React.FC<{ onClose: () => void; onCreated: (c: CohortSu
             asDiv
             hint="Khóa mới luôn khởi tạo ở Bản nháp; sau đó có thể chuyển Đang đào tạo khi đến ngày bắt đầu, Hoàn thành khi kết thúc hoặc chuyển sang Lưu trữ."
           >
-            <div style={{ display: 'flex', alignItems: 'center', minHeight: 44 }}>
+            <div style={{ display: 'flex', alignItems: 'center', minHeight: 32 }}>
               <Badge kind="cohort" value="DRAFT" />
             </div>
           </Field>
@@ -712,20 +775,268 @@ const EditCohortModal: React.FC<{
   );
 };
 
+const OUTCOME_LEVEL_LABELS: Record<PloMappingLevel, string> = {
+  I: 'I — Giới thiệu (Introduced)',
+  R: 'R — Củng cố (Reinforced)',
+  M: 'M — Thành thạo (Mastered)',
+};
+
+const CohortOutcomesSection: React.FC<{ cohort: CohortDetail }> = ({ cohort }) => {
+  const outcomes = cohort.outcomes;
+  const grad = outcomes?.graduation_criteria || cohort.pinned_curriculum_version?.graduation_criteria || null;
+  const plos = outcomes?.plos || [];
+  const subjects = outcomes?.subjects || [];
+  const mappings = outcomes?.mappings || [];
+  const summary = outcomes?.summary;
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      {summary && (
+        <div className="t-stats">
+          <StatCard
+            label="Chuẩn đầu ra Chương trình (PLO)"
+            value={`${summary.covered_plos}/${summary.total_plos}`}
+            hint={
+              summary.total_plos > 0
+                ? `${summary.coverage_pct}% đã ánh xạ CLO · ${summary.mastered_plos} đạt mức Thành thạo (M)`
+                : 'Chưa khai báo PLO tại Khung chương trình'
+            }
+            tone={summary.total_plos > 0 && summary.uncovered_plos === 0 ? 'success' : 'warning'}
+          />
+          <StatCard
+            label="Chuẩn đầu ra Môn học (CLO)"
+            value={`${summary.mapped_clos}/${summary.total_clos}`}
+            hint={`${summary.total_mappings} ánh xạ (${summary.level_counts.I} I · ${summary.level_counts.R} R · ${summary.level_counts.M} M)`}
+          />
+          <StatCard
+            label="Điều kiện tốt nghiệp"
+            value={grad ? `TB ≥ ${grad.min_avg_score} · CC ≥ ${grad.min_attendance_pct}%` : 'Theo Khung CT'}
+            hint={
+              grad
+                ? `${grad.pass_all_mandatory ? 'Đạt 100% môn bắt buộc' : 'Linh hoạt môn bắt buộc'}${grad.certificate_template_code ? ` · ${grad.certificate_template_code}` : ''}`
+                : undefined
+            }
+          />
+        </div>
+      )}
+
+      <div
+        className="m-semantic-notice"
+        data-tone={outcomes && outcomes.uncovered_plos.length > 0 ? 'warning' : 'info'}
+        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}
+      >
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <span>
+            {outcomes?.source === 'PINNED_SNAPSHOT'
+              ? `Chuẩn đầu ra khóa học được đóng băng từ Khung chương trình (${outcomes.scope_version_label || 'bản ban hành'}) — mọi thay đổi sau này ở bản nháp Khung CT không làm lệch cam kết của khóa đang chạy.`
+              : 'Đang hiển thị chuẩn đầu ra từ Khung chương trình liên kết (chưa ghim snapshot).'}
+          </span>
+          {outcomes && outcomes.uncovered_plos.length > 0 && (
+            <span className="t-small" style={{ color: 'var(--status-warning)' }}>
+              Cảnh báo độ phủ: {outcomes.uncovered_plos.length} PLO chưa có CLO đóng góp ({outcomes.uncovered_plos.map((u) => u.code).join(', ')}).
+            </span>
+          )}
+          {grad?.extra_requirements && grad.extra_requirements.length > 0 && (
+            <span className="t-small t-muted">
+              Yêu cầu bổ sung: {grad.extra_requirements.join(' · ')}
+            </span>
+          )}
+        </div>
+        <Link className="t-btn t-btn--sm" to={`/teaching/curricula/${cohort.curriculum?.id || ''}?tab=plo-matrix`}>
+          Mở PLO – CLO tại Khung CT
+        </Link>
+      </div>
+
+      <Card
+        title={`1. Chuẩn đầu ra Chương trình (PLO) (${plos.length})`}
+        actions={
+          outcomes?.scope_version_label ? (
+            <span className="edu-code">Phiên bản {outcomes.scope_version_label}</span>
+          ) : undefined
+        }
+      >
+        {plos.length === 0 ? (
+          <EmptyState
+            title="Khóa học chưa có Chuẩn đầu ra (PLO)"
+            text="Hãy khai báo Chuẩn đầu ra Chương trình (PLO) và ánh xạ với CLO của các môn học trong Khung chương trình."
+            action={
+              <Link className="t-btn t-btn--primary" to={`/teaching/curricula/${cohort.curriculum?.id || ''}?tab=plo-matrix`}>
+                Thiết lập Chuẩn đầu ra tại Khung CT
+              </Link>
+            }
+          />
+        ) : (
+          <div className="t-table-wrap">
+            <table className="t-table">
+              <thead>
+                <tr>
+                  <th>Mã PLO</th>
+                  <th>Tên &amp; Mô tả Chuẩn đầu ra</th>
+                  <th>Mức đánh giá</th>
+                  <th>Minh chứng kỳ vọng</th>
+                  <th className="t-num-col">CLO đóng góp</th>
+                </tr>
+              </thead>
+              <tbody>
+                {plos.map((p) => (
+                  <tr key={p.plo_id}>
+                    <td><span className="t-code-plain tabular-nums">{p.code}</span></td>
+                    <td>
+                      <strong>{p.title || p.code}</strong>
+                      {p.description && (
+                        <div className="t-small t-muted" style={{ maxWidth: '68ch', marginTop: 4 }}>
+                          {p.description}
+                        </div>
+                      )}
+                    </td>
+                    <td className="t-small t-nowrap">{p.assessment_level || '—'}</td>
+                    <td className="t-small">{p.evidence || '—'}</td>
+                    <td className="t-num-col tabular-nums">
+                      <span className={`t-badge ${p.is_covered ? 't-badge--success' : 't-badge--warning'}`}>
+                        {p.mapped_clos_count} CLO ({p.courses_count} môn)
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      <Card title="2. Chuẩn đầu ra từng Môn học (CLO) &amp; Ma trận đóng góp PLO – CLO">
+        {subjects.length === 0 ? (
+          <EmptyState title="Khung chương trình chưa có môn học" />
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            {subjects.map((sub) => {
+              const linkedCls = cohort.subject_classes.find((sc) => sc.course_id === sub.course_id);
+              return (
+                <div
+                  key={sub.course_id}
+                  style={{
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 'var(--radius-md)',
+                    padding: 16,
+                    backgroundColor: 'var(--bg-surface)',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <span className="edu-code tabular-nums">{sub.course_code}</span>
+                      <strong>{sub.course_title}</strong>
+                      <span className="t-version-pill tabular-nums">
+                        {sub.course_version_label || (sub.course_version_number ? `v${sub.course_version_number}.0` : 'Môn học')}
+                      </span>
+                    </div>
+                    <div className="t-actions">
+                      {linkedCls && (
+                        <Link to={`/teaching/classes/${linkedCls.id}`} className="t-btn t-btn--sm">
+                          Lớp: {linkedCls.code}
+                        </Link>
+                      )}
+                      <Link to={`/teaching/courses/${sub.course_id}`} className="t-btn t-btn--sm t-btn--ghost">
+                        Chi tiết môn
+                      </Link>
+                    </div>
+                  </div>
+
+                  {sub.clos.length === 0 ? (
+                    <p className="t-small t-muted" style={{ margin: 0 }}>
+                      Môn học này chưa khai báo CLO ở phiên bản đã ghim.
+                    </p>
+                  ) : (
+                    <div className="t-table-wrap">
+                      <table className="t-table">
+                        <thead>
+                          <tr>
+                            <th>CLO môn học</th>
+                            {plos.map((p) => (
+                              <th key={p.plo_id} className="t-num-col" title={p.description}>
+                                <span className="edu-code">{p.code}</span>
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {sub.clos.map((clo) => (
+                            <tr key={clo.id}>
+                              <td>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                  <span className="t-code-plain tabular-nums">{clo.code}</span>
+                                  <strong>{clo.title || clo.code}</strong>
+                                  {clo.bloom_level && <span className="t-muted t-small">({clo.bloom_level})</span>}
+                                </div>
+                                {clo.description && (
+                                  <div className="t-small t-muted" style={{ maxWidth: '68ch', marginTop: 4 }}>
+                                    {clo.description}
+                                  </div>
+                                )}
+                              </td>
+                              {plos.map((p) => {
+                                const cell = mappings.find(
+                                  (m) =>
+                                    m.plo_id === p.plo_id &&
+                                    (m.clo_id === clo.id ||
+                                      (m.course_id === sub.course_id &&
+                                        String((m as { clo_code?: string }).clo_code || '').toUpperCase() === String(clo.code || '').toUpperCase()))
+                                );
+                                return (
+                                  <td key={p.plo_id} className="t-num-col tabular-nums">
+                                    {cell ? (
+                                      <span
+                                        className="t-code-plain tabular-nums"
+                                        title={[
+                                          OUTCOME_LEVEL_LABELS[cell.mapping_level],
+                                          cell.contribution_weight ? `Trọng số ${cell.contribution_weight}%` : '',
+                                          cell.assessment_method ? `Đánh giá: ${cell.assessment_method}` : '',
+                                          cell.evidence ? `Minh chứng: ${cell.evidence}` : '',
+                                        ].filter(Boolean).join(' · ')}
+                                      >
+                                        {cell.mapping_level}
+                                        {cell.contribution_weight ? ` (${cell.contribution_weight}%)` : ''}
+                                      </span>
+                                    ) : (
+                                      <span className="t-muted">—</span>
+                                    )}
+                                  </td>
+                                );
+                              })}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Card>
+    </div>
+  );
+};
+
 export const CohortDetailPage: React.FC = () => {
   const { cohortId = '' } = useParams();
+  const [sp, setSp] = useSearchParams();
   const toast = useToast();
   const push = (title: string, detail = '', tone: 'success' | 'error' | 'info' = 'info') => toast({ title, detail: detail || undefined, tone });
   const detail = useAsync(() => masterApi.getCohort(cohortId), [cohortId]);
   useBreadcrumbTrail(detail.data ? [{ label: detail.data.code }] : []);
   const allCohorts = useAsync(() => masterApi.listCohorts({ page_size: 100 }), []);
-  const [tab, setTab] = useState('students');
+  const tab = sp.get('tab') || 'students';
+  const setTab = (nextTab: string) => {
+    const next = new URLSearchParams(sp);
+    if (nextTab === 'students') next.delete('tab');
+    else next.set('tab', nextTab);
+    setSp(next, { replace: true });
+  };
   const [busyAction, setBusyAction] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  const [creatingClass, setCreatingClass] = useState(false);
   const [editingClass, setEditingClass] = useState<CohortDetail['subject_classes'][number] | null>(null);
   const [openingClass, setOpeningClass] = useState<CohortDetail['subject_classes'][number] | null>(null);
-  const [deletingClass, setDeletingClass] = useState<CohortDetail['subject_classes'][number] | null>(null);
   const [withdrawTarget, setWithdrawTarget] = useState<CohortStudentProgressRow | null>(null);
   const [withdrawReason, setWithdrawReason] = useState('');
   const [transferTarget, setTransferTarget] = useState<CohortStudentProgressRow | null>(null);
@@ -766,9 +1077,27 @@ export const CohortDetailPage: React.FC = () => {
     }
   };
 
+  const handleSyncMissingClasses = async () => {
+    setBusyAction(true);
+    try {
+      const res = await masterApi.generateCohortClasses(c.id);
+      push(
+        'Đã đồng bộ lớp môn học theo Khung chương trình',
+        `Đã khởi tạo ${res.created.length} lớp môn còn thiếu.`,
+        'success'
+      );
+      detail.reload();
+    } catch (ex) {
+      push('Không thể đồng bộ lớp môn học', errMsg(ex), 'error');
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
   const navItems: Array<{ id: string; label: string; count?: number }> = [
     { id: 'students', label: 'Học viên', count: c.students.length },
     { id: 'curriculum', label: 'Khung chương trình', count: c.curriculum_subjects.length },
+    { id: 'outcomes', label: 'Chuẩn đầu ra', count: c.outcomes?.plos?.length ?? 0 },
     { id: 'classes', label: 'Lớp môn học', count: c.subject_classes.length },
     { id: 'instructors', label: 'Giảng viên', count: c.instructors.length },
     { id: 'schedule', label: 'Lịch học', count: c.schedule.length },
@@ -980,24 +1309,31 @@ export const CohortDetailPage: React.FC = () => {
             </Card>
           )}
 
+          {tab === 'outcomes' && <CohortOutcomesSection cohort={c} />}
+
           {tab === 'classes' && (
             <Card
-              title="Các Lớp môn học liên kết với khóa học này"
+              title={`Lớp môn học theo Khung chương trình (${c.subject_classes.length}/${c.curriculum_subjects.length} môn)`}
               actions={
-                c.capabilities.can_manage && (
-                  <Btn small variant="primary" onClick={() => setCreatingClass(true)} icon={<IconPlus size={14} />}>
-                    Tạo lớp môn học
+                c.capabilities.can_manage && c.subject_classes.length < c.curriculum_subjects.length ? (
+                  <Btn small variant="primary" loading={busyAction} onClick={handleSyncMissingClasses} icon={<IconPlus size={14} />}>
+                    Sinh đủ {c.curriculum_subjects.length} lớp môn từ Khung
                   </Btn>
-                )
+                ) : undefined
               }
             >
+              <div className="m-semantic-notice" data-tone="info" style={{ marginBottom: 14, padding: 12 }}>
+                Mỗi môn học được đóng gói trong Khung chương trình tương ứng với đúng 1 lớp môn học của khóa (không tạo lẻ hoặc xóa bớt từng lớp).
+              </div>
               {c.subject_classes.length === 0 ? (
                 <EmptyState
                   title="Chưa có Lớp môn học nào được tạo"
-                  text="Nhấn nút '+ Tạo lớp môn học' để mở lớp môn học mới cho khóa (lớp mới luôn ở trạng thái Bản nháp và tự động đồng bộ danh sách học viên của khóa)."
+                  text="Khóa học này chưa có lớp môn đồng bộ từ khung chương trình. Nhấn nút bên dưới để khởi tạo đủ lớp môn theo khung."
                   action={
-                    c.capabilities.can_manage ? (
-                      <Btn variant="primary" onClick={() => setCreatingClass(true)} icon={<IconPlus size={16} />}>Tạo lớp môn học</Btn>
+                    c.capabilities.can_manage && c.curriculum_subjects.length > 0 ? (
+                      <Btn variant="primary" loading={busyAction} onClick={handleSyncMissingClasses} icon={<IconPlus size={16} />}>
+                        Sinh đủ {c.curriculum_subjects.length} lớp môn từ Khung
+                      </Btn>
                     ) : undefined
                   }
                 />
@@ -1053,17 +1389,6 @@ export const CohortDetailPage: React.FC = () => {
                                   onClick={() => setOpeningClass(sc)}
                                 >
                                   <IconRocket size={16} />
-                                </button>
-                              )}
-                              {isDraft && (
-                                <button
-                                  type="button"
-                                  className="t-icon-btn t-icon-btn--danger"
-                                  title="Xóa lớp môn học nháp"
-                                  aria-label={`Xóa lớp ${sc.code}`}
-                                  onClick={() => setDeletingClass(sc)}
-                                >
-                                  <IconTrash size={16} />
                                 </button>
                               )}
                             </div>
@@ -1228,17 +1553,6 @@ export const CohortDetailPage: React.FC = () => {
         />
       )}
 
-      {creatingClass && (
-        <CreateCohortClassModal
-          cohort={c}
-          onClose={() => setCreatingClass(false)}
-          onCreated={() => {
-            setCreatingClass(false);
-            detail.reload();
-          }}
-        />
-      )}
-
       {withdrawTarget && (
         <Modal
           title={`Rút học viên ${withdrawTarget.full_name} khỏi khóa`}
@@ -1363,26 +1677,6 @@ export const CohortDetailPage: React.FC = () => {
               detail.reload();
             } catch (ex) {
               push('Không thể mở lớp môn học', errMsg(ex), 'error');
-            }
-          }}
-        />
-      )}
-
-      {deletingClass && (
-        <ConfirmDialog
-          title={`Xóa lớp môn học nháp ${deletingClass.code}?`}
-          message={`Lớp "${deletingClass.title}" đang ở trạng thái Nháp sẽ bị xóa vĩnh viễn khỏi khóa học. Thao tác này không thể hoàn tác.`}
-          confirmLabel="Xóa lớp"
-          danger
-          onCancel={() => setDeletingClass(null)}
-          onConfirm={async () => {
-            try {
-              await teachingApi.deleteClass(deletingClass.id);
-              push('Đã xóa lớp môn học nháp', deletingClass.title, 'success');
-              setDeletingClass(null);
-              detail.reload();
-            } catch (ex) {
-              push('Không thể xóa lớp môn học', errMsg(ex), 'error');
             }
           }}
         />
@@ -1544,217 +1838,6 @@ const AddCohortStudentsModal: React.FC<{
 
         {err && <p className="t-field__error" role="alert">{err}</p>}
       </form>
-    </Modal>
-  );
-};
-
-const CreateCohortClassModal: React.FC<{
-  cohort: CohortDetail;
-  onClose: () => void;
-  onCreated: () => void;
-}> = ({ cohort, onClose, onCreated }) => {
-  const toast = useToast();
-  const push = (title: string, detail = '', tone: 'success' | 'error' | 'info' = 'info') => toast({ title, detail: detail || undefined, tone });
-  const instructorsReq = useAsync(() => teachingApi.users('INSTRUCTOR'), []);
-
-  const firstSubject = cohort.curriculum_subjects[0] || null;
-  const [courseId, setCourseId] = useState(firstSubject?.course_id || '');
-  const [code, setCode] = useState(firstSubject ? `${cohort.code}-${firstSubject.course_code}` : `${cohort.code}-L1`);
-  const [title, setTitle] = useState(firstSubject ? `${firstSubject.course_title} — ${cohort.code}` : '');
-  const [instructorId, setInstructorId] = useState(firstSubject?.instructor_id || '');
-  const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>(cohort.delivery_mode || 'HYBRID');
-  const [startDate, setStartDate] = useState(cohort.start_date || '');
-  const [endDate, setEndDate] = useState(cohort.end_date || '');
-  const [maxStudents, setMaxStudents] = useState(cohort.max_students ? String(cohort.max_students) : '');
-  const [room, setRoom] = useState('');
-  const [scheduleText, setScheduleText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  const subjectOptions = useMemo<SelectOption[]>(
-    () =>
-      cohort.curriculum_subjects.map((cs) => {
-        const stageText = cs.stage_title
-          ? (cs.stage_code ? `${cs.stage_code} · ${cs.stage_title}` : cs.stage_title)
-          : `HK ${cs.semester_order}`;
-        return {
-          value: cs.course_id,
-          code: cs.course_code,
-          label: `${cs.course_title} (${stageText})`,
-        };
-      }),
-    [cohort.curriculum_subjects]
-  );
-
-  const instructorOptions = useMemo<SelectOption[]>(
-    () =>
-      (instructorsReq.data?.items || []).map((ins) => ({
-        value: ins.id,
-        code: ins.code,
-        label: `${ins.full_name} (${ins.email})`,
-      })),
-    [instructorsReq.data?.items]
-  );
-
-  const selectedSubject = cohort.curriculum_subjects.find((s) => s.course_id === courseId) || null;
-  const resolvedInstructorId = instructorId || instructorOptions[0]?.value || '';
-
-  const handleSelectCourse = (nextCourseId: string) => {
-    setCourseId(nextCourseId);
-    const sub = cohort.curriculum_subjects.find((s) => s.course_id === nextCourseId);
-    if (sub) {
-      setCode(`${cohort.code}-${sub.course_code}`);
-      setTitle(`${sub.course_title} — ${cohort.code}`);
-      if (sub.instructor_id) setInstructorId(sub.instructor_id);
-    }
-  };
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!courseId) {
-      setErr('Vui lòng chọn môn học trong khung chương trình.');
-      return;
-    }
-    if (!resolvedInstructorId) {
-      setErr('Vui lòng chọn giảng viên phụ trách.');
-      return;
-    }
-    setBusy(true);
-    setErr(null);
-    try {
-      await teachingApi.createClass({
-        course_id: courseId,
-        course_version_id: selectedSubject?.course_version_id || undefined,
-        class_origin: 'COHORT_LINKED',
-        cohort_id: cohort.id,
-        code: code.trim().toUpperCase(),
-        title: title.trim(),
-        instructor_id: resolvedInstructorId,
-        delivery_mode: deliveryMode,
-        start_date: startDate || null,
-        end_date: endDate || null,
-        max_students: maxStudents.trim() ? Number(maxStudents) : null,
-        room: room.trim(),
-        schedule_text: scheduleText.trim(),
-        status: 'DRAFT',
-      });
-      push('Đã tạo lớp môn học (Bản nháp)', title.trim(), 'success');
-      onCreated();
-    } catch (ex) {
-      setErr(errMsg(ex));
-      push('Không thể tạo lớp môn học', errMsg(ex), 'error');
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal
-      title={`Tạo lớp môn học — ${cohort.code}`}
-      onClose={onClose}
-      width={620}
-      footer={
-        <>
-          <Btn variant="ghost" onClick={onClose} disabled={busy}>Hủy</Btn>
-          <Btn
-            variant="primary"
-            type="submit"
-            form="cohort-create-class-form"
-            loading={busy}
-            disabled={cohort.curriculum_subjects.length === 0}
-          >
-            Tạo lớp môn học
-          </Btn>
-        </>
-      }
-    >
-      {cohort.curriculum_subjects.length === 0 ? (
-        <EmptyState
-          title="Khung chương trình chưa có môn học"
-          text="Cần có ít nhất 1 môn học trong khung chương trình trước khi tạo lớp môn học cho khóa."
-        />
-      ) : (
-        <form id="cohort-create-class-form" className="t-form-grid" onSubmit={submit}>
-          <Field label="Môn học thuộc khung chương trình" required wide asDiv>
-            <SearchableSelect
-              value={courseId}
-              onChange={handleSelectCourse}
-              options={subjectOptions}
-              placeholder="Chọn môn học..."
-              searchPlaceholder="Tìm theo mã hoặc tên môn..."
-              ariaLabel="Môn học thuộc khung chương trình"
-            />
-          </Field>
-          <Field label="Mã lớp môn học" required>
-            <input
-              className="t-input"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              required
-              maxLength={40}
-              placeholder="VD: K26-TOAN5-A"
-            />
-          </Field>
-          <Field label="Hình thức đào tạo" asDiv>
-            <SearchableSelect
-              value={deliveryMode}
-              onChange={(val) => setDeliveryMode(val as DeliveryMode)}
-              options={DELIVERY_MODE_OPTIONS}
-              searchable={false}
-              ariaLabel="Hình thức đào tạo"
-            />
-          </Field>
-          <Field label="Tên lớp môn học" required wide>
-            <input
-              className="t-input"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              required
-              maxLength={200}
-            />
-          </Field>
-          <Field label="Giảng viên phụ trách" required wide asDiv>
-            {instructorsReq.loading && !instructorsReq.data ? (
-              <Loading rows={1} />
-            ) : (
-              <SearchableSelect
-                value={resolvedInstructorId}
-                onChange={setInstructorId}
-                options={instructorOptions}
-                placeholder="Chọn giảng viên..."
-                searchPlaceholder="Tìm theo mã, họ tên hoặc email..."
-                emptyText="Chưa có giảng viên khả dụng"
-                ariaLabel="Giảng viên phụ trách"
-              />
-            )}
-          </Field>
-          <Field label="Ngày bắt đầu">
-            <input type="date" className="t-input tabular-nums" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
-          </Field>
-          <Field label="Ngày kết thúc">
-            <input type="date" className="t-input tabular-nums" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
-          </Field>
-          <Field label="Sĩ số tối đa">
-            <input type="number" min={1} max={1000} className="t-input tabular-nums" value={maxStudents} onChange={(e) => setMaxStudents(e.target.value)} placeholder="VD: 35" />
-          </Field>
-          <Field label="Phòng học / Link">
-            <input className="t-input" value={room} onChange={(e) => setRoom(e.target.value)} placeholder="VD: P.302 hoặc Google Meet" />
-          </Field>
-          <Field label="Lịch học dự kiến" wide>
-            <input className="t-input" value={scheduleText} onChange={(e) => setScheduleText(e.target.value)} placeholder="VD: Thứ 2 - 4 - 6 (18:30 - 20:30)" />
-          </Field>
-          <Field
-            label="Trạng thái ban đầu"
-            wide
-            asDiv
-            hint="Lớp môn học tạo mới luôn ở trạng thái Bản nháp và tự động đồng bộ danh sách học viên của khóa."
-          >
-            <div style={{ display: 'flex', alignItems: 'center', minHeight: 44 }}>
-              <Badge kind="class" value="DRAFT" />
-            </div>
-          </Field>
-          {err && <p className="t-field__error t-field--wide" role="alert">{err}</p>}
-        </form>
-      )}
     </Modal>
   );
 };

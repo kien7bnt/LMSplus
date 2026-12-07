@@ -49,7 +49,7 @@ function assertCurriculumViewScope(user, curr) {
   }
 }
 
-async function computePloCloMatrixState(db, curr, versionId = null) {
+export async function computePloCloMatrixState(db, curr, versionId = null) {
   let versionRow = null;
   if (versionId) {
     versionRow = await db
@@ -73,9 +73,15 @@ async function computePloCloMatrixState(db, curr, versionId = null) {
       .all(curr.id, versionRow.id);
     plos = tablePlos.length > 0 ? tablePlos : (Array.isArray(snap.plos) ? snap.plos : []);
 
+    const tableMaps = await db
+      .prepare('SELECT * FROM plo_clo_mappings WHERE curriculum_id = ? AND curriculum_version_id = ?')
+      .all(curr.id, versionRow.id);
+    mappings = tableMaps.length > 0 ? tableMaps : (Array.isArray(snap.plo_clo_mappings) ? snap.plo_clo_mappings : []);
+
     const snapSubjects = Array.isArray(snap.subjects) ? snap.subjects : [];
     for (const s of snapSubjects) {
       let subjectClos = [];
+      let cvHasNonEmptyClos = false;
       if (s.course_version_id) {
         subjectClos = await db
           .prepare('SELECT * FROM course_clos WHERE course_version_id = ? ORDER BY sort_order, code')
@@ -83,7 +89,19 @@ async function computePloCloMatrixState(db, curr, versionId = null) {
         if (subjectClos.length === 0) {
           const cv = await db.prepare('SELECT snapshot_json FROM course_versions WHERE id = ?').get(s.course_version_id);
           const cvSnap = safeJson(cv?.snapshot_json, {});
-          if (Array.isArray(cvSnap.clos) && cvSnap.clos.length > 0) subjectClos = cvSnap.clos;
+          if (Array.isArray(cvSnap.clos) && cvSnap.clos.length > 0) {
+            cvHasNonEmptyClos = true;
+            subjectClos = cvSnap.clos;
+          }
+        }
+      }
+      if (subjectClos.length === 0 && !cvHasNonEmptyClos) {
+        const mappedCloIdsForCourse = [...new Set(mappings.filter((m) => m.course_id === s.course_id && m.clo_id).map((m) => m.clo_id))];
+        if (mappedCloIdsForCourse.length > 0 || !s.course_version_id) {
+          const legacyClos = await db
+            .prepare('SELECT * FROM course_clos WHERE course_id = ? AND course_version_id IS NULL ORDER BY sort_order, code')
+            .all(s.course_id);
+          if (legacyClos.length > 0) subjectClos = legacyClos;
         }
       }
       if (subjectClos.length === 0 && Array.isArray(s.outcomes)) {
@@ -106,11 +124,6 @@ async function computePloCloMatrixState(db, curr, versionId = null) {
         clos: subjectClos,
       });
     }
-
-    const tableMaps = await db
-      .prepare('SELECT * FROM plo_clo_mappings WHERE curriculum_id = ? AND curriculum_version_id = ?')
-      .all(curr.id, versionRow.id);
-    mappings = tableMaps.length > 0 ? tableMaps : (Array.isArray(snap.plo_clo_mappings) ? snap.plo_clo_mappings : []);
   } else {
     plos = await db
       .prepare('SELECT * FROM curriculum_plos WHERE curriculum_id = ? AND curriculum_version_id IS NULL ORDER BY sort_order, code')
@@ -166,6 +179,143 @@ async function computePloCloMatrixState(db, curr, versionId = null) {
   }
 
   return { versionRow, versions, plos, subjects, mappings };
+}
+
+/** Tổng hợp chuẩn đầu ra PLO, CLO môn học, ma trận đóng góp I/R/M và báo cáo độ phủ. */
+export async function buildPloCloCoverageReport(db, curr, versionId = null) {
+  const { versionRow, versions, plos, subjects, mappings } = await computePloCloMatrixState(db, curr, versionId);
+
+  const cloMeta = new Map();
+  const cloMetaByCode = new Map();
+  for (const s of subjects) {
+    for (const cl of s.clos || []) {
+      const enriched = {
+        ...cl,
+        course_id: s.course_id,
+        course_code: s.course_code,
+        course_title: s.course_title,
+        course_version_id: s.course_version_id,
+        course_version_label: s.course_version_label,
+      };
+      cloMeta.set(cl.id, enriched);
+      if (cl.code) cloMetaByCode.set(`${s.course_id}:${String(cl.code).toUpperCase()}`, enriched);
+    }
+  }
+
+  const levelCountsTotal = { I: 0, R: 0, M: 0 };
+  const mappedCloIds = new Set();
+  const ploReport = plos.map((p) => {
+    const myMaps = mappings.filter((m) => m.plo_id === p.id);
+    const lvlCounts = { I: 0, R: 0, M: 0 };
+    const courseIds = new Set();
+    let weightSum = 0;
+    const items = myMaps.map((m) => {
+      if (lvlCounts[m.mapping_level] !== undefined) {
+        lvlCounts[m.mapping_level]++;
+        levelCountsTotal[m.mapping_level]++;
+      }
+      const meta =
+        cloMeta.get(m.clo_id) ||
+        (m.clo_code ? cloMetaByCode.get(`${m.course_id}:${String(m.clo_code).toUpperCase()}`) : null);
+      if (meta?.id) mappedCloIds.add(meta.id);
+      if (m.clo_id) mappedCloIds.add(m.clo_id);
+      courseIds.add(m.course_id);
+      if (m.contribution_weight !== null && m.contribution_weight !== undefined) {
+        weightSum += Number(m.contribution_weight);
+      }
+      return {
+        id: m.id,
+        clo_id: meta?.id || m.clo_id,
+        clo_code: meta?.code || m.clo_code || '',
+        clo_description: meta?.description || '',
+        course_id: m.course_id,
+        course_code: meta?.course_code || '',
+        course_title: meta?.course_title || '',
+        course_version_id: m.course_version_id || meta?.course_version_id || null,
+        mapping_level: m.mapping_level,
+        contribution_weight: m.contribution_weight !== null && m.contribution_weight !== undefined ? Number(m.contribution_weight) : null,
+        evidence: m.evidence || '',
+        assessment_method: m.assessment_method || '',
+      };
+    });
+
+    return {
+      plo_id: p.id,
+      code: p.code,
+      title: p.title || p.code,
+      description: p.description,
+      assessment_level: p.assessment_level || '',
+      evidence: p.evidence || '',
+      is_covered: myMaps.length > 0,
+      has_mastered: lvlCounts.M > 0,
+      mapped_clos_count: myMaps.length,
+      courses_count: courseIds.size,
+      level_counts: lvlCounts,
+      total_contribution_weight: Math.round(weightSum * 100) / 100,
+      mappings: items,
+    };
+  });
+
+  const uncoveredPlos = ploReport.filter((p) => !p.is_covered);
+  const plosWithoutMastered = ploReport.filter((p) => !p.has_mastered);
+
+  const allClos = [];
+  const courseReport = subjects.map((s) => {
+    const clos = s.clos || [];
+    const linked = clos.filter((c) => mappedCloIds.has(c.id));
+    const unlinked = clos.filter((c) => !mappedCloIds.has(c.id));
+    for (const c of clos) allClos.push({ ...c, course_id: s.course_id, course_code: s.course_code, course_title: s.course_title });
+    const crsMaps = mappings.filter((m) => m.course_id === s.course_id);
+    return {
+      course_id: s.course_id,
+      course_code: s.course_code,
+      course_title: s.course_title,
+      course_version_id: s.course_version_id,
+      course_version_label: s.course_version_label,
+      total_clos: clos.length,
+      mapped_clos: linked.length,
+      unlinked_clos: unlinked.length,
+      mappings_count: crsMaps.length,
+      unlinked_clo_items: unlinked.map((u) => ({ id: u.id, code: u.code, description: u.description })),
+    };
+  });
+
+  const unlinkedClos = allClos.filter((c) => !mappedCloIds.has(c.id)).map((c) => ({
+    id: c.id,
+    code: c.code,
+    description: c.description,
+    course_id: c.course_id,
+    course_code: c.course_code,
+    course_title: c.course_title,
+  }));
+
+  const coveredPlosCount = ploReport.filter((p) => p.is_covered).length;
+  return {
+    curriculum_id: curr.id,
+    scope_version_id: versionRow?.id || null,
+    versionRow,
+    versions,
+    plos,
+    subjects,
+    mappings,
+    summary: {
+      total_plos: ploReport.length,
+      covered_plos: coveredPlosCount,
+      uncovered_plos: uncoveredPlos.length,
+      mastered_plos: ploReport.filter((p) => p.has_mastered).length,
+      coverage_pct: ploReport.length > 0 ? Math.round((coveredPlosCount / ploReport.length) * 100) : 0,
+      total_clos: allClos.length,
+      mapped_clos: allClos.length - unlinkedClos.length,
+      unlinked_clos: unlinkedClos.length,
+      total_mappings: mappings.length,
+      level_counts: levelCountsTotal,
+    },
+    plo_report: ploReport,
+    uncovered_plos: uncoveredPlos,
+    plos_without_mastered: plosWithoutMastered,
+    course_report: courseReport,
+    unlinked_clos: unlinkedClos,
+  };
 }
 
 export function registerOutcomesAndMatrixRoutes(route) {
@@ -623,128 +773,17 @@ export function registerOutcomesAndMatrixRoutes(route) {
     const curr = await requireCurriculumRow(db, params.id);
     assertCurriculumViewScope(user, curr);
     const versionId = (url.searchParams.get('version_id') || '').trim() || null;
-    const { versionRow, versions, plos, subjects, mappings } = await computePloCloMatrixState(db, curr, versionId);
-
-    const cloMeta = new Map();
-    for (const s of subjects) {
-      for (const cl of s.clos || []) {
-        cloMeta.set(cl.id, {
-          ...cl,
-          course_id: s.course_id,
-          course_code: s.course_code,
-          course_title: s.course_title,
-          course_version_id: s.course_version_id,
-          course_version_label: s.course_version_label,
-        });
-      }
-    }
-
-    const levelCountsTotal = { I: 0, R: 0, M: 0 };
-    const mappedCloIds = new Set();
-    const ploReport = plos.map((p) => {
-      const myMaps = mappings.filter((m) => m.plo_id === p.id);
-      const lvlCounts = { I: 0, R: 0, M: 0 };
-      const courseIds = new Set();
-      let weightSum = 0;
-      const items = myMaps.map((m) => {
-        if (lvlCounts[m.mapping_level] !== undefined) {
-          lvlCounts[m.mapping_level]++;
-          levelCountsTotal[m.mapping_level]++;
-        }
-        mappedCloIds.add(m.clo_id);
-        courseIds.add(m.course_id);
-        if (m.contribution_weight !== null && m.contribution_weight !== undefined) {
-          weightSum += Number(m.contribution_weight);
-        }
-        const meta = cloMeta.get(m.clo_id);
-        return {
-          id: m.id,
-          clo_id: m.clo_id,
-          clo_code: meta?.code || m.clo_code || '',
-          clo_description: meta?.description || '',
-          course_id: m.course_id,
-          course_code: meta?.course_code || '',
-          course_title: meta?.course_title || '',
-          course_version_id: m.course_version_id || meta?.course_version_id || null,
-          mapping_level: m.mapping_level,
-          contribution_weight: m.contribution_weight !== null && m.contribution_weight !== undefined ? Number(m.contribution_weight) : null,
-          evidence: m.evidence || '',
-          assessment_method: m.assessment_method || '',
-        };
-      });
-
-      return {
-        plo_id: p.id,
-        code: p.code,
-        title: p.title || p.code,
-        description: p.description,
-        assessment_level: p.assessment_level || '',
-        evidence: p.evidence || '',
-        is_covered: myMaps.length > 0,
-        has_mastered: lvlCounts.M > 0,
-        mapped_clos_count: myMaps.length,
-        courses_count: courseIds.size,
-        level_counts: lvlCounts,
-        total_contribution_weight: Math.round(weightSum * 100) / 100,
-        mappings: items,
-      };
-    });
-
-    const uncoveredPlos = ploReport.filter((p) => !p.is_covered);
-    const plosWithoutMastered = ploReport.filter((p) => !p.has_mastered);
-
-    const allClos = [];
-    const courseReport = subjects.map((s) => {
-      const clos = s.clos || [];
-      const linked = clos.filter((c) => mappedCloIds.has(c.id));
-      const unlinked = clos.filter((c) => !mappedCloIds.has(c.id));
-      for (const c of clos) allClos.push({ ...c, course_id: s.course_id, course_code: s.course_code, course_title: s.course_title });
-      const crsMaps = mappings.filter((m) => m.course_id === s.course_id);
-      return {
-        course_id: s.course_id,
-        course_code: s.course_code,
-        course_title: s.course_title,
-        course_version_id: s.course_version_id,
-        course_version_label: s.course_version_label,
-        total_clos: clos.length,
-        mapped_clos: linked.length,
-        unlinked_clos: unlinked.length,
-        mappings_count: crsMaps.length,
-        unlinked_clo_items: unlinked.map((u) => ({ id: u.id, code: u.code, description: u.description })),
-      };
-    });
-
-    const unlinkedClos = allClos.filter((c) => !mappedCloIds.has(c.id)).map((c) => ({
-      id: c.id,
-      code: c.code,
-      description: c.description,
-      course_id: c.course_id,
-      course_code: c.course_code,
-      course_title: c.course_title,
-    }));
-
-    const coveredPlosCount = ploReport.filter((p) => p.is_covered).length;
+    const report = await buildPloCloCoverageReport(db, curr, versionId);
     return {
-      curriculum_id: curr.id,
-      scope_version_id: versionRow?.id || null,
-      versions,
-      summary: {
-        total_plos: ploReport.length,
-        covered_plos: coveredPlosCount,
-        uncovered_plos: uncoveredPlos.length,
-        mastered_plos: ploReport.filter((p) => p.has_mastered).length,
-        coverage_pct: ploReport.length > 0 ? Math.round((coveredPlosCount / ploReport.length) * 100) : 0,
-        total_clos: allClos.length,
-        mapped_clos: allClos.length - unlinkedClos.length,
-        unlinked_clos: unlinkedClos.length,
-        total_mappings: mappings.length,
-        level_counts: levelCountsTotal,
-      },
-      plo_report: ploReport,
-      uncovered_plos: uncoveredPlos,
-      plos_without_mastered: plosWithoutMastered,
-      course_report: courseReport,
-      unlinked_clos: unlinkedClos,
+      curriculum_id: report.curriculum_id,
+      scope_version_id: report.scope_version_id,
+      versions: report.versions,
+      summary: report.summary,
+      plo_report: report.plo_report,
+      uncovered_plos: report.uncovered_plos,
+      plos_without_mastered: report.plos_without_mastered,
+      course_report: report.course_report,
+      unlinked_clos: report.unlinked_clos,
     };
   });
 }

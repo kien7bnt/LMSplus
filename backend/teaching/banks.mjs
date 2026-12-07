@@ -38,8 +38,23 @@ const BANK_ALLOWED_EXT = {
 import { canEditCourseDraft, canViewCourse, courseScopeSql, isAdmin, safeJson } from './scope.mjs';
 import { resolveLessonTreeIds } from './masterSchema.mjs';
 import { buildCourseTree } from './contentTreeAndSnapshots.mjs';
-import { normalizeQuestionSpec, QuizValidationError } from './quizEngine.mjs';
+import { normalizeQuestionSpec, hydrateQuestionMedia, signQuestionMediaUrl, QuizValidationError } from './quizEngine.mjs';
 import { BANK_SCOPES, QUESTION_DIFFICULTIES, syncLegacyToAssetCore } from './resourceCoreService.mjs';
+import { isStaff, isHeadOfDepartment } from './scope.mjs';
+
+const QUESTION_MEDIA_ALLOWED_EXT = {
+  png: { mime: 'image/png', type: 'image' },
+  jpg: { mime: 'image/jpeg', type: 'image' },
+  jpeg: { mime: 'image/jpeg', type: 'image' },
+  gif: { mime: 'image/gif', type: 'image' },
+  webp: { mime: 'image/webp', type: 'image' },
+  mp3: { mime: 'audio/mpeg', type: 'audio' },
+  wav: { mime: 'audio/wav', type: 'audio' },
+  ogg: { mime: 'audio/ogg', type: 'audio' },
+  m4a: { mime: 'audio/mp4', type: 'audio' },
+  mp4: { mime: 'video/mp4', type: 'video' },
+  webm: { mime: 'video/webm', type: 'video' },
+};
 
 async function assertLeafLessonTarget(db, user, body, expectedCourseId = null, { allowIndependent = false } = {}) {
   const isIndependent = allowIndependent && (body?.is_independent === true || body?.bank_scope === 'EXAM_BANK') && !body?.lesson_id;
@@ -197,8 +212,152 @@ function buildBankScopeWhere(alias, url, allowedCourseIds) {
   return { where, params };
 }
 
-export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
+export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {}) {
   const store = storage || createStorageAdapter({ baseDir: uploadsDir });
+
+  // ---------- 0. Upload & Streaming Media Câu hỏi (Ảnh / Audio / Video cho Câu hỏi chùm & Phương án)
+  route('POST', '/banks/question-media', async ({ db, user, body }) => {
+    const courseId = typeof body?.course_id === 'string' && body.course_id.trim() ? body.course_id.trim() : null;
+    if (courseId) {
+      const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(courseId);
+      if (!course) fail(404, 'COURSE_NOT_FOUND', 'Không tìm thấy môn học.');
+      if (!await canEditCourseDraft(db, user, course)) {
+        fail(403, 'BANK_EDIT_FORBIDDEN', 'Bạn không có quyền tải tệp đính kèm cho môn học này.');
+      }
+    } else if (!isAdmin(user) && !isStaff(user) && !isHeadOfDepartment(user) && !(user.roles || []).includes('INSTRUCTOR') && !(user.roles || []).includes('TEACHING_ASSISTANT')) {
+      fail(403, 'BANK_EDIT_FORBIDDEN', 'Bạn không có quyền tải tệp đính kèm câu hỏi.');
+    }
+
+    const fileName = text(body, 'file_name', { required: true, max: 200, label: 'tên tệp' });
+    const rawData = typeof body?.data_base64 === 'string' ? body.data_base64.trim() : '';
+    if (!rawData) fail(422, 'VALIDATION_ERROR', 'Vui lòng gửi dữ liệu tệp đính kèm.');
+    const ext = path.extname(fileName).slice(1).toLowerCase();
+    const extMeta = QUESTION_MEDIA_ALLOWED_EXT[ext];
+    if (!extMeta) {
+      fail(
+        422,
+        'FILE_TYPE_NOT_ALLOWED',
+        `Định dạng .${ext || '?'} không hỗ trợ. Cho phép: ${Object.keys(QUESTION_MEDIA_ALLOWED_EXT).join(', ')}.`
+      );
+    }
+
+    const cleanBase64 = rawData.includes(',') ? rawData.split(',').pop() : rawData;
+    const buf = Buffer.from(cleanBase64, 'base64');
+    if (buf.length === 0) fail(422, 'VALIDATION_ERROR', 'Tệp tải lên rỗng.');
+    if (buf.length > MAX_BANK_UPLOAD_BYTES) fail(413, 'FILE_TOO_LARGE', 'Tệp đính kèm vượt quá giới hạn 15 MB.');
+    const magic = validateUploadMagicBytes(buf, ext);
+    if (!magic.ok) fail(422, 'INVALID_FILE_CONTENT', magic.message);
+
+    const mediaId = `qm_${crypto.randomBytes(6).toString('hex')}`;
+    const safeName = fileName.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_');
+    const category = extMeta.type === 'video' ? 'videos' : extMeta.type === 'image' ? 'images' : 'attachments';
+    const storageKey = store.buildKey(category, courseId || 'question_media', `${mediaId}.${ext}`);
+    const stored = await store.putBuffer(storageKey, buf, extMeta.mime);
+    const now = nowIso();
+
+    await db.prepare(
+      `INSERT INTO question_media_files (
+         id, course_id, owner_user_id, media_type, file_name, mime_type, file_size_bytes,
+         storage_provider, storage_key, checksum_sha256, created_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      mediaId, courseId, user.id, extMeta.type, safeName, extMeta.mime, stored.sizeBytes,
+      stored.storageProvider, stored.storageKey, stored.checksumSha256, now
+    );
+
+    const canonicalUrl = `/api/v1/teaching/banks/question-media/${encodeURIComponent(mediaId)}`;
+    return [201, {
+      id: mediaId,
+      media_type: extMeta.type,
+      file_name: safeName,
+      mime_type: extMeta.mime,
+      file_size_bytes: stored.sizeBytes,
+      canonical_url: canonicalUrl,
+      url: signQuestionMediaUrl(jwtSecret, mediaId, user.id),
+    }];
+  });
+
+  route('GET', '/banks/question-media/:mediaId', async ({ req, db, user, params, res, raw }) => {
+    const row = await db.prepare('SELECT * FROM question_media_files WHERE id = ?').get(params.mediaId);
+    if (!row) fail(404, 'MEDIA_NOT_FOUND', 'Không tìm thấy tệp phương tiện câu hỏi.');
+    if (row.course_id && row.owner_user_id !== user.id) {
+      const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(row.course_id);
+      const canView = course ? await canViewCourse(db, user, course) : false;
+      if (!canView) {
+        const enrolled = await db.prepare(
+          `SELECT 1 FROM class_enrollments ce
+           JOIN subject_classes sc ON sc.id = ce.subject_class_id
+           WHERE ce.student_id = ? AND sc.course_id = ? AND ce.status = 'ACTIVE'
+           LIMIT 1`
+        ).get(user.id, row.course_id);
+        if (!enrolled) fail(403, 'RESOURCE_ACCESS_DENIED', 'Bạn không có quyền truy cập phương tiện câu hỏi này.');
+      }
+    }
+    const provider = row.storage_provider || 'LOCAL_DISK';
+    const stat = await store.statObject(row.storage_key, provider);
+    if (!stat.exists) fail(404, 'FILE_MISSING', 'Không tìm thấy tệp phương tiện trên máy chủ.');
+
+    const total = stat.size;
+    const contentType = row.mime_type || 'application/octet-stream';
+    if (req && req.method === 'HEAD') {
+      raw(200, { 'Content-Type': contentType, 'Accept-Ranges': 'bytes', 'Content-Length': String(total), 'X-Content-Type-Options': 'nosniff' }, '');
+      return;
+    }
+    const rangeHeader = req && req.headers ? req.headers['range'] : undefined;
+    if (rangeHeader && typeof rangeHeader === 'string' && rangeHeader.startsWith('bytes=')) {
+      const m = rangeHeader.match(/^bytes=(\d*)-(\d*)$/);
+      if (!m) {
+        raw(416, { 'Content-Range': `bytes */${total}` }, '');
+        return;
+      }
+      let start = m[1] ? parseInt(m[1], 10) : 0;
+      let end = m[2] ? parseInt(m[2], 10) : Math.min(start + 2 * 1024 * 1024 - 1, total - 1);
+      if (!m[1] && m[2]) {
+        const suffixLen = parseInt(m[2], 10);
+        start = Math.max(0, total - suffixLen);
+        end = total - 1;
+      }
+      if (Number.isNaN(start) || Number.isNaN(end) || start >= total || start > end) {
+        raw(416, { 'Content-Range': `bytes */${total}` }, '');
+        return;
+      }
+      end = Math.min(end, total - 1);
+      await store.streamObjectToResponse({
+        res,
+        raw,
+        status: 206,
+        headers: {
+          'Content-Type': contentType,
+          'Accept-Ranges': 'bytes',
+          'Content-Range': `bytes ${start}-${end}/${total}`,
+          'Content-Length': String(end - start + 1),
+          'Cache-Control': 'private, max-age=3600',
+          'X-Content-Type-Options': 'nosniff',
+        },
+        storageKey: row.storage_key,
+        storageProvider: provider,
+        start,
+        end,
+        size: total,
+      });
+      return;
+    }
+    await store.streamObjectToResponse({
+      res,
+      raw,
+      status: 200,
+      headers: {
+        'Content-Type': contentType,
+        'Accept-Ranges': 'bytes',
+        'Content-Length': String(total),
+        'Cache-Control': 'private, max-age=3600',
+        'X-Content-Type-Options': 'nosniff',
+      },
+      storageKey: row.storage_key,
+      storageProvider: provider,
+      size: total,
+    });
+  });
   // ---------- 1. Cây thư mục dùng chung cho cả 2 Kho (100% động từ Cây nội dung)
   route('GET', '/banks/tree', async ({ db, user, url }) => {
     const { allowedCourses } = await resolveCourseFilterScope(db, user, url);
@@ -220,8 +379,8 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
         paperSetsCount = Number((await db.prepare('SELECT COUNT(*) n FROM exam_paper_sets WHERE course_id = ? AND deleted_at IS NULL').get(c.id))?.n || 0);
         blueprintsCount = Number((await db.prepare('SELECT COUNT(*) n FROM exam_blueprints WHERE course_id = ? AND deleted_at IS NULL').get(c.id))?.n || 0);
         const cetSql = bankScope
-          ? "SELECT COUNT(*) n FROM course_exam_templates WHERE course_id = ? AND status <> 'ARCHIVED' AND deleted_at IS NULL AND COALESCE(bank_scope, 'EXAM_BANK') = ?"
-          : "SELECT COUNT(*) n FROM course_exam_templates WHERE course_id = ? AND status <> 'ARCHIVED' AND deleted_at IS NULL";
+          ? "SELECT COUNT(*) n FROM course_exam_templates WHERE course_id = ? AND COALESCE(status, 'ACTIVE') <> 'ARCHIVED' AND deleted_at IS NULL AND COALESCE(bank_scope, 'EXAM_BANK') = ?"
+          : "SELECT COUNT(*) n FROM course_exam_templates WHERE course_id = ? AND COALESCE(status, 'ACTIVE') <> 'ARCHIVED' AND deleted_at IS NULL";
         examTemplatesCount = Number((await db.prepare(cetSql).get(...(bankScope ? [c.id, bankScope] : [c.id])))?.n || 0);
       } catch { /* optional tables before migration */ }
 
@@ -331,45 +490,55 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
     const total = Number(totalRow?.n || 0);
 
     return {
-      items: rows.map((r) => ({
-        id: r.id,
-        asset_code: r.asset_code || '',
-        course_id: r.course_id,
-        course_code: r.course_code || '',
-        course_title: r.course_title || '',
-        topic_id: r.resolved_topic_id || r.topic_id || null,
-        topic_title: r.topic_title || '',
-        chapter_id: r.resolved_chapter_id || r.chapter_id || null,
-        chapter_title: r.chapter_title || '',
-        lesson_id: r.lesson_id || null,
-        lesson_title: r.lesson_title || '',
-        subject: r.subject || '',
-        question_type: r.question_type,
-        prompt: r.prompt,
-        options: safeJson(r.options_json, []),
-        answer_key: safeJson(r.answer_key_json, {}),
-        points: Number(r.points || 1),
-        explanation: r.explanation || '',
-        correct_feedback: r.correct_feedback || '',
-        wrong_feedback: r.wrong_feedback || '',
-        difficulty: r.difficulty || 'MEDIUM',
-        tags: safeJson(r.tags_json, []),
-        bank_scope: r.bank_scope || 'TEACHING_BANK',
-        asset_id: r.asset_id || null,
-        workflow_status: r.asset_workflow_status || r.workflow_status || 'OFFICIAL',
-        clo_id: r.clo_id || null,
-        clo_code: r.clo_code || '',
-        bloom_level: r.bloom_level || null,
-        current_version: Number(r.asset_version_number || r.current_version || 1),
-        links_count: Number(r.links_count || (r.lesson_id ? 1 : 0)),
-        usage_count: Number(r.usage_count || 0),
-        response_count: Number(r.response_count || 0),
-        correct_count: Number(r.correct_count || 0),
-        actual_difficulty: r.actual_difficulty !== null && r.actual_difficulty !== undefined ? Number(r.actual_difficulty) : null,
-        last_calibrated_at: r.last_calibrated_at || null,
-        created_at: r.created_at || r.updated_at,
-        updated_at: r.updated_at,
-      })),
+      items: rows.map((r) => {
+        const ak = safeJson(r.answer_key_json, {});
+        const meta = safeJson(r.metadata_json, {});
+        const dto = {
+          id: r.id,
+          asset_code: r.asset_code || '',
+          course_id: r.course_id,
+          course_code: r.course_code || '',
+          course_title: r.course_title || '',
+          topic_id: r.resolved_topic_id || r.topic_id || null,
+          topic_title: r.topic_title || '',
+          chapter_id: r.resolved_chapter_id || r.chapter_id || null,
+          chapter_title: r.chapter_title || '',
+          lesson_id: r.lesson_id || null,
+          lesson_title: r.lesson_title || '',
+          subject: r.subject || '',
+          question_type: r.question_type,
+          prompt: r.prompt,
+          options: safeJson(r.options_json, []),
+          answer_key: ak,
+          points: Number(r.points || 1),
+          explanation: r.explanation || '',
+          correct_feedback: r.correct_feedback || '',
+          wrong_feedback: r.wrong_feedback || '',
+          difficulty: r.difficulty || 'MEDIUM',
+          tags: safeJson(r.tags_json, []),
+          media_url: r.media_url || null,
+          media_type: r.media_type || (r.media_url ? 'image' : 'text'),
+          media_items: safeJson(r.media_items_json, []),
+          child_questions: safeJson(r.child_questions_json, []),
+          group_title: meta?.group_title || ak?.group_title || '',
+          bank_scope: r.bank_scope || 'TEACHING_BANK',
+          asset_id: r.asset_id || null,
+          workflow_status: r.asset_workflow_status || r.workflow_status || 'OFFICIAL',
+          clo_id: r.clo_id || null,
+          clo_code: r.clo_code || '',
+          bloom_level: r.bloom_level || null,
+          current_version: Number(r.asset_version_number || r.current_version || 1),
+          links_count: Number(r.links_count || (r.lesson_id ? 1 : 0)),
+          usage_count: Number(r.usage_count || 0),
+          response_count: Number(r.response_count || 0),
+          correct_count: Number(r.correct_count || 0),
+          actual_difficulty: r.actual_difficulty !== null && r.actual_difficulty !== undefined ? Number(r.actual_difficulty) : null,
+          last_calibrated_at: r.last_calibrated_at || null,
+          created_at: r.created_at || r.updated_at,
+          updated_at: r.updated_at,
+        };
+        return hydrateQuestionMedia(dto, jwtSecret, user.id);
+      }),
       page,
       page_size: size,
       total,
@@ -414,18 +583,23 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
     const now = nowIso();
 
     let assetId = null;
+    const groupTitle = spec.answer_key?.group_title || '';
     await tx(db, async () => {
       await db.prepare(
         `INSERT INTO question_bank_items (
            id, course_id, topic_id, chapter_id, lesson_id, subject, question_type, prompt, options_json, answer_key_json,
            points, explanation, correct_feedback, wrong_feedback, difficulty, tags_json,
+           media_url, media_type, media_items_json, child_questions_json, metadata_json,
            bank_scope, workflow_status, clo_id, bloom_level, current_version, created_by, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
       ).run(
         id, course.id, topic?.id || null, chapter?.id || null, lesson?.id || null, course.subject || '',
         spec.question_type, spec.prompt, JSON.stringify(spec.options || []), JSON.stringify(spec.answer_key || {}),
         spec.points, spec.explanation || '', spec.correct_feedback || '', spec.wrong_feedback || '',
-        difficulty, JSON.stringify(tags), bankScope, workflowStatus, cloId, bloomLevel, user.id, now, now
+        difficulty, JSON.stringify(tags),
+        spec.media_url || null, spec.media_type || null, JSON.stringify(spec.media_items || []),
+        JSON.stringify(spec.child_questions || []), JSON.stringify({ group_title: groupTitle }),
+        bankScope, workflowStatus, cloId, bloomLevel, user.id, now, now
       );
       assetId = await syncLegacyToAssetCore(db, user, {
         legacyTable: 'question_bank_items',
@@ -434,7 +608,7 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
         assetKind: bankScope === 'EXAM_BANK' ? 'EXAM_QUESTION' : 'PRACTICE_QUESTION',
         courseId: course.id,
         departmentId: course.department_id,
-        title: spec.prompt.slice(0, 180),
+        title: (groupTitle || spec.prompt).slice(0, 180),
         description: spec.explanation || '',
         cloId,
         bloomLevel,
@@ -446,11 +620,11 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
         resourceRole: bankScope === 'EXAM_BANK' ? 'ASSESSMENT' : 'PRACTICE',
       });
     });
-    return [201, {
+    return [201, hydrateQuestionMedia({
       ...spec, id, course_id: course.id, topic_id: topic?.id || null, chapter_id: chapter?.id || null, lesson_id: lesson?.id || null,
-      difficulty, tags, bank_scope: bankScope, asset_id: assetId, workflow_status: workflowStatus,
+      group_title: groupTitle, difficulty, tags, bank_scope: bankScope, asset_id: assetId, workflow_status: workflowStatus,
       clo_id: cloId, bloom_level: bloomLevel, current_version: 1, updated_at: now,
-    }];
+    }, jwtSecret, user.id)];
   });
 
   route('PATCH', '/banks/questions/:id', async ({ db, user, body, params }) => {
@@ -480,6 +654,11 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
       explanation: body.explanation !== undefined ? body.explanation : row.explanation,
       correct_feedback: body.correct_feedback !== undefined ? body.correct_feedback : row.correct_feedback,
       wrong_feedback: body.wrong_feedback !== undefined ? body.wrong_feedback : row.wrong_feedback,
+      media_url: body.media_url !== undefined ? body.media_url : row.media_url,
+      media_type: body.media_type !== undefined ? body.media_type : row.media_type,
+      media_items: body.media_items !== undefined ? body.media_items : safeJson(row.media_items_json, []),
+      child_questions: body.child_questions !== undefined ? body.child_questions : safeJson(row.child_questions_json, []),
+      group_title: body.group_title ?? body.title ?? safeJson(row.metadata_json, {}).group_title,
     };
     let spec;
     try {
@@ -492,16 +671,20 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
     const cloId = 'clo_id' in body ? (body.clo_id ? String(body.clo_id).trim() : null) : row.clo_id;
     const bloomLevel = null;
     const tags = Array.isArray(body.tags) ? body.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12) : safeJson(row.tags_json, []);
+    const groupTitle = spec.answer_key?.group_title || '';
     const now = nowIso();
     await tx(db, async () => {
       await db.prepare(
         `UPDATE question_bank_items SET topic_id = ?, chapter_id = ?, lesson_id = ?, question_type = ?, prompt = ?,
            options_json = ?, answer_key_json = ?, points = ?, explanation = ?, correct_feedback = ?, wrong_feedback = ?,
+           media_url = ?, media_type = ?, media_items_json = ?, child_questions_json = ?, metadata_json = ?,
            difficulty = ?, clo_id = ?, bloom_level = ?, tags_json = ?, updated_at = ? WHERE id = ?`
       ).run(
         topicId, chapterId, lessonId, spec.question_type, spec.prompt,
         JSON.stringify(spec.options || []), JSON.stringify(spec.answer_key || {}), spec.points,
         spec.explanation || '', spec.correct_feedback || '', spec.wrong_feedback || '',
+        spec.media_url || null, spec.media_type || null, JSON.stringify(spec.media_items || []),
+        JSON.stringify(spec.child_questions || []), JSON.stringify({ group_title: groupTitle }),
         difficulty, cloId, bloomLevel, JSON.stringify(tags), now, row.id
       );
       await syncLegacyToAssetCore(db, user, {
@@ -510,7 +693,7 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
         bankScope: row.bank_scope || 'TEACHING_BANK',
         assetKind: row.bank_scope === 'EXAM_BANK' ? 'EXAM_QUESTION' : 'PRACTICE_QUESTION',
         courseId: row.course_id,
-        title: spec.prompt.slice(0, 180),
+        title: (groupTitle || spec.prompt).slice(0, 180),
         description: spec.explanation || '',
         cloId,
         bloomLevel,
@@ -519,12 +702,12 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
         contentSnapshot: { ...spec, difficulty, clo_id: cloId, bloom_level: bloomLevel, tags },
       });
     });
-    return {
+    return hydrateQuestionMedia({
       ...spec, id: row.id, lesson_id: lessonId, chapter_id: chapterId, topic_id: topicId,
-      difficulty, clo_id: cloId, bloom_level: bloomLevel, tags,
+      group_title: groupTitle, difficulty, clo_id: cloId, bloom_level: bloomLevel, tags,
       bank_scope: row.bank_scope || 'TEACHING_BANK', asset_id: row.asset_id || null,
       workflow_status: row.workflow_status || 'OFFICIAL', updated_at: now,
-    };
+    }, jwtSecret, user.id);
   });
 
   route('POST', '/banks/questions/import', async ({ db, user, body }) => {
@@ -553,17 +736,22 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
         const itemChapterId = raw.chapter_id ? String(raw.chapter_id).trim() : (chapter?.id || null);
         const bloom = null;
         const tags = Array.isArray(raw.tags) ? raw.tags.slice(0, 12) : [];
+        const groupTitle = spec.answer_key?.group_title || '';
         await db.prepare(
           `INSERT INTO question_bank_items (
              id, course_id, topic_id, chapter_id, lesson_id, subject, question_type, prompt, options_json, answer_key_json,
              points, explanation, correct_feedback, wrong_feedback, difficulty, tags_json,
+             media_url, media_type, media_items_json, child_questions_json, metadata_json,
              bank_scope, workflow_status, clo_id, bloom_level, current_version, created_by, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
         ).run(
           id, course.id, itemTopicId, itemChapterId, lesson?.id || null, course.subject || '',
           spec.question_type, spec.prompt, JSON.stringify(spec.options || []), JSON.stringify(spec.answer_key || {}),
           spec.points, spec.explanation || '', spec.correct_feedback || '', spec.wrong_feedback || '',
-          diff, JSON.stringify(tags), bankScope, workflowStatus, cloId, bloom, user.id, now, now
+          diff, JSON.stringify(tags),
+          spec.media_url || null, spec.media_type || null, JSON.stringify(spec.media_items || []),
+          JSON.stringify(spec.child_questions || []), JSON.stringify({ group_title: groupTitle }),
+          bankScope, workflowStatus, cloId, bloom, user.id, now, now
         );
         await syncLegacyToAssetCore(db, user, {
           legacyTable: 'question_bank_items',
@@ -572,7 +760,7 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
           assetKind: bankScope === 'EXAM_BANK' ? 'EXAM_QUESTION' : 'PRACTICE_QUESTION',
           courseId: course.id,
           departmentId: course.department_id,
-          title: spec.prompt.slice(0, 180),
+          title: (groupTitle || spec.prompt).slice(0, 180),
           description: spec.explanation || '',
           cloId,
           bloomLevel: bloom,
@@ -810,6 +998,11 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
         difficulty: r.difficulty,
         explanation: r.explanation || '',
         tags: safeJson(r.tags_json, []),
+        media_url: r.media_url || null,
+        media_type: r.media_type || null,
+        media_items: safeJson(r.media_items_json, []),
+        child_questions: safeJson(r.child_questions_json, []),
+        group_title: safeJson(r.metadata_json, {})?.group_title || '',
       })),
     };
   });
@@ -1403,7 +1596,7 @@ export function registerBankRoutes(route, { uploadsDir, storage } = {}) {
     }
     const allowedMap = new Map(allowedCourses.map((c) => [c.id, c]));
     const { where, params } = buildBankScopeWhere('cet', url, allowedCourses.map((c) => c.id));
-    where.push("cet.status <> 'ARCHIVED'");
+    where.push("COALESCE(cet.status, 'ACTIVE') <> 'ARCHIVED'");
     const bankScope = (url.searchParams.get('bank_scope') || 'ALL').trim().toUpperCase();
     if (bankScope !== 'ALL' && BANK_SCOPES.includes(bankScope)) {
       where.push("COALESCE(cet.bank_scope, 'EXAM_BANK') = ?");

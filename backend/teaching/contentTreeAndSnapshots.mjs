@@ -90,6 +90,25 @@ export async function buildCourseTree(db, courseId, { publishedOnly = false, ban
     (await db.prepare('SELECT lesson_id, COUNT(*) n FROM course_wiki_pages WHERE course_id = ? AND lesson_id IS NOT NULL AND deleted_at IS NULL GROUP BY lesson_id')
       .all(courseId)).map((r) => [r.lesson_id, Number(r.n || 0)])
   );
+  let cetLessonCounts = {};
+  let cetChapterExtra = {};
+  let cetTopicExtra = {};
+  try {
+    const cetScopeSql = bankScope ? "AND COALESCE(bank_scope, 'EXAM_BANK') = ?" : '';
+    const cetParams = bankScope ? [courseId, bankScope] : [courseId];
+    cetLessonCounts = Object.fromEntries(
+      (await db.prepare(`SELECT lesson_id, COUNT(*) n FROM course_exam_templates WHERE course_id = ? ${cetScopeSql} AND COALESCE(status, 'ACTIVE') <> 'ARCHIVED' AND lesson_id IS NOT NULL AND deleted_at IS NULL GROUP BY lesson_id`)
+        .all(...cetParams)).map((r) => [r.lesson_id, Number(r.n || 0)])
+    );
+    cetChapterExtra = Object.fromEntries(
+      (await db.prepare(`SELECT chapter_id, COUNT(*) n FROM course_exam_templates WHERE course_id = ? ${cetScopeSql} AND COALESCE(status, 'ACTIVE') <> 'ARCHIVED' AND lesson_id IS NULL AND chapter_id IS NOT NULL AND deleted_at IS NULL GROUP BY chapter_id`)
+        .all(...cetParams)).map((r) => [r.chapter_id, Number(r.n || 0)])
+    );
+    cetTopicExtra = Object.fromEntries(
+      (await db.prepare(`SELECT topic_id, COUNT(*) n FROM course_exam_templates WHERE course_id = ? ${cetScopeSql} AND COALESCE(status, 'ACTIVE') <> 'ARCHIVED' AND lesson_id IS NULL AND chapter_id IS NULL AND topic_id IS NOT NULL AND deleted_at IS NULL GROUP BY topic_id`)
+        .all(...cetParams)).map((r) => [r.topic_id, Number(r.n || 0)])
+    );
+  } catch { /* optional table before migration */ }
 
   const lessonsByCh = {};
   for (const l of lessons) {
@@ -108,6 +127,7 @@ export async function buildCourseTree(db, courseId, { publishedOnly = false, ban
       assignments_count: aCounts[l.id] || 0,
       resources_count: rCounts[l.id] || 0,
       wiki_count: wCounts[l.id] || 0,
+      exam_templates_count: cetLessonCounts[l.id] || 0,
     });
   }
 
@@ -126,6 +146,7 @@ export async function buildCourseTree(db, courseId, { publishedOnly = false, ban
       questions_count: chLessons.reduce((s, l) => s + l.questions_count, 0) + (qChapterExtra[ch.id] || 0),
       assignments_count: chLessons.reduce((s, l) => s + l.assignments_count, 0) + (aChapterExtra[ch.id] || 0),
       resources_count: chLessons.reduce((s, l) => s + l.resources_count, 0),
+      exam_templates_count: chLessons.reduce((s, l) => s + (l.exam_templates_count || 0), 0) + (cetChapterExtra[ch.id] || 0),
     };
     const tid = ch.topic_id || (topics[0]?.id || 'unassigned');
     (chaptersByTopic[tid] ||= []).push(chNode);
@@ -145,6 +166,7 @@ export async function buildCourseTree(db, courseId, { publishedOnly = false, ban
       questions_count: tChaps.reduce((s, c) => s + c.questions_count, 0) + (qTopicExtra[t.id] || 0),
       assignments_count: tChaps.reduce((s, c) => s + c.assignments_count, 0),
       resources_count: tChaps.reduce((s, c) => s + c.resources_count, 0),
+      exam_templates_count: tChaps.reduce((s, c) => s + (c.exam_templates_count || 0), 0) + (cetTopicExtra[t.id] || 0),
     };
   });
 }

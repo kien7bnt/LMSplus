@@ -15,7 +15,10 @@ export type QuestionType =
   | 'MULTIPLE_CHOICE'
   | 'TRUE_FALSE'
   | 'FILL_BLANK'
-  | 'SHORT_ANSWER';
+  | 'SHORT_ANSWER'
+  | 'ORDERING'
+  | 'MATCHING'
+  | 'QUESTION_GROUP';
 
 export type MarkerBehavior = 'PAUSE_AND_ASK' | 'PAUSE_OPTIONAL' | 'INFO_ONLY';
 export type QuizKind = 'PRE_LESSON' | 'MID_LESSON' | 'POST_LESSON' | 'QUICK_CHECK' | 'PRACTICE';
@@ -238,11 +241,38 @@ export interface LessonBlock {
   content: LessonBlockContent;
 }
 
+export type QuestionMediaType = 'text' | 'image' | 'audio' | 'video';
+
+export interface QuestionMediaItem {
+  url: string;
+  media_type?: QuestionMediaType;
+  caption?: string;
+}
+
+export interface MatchingItemSpec {
+  id: string;
+  text: string;
+  media_url?: string | null;
+  media_type?: QuestionMediaType;
+}
+
+export interface MatchingPairSpec {
+  left_id: string;
+  right_id: string;
+}
+
+export interface FillBlankItemSpec {
+  index: number;
+  acceptable_answers: string[];
+}
+
 export interface QuestionOptionSpec {
   id: string;
   text: string;
   is_correct?: boolean;
   feedback?: string;
+  media_url?: string | null;
+  media_type?: QuestionMediaType;
 }
 
 export interface QuestionSpec {
@@ -251,14 +281,34 @@ export interface QuestionSpec {
   question_type: QuestionType;
   prompt: string;
   options?: QuestionOptionSpec[];
+  media_url?: string | null;
+  media_type?: QuestionMediaType;
+  media_items?: QuestionMediaItem[];
+  group_title?: string;
+  child_questions?: QuestionSpec[];
+  blank_count?: number;
+  ordering_items?: string[];
+  matching_data?: {
+    left_items: MatchingItemSpec[];
+    right_items: MatchingItemSpec[];
+    correct_pairs?: MatchingPairSpec[];
+  };
   answer_key?: {
     correct_option_ids?: string[];
     boolean_answer?: boolean;
     accepted_texts?: string[];
+    blanks?: FillBlankItemSpec[];
     case_sensitive?: boolean;
     keywords?: string[];
     sample_answer?: string;
     manual_review?: boolean;
+    ordering_items?: string[];
+    correct_sentence?: string;
+    left_items?: MatchingItemSpec[];
+    right_items?: MatchingItemSpec[];
+    correct_pairs?: MatchingPairSpec[];
+    group_title?: string;
+    child_count?: number;
   };
   points?: number;
   explanation?: string;
@@ -1285,6 +1335,7 @@ export interface CohortSummary {
   subject_classes_count: number;
   total_enrollments_count?: number;
   total_classes_count?: number;
+  classes?: Array<{ id: string; code: string; course_id: string; course_title?: string }>;
   can_delete?: boolean;
   created_at: string;
   updated_at: string;
@@ -1313,6 +1364,26 @@ export interface CohortStudentProgressRow {
   completion_pct: number;
 }
 
+export interface CohortOutcomesData {
+  scope_version_id: string | null;
+  scope_version_label: string | null;
+  source: 'PINNED_SNAPSHOT' | 'LEGACY_LIVE_FALLBACK';
+  graduation_criteria?: {
+    pass_all_mandatory: boolean;
+    min_electives_passed: number;
+    min_avg_score: number;
+    min_attendance_pct: number;
+    extra_requirements: string[];
+    certificate_template_code: string;
+  } | null;
+  summary: PloCloCoverageData['summary'];
+  plos: PloCloCoverageData['plo_report'];
+  subjects: PloCloMatrixSubject[];
+  mappings: PloCloMappingItem[];
+  uncovered_plos: PloCloCoverageData['uncovered_plos'];
+  course_report: PloCloCoverageData['course_report'];
+}
+
 export interface CohortDetail extends CohortSummary {
   pinned_curriculum_version?: {
     id: string;
@@ -1321,10 +1392,12 @@ export interface CohortDetail extends CohortSummary {
     published_at: string;
     stages?: CurriculumStageItem[];
     service_fees?: CurriculumServiceFeeItem[];
+    graduation_criteria?: CurriculumBlueprintData['curriculum']['graduation_criteria'];
     total_periods?: number | null;
     total_hours?: number | null;
     final_tuition_fee?: number;
   } | null;
+  outcomes?: CohortOutcomesData | null;
   students: CohortStudentProgressRow[];
   curriculum_subjects: CurriculumSubjectItem[];
   subject_classes: Array<{
@@ -1396,6 +1469,7 @@ export interface ContentTreeLesson {
   assignments_count: number;
   resources_count: number;
   wiki_count: number;
+  exam_templates_count?: number;
 }
 
 export interface ContentTreeChapter {
@@ -1410,6 +1484,7 @@ export interface ContentTreeChapter {
   questions_count: number;
   assignments_count: number;
   resources_count: number;
+  exam_templates_count?: number;
 }
 
 export interface ContentTreeTopic {
@@ -1424,6 +1499,7 @@ export interface ContentTreeTopic {
   questions_count: number;
   assignments_count: number;
   resources_count: number;
+  exam_templates_count?: number;
 }
 
 export interface CourseVersionSummary {
@@ -1693,7 +1769,17 @@ export interface AssignmentQuestionItem {
   question_type: QuestionType;
   prompt: string;
   points: number;
-  options: Array<{ id: string; text: string }>;
+  options: Array<{ id: string; text: string; media_url?: string | null; media_type?: QuestionMediaType }>;
+  media_url?: string | null;
+  media_type?: QuestionMediaType;
+  blank_count?: number;
+  ordering_items?: string[];
+  matching_data?: {
+    left_items: MatchingItemSpec[];
+    right_items: MatchingItemSpec[];
+  };
+  group_title?: string;
+  child_questions?: AssignmentQuestionItem[];
 }
 
 export interface AssignmentItemGrade {
@@ -1709,8 +1795,12 @@ export interface AssignmentItemGrade {
   correct_answer?: {
     correct_option_ids?: string[];
     accepted_texts?: string[];
+    blanks?: FillBlankItemSpec[];
     sample_answer?: string;
     keywords?: string[];
+    correct_sentence?: string;
+    correct_pairs?: MatchingPairSpec[];
+    children?: Record<string, unknown>;
   };
   explanation?: string;
 }
@@ -1890,13 +1980,27 @@ export interface ExamQuestionAttemptItem {
   question_type: QuestionType;
   prompt: string;
   points: number;
-  options: Array<{ id: string; text: string; is_correct?: boolean }>;
+  options: Array<{ id: string; text: string; is_correct?: boolean; media_url?: string | null; media_type?: QuestionMediaType }>;
+  media_url?: string | null;
+  media_type?: QuestionMediaType;
+  blank_count?: number;
+  ordering_items?: string[];
+  matching_data?: {
+    left_items: MatchingItemSpec[];
+    right_items: MatchingItemSpec[];
+  };
+  group_title?: string;
+  child_questions?: ExamQuestionAttemptItem[];
   response?: Record<string, unknown> | null;
   correct_answer?: {
     correct_option_ids?: string[];
     accepted_texts?: string[];
+    blanks?: FillBlankItemSpec[];
     sample_answer?: string;
     keywords?: string[];
+    correct_sentence?: string;
+    correct_pairs?: MatchingPairSpec[];
+    children?: Record<string, unknown>;
   };
   explanation?: string;
   grade?: {
@@ -2147,6 +2251,8 @@ export interface CurriculumBlueprintData extends CurriculumStructureTotals {
       certificate_template_code: string;
     };
   };
+  plos?: CurriculumPloItem[];
+  outcomes_summary?: PloCloCoverageData['summary'];
   session_plans_by_course: Record<string, SessionPlanItem[]>;
   certificate_templates: Array<{ id: string; code: string; title: string; issuer_name: string }>;
   candidate_courses: Array<{ id: string; code: string; title: string; reference_tuition_fee: number; theory_periods: number; practice_periods: number; lifecycle_status: LifecycleStatus }>;
@@ -2297,16 +2403,19 @@ export interface TimetableSlotHint {
 export interface TimetableAuditReport {
   checked_classes: number;
   total_conflicts: number;
+  all_hours_sufficient?: boolean;
   classes: Array<{
     class_id: string;
     class_code: string;
     class_title: string;
     planned_periods: number;
+    target_periods?: number;
     scheduled_periods: number;
     unscheduled_sessions: number;
+    unscheduled_sessions_count?: number;
     is_hours_sufficient: boolean;
     conflicts_count: number;
-    conflicts: Array<{ session_id: string; session_title: string; date: string; code: string; message: string }>;
+    conflicts: Array<{ session_id: string; session_title: string; date: string; time?: string; code: string; message: string }>;
   }>;
 }
 

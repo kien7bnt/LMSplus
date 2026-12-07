@@ -21,7 +21,9 @@ import {
 } from '../api';
 import { BankTreeSelectedNode } from './BankFolderTreeSidebar';
 import { MathText } from './LatexSupport';
+import { MatchingConnectBoard } from './MatchingConnectBoard';
 import { QuestionBankExportReviewModal } from './QuestionBankExportReviewModal';
+import { QuestionMediaPreview } from './QuestionMediaControl';
 import { Badge,
   Btn,
   EmptyState,
@@ -38,11 +40,14 @@ import { IconPlus, IconPrinter, IconUpload } from './Icons';
 
 const TYPE_OPTIONS: Array<{ value: QuestionType | ''; label: string }> = [
   { value: '', label: 'Loại: Tất cả' },
-  { value: 'SINGLE_CHOICE', label: 'Trắc nghiệm 1 đáp án' },
-  { value: 'MULTIPLE_CHOICE', label: 'Trắc nghiệm nhiều đáp án' },
+  { value: 'SINGLE_CHOICE', label: 'Trắc nghiệm đơn' },
+  { value: 'MULTIPLE_CHOICE', label: 'Nhiều lựa chọn' },
   { value: 'TRUE_FALSE', label: 'Đúng / Sai' },
-  { value: 'FILL_BLANK', label: 'Điền khuyết' },
+  { value: 'ORDERING', label: 'Sắp xếp từ / câu' },
+  { value: 'QUESTION_GROUP', label: 'Câu hỏi chùm' },
   { value: 'SHORT_ANSWER', label: 'Tự luận' },
+  { value: 'MATCHING', label: 'Ghép đôi' },
+  { value: 'FILL_BLANK', label: 'Điền khuyết' },
 ];
 
 const DIFF_OPTIONS: Array<{ value: QuestionDifficulty | ''; label: string }> = [
@@ -97,8 +102,6 @@ interface QuestionBankEduMatePanelProps {
   onPageSizeChange?: (nextSize: number) => void;
   onRetry: () => void;
   onReloadAll: () => void;
-  sidebarCollapsed: boolean;
-  onShowSidebar: () => void;
   onOpenMobileTree: () => void;
   onOpenDetailDrawer: (q: BankQuestionRow) => void;
   onOpenWorkflow: (assetId: string) => void;
@@ -138,8 +141,6 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
   onPageSizeChange,
   onRetry,
   onReloadAll,
-  sidebarCollapsed,
-  onShowSidebar,
   onOpenMobileTree,
   onOpenDetailDrawer,
   onOpenWorkflow,
@@ -389,11 +390,6 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
       {/* 1. Header ngữ cảnh + dãy nút thao tác chuẩn EduMate */}
       <div className="em-qb-header">
         <div className="em-qb-header__title-wrap">
-          {sidebarCollapsed && (
-            <Btn small variant="secondary" onClick={onShowSidebar}>
-              Hiện đề cương
-            </Btn>
-          )}
           <Btn small variant="secondary" className="em-mobile-tree-btn" onClick={onOpenMobileTree}>
             Đề cương ({selectedNode.level === 'ALL' ? 'Tất cả' : selectedNode.title})
           </Btn>
@@ -767,7 +763,19 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                 </div>
 
                 <div className="em-qcard-stem" onClick={() => onOpenDetailDrawer(item)}>
-                  <MathText text={item.prompt} />
+                  {item.question_type === 'QUESTION_GROUP' && item.group_title && (
+                    <div className="t-small" style={{ fontWeight: 700, marginBottom: 4, color: 'var(--brand-ink)' }}>
+                      {item.group_title} ({Array.isArray(item.child_questions) ? item.child_questions.length : Number(item.answer_key?.child_count || 0)} câu con)
+                    </div>
+                  )}
+                  <MathText
+                    text={
+                      item.question_type === 'FILL_BLANK'
+                        ? item.prompt.replace(/\[([^\]]+)\]/g, ' [ ___ ] ')
+                        : item.prompt
+                    }
+                  />
+                  {item.media_url && <QuestionMediaPreview url={item.media_url} mediaType={item.media_type} compact />}
                 </div>
 
                 <div className="em-qcard-foot">
@@ -778,7 +786,13 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                     {item.lesson_title ? ` › ${item.lesson_title}` : ''}
                     {item.asset_code ? ` · ${item.asset_code}` : ''}
                   </span>
-                  {(opts.length > 0 || item.explanation) && (
+                  {(opts.length > 0 ||
+                    item.explanation ||
+                    item.question_type === 'ORDERING' ||
+                    item.question_type === 'MATCHING' ||
+                    item.question_type === 'FILL_BLANK' ||
+                    item.question_type === 'SHORT_ANSWER' ||
+                    item.question_type === 'QUESTION_GROUP') && (
                     <button
                       type="button"
                       className="em-qcard-expand-btn"
@@ -798,14 +812,78 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                           return (
                             <div key={opt.id} className={isCorr ? 'em-export-opt is-correct' : 'em-export-opt'}>
                               <strong>{String.fromCharCode(65 + idx)}.</strong> <MathText text={opt.text} />
+                              {opt.media_url && <QuestionMediaPreview url={opt.media_url} mediaType={opt.media_type} compact />}
                               {isCorr ? ' ✓' : ''}
                             </div>
                           );
                         })}
                       </div>
                     )}
+                    {item.question_type === 'FILL_BLANK' && (
+                      <div className="t-small" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                        {Array.isArray(item.answer_key?.blanks) && item.answer_key.blanks.length > 0 ? (
+                          item.answer_key.blanks.map((b) => (
+                            <div key={b.index}>
+                              <strong className="tabular-nums">Ô #{b.index}:</strong>{' '}
+                              <span style={{ color: 'var(--status-success)', fontWeight: 600 }}>
+                                {(b.acceptable_answers || []).join(' | ')}
+                              </span>
+                            </div>
+                          ))
+                        ) : (
+                          <div>
+                            <strong>Chấp nhận:</strong>{' '}
+                            <span style={{ color: 'var(--status-success)', fontWeight: 600 }}>
+                              {(item.answer_key?.accepted_texts || []).join(' | ') || '—'}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                    {item.question_type === 'ORDERING' && (
+                      <div className="t-small">
+                        <strong>Câu đúng:</strong>{' '}
+                        <span style={{ color: 'var(--status-success)', fontWeight: 600 }}>
+                          {item.answer_key?.correct_sentence || '—'}
+                        </span>
+                      </div>
+                    )}
+                    {item.question_type === 'MATCHING' && Array.isArray(item.answer_key?.left_items) && (
+                      <div style={{ marginTop: 4 }}>
+                        <MatchingConnectBoard
+                          leftItems={item.answer_key.left_items || []}
+                          rightItems={item.answer_key.right_items || []}
+                          pairs={item.answer_key.correct_pairs || []}
+                          readonly
+                          showSummary
+                        />
+                      </div>
+                    )}
+                    {item.question_type === 'SHORT_ANSWER' && (
+                      <div className="t-small">
+                        {item.answer_key?.sample_answer ? (
+                          <div><strong>Đáp án mẫu:</strong> <MathText text={String(item.answer_key.sample_answer)} /></div>
+                        ) : item.answer_key?.keywords?.length ? (
+                          <div><strong>Từ khóa:</strong> {item.answer_key.keywords.join(', ')}</div>
+                        ) : (
+                          <span className="t-muted">Giáo viên chấm điểm theo thang điểm.</span>
+                        )}
+                      </div>
+                    )}
+                    {item.question_type === 'QUESTION_GROUP' && Array.isArray(item.child_questions) && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {item.child_questions.map((cq, cIdx) => (
+                          <div key={cq.id || cIdx} className="qd-child-pill">
+                            <strong className="tabular-nums">Câu {cIdx + 1}:</strong>
+                            <span>{label('questionType', cq.question_type)}</span>
+                            <span className="t-muted tabular-nums">· {cq.points ?? 1}đ ·</span>
+                            <MathText text={cq.prompt || ''} />
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     {item.explanation && (
-                      <div className="t-small t-muted" style={{ marginTop: opts.length > 0 ? 8 : 0 }}>
+                      <div className="t-small t-muted" style={{ marginTop: 8 }}>
                         <strong>Giải thích:</strong> <MathText text={item.explanation} />
                       </div>
                     )}

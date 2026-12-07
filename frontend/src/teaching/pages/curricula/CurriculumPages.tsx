@@ -2,7 +2,7 @@
  * Cấp 1 — Quản lý Khung chương trình (Curricula) & Môn học trực thuộc.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useBreadcrumbTrail } from '../../../layout/BreadcrumbContext';
 import {
   Course,
@@ -300,12 +300,21 @@ export const CurriculumListPage: React.FC = () => {
 
 export const CurriculumDetailPage: React.FC = () => {
   const { curriculumId = '' } = useParams();
+  const [sp, setSp] = useSearchParams();
   const nav = useNavigate();
   const toast = useToast();
   const push = (title: string, detail = '', tone: 'success' | 'error' | 'info' = 'info') => toast({ title, detail: detail || undefined, tone });
   const detail = useAsync(() => masterApi.getCurriculum(curriculumId), [curriculumId]);
   useBreadcrumbTrail(detail.data ? [{ label: detail.data.code }] : []);
-  const [tab, setTab] = useState('overview');
+  const rawTab = sp.get('tab') || 'overview';
+  const validTabs = new Set(['overview', 'structure', 'subjects', 'plo-matrix', 'sessions', 'cohorts', 'audit', 'lifecycle']);
+  const tab = rawTab === 'outcomes' ? 'plo-matrix' : validTabs.has(rawTab) ? rawTab : 'overview';
+  const setTab = (nextTab: string) => {
+    const next = new URLSearchParams(sp);
+    if (nextTab === 'overview') next.delete('tab');
+    else next.set('tab', nextTab);
+    setSp(next, { replace: true });
+  };
   const [editingInfo, setEditingInfo] = useState(false);
   const [addingSubject, setAddingSubject] = useState(false);
   const [editingSubject, setEditingSubject] = useState<CurriculumSubjectItem | null>(null);

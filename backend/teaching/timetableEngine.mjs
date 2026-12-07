@@ -413,6 +413,7 @@ async function buildTimetableAuditReport(db, classIds) {
     const scheduledPeriods = Math.round(scheduledSessions.reduce((sum, s) => sum + Number(s.planned_periods || 2), 0) * 10) / 10;
     const unscheduledCount = sessions.length - scheduledSessions.length;
 
+    const flatConflicts = [];
     const sessionConflicts = [];
     for (const s of scheduledSessions) {
       const cList = await evaluateCandidateConstraints(db, {
@@ -429,12 +430,27 @@ async function buildTimetableAuditReport(db, classIds) {
       });
       if (cList.length > 0) {
         totalConflicts += cList.length;
+        const dateStr = extractDate(s.scheduled_start_at);
+        const startTimeStr = extractTime(s.scheduled_start_at);
+        const endTimeStr = extractTime(s.scheduled_end_at);
+        const timeRange = startTimeStr && endTimeStr ? `${startTimeStr}–${endTimeStr}` : '';
         sessionConflicts.push({
           session_id: s.session_id,
           session_title: s.session_title,
           start_at: s.scheduled_start_at,
           conflicts: cList,
         });
+        for (const cf of cList) {
+          flatConflicts.push({
+            session_id: s.session_id,
+            session_title: s.session_title || 'Buổi học',
+            date: dateStr,
+            time: timeRange,
+            start_at: s.scheduled_start_at,
+            code: cf.code || 'CONFLICT',
+            message: cf.message || 'Xung đột thời khóa biểu.',
+          });
+        }
       }
     }
 
@@ -442,18 +458,23 @@ async function buildTimetableAuditReport(db, classIds) {
       class_id: cls.id,
       class_code: cls.code,
       class_title: cls.title,
+      planned_periods: targetPeriods,
       target_periods: targetPeriods,
       scheduled_periods: scheduledPeriods,
       is_hours_sufficient: scheduledPeriods >= targetPeriods,
       missing_periods: Math.max(0, Math.round((targetPeriods - scheduledPeriods) * 10) / 10),
+      unscheduled_sessions: unscheduledCount,
       unscheduled_sessions_count: unscheduledCount,
       draft_sessions_count: scheduledSessions.filter((s) => s.schedule_state === 'DRAFT').length,
       published_sessions_count: scheduledSessions.filter((s) => (s.schedule_state || 'PUBLISHED') === 'PUBLISHED').length,
-      conflicts: sessionConflicts,
+      conflicts_count: flatConflicts.length,
+      conflicts: flatConflicts,
+      session_conflicts: sessionConflicts,
     });
   }
 
   return {
+    checked_classes: classReports.length,
     total_conflicts: totalConflicts,
     all_hours_sufficient: classReports.every((r) => r.is_hours_sufficient),
     classes: classReports,
@@ -1397,34 +1418,45 @@ export function registerTimetableRoutes(route) {
   // 7. KIỂM TRA XUNG ĐỘT & ĐỦ GIỜ, CÔNG BỐ TKB & ĐIỀU CHỈNH TRONG QUÁ TRÌNH HỌC
   // =========================================================================
 
-  route('GET', '/timetable/audit', async ({ db, user, url }) => {
-    requireSchedulerAccess(user);
-    const cohortId = url.searchParams.get('cohort_id');
-    const classId = url.searchParams.get('class_id');
-    let classIds = [];
+  async function resolveScopedTimetableClassIds(db, user, { classId = '', cohortId = '', allScoped = false } = {}) {
     if (classId) {
       const c = await db.prepare('SELECT id, department_id FROM subject_classes WHERE id = ?').get(classId);
       if (c) requireSchedulerAccess(user, c.department_id);
-      classIds = [classId];
-    } else if (cohortId) {
-      const depts = !isAdmin(user) ? userDepartmentIds(user) : [];
-      if (!isAdmin(user) && !depts.length) {
-        classIds = [];
-      } else {
-        const deptClause = !isAdmin(user) ? ` AND department_id IN (${depts.map(() => '?').join(',')})` : '';
-        classIds = (await db.prepare(`SELECT id FROM subject_classes WHERE cohort_id = ? AND status = 'ACTIVE'${deptClause}`)
-          .all(cohortId, ...depts)).map((r) => r.id);
-      }
-    } else {
-      const depts = !isAdmin(user) ? userDepartmentIds(user) : [];
-      if (!isAdmin(user) && !depts.length) {
-        classIds = [];
-      } else {
-        const deptClause = !isAdmin(user) ? ` AND department_id IN (${depts.map(() => '?').join(',')})` : '';
-        classIds = (await db.prepare(`SELECT id FROM subject_classes WHERE status = 'ACTIVE'${deptClause} ORDER BY updated_at DESC LIMIT 30`)
-          .all(...depts)).map((r) => r.id);
-      }
+      return [classId];
     }
+    const depts = !isAdmin(user) ? userDepartmentIds(user) : [];
+    if (!isAdmin(user) && !depts.length) return [];
+    const deptClause = !isAdmin(user) ? ` AND department_id IN (${depts.map(() => '?').join(',')})` : '';
+    if (cohortId) {
+      return (
+        await db
+          .prepare(`SELECT id FROM subject_classes WHERE cohort_id = ? AND status NOT IN ('CANCELLED','ARCHIVED')${deptClause} ORDER BY code`)
+          .all(cohortId, ...depts)
+      ).map((r) => r.id);
+    }
+    if (allScoped) {
+      return (
+        await db
+          .prepare(
+            `SELECT id FROM subject_classes
+             WHERE (status = 'ACTIVE' OR (status = 'DRAFT' AND EXISTS (SELECT 1 FROM sessions s WHERE s.subject_class_id = subject_classes.id AND s.session_status <> 'CANCELLED')))${deptClause}
+             ORDER BY updated_at DESC LIMIT 30`
+          )
+          .all(...depts)
+      ).map((r) => r.id);
+    }
+    return [];
+  }
+
+  route('GET', '/timetable/audit', async ({ db, user, url }) => {
+    requireSchedulerAccess(user);
+    const cohortId = url.searchParams.get('cohort_id') || '';
+    const classId = url.searchParams.get('class_id') || '';
+    const classIds = await resolveScopedTimetableClassIds(db, user, {
+      classId,
+      cohortId,
+      allScoped: !classId && !cohortId,
+    });
     return await buildTimetableAuditReport(db, classIds);
   });
 
@@ -1432,7 +1464,9 @@ export function registerTimetableRoutes(route) {
     requireSchedulerAccess(user);
     let classIds = Array.isArray(body.class_ids) ? body.class_ids.filter(Boolean) : [];
     if (!classIds.length && body.cohort_id) {
-      classIds = (await db.prepare("SELECT id FROM subject_classes WHERE cohort_id = ? AND status = 'ACTIVE'").all(body.cohort_id)).map((r) => r.id);
+      classIds = await resolveScopedTimetableClassIds(db, user, { cohortId: body.cohort_id });
+    } else if (!classIds.length && body.all_scoped) {
+      classIds = await resolveScopedTimetableClassIds(db, user, { allScoped: true });
     }
     if (!classIds.length) fail(422, 'VALIDATION_ERROR', 'Vui lòng chọn lớp học hoặc khóa học cần công bố lịch.');
     for (const cid of classIds) {

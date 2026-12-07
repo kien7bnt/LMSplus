@@ -673,13 +673,18 @@ async function resolveUser(req, url = null, pathname = '', method = 'GET') {
     if (Number(claims.tv ?? 1) !== Number(row.token_version ?? 1)) return null;
     return await enrichUserMemberships(sanitizeUserRecord(row));
   }
-  // Cho phép thẻ <video> / <object> PDF phát trực tiếp qua token HMAC giới hạn theo đúng resourceId (?st=...)
+  // Cho phép thẻ <video> / <object> / <img> / <audio> phát trực tiếp qua token HMAC giới hạn theo đúng tài nguyên (?st=...)
   if ((method === 'GET' || method === 'HEAD') && url) {
     const streamMatch = pathname.match(/^\/api\/v1\/teaching\/media\/([^/]+)\/stream$/);
+    const qMediaMatch = pathname.match(/^\/api\/v1\/teaching\/banks\/question-media\/([^/]+)$/);
     const st = url.searchParams.get('st');
-    if (streamMatch && st) {
-      const resourceId = decodeURIComponent(streamMatch[1]);
-      const verified = verifyMediaStreamTokenSafe(JWT_SECRET, st, resourceId);
+    const targetRid = streamMatch
+      ? decodeURIComponent(streamMatch[1])
+      : qMediaMatch
+        ? `qm_${decodeURIComponent(qMediaMatch[1])}`
+        : null;
+    if (targetRid && st) {
+      const verified = verifyMediaStreamTokenSafe(JWT_SECRET, st, targetRid);
       if (verified && verified.uid) {
         const row = await db.prepare('SELECT id, code, email, full_name, roles_json, department_id, is_active FROM users WHERE id = ?').get(verified.uid);
         if (!row || Number(row.is_active ?? 1) !== 1) return null;

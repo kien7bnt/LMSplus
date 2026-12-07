@@ -414,11 +414,11 @@ export const CourseOwnershipPanel: React.FC<{ courseId: string; onChanged?: () =
               />
             </Field>
             <div style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 32 }}>
                 <input type="checkbox" checked={keepCoTeaching} onChange={(e) => setKeepCoTeaching(e.target.checked)} />
                 <span>Giữ đơn vị chủ quản cũ ở vai trò Phối hợp giảng dạy</span>
               </label>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 32 }}>
                 <input type="checkbox" checked={requireApproval} onChange={(e) => setRequireApproval(e.target.checked)} />
                 <span>Tạo phiếu chờ Ban đào tạo / Quản trị phê duyệt trước khi hiệu lực</span>
               </label>

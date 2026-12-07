@@ -114,7 +114,7 @@ export const StudentsTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
           </div>
           <Link
             className="t-btn t-btn--secondary t-btn--small"
-            style={{ minHeight: 44, display: 'inline-flex', alignItems: 'center' }}
+            style={{ display: 'inline-flex', alignItems: 'center' }}
             to={`/teaching/cohorts/${cls.cohort.id}`}
           >
             Mở Lớp khóa học
@@ -425,7 +425,7 @@ export const StudentsTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
           >
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <label className="t-btn t-btn--small" style={{ cursor: 'pointer', minHeight: 44 }}>
+                <label className="t-btn t-btn--small" style={{ cursor: 'pointer' }}>
                   Tải tệp CSV / TXT
                   <input
                     type="file"
@@ -552,11 +552,11 @@ export const StudentsTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
               ))}
             </UiSelect>
           </Field>
-          <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44 }}>
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 32 }}>
             <input type="checkbox" checked={staffCanAttendance} onChange={(e) => setStaffCanAttendance(e.target.checked)} />
             Cho phép điểm danh buổi học của lớp
           </label>
-          <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44 }}>
+          <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 32 }}>
             <input type="checkbox" checked={staffCanMaterials} onChange={(e) => setStaffCanMaterials(e.target.checked)} />
             Cho phép soạn nháp nội dung bài học & tài liệu
           </label>

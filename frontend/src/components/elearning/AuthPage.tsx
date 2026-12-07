@@ -268,7 +268,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess }) => {
                     color: 'var(--brand-primary)',
                     fontWeight: 700,
                     cursor: 'pointer',
-                    minHeight: '44px',
+                    minHeight: '32px',
                     fontSize: '14px',
                   }}
                 >
@@ -300,8 +300,8 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess }) => {
                           setErrorMsg(null);
                         }}
                         style={{
-                          minHeight: '44px',
-                          padding: '0 14px',
+                          minHeight: '34px',
+                          padding: '0 12px',
                           borderRadius: 'var(--radius-pill)',
                           border: '1px solid var(--border-strong)',
                           backgroundColor: identifier === acc.email ? 'var(--bg-surface-hover)' : 'var(--bg-surface)',
@@ -337,7 +337,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess }) => {
                   <input type="password" autoComplete="new-password" value={regConfirm} onChange={(e) => setRegConfirm(e.target.value)} placeholder="Nhập lại" style={inputStyle} />
                 </Field>
               </div>
-              <Btn type="submit" variant="primary" loading={submitting} style={{ width: '100%', minHeight: '48px' }}>
+              <Btn type="submit" variant="primary" loading={submitting} style={{ width: '100%', minHeight: '40px' }}>
                 Tạo tài khoản
               </Btn>
               <p style={{ margin: 0, fontSize: '14px', color: 'var(--text-secondary)', textAlign: 'center' }}>
@@ -351,7 +351,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess }) => {
                     color: 'var(--brand-primary)',
                     fontWeight: 700,
                     cursor: 'pointer',
-                    minHeight: '44px',
+                    minHeight: '32px',
                     fontSize: '14px',
                   }}
                 >

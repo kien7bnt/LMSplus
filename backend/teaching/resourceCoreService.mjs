@@ -24,7 +24,7 @@ import {
   userDepartmentIds,
 } from './scope.mjs';
 import { resolveLessonTreeIds } from './masterSchema.mjs';
-import { normalizeQuestionSpec, QuizValidationError } from './quizEngine.mjs';
+import { normalizeQuestionSpec, hydrateQuestionMedia, QuizValidationError } from './quizEngine.mjs';
 
 export const BANK_SCOPES = ['TEACHING_BANK', 'EXAM_BANK'];
 export const ASSET_KINDS = [
@@ -294,6 +294,9 @@ const QUESTION_TYPE_LABELS = {
   TRUE_FALSE: 'Đúng / Sai',
   FILL_BLANK: 'Điền khuyết',
   SHORT_ANSWER: 'Tự luận',
+  ORDERING: 'Sắp xếp từ / câu',
+  MATCHING: 'Ghép đôi',
+  QUESTION_GROUP: 'Câu hỏi chùm',
 };
 
 const DIFFICULTY_LABELS_VI = {
@@ -1089,7 +1092,7 @@ async function hydrateAssetDetail(db, user, asset) {
   };
 }
 
-export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, storage } = {}) {
+export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, storage, jwtSecret } = {}) {
   const store = storage || createStorageAdapter({ baseDir: uploadsDir });
 
   // =========================================================================
@@ -1351,22 +1354,27 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
           const chRow = await db.prepare('SELECT topic_id FROM chapters WHERE id = ?').get(qChapterId);
           qTopicId = chRow?.topic_id || null;
         }
+        const groupTitle = spec.answer_key?.group_title || '';
         await db
           .prepare(
             `INSERT INTO question_bank_items (
                id, course_id, topic_id, chapter_id, lesson_id, subject, question_type, prompt, options_json, answer_key_json,
                points, explanation, correct_feedback, wrong_feedback, difficulty, tags_json,
+               media_url, media_type, media_items_json, child_questions_json, metadata_json,
                bank_scope, asset_id, workflow_status, clo_id, bloom_level, current_version,
                created_by, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, 1, ?, ?, ?)`
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, 1, ?, ?, ?)`
           )
           .run(
             legacyId, courseId, qTopicId, qChapterId, firstLessonId, course?.subject || '', spec.question_type, spec.prompt,
             JSON.stringify(spec.options || []), JSON.stringify(spec.answer_key || {}),
             spec.points, spec.explanation || '', spec.correct_feedback || '', spec.wrong_feedback || '',
-            difficulty, JSON.stringify(tags), bankScope, assetId, cloId, bloomLevel, user.id, now, now
+            difficulty, JSON.stringify(tags),
+            spec.media_url || null, spec.media_type || null, JSON.stringify(spec.media_items || []),
+            JSON.stringify(spec.child_questions || []), JSON.stringify({ group_title: groupTitle }),
+            bankScope, assetId, cloId, bloomLevel, user.id, now, now
           );
-        snapshot = { ...spec, difficulty, clo_id: cloId, topic_id: qTopicId, chapter_id: qChapterId, bloom_level: bloomLevel, tags };
+        snapshot = { ...spec, group_title: groupTitle, difficulty, clo_id: cloId, topic_id: qTopicId, chapter_id: qChapterId, bloom_level: bloomLevel, tags };
       } else if (assetKind === 'ASSIGNMENT') {
         title = text(body, 'title', { required: true, min: 3, max: 200, label: 'tên bài tập' });
         const instructions = text(body, 'instructions', { required: true, max: 10000, label: 'hướng dẫn làm bài' });
@@ -1750,13 +1758,17 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
               `INSERT INTO question_bank_items (
                  id, course_id, topic_id, chapter_id, lesson_id, subject, question_type, prompt, options_json, answer_key_json,
                  points, explanation, correct_feedback, wrong_feedback, difficulty, tags_json,
+                 media_url, media_type, media_items_json, child_questions_json, metadata_json,
                  bank_scope, asset_id, workflow_status, clo_id, bloom_level, current_version, created_by, created_at, updated_at
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, 1, ?, ?, ?)`
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, 1, ?, ?, ?)`
             ).run(
               newLegacyId, targetCourse?.id || qb.course_id, resolvedTargetLesson?.topic?.id || null, resolvedTargetLesson?.chapter?.id || null,
               resolvedTargetLesson?.lesson?.id || null, targetCourse?.subject || qb.subject, qb.question_type, qb.prompt,
               qb.options_json, qb.answer_key_json, qb.points, qb.explanation, qb.correct_feedback, qb.wrong_feedback,
-              qb.difficulty, qb.tags_json, asset.bank_scope, newAssetId, null, qb.bloom_level, user.id, now, now
+              qb.difficulty, qb.tags_json,
+              qb.media_url || null, qb.media_type || null, qb.media_items_json || '[]',
+              qb.child_questions_json || '[]', qb.metadata_json || '{}',
+              asset.bank_scope, newAssetId, null, qb.bloom_level, user.id, now, now
             );
           }
         } else if (asset.legacy_table === 'learning_resources' && asset.legacy_id) {
@@ -2911,7 +2923,8 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
 
     const psQs = await db
       .prepare(
-        `SELECT psq.*, qb.prompt, qb.question_type, qb.difficulty, qb.options_json, qb.answer_key_json, qb.explanation
+        `SELECT psq.*, qb.prompt, qb.question_type, qb.difficulty, qb.options_json, qb.answer_key_json, qb.explanation,
+                qb.media_url, qb.media_type, qb.media_items_json, qb.child_questions_json, qb.metadata_json
          FROM exam_paper_set_questions psq
          LEFT JOIN question_bank_items qb ON qb.id = psq.bank_question_id
          WHERE psq.paper_set_id = ?
@@ -2928,6 +2941,10 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
       const qType = row?.question_type || snap.question_type || 'SINGLE_CHOICE';
       const prompt = row?.prompt || snap.prompt || '';
       const rawOpts = row?.options_json ? safeJson(row.options_json, []) : (Array.isArray(snap.options) ? snap.options : []);
+      const ak = row?.answer_key_json ? safeJson(row.answer_key_json, {}) : (snap.answer_key || {});
+      const childQs = row?.child_questions_json ? safeJson(row.child_questions_json, []) : (Array.isArray(snap.child_questions) ? snap.child_questions : []);
+      const mediaUrl = row?.media_url || snap.media_url || null;
+      const mediaType = row?.media_type || snap.media_type || null;
       const optOrder = Array.isArray(shuffles[qid]) ? shuffles[qid] : null;
       let orderedOpts = rawOpts;
       if (optOrder && optOrder.length === rawOpts.length) {
@@ -2940,19 +2957,24 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
         label: String.fromCharCode(65 + oIdx),
         text: o.text,
         is_correct: Boolean(o.is_correct),
+        ...(o.media_url ? { media_url: o.media_url, media_type: o.media_type } : {}),
       }));
       const correctLabels = labeledOpts.filter((o) => o.is_correct).map((o) => o.label);
-      return {
+      return hydrateQuestionMedia({
         order_no: idx + 1,
         bank_question_id: qid,
         question_type: qType,
         difficulty: row?.difficulty || snap.difficulty || 'MEDIUM',
         points: Number(row?.points || snap.points || 1),
         prompt,
+        media_url: mediaUrl,
+        media_type: mediaType,
+        answer_key: ak,
+        child_questions: childQs,
         options: labeledOpts,
         correct_labels: correctLabels,
         explanation: row?.explanation || snap.explanation || '',
-      };
+      }, jwtSecret, user.id);
     });
 
     return {

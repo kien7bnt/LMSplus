@@ -14,6 +14,7 @@ import {
 } from './scope.mjs';
 import { buildCourseSnapshotPayload } from './masterSchema.mjs';
 import { syncCohortRosterToClasses } from './curriculaAndCohorts.mjs';
+import { buildPloCloCoverageReport } from './outcomesService.mjs';
 import {
   LIFECYCLE_STATES,
   assertCourseEditable,
@@ -786,6 +787,7 @@ export function registerTrainingPrepRoutes(route) {
 
     const templates = await db.prepare("SELECT * FROM certificate_templates WHERE status = 'ACTIVE' ORDER BY code").all();
     const auditLogs = await db.prepare('SELECT * FROM curriculum_audit_logs WHERE curriculum_id = ? ORDER BY created_at DESC LIMIT 40').all(curr.id);
+    const outcomesReport = await buildPloCloCoverageReport(db, freshCurr, freshCurr.published_version_id || null);
 
     return {
       curriculum: {
@@ -820,6 +822,8 @@ export function registerTrainingPrepRoutes(route) {
         }),
       },
       ...structure,
+      plos: outcomesReport.plos,
+      outcomes_summary: outcomesReport.summary,
       session_plans_by_course: sessionPlansByCourse,
       certificate_templates: templates,
       versions,

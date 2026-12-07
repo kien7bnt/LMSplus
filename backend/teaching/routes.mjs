@@ -55,13 +55,13 @@ export function createTeachingRouter({
   registerCurriculaAndCohortRoutes(route);
   registerTrainingPrepRoutes(route);
   registerContentTreeAndSnapshotRoutes(route);
-  registerBankRoutes(route, { uploadsDir: store.baseDir, storage: store });
-  registerAssessmentAndAssignmentRoutes(route, { storage: store });
+  registerBankRoutes(route, { uploadsDir: store.baseDir, storage: store, jwtSecret });
+  registerAssessmentAndAssignmentRoutes(route, { storage: store, jwtSecret });
   registerLeaveAndForumRoutes(route);
   registerTimetableRoutes(route);
   registerTeachingHoursRoutes(route);
   registerOutcomesAndMatrixRoutes(route);
-  registerResourceCoreAndWorkflowRoutes(route, { uploadsDir: store.baseDir, storage: store });
+  registerResourceCoreAndWorkflowRoutes(route, { uploadsDir: store.baseDir, storage: store, jwtSecret });
 
   /**
    * @returns {Promise<void>}

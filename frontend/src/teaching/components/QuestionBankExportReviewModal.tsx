@@ -166,7 +166,13 @@ export const QuestionBankExportReviewModal: React.FC<QuestionBankExportReviewMod
                       }</div>`;
                     })
                     .join('')}</div>`
-                : '';
+                : q.question_type === 'ORDERING' && showAnswers && q.answer_key?.correct_sentence
+                  ? `<div class="expl"><strong>Câu đúng:</strong> ${escapeHtml(q.answer_key.correct_sentence)}</div>`
+                  : q.question_type === 'MATCHING' && showAnswers && Array.isArray(q.answer_key?.correct_pairs)
+                    ? `<div class="expl"><strong>Số cặp ghép:</strong> ${q.answer_key.correct_pairs.length} cặp</div>`
+                    : q.question_type === 'QUESTION_GROUP' && Array.isArray(q.child_questions)
+                      ? `<div class="opts">${q.child_questions.map((cq, ci) => `<div class="opt"><strong>Câu con ${ci + 1}:</strong> ${escapeHtml(cq.prompt)}</div>`).join('')}</div>`
+                      : '';
 
             const explHtml =
               showAnswers && q.explanation

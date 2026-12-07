@@ -27,14 +27,33 @@ import { Btn,
   useDebounced,
   useToast, UiSelect } from '../ui';
 import { IconPlus } from '../components/Icons';
+import {
+  SingleQuestionEditorBody,
+  createEmptyQuestionDraft,
+  draftFromQuestionSpec,
+  serializeQuestionDraft,
+} from '../components/QuestionSubEditors';
 
 export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   SINGLE_CHOICE: 'Trắc nghiệm 1 đáp án',
-  MULTIPLE_CHOICE: 'Chọn nhiều đáp án',
+  MULTIPLE_CHOICE: 'Nhiều lựa chọn',
   TRUE_FALSE: 'Đúng / Sai',
-  FILL_BLANK: 'Điền vào chỗ trống',
-  SHORT_ANSWER: 'Tự luận ngắn',
+  FILL_BLANK: 'Điền khuyết',
+  SHORT_ANSWER: 'Tự luận',
+  ORDERING: 'Sắp xếp từ / câu',
+  MATCHING: 'Ghép đôi',
+  QUESTION_GROUP: 'Câu hỏi chùm',
 };
+
+const INLINE_FORM_QUESTION_TYPES: QuestionType[] = [
+  'SINGLE_CHOICE',
+  'MULTIPLE_CHOICE',
+  'TRUE_FALSE',
+  'FILL_BLANK',
+  'SHORT_ANSWER',
+  'ORDERING',
+  'MATCHING',
+];
 
 export const DIFFICULTY_LABELS: Record<QuestionDifficulty, string> = {
   EASY: 'Dễ',
@@ -94,6 +113,12 @@ export function createDefaultQuestionSpec(questionType: QuestionType = 'SINGLE_C
       answer_key: { keywords: [], sample_answer: '' },
       points: 1,
       explanation: '',
+    };
+  }
+  if (questionType === 'ORDERING' || questionType === 'MATCHING') {
+    return {
+      ...(serializeQuestionDraft(createEmptyQuestionDraft(questionType)) as unknown as QuestionSpec),
+      id: uid(),
     };
   }
   return {
@@ -189,7 +214,10 @@ export const QuestionForm: React.FC<{
             disabled={disabled}
             onChange={(e) => handleTypeChange(e.target.value as QuestionType)}
           >
-            {(Object.keys(QUESTION_TYPE_LABELS) as QuestionType[]).map((t) => (
+            {(qType === 'QUESTION_GROUP'
+              ? [...INLINE_FORM_QUESTION_TYPES, 'QUESTION_GROUP' as QuestionType]
+              : INLINE_FORM_QUESTION_TYPES
+            ).map((t) => (
               <option key={t} value={t}>
                 {QUESTION_TYPE_LABELS[t]}
               </option>
@@ -210,17 +238,32 @@ export const QuestionForm: React.FC<{
         </Field>
       </div>
 
-      <Field label="Nội dung câu hỏi" required>
-        <LatexInputControl
-          as="textarea"
-          rows={2}
-          value={value.prompt || ''}
-          disabled={disabled}
-          onChange={(next) => onChange({ ...value, prompt: next })}
-          placeholder="Nhập câu hỏi rõ ràng, ngắn gọn cho học viên… (dùng $...$ cho công thức)"
-          ariaLabel="Nội dung câu hỏi"
+      {(qType === 'ORDERING' || qType === 'MATCHING') ? (
+        <SingleQuestionEditorBody
+          draft={draftFromQuestionSpec(value)}
+          hideMediaControl={disabled}
+          onChange={(nextDraft) => {
+            const serialized = serializeQuestionDraft(nextDraft) as unknown as Partial<QuestionSpec>;
+            onChange({ ...value, ...serialized, points: value.points ?? serialized.points ?? 1 });
+          }}
         />
-      </Field>
+      ) : qType === 'QUESTION_GROUP' ? (
+        <Tone tone="info">
+          Câu hỏi chùm gồm nhiều câu hỏi con được biên tập đầy đủ tại màn hình Ngân hàng Học liệu / Kho Đề thi.
+        </Tone>
+      ) : (
+        <Field label="Nội dung câu hỏi" required>
+          <LatexInputControl
+            as="textarea"
+            rows={2}
+            value={value.prompt || ''}
+            disabled={disabled}
+            onChange={(next) => onChange({ ...value, prompt: next })}
+            placeholder="Nhập câu hỏi rõ ràng, ngắn gọn cho học viên… (dùng $...$ cho công thức)"
+            ariaLabel="Nội dung câu hỏi"
+          />
+        </Field>
+      )}
 
       {(qType === 'SINGLE_CHOICE' || qType === 'MULTIPLE_CHOICE') && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>

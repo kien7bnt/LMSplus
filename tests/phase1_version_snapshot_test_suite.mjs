@@ -244,17 +244,29 @@ await t('P1-6-7-SNAPSHOT-ISOLATION', 'Mở khóa v1 -> Môn học lên v2 & Khun
     title: 'Khóa mới bị chặn khi v2 đang DRAFT',
   }), 422, 'CURRICULUM_NOT_PUBLISHED');
 
-  // Nhưng Cohort K01 đã mở từ v2026.1 vẫn xem và sinh lớp theo ĐÚNG Snapshot v2026.1 (12 tiết, 2tr, Môn A v1)!
+  // Nhưng Cohort K01 đã mở từ v2026.1 vẫn đọc và có sẵn lớp môn theo ĐÚNG Snapshot v2026.1 (12 tiết, 2tr, Môn A v1)!
   const coh1DetailBefore = expectStatus(await api('GET', `/cohorts/${cohort1Id}`, ADMIN), 200);
   assert.equal(coh1DetailBefore.pinned_curriculum_version.version_label, 'v2026.1');
   assert.equal(coh1DetailBefore.curriculum_subjects[0].planned_periods, 12, 'Cohort K01 phải đọc đúng 12 tiết từ snapshot v1, không bị nhảy 30 tiết của nháp v2');
   assert.equal(coh1DetailBefore.curriculum_subjects[0].course_version_id, courseAV1Id);
+  assert.equal(coh1DetailBefore.subject_classes.length, 1, 'Tạo khóa có 1 môn phải tự sinh đủ 1 lớp môn tương ứng!');
+  assert.equal(coh1DetailBefore.subject_classes[0].course_version_id, courseAV1Id, 'Lớp sinh từ Cohort K01 phải ghim đúng Môn A v1 từ Snapshot v1, không lấy v2 mới nhất!');
 
   const gen1 = expectStatus(await api('POST', `/cohorts/${cohort1Id}/generate-classes`, ADMIN, {}), 201);
-  assert.equal(gen1.created.length, 1);
-  assert.equal(gen1.created[0].course_version_id, courseAV1Id, 'Sinh lớp từ Cohort K01 phải ghim đúng Môn A v1 từ Snapshot v1, không lấy v2 mới nhất!');
-  const clsDetail1 = expectStatus(await api('GET', `/classes/${gen1.created[0].id}`, ADMIN), 200);
+  assert.equal(gen1.created.length, 0);
+  assert.equal(gen1.skipped.length, 1);
+  const clsDetail1 = expectStatus(await api('GET', `/classes/${coh1DetailBefore.subject_classes[0].id}`, ADMIN), 200);
   assert.equal(clsDetail1.course_version_id, courseAV1Id);
+  assert.equal(coh1DetailBefore.outcomes?.source, 'PINNED_SNAPSHOT', 'Cohort phải trả về chuẩn đầu ra gắn snapshot đã ghim');
+
+  // Kiểm tra Khóa học mẫu coh_k5_5a1 & Blueprint khung ct trả đầy đủ Chuẩn đầu ra (PLO, CLO, Ma trận I/R/M)
+  const seededCoh = expectStatus(await api('GET', '/cohorts/coh_k5_5a1', ADMIN), 200);
+  assert.equal(seededCoh.outcomes?.plos?.length, 3, 'Khóa coh_k5_5a1 phải hiển thị đủ 3 PLO từ Khung CT');
+  assert.equal(seededCoh.outcomes?.summary?.total_clos, 5, 'Khóa coh_k5_5a1 phải phân giải đủ 5 CLO của Toán 5 & Tiếng Việt 5');
+  assert.equal(seededCoh.outcomes?.mappings?.length, 5, 'Khóa coh_k5_5a1 phải có đủ 5 ánh xạ PLO-CLO');
+  assert.equal(seededCoh.outcomes?.summary?.coverage_pct, 100);
+  const currBp = expectStatus(await api('GET', '/curricula/curr_tieuhoc_k5/blueprint', ADMIN), 200);
+  assert.equal(currBp.plos?.length, 3, 'Blueprint Khung CT phải trả danh sách PLO để xem trước khi tạo Khóa');
 });
 
 // Case 8: Transaction rollback khi thiếu course_version đã phát hành trong lúc mở lớp (không tự INSERT PUBLISHED)

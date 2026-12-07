@@ -4,7 +4,7 @@ import { useBreadcrumbTrail } from '../../../layout/BreadcrumbContext';
 import { masterApi, teachingApi } from '../../api';
 import { Btn, Badge, Card, EmptyState, ErrorState, Field, Loading, Modal, PageHeader, StatCard, Tabs, Tone, displayClassTitle, errMsg, fmtDate, fmtDateTime, fmtPct, label, useAsync, useToast, UiSelect } from '../../ui';
 import { SessionRow } from '../../components/SessionRow';
-import { ClassFormModal } from './ClassListPage';
+import { EditClassModal } from './ClassListPage';
 import { ClassLeaveRequestsPanel } from '../schedule/LeaveRequestsPage';
 import { ForumWorkspace } from '../shared/ForumPanel';
 import { CourseContentSection, StudentsTab } from './ClassRosterAndContentTabs';
@@ -221,7 +221,7 @@ export const ClassDetailPage: React.FC = () => {
                   </Link>
                 ) : (
                   <span>
-                    Mở độc lập (STANDALONE)
+                    Chưa gắn Khóa học (dữ liệu cũ)
                     {cls.standalone_reason ? ` — ${cls.standalone_reason}` : ''}
                   </span>
                 )}
@@ -345,7 +345,7 @@ export const ClassDetailPage: React.FC = () => {
                 />
               </Field>
               <div style={{ gridColumn: '1 / -1' }}>
-                <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44 }}>
+                <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 32 }}>
                   <input type="checkbox" checked={upgradeConfirmed} onChange={(e) => setUpgradeConfirmed(e.target.checked)} />
                   Tôi hiểu thay đổi này chuyển lớp sang Snapshot mới và tách biệt tiến độ theo phiên bản.
                 </label>
@@ -356,7 +356,7 @@ export const ClassDetailPage: React.FC = () => {
       )}
 
       {editing && (
-        <ClassFormModal
+        <EditClassModal
           initial={cls}
           canPickInstructor={Boolean(meReq.data?.can_pick_instructor)}
           onClose={() => setEditing(false)}

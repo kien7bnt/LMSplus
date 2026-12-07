@@ -27,8 +27,6 @@ import {
 } from '../../components/BankQuestionPicker';
 import {
   LatexInputControl,
-  LatexOptionTarget,
-  LatexOptionsAssistant,
   MathText,
 } from '../../components/LatexSupport';
 import {
@@ -38,9 +36,10 @@ import {
   SimpleCourseOption,
   WorkflowConfigModal,
 } from './BankWorkflowAndSharingPanels';
-import { BankFolderTreeSidebar, BankTreeSelectedNode } from '../../components/BankFolderTreeSidebar';
+import { BankFolderTreeSidebar, BankTreeSelectedNode, countExamTemplatesInNode } from '../../components/BankFolderTreeSidebar';
 import { ExamTemplateBankPanel } from '../../components/ExamTemplateBankPanel';
 import { QuestionBankEduMatePanel } from '../../components/QuestionBankEduMatePanel';
+import { QuestionDesignerModal } from '../../components/QuestionDesignerModal';
 import { QuestionDetailDrawer } from '../../components/QuestionDetailDrawer';
 import { DuplicateScannerModal } from '../../components/DuplicateScannerModal';
 import { QuickImportQuestionsModal } from '../../components/QuickImportQuestionsModal';
@@ -129,8 +128,10 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
   const [teachingExamCount, setTeachingExamCount] = useState<number | undefined>(undefined);
   const [teachingExamReloadNonce, setTeachingExamReloadNonce] = useState(0);
   const [selected, setSelected] = useState<SelectedNode>({ level: 'ALL' });
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const bankTab = activeTabFromUrl;
+  useEffect(() => {
+    setTeachingExamCount(undefined);
+  }, [selected, bankScope, teachingExamReloadNonce, bankTab]);
   const setBankTab = (
     nextTab:
       | 'questions'
@@ -167,6 +168,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
   const [duplicateDefaultPrompt, setDuplicateDefaultPrompt] = useState('');
 
   const [createQuestionOpen, setCreateQuestionOpen] = useState(false);
+  const [createQuestionScope, setCreateQuestionScope] = useState<BankScope | null>(null);
   const [editingQuestion, setEditingQuestion] = useState<BankQuestionRow | null>(null);
   const [importQuestionOpen, setImportQuestionOpen] = useState(false);
   const [createAssignmentOpen, setCreateAssignmentOpen] = useState(false);
@@ -334,6 +336,11 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
     };
   }, [teachingTreeRes.data]);
 
+  const scopedTeachingExamCount = useMemo(
+    () => countExamTemplatesInNode(teachingTreeRes.data?.courses || [], selected),
+    [teachingTreeRes.data, selected]
+  );
+
   const examVaultStats = useMemo(() => {
     const crs = examTreeRes.data?.courses || [];
     return {
@@ -383,8 +390,13 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
             <Btn
               variant={bankScope === 'TEACHING_BANK' && bankTab === 'assets' ? 'primary' : 'secondary'}
               onClick={() => {
-                setIndependentDefaultCourse(selectedCourseIdForModals);
-                setCreateIndependentOpen(bankScope);
+                if (bankScope === 'EXAM_BANK') {
+                  setCreateQuestionScope('EXAM_BANK');
+                  setCreateQuestionOpen(true);
+                } else {
+                  setIndependentDefaultCourse(selectedCourseIdForModals);
+                  setCreateIndependentOpen(bankScope);
+                }
               }}
               icon={<IconPlus size={16} />}
             >
@@ -504,29 +516,28 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
             setDuplicateOpen(true);
           }}
           onOpenCreateQuestion={(cid) => {
-            setIndependentDefaultCourse(cid || selectedCourseIdForModals);
-            setCreateIndependentOpen('EXAM_BANK');
+            if (cid) setIndependentDefaultCourse(cid);
+            setCreateQuestionScope('EXAM_BANK');
+            setCreateQuestionOpen(true);
           }}
+          onOpenEditQuestion={(item) => setEditingQuestion(item)}
         />
       ) : (
-        <div className={`em-bank-shell ${sidebarCollapsed ? 'is-collapsed' : ''}`}>
-          {!sidebarCollapsed && (
-            <BankFolderTreeSidebar
-              className="em-tree-desktop"
-              bankScope="TEACHING_BANK"
-              courses={treeRes.data?.courses || []}
-              loading={treeRes.loading}
-              error={treeRes.error}
-              onRetry={treeRes.reload}
-              hideCourseHeader={Boolean(embeddedCourseId)}
-              onCollapseSidebar={() => setSidebarCollapsed(true)}
-              selected={selected}
-              onSelect={(node) => {
-                setSelected(node);
-                  setPage(1);
-              }}
-            />
-          )}
+        <div className="em-bank-shell">
+          <BankFolderTreeSidebar
+            className="em-tree-desktop"
+            bankScope="TEACHING_BANK"
+            courses={treeRes.data?.courses || []}
+            loading={treeRes.loading}
+            error={treeRes.error}
+            onRetry={treeRes.reload}
+            hideCourseHeader={Boolean(embeddedCourseId)}
+            selected={selected}
+            onSelect={(node) => {
+              setSelected(node);
+              setPage(1);
+            }}
+          />
 
           <div className="em-bank-main">
             <Tabs
@@ -535,7 +546,11 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
               tabs={[
                 { id: 'questions', label: 'Ngân hàng câu hỏi', badge: questionsRes.data?.total },
                 { id: 'assignments', label: 'Ngân hàng bài tập', badge: assignmentsRes.data?.total },
-                { id: 'exam_templates', label: 'Ngân hàng bài kiểm tra', badge: teachingExamCount ?? teachingVaultStats.examTemplates },
+                {
+                  id: 'exam_templates',
+                  label: 'Ngân hàng bài kiểm tra',
+                  badge: bankTab === 'exam_templates' ? (teachingExamCount ?? scopedTeachingExamCount) : undefined,
+                },
                 { id: 'resources', label: 'Ngân hàng tài liệu', badge: resourcesRes.data?.total },
                 { id: 'assets', label: 'Kho dùng chung & Độc lập', badge: assetsRes.data?.total },
               ]}
@@ -571,8 +586,6 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                 }}
                 onRetry={questionsRes.reload}
                 onReloadAll={reloadAll}
-                sidebarCollapsed={sidebarCollapsed}
-                onShowSidebar={() => setSidebarCollapsed(false)}
                 onOpenMobileTree={() => setMobileTreeOpen(true)}
                 onOpenDetailDrawer={(item) => setDrawerQuestion(item)}
                 onOpenWorkflow={(assetId) => setWorkflowAssetId(assetId)}
@@ -593,7 +606,10 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                     },
                   })
                 }
-                onOpenCreate={() => setCreateQuestionOpen(true)}
+                onOpenCreate={() => {
+                  setCreateQuestionScope('TEACHING_BANK');
+                  setCreateQuestionOpen(true);
+                }}
                 onOpenImport={() => setImportQuestionOpen(true)}
                 canCreate={canCreateAny}
               />
@@ -603,8 +619,6 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                   bankScope="TEACHING_BANK"
                   courses={treeRes.data?.courses || []}
                   selectedNode={selected}
-                  sidebarCollapsed={sidebarCollapsed}
-                  onShowSidebar={() => setSidebarCollapsed(false)}
                   onOpenMobileTree={() => setMobileTreeOpen(true)}
                   reloadNonce={teachingExamReloadNonce}
                   onChanged={reloadAll}
@@ -615,11 +629,6 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
               <>
                 <div className="em-filter-card">
                   <div className="t-toolbar" style={{ flexWrap: 'wrap' }}>
-                    {sidebarCollapsed && (
-                      <Btn small variant="secondary" onClick={() => setSidebarCollapsed(false)}>
-                        Hiện đề cương
-                      </Btn>
-                    )}
                     <Btn small variant="secondary" className="em-mobile-tree-btn" onClick={() => setMobileTreeOpen(true)}>
                       Đề cương ({selected.level === 'ALL' ? 'Tất cả' : selected.title})
                     </Btn>
@@ -1024,15 +1033,25 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
         </div>
       )}
 
-      {(createQuestionOpen || editingQuestion) && canCreateAny && (
-        <CreateBankQuestionModal
-          options={editingQuestion ? lessonOptions.filter((o) => o.courseId === editingQuestion.course_id) : scopedLessonOptions}
+      {(createQuestionOpen || editingQuestion) && (
+        <QuestionDesignerModal
+          bankScope={editingQuestion?.bank_scope || createQuestionScope || bankScope}
+          courses={courseOptions}
+          treeCourses={treeRes.data?.courses || []}
+          lessonOptions={lessonOptions}
+          defaultCourseId={editingQuestion?.course_id || selectedCourseIdForModals}
+          defaultTopicId={editingQuestion?.topic_id || (selected.level === 'TOPIC' || selected.level === 'CHAPTER' || selected.level === 'LESSON' ? selected.topicId || '' : '')}
+          defaultChapterId={editingQuestion?.chapter_id || (selected.level === 'CHAPTER' || selected.level === 'LESSON' ? selected.chapterId || '' : '')}
           defaultLessonId={editingQuestion?.lesson_id || defaultModalLessonId}
           existing={editingQuestion}
-          onClose={() => { setCreateQuestionOpen(false); setEditingQuestion(null); }}
-          onSaved={() => {
-            const wasEdit = Boolean(editingQuestion);
+          onClose={() => {
             setCreateQuestionOpen(false);
+            setCreateQuestionScope(null);
+            setEditingQuestion(null);
+          }}
+          onSaved={(_saved, wasEdit) => {
+            setCreateQuestionOpen(false);
+            setCreateQuestionScope(null);
             setEditingQuestion(null);
             push(wasEdit ? 'Đã cập nhật câu hỏi' : 'Đã thêm câu hỏi vào ngân hàng', '', 'success');
             reloadAll();
@@ -1308,522 +1327,6 @@ const LessonTargetSelect: React.FC<{
   );
 };
 
-const CreateBankQuestionModal: React.FC<{
-  options: LeafLessonOption[];
-  defaultLessonId: string;
-  existing?: BankQuestionRow | null;
-  onClose: () => void;
-  onSaved: () => void;
-}> = ({ options, defaultLessonId, existing, onClose, onSaved }) => {
-  const existingOpts = Array.isArray(existing?.options) ? existing!.options : [];
-  const existingCorrectIds = new Set<string>(
-    Array.isArray(existing?.answer_key?.correct_option_ids)
-      ? existing!.answer_key!.correct_option_ids.map(String)
-      : existingOpts.filter((o) => o.is_correct).map((o) => o.id)
-  );
-  const initialCorrectIndices = existingOpts
-    .map((o, idx) => (existingCorrectIds.has(o.id) ? idx : -1))
-    .filter((idx) => idx >= 0);
-
-  const [lessonId, setLessonId] = useState(existing?.lesson_id || defaultLessonId || options[0]?.lessonId || '');
-  const picked = options.find((o) => o.lessonId === lessonId) || options[0];
-  const [questionType, setQuestionType] = useState<QuestionType>(existing?.question_type || 'SINGLE_CHOICE');
-  const [prompt, setPrompt] = useState(existing?.prompt || '');
-  const [opt1, setOpt1] = useState(existingOpts[0]?.text || '');
-  const [opt2, setOpt2] = useState(existingOpts[1]?.text || '');
-  const [opt3, setOpt3] = useState(existingOpts[2]?.text || '');
-  const [opt4, setOpt4] = useState(existingOpts[3]?.text || '');
-  const [correctIdx, setCorrectIdx] = useState(initialCorrectIndices[0] ?? 0);
-  const [correctMulti, setCorrectMulti] = useState<number[]>(initialCorrectIndices.length ? initialCorrectIndices : [0]);
-  const [boolAnswer, setBoolAnswer] = useState(
-    existing?.answer_key?.boolean_answer !== undefined ? Boolean(existing.answer_key.boolean_answer) : true
-  );
-  const [acceptedTexts, setAcceptedTexts] = useState(() => {
-    const arr = existing?.answer_key?.accepted_texts || existing?.answer_key?.keywords || [];
-    return Array.isArray(arr) ? arr.join(', ') : '';
-  });
-  const [difficulty, setDifficulty] = useState<QuestionDifficulty>(existing?.difficulty || 'MEDIUM');
-  const [points, setPoints] = useState(Number(existing?.points ?? 1));
-  const [explanation, setExplanation] = useState(existing?.explanation || '');
-  const [activeOptIdx, setActiveOptIdx] = useState(0);
-  const optRefs = useRef<Array<HTMLInputElement | null>>([]);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  const toggleMultiIdx = (idx: number) => {
-    setCorrectMulti((prev) =>
-      prev.includes(idx) ? (prev.length > 1 ? prev.filter((x) => x !== idx) : prev) : [...prev, idx]
-    );
-  };
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!picked) return;
-    setBusy(true);
-    setErr(null);
-    try {
-      const payload: Record<string, unknown> = {
-        course_id: picked.courseId,
-        lesson_id: picked.lessonId,
-        node_level: 'LESSON',
-        question_type: questionType,
-        prompt: prompt.trim(),
-        difficulty,
-        points: Number(points) || 1,
-        explanation: explanation.trim(),
-      };
-      if (questionType === 'SINGLE_CHOICE' || questionType === 'MULTIPLE_CHOICE') {
-        const activeIndices = questionType === 'MULTIPLE_CHOICE' ? correctMulti : [correctIdx];
-        const opts = [opt1, opt2, opt3, opt4]
-          .map((t, i) => ({ id: existingOpts[i]?.id || `opt_${i + 1}`, text: t.trim(), is_correct: activeIndices.includes(i) }))
-          .filter((o) => o.text);
-        const correctIds = opts.filter((o) => o.is_correct).map((o) => o.id);
-        payload.options = opts;
-        payload.answer_key = { correct_option_ids: correctIds.length ? correctIds : [opts[0]?.id] };
-      } else if (questionType === 'TRUE_FALSE') {
-        payload.answer_key = { boolean_answer: boolAnswer };
-      } else if (questionType === 'FILL_BLANK') {
-        payload.answer_key = { accepted_texts: acceptedTexts.split(',').map((s) => s.trim()).filter(Boolean) };
-      } else {
-        payload.answer_key = { manual_review: true, keywords: acceptedTexts.split(',').map((s) => s.trim()).filter(Boolean) };
-      }
-      if (existing) {
-        await masterApi.updateQuestionBankItem(existing.id, payload);
-      } else {
-        await masterApi.createQuestionBankItem(payload);
-      }
-      onSaved();
-    } catch (ex) {
-      setErr(errMsg(ex));
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal
-      title={existing ? 'Chỉnh sửa câu hỏi trong ngân hàng' : 'Thêm câu hỏi vào ngân hàng'}
-      onClose={onClose}
-      width={720}
-      footer={
-        <>
-          <Btn variant="ghost" onClick={onClose} disabled={busy}>Hủy</Btn>
-          <Btn variant="primary" type="submit" form="qb-create-form" loading={busy}>
-            {existing ? 'Cập nhật câu hỏi' : 'Lưu câu hỏi'}
-          </Btn>
-        </>
-      }
-    >
-      <form id="qb-create-form" className="t-form-grid" onSubmit={submit}>
-        <LessonTargetSelect options={options} value={lessonId} onChange={setLessonId} />
-
-        <div
-          className="t-field--wide"
-          style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}
-        >
-          <Field label="Loại câu hỏi">
-            <UiSelect className="t-input" value={questionType} onChange={(e) => setQuestionType(e.target.value as QuestionType)}>
-              <option value="SINGLE_CHOICE">Trắc nghiệm 1 đáp án</option>
-              <option value="MULTIPLE_CHOICE">Trắc nghiệm nhiều đáp án</option>
-              <option value="TRUE_FALSE">Đúng / Sai</option>
-              <option value="FILL_BLANK">Điền khuyết</option>
-              <option value="SHORT_ANSWER">Tự luận ngắn</option>
-            </UiSelect>
-          </Field>
-          <Field label="Độ khó">
-            <UiSelect className="t-input" value={difficulty} onChange={(e) => setDifficulty(e.target.value as QuestionDifficulty)}>
-              <option value="EASY">Dễ</option>
-              <option value="MEDIUM">Trung bình</option>
-              <option value="HARD">Khó</option>
-              <option value="VERY_HARD">Rất khó</option>
-            </UiSelect>
-          </Field>
-          <Field label="Điểm">
-            <input type="number" min={1} max={100} className="t-input tabular-nums" value={points} onChange={(e) => setPoints(Number(e.target.value))} />
-          </Field>
-        </div>
-
-        <Field label="Nội dung câu hỏi" required wide>
-          <LatexInputControl
-            as="textarea"
-            rows={3}
-            value={prompt}
-            onChange={setPrompt}
-            placeholder="Nhập đề bài hoặc câu hỏi… (dùng $...$ để viết công thức LaTeX)"
-            ariaLabel="Nội dung câu hỏi"
-            required
-          />
-        </Field>
-
-        {(questionType === 'SINGLE_CHOICE' || questionType === 'MULTIPLE_CHOICE') && (
-          <div className="t-field t-field--wide">
-            <span className="t-field__label">
-              Các lựa chọn ({questionType === 'MULTIPLE_CHOICE' ? 'tick chọn nhiều đáp án đúng' : 'chọn 1 đáp án đúng'})
-            </span>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {[
-                { key: 'A', val: opt1, set: setOpt1, idx: 0 },
-                { key: 'B', val: opt2, set: setOpt2, idx: 1 },
-                { key: 'C', val: opt3, set: setOpt3, idx: 2 },
-                { key: 'D', val: opt4, set: setOpt4, idx: 3 },
-              ].map((o) => {
-                const isSelected = questionType === 'MULTIPLE_CHOICE' ? correctMulti.includes(o.idx) : correctIdx === o.idx;
-                return (
-                  <div
-                    key={o.idx}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 10,
-                      padding: '8px 12px',
-                      borderRadius: 'var(--radius-md)',
-                      border: `1px solid ${isSelected ? 'var(--accent-learning)' : 'var(--border-subtle)'}`,
-                      background: isSelected ? 'var(--accent-learning-tint)' : 'var(--bg-surface-subtle)',
-                    }}
-                  >
-                    {questionType === 'MULTIPLE_CHOICE' ? (
-                      <input
-                        type="checkbox"
-                        checked={isSelected}
-                        onChange={() => toggleMultiIdx(o.idx)}
-                        style={{ width: 20, height: 20, accentColor: 'var(--accent-learning)', flexShrink: 0, cursor: 'pointer' }}
-                        aria-label={`Chọn đáp án ${o.key} làm đáp án đúng`}
-                      />
-                    ) : (
-                      <input
-                        type="radio"
-                        name="correctOpt"
-                        checked={isSelected}
-                        onChange={() => setCorrectIdx(o.idx)}
-                        style={{ width: 20, height: 20, accentColor: 'var(--accent-learning)', flexShrink: 0, cursor: 'pointer' }}
-                        aria-label={`Chọn đáp án ${o.key} làm đáp án đúng`}
-                      />
-                    )}
-                    <strong style={{ width: 20, textAlign: 'center', fontSize: 13, color: 'var(--text-secondary)', flexShrink: 0 }}>
-                      {o.key}
-                    </strong>
-                    <input
-                      ref={(el) => {
-                        optRefs.current[o.idx] = el;
-                      }}
-                      className="t-input"
-                      style={{ flex: 1, minWidth: 0, background: 'var(--bg-surface)' }}
-                      value={o.val}
-                      onFocus={() => setActiveOptIdx(o.idx)}
-                      onChange={(e) => o.set(e.target.value)}
-                      placeholder={`Nhập nội dung đáp án ${o.key}${o.idx < 2 ? ' (bắt buộc)' : ' (tùy chọn)'}`}
-                      required={o.idx < 2}
-                    />
-                    {isSelected && (
-                      <span className="t-badge t-badge--success" style={{ flexShrink: 0 }}>
-                        Đáp án đúng
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-            {(() => {
-              const optsMeta = [
-                { label: 'Đáp án A', value: opt1, set: setOpt1 },
-                { label: 'Đáp án B', value: opt2, set: setOpt2 },
-                { label: 'Đáp án C', value: opt3, set: setOpt3 },
-                { label: 'Đáp án D', value: opt4, set: setOpt4 },
-              ];
-              const safeIdx = Math.max(0, Math.min(activeOptIdx, optsMeta.length - 1));
-              const activeMeta = optsMeta[safeIdx];
-              const target: LatexOptionTarget = {
-                label: activeMeta.label,
-                value: activeMeta.value,
-                inputEl: optRefs.current[safeIdx] || null,
-                onChange: activeMeta.set,
-              };
-              return (
-                <div style={{ marginTop: 8 }}>
-                  <LatexOptionsAssistant
-                    activeTarget={target}
-                    previewItems={optsMeta.map((m) => ({ label: m.label, value: m.value }))}
-                  />
-                </div>
-              );
-            })()}
-          </div>
-        )}
-        {questionType === 'TRUE_FALSE' && (
-          <Field label="Đáp án đúng" wide>
-            <UiSelect className="t-input" value={boolAnswer ? 'true' : 'false'} onChange={(e) => setBoolAnswer(e.target.value === 'true')}>
-              <option value="true">Đúng</option>
-              <option value="false">Sai</option>
-            </UiSelect>
-          </Field>
-        )}
-        {(questionType === 'FILL_BLANK' || questionType === 'SHORT_ANSWER') && (
-          <Field
-            label={questionType === 'SHORT_ANSWER' ? 'Từ khóa gợi ý (tùy chọn, để trống nếu chấm tay)' : 'Đáp án chấp nhận (cách nhau bởi dấu phẩy)'}
-            required={questionType === 'FILL_BLANK'}
-            wide
-          >
-            <LatexInputControl
-              as="input"
-              allowBareLatex={questionType === 'FILL_BLANK'}
-              value={acceptedTexts}
-              onChange={setAcceptedTexts}
-              required={questionType === 'FILL_BLANK'}
-              toggleLabel="LaTeX cho đáp án"
-            />
-          </Field>
-        )}
-        <Field label="Giải thích đáp án" wide>
-          <LatexInputControl
-            as="textarea"
-            rows={2}
-            value={explanation}
-            onChange={setExplanation}
-            placeholder="Giải thích ngắn gọn (hỗ trợ $...$ cho LaTeX)…"
-            toggleLabel="LaTeX cho giải thích"
-          />
-        </Field>
-        {err && <p className="t-field__error t-field--wide" role="alert">{err}</p>}
-      </form>
-    </Modal>
-  );
-};
-
-const SAMPLE_QB_CSV = [
-  'question_type,prompt,options_pipe,answer,points,difficulty,explanation',
-  'TRUE_FALSE,"Phân số có mẫu bằng 0 là hợp lệ.", "",false,1,EASY,"Mẫu số phải luôn khác 0."',
-  'SINGLE_CHOICE,"2 + 3 x 4 bằng bao nhiêu?","20|14|24|10",1,2,MEDIUM,"Nhân chia trước, cộng trừ sau."',
-].join('\n');
-
-function parseCsvRow(line: string): string[] {
-  const out: string[] = [];
-  let cur = '';
-  let inQ = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (ch === '"') {
-      if (inQ && line[i + 1] === '"') { cur += '"'; i++; }
-      else inQ = !inQ;
-    } else if (ch === ',' && !inQ) {
-      out.push(cur.trim());
-      cur = '';
-    } else {
-      cur += ch;
-    }
-  }
-  out.push(cur.trim());
-  return out;
-}
-
-function parseQuestionsInput(mode: 'JSON' | 'CSV', raw: string): {
-  items: Array<Record<string, unknown>>;
-  errors: Array<{ row: number; message: string }>;
-  duplicates: number;
-} {
-  const errors: Array<{ row: number; message: string }> = [];
-  const items: Array<Record<string, unknown>> = [];
-  const seenPrompts = new Set<string>();
-  let duplicates = 0;
-
-  if (mode === 'JSON') {
-    const parsed = JSON.parse(raw);
-    const list = Array.isArray(parsed) ? parsed : parsed?.items;
-    if (!Array.isArray(list)) throw new Error('JSON cần là một mảng các đối tượng câu hỏi.');
-    list.forEach((entry, idx) => {
-      const prompt = String(entry?.prompt || '').trim();
-      if (!prompt) {
-        errors.push({ row: idx + 1, message: 'Thiếu nội dung câu hỏi (prompt).' });
-        return;
-      }
-      const norm = prompt.toLowerCase();
-      if (seenPrompts.has(norm)) {
-        duplicates++;
-        return;
-      }
-      seenPrompts.add(norm);
-      items.push(entry);
-    });
-    return { items, errors, duplicates };
-  }
-
-  const lines = raw.split(/\r?\n/).filter((l) => l.trim().length > 0);
-  if (lines.length < 2) {
-    return { items: [], errors: [{ row: 1, message: 'CSV cần có dòng tiêu đề và ít nhất 1 dòng câu hỏi.' }], duplicates: 0 };
-  }
-  const headers = parseCsvRow(lines[0]).map((h) => h.toLowerCase());
-  const idxOf = (name: string) => headers.indexOf(name);
-  for (let r = 1; r < lines.length; r++) {
-    const cols = parseCsvRow(lines[r]);
-    const rowNum = r + 1;
-    const qType = String(cols[idxOf('question_type')] || 'SINGLE_CHOICE').toUpperCase();
-    const prompt = String(cols[idxOf('prompt')] || '').trim();
-    if (!prompt) {
-      errors.push({ row: rowNum, message: 'Thiếu cột prompt.' });
-      continue;
-    }
-    const norm = prompt.toLowerCase();
-    if (seenPrompts.has(norm)) {
-      duplicates++;
-      continue;
-    }
-    seenPrompts.add(norm);
-    const optsPipe = String(cols[idxOf('options_pipe')] || '').trim();
-    const ansRaw = String(cols[idxOf('answer')] || '').trim();
-    const points = Number(cols[idxOf('points')] || 1) || 1;
-    const difficulty = String(cols[idxOf('difficulty')] || 'MEDIUM').toUpperCase();
-    const explanation = String(cols[idxOf('explanation')] || '').trim();
-
-    let options: Array<{ id: string; text: string }> | undefined;
-    let answer_key: Record<string, unknown> = {};
-    if (qType === 'TRUE_FALSE') {
-      answer_key = { boolean_answer: ansRaw.toLowerCase() === 'true' || ansRaw === '1' || ansRaw.toLowerCase() === 'đúng' };
-    } else if (qType === 'SINGLE_CHOICE' || qType === 'MULTIPLE_CHOICE') {
-      const labels = optsPipe.split('|').map((s) => s.trim()).filter(Boolean);
-      if (labels.length < 2) {
-        errors.push({ row: rowNum, message: 'Câu trắc nghiệm cần tối thiểu 2 lựa chọn (ngăn bởi "|").' });
-        continue;
-      }
-      options = labels.map((t, oi) => ({ id: `opt_${oi}`, text: t }));
-      if (qType === 'SINGLE_CHOICE') {
-        const pickIdx = Number(ansRaw);
-        const selId = Number.isInteger(pickIdx) && options[pickIdx] ? options[pickIdx].id : options[0].id;
-        answer_key = { correct_option_id: selId };
-      } else {
-        const picks = ansRaw.split('|').map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && options![n]);
-        answer_key = { correct_option_ids: picks.map((p) => options![p].id) };
-      }
-    } else if (qType === 'FILL_BLANK' || qType === 'SHORT_ANSWER') {
-      answer_key = { accepted_answers: ansRaw.split('|').map((s) => s.trim()).filter(Boolean) };
-    } else {
-      errors.push({ row: rowNum, message: `Loại câu hỏi "${qType}" không hợp lệ.` });
-      continue;
-    }
-    items.push({ question_type: qType, prompt, options, answer_key, points, difficulty, explanation });
-  }
-  return { items, errors, duplicates };
-}
-
-const ImportBankQuestionModal: React.FC<{
-  options: LeafLessonOption[];
-  defaultLessonId: string;
-  onClose: () => void;
-  onImported: (n: number) => void;
-}> = ({ options, defaultLessonId, onClose, onImported }) => {
-  const [lessonId, setLessonId] = useState(defaultLessonId || options[0]?.lessonId || '');
-  const [mode, setMode] = useState<'CSV' | 'JSON'>('JSON');
-  const [rawInput, setRawInput] = useState(
-    '[\n  {\n    "question_type": "TRUE_FALSE",\n    "prompt": "Phân số có mẫu bằng 0 là hợp lệ.",\n    "answer_key": { "boolean_answer": false },\n    "points": 1,\n    "difficulty": "EASY"\n  }\n]'
-  );
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  const preview = useMemo(() => {
-    try {
-      return { ok: true as const, ...parseQuestionsInput(mode, rawInput) };
-    } catch (e) {
-      return { ok: false as const, errorMsg: errMsg(e), items: [], errors: [], duplicates: 0 };
-    }
-  }, [mode, rawInput]);
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!lessonId || !preview.ok || preview.items.length === 0) return;
-    setBusy(true);
-    setErr(null);
-    try {
-      const res = await masterApi.importQuestionBank({ lesson_id: lessonId, node_level: 'LESSON', items: preview.items });
-      onImported(res.imported_count);
-    } catch (ex) {
-      setErr(errMsg(ex));
-      setBusy(false);
-    }
-  };
-
-  return (
-    <Modal
-      title="Import câu hỏi (CSV / JSON) vào Ngân hàng"
-      onClose={onClose}
-      width={760}
-      footer={
-        <>
-          <Btn variant="ghost" onClick={onClose} disabled={busy}>Hủy</Btn>
-          <Btn
-            variant="primary"
-            type="submit"
-            form="qb-import-form"
-            loading={busy}
-            disabled={!preview.ok || preview.items.length === 0}
-          >
-            Import {preview.ok ? preview.items.length : 0} câu hợp lệ
-          </Btn>
-        </>
-      }
-    >
-      <form id="qb-import-form" className="t-form-grid" onSubmit={submit}>
-        <LessonTargetSelect options={options} value={lessonId} onChange={setLessonId} />
-        <div className="t-field--wide" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <Btn
-            small
-            variant={mode === 'JSON' ? 'primary' : 'secondary'}
-            onClick={() => { setMode('JSON'); setRawInput('[\n  {\n    "question_type": "TRUE_FALSE",\n    "prompt": "Phân số có mẫu bằng 0 là hợp lệ.",\n    "answer_key": { "boolean_answer": false },\n    "points": 1,\n    "difficulty": "EASY"\n  }\n]'); }}
-          >
-            Định dạng JSON
-          </Btn>
-          <Btn
-            small
-            variant={mode === 'CSV' ? 'primary' : 'secondary'}
-            onClick={() => { setMode('CSV'); setRawInput(SAMPLE_QB_CSV); }}
-          >
-            Định dạng CSV
-          </Btn>
-          <label className="t-btn t-btn--small" style={{ cursor: 'pointer', minHeight: 44 }}>
-            Chọn tệp {mode}
-            <input
-              type="file"
-              accept={mode === 'CSV' ? '.csv,.txt' : '.json'}
-              style={{ display: 'none' }}
-              onChange={async (e) => {
-                const f = e.target.files?.[0];
-                if (f) setRawInput(await f.text());
-                e.currentTarget.value = '';
-              }}
-            />
-          </label>
-        </div>
-        <Field label={`Dán dữ liệu ${mode} câu hỏi`} required wide>
-          <textarea
-            className="t-input"
-            rows={8}
-            value={rawInput}
-            onChange={(e) => setRawInput(e.target.value)}
-            style={{ fontFamily: 'var(--font-mono)' }}
-            required
-          />
-        </Field>
-        <div className="t-field--wide m-semantic-notice">
-          {!preview.ok ? (
-            <span style={{ color: 'var(--status-danger)' }}>Lỗi cú pháp: {preview.errorMsg}</span>
-          ) : (
-            <div>
-              <strong>Xem trước kiểm tra dữ liệu:</strong>{' '}
-              <span className="tabular-nums">{preview.items.length}</span> câu hợp lệ ·{' '}
-              <span className="tabular-nums">{preview.duplicates}</span> câu trùng lặp đã lọc ·{' '}
-              <span className="tabular-nums">{preview.errors.length}</span> dòng lỗi
-              {preview.errors.length > 0 && (
-                <ul className="t-small" style={{ margin: '6px 0 0', paddingLeft: 18, color: 'var(--status-danger)' }}>
-                  {preview.errors.slice(0, 8).map((er) => (
-                    <li key={er.row}>Dòng {er.row}: {er.message}</li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-        </div>
-        {err && <p className="t-field__error t-field--wide" role="alert">{err}</p>}
-      </form>
-    </Modal>
-  );
-};
-
 const CreateBankAssignmentModal: React.FC<{
   options: LeafLessonOption[];
   defaultLessonId: string;
@@ -1967,7 +1470,7 @@ const CreateBankAssignmentModal: React.FC<{
           />
         </Field>
         <Field label="Tính chất bài tập">
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: 'pointer' }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 32, cursor: 'pointer' }}>
             <input type="checkbox" checked={isMandatory} onChange={(e) => setIsMandatory(e.target.checked)} />
             <span>Bài tập bắt buộc (điều kiện dự thi)</span>
           </label>

@@ -351,10 +351,13 @@ const LABELS: Record<string, Record<string, [string, string]>> = {
   },
   questionType: {
     SINGLE_CHOICE: ['Trắc nghiệm 1 đáp án', 'info'],
-    MULTIPLE_CHOICE: ['Nhiều đáp án', 'info'],
+    MULTIPLE_CHOICE: ['Nhiều lựa chọn', 'info'],
     TRUE_FALSE: ['Đúng / Sai', 'neutral'],
     FILL_BLANK: ['Điền khuyết', 'warning'],
-    SHORT_ANSWER: ['Tự luận ngắn', 'neutral'],
+    SHORT_ANSWER: ['Tự luận', 'neutral'],
+    ORDERING: ['Sắp xếp từ / câu', 'info'],
+    MATCHING: ['Ghép đôi', 'success'],
+    QUESTION_GROUP: ['Câu hỏi chùm', 'warning'],
   },
   difficulty: {
     EASY: ['Dễ', 'success'],
@@ -522,7 +525,7 @@ const LABELS: Record<string, Record<string, [string, string]>> = {
   },
   classOrigin: {
     COHORT_LINKED: ['Thuộc Lớp khóa', 'info'],
-    STANDALONE: ['Lớp môn độc lập', 'warning'],
+    STANDALONE: ['Ngoài khung (dữ liệu cũ)', 'warning'],
   },
   bankScope: {
     TEACHING_BANK: ['Ngân hàng Giảng dạy', 'info'],
@@ -1278,8 +1281,8 @@ export const ThemeSwitcher: React.FC<{
               alignItems: 'center',
               justifyContent: 'center',
               gap: '6px',
-              minHeight: '44px',
-              padding: '0 12px',
+              minHeight: '34px',
+              padding: '0 10px',
               borderRadius: 'var(--radius-md)',
               border: active ? '1px solid var(--border-strong)' : '1px solid transparent',
               backgroundColor: active ? 'var(--bg-surface)' : 'transparent',

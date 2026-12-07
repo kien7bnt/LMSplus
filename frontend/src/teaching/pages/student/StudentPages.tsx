@@ -389,7 +389,7 @@ export const StudentHomePage: React.FC = () => {
                 <button
                   type="button"
                   className="bento-pill-action bento-pill-action--light"
-                  style={{ minHeight: 44, padding: '0 14px', fontSize: 13 }}
+                  style={{ minHeight: 34, padding: '0 12px', fontSize: 13 }}
                   onClick={() => setView('classes')}
                 >
                   Xem môn học →

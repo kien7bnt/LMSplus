@@ -474,6 +474,10 @@ async function validateAndPersistMarkers(db, { lessonId, classId = null, courseI
 }
 
 function questionBankDto(r) {
+  const meta = safeJson(r.metadata_json, {});
+  const ak = safeJson(r.answer_key_json, {});
+  const childQs = safeJson(r.child_questions_json, []);
+  const mediaItems = safeJson(r.media_items_json, []);
   return {
     id: r.id,
     course_id: r.course_id,
@@ -481,13 +485,18 @@ function questionBankDto(r) {
     question_type: r.question_type,
     prompt: r.prompt,
     options: safeJson(r.options_json, []),
-    answer_key: safeJson(r.answer_key_json, {}),
+    answer_key: ak,
     points: Number(r.points ?? 1),
     explanation: r.explanation || '',
     correct_feedback: r.correct_feedback || '',
     wrong_feedback: r.wrong_feedback || '',
     difficulty: r.difficulty || 'MEDIUM',
     tags: safeJson(r.tags_json, []),
+    media_url: r.media_url || null,
+    media_type: r.media_type || (r.media_url ? 'image' : 'text'),
+    media_items: Array.isArray(mediaItems) ? mediaItems : [],
+    child_questions: Array.isArray(childQs) ? childQs : [],
+    group_title: meta?.group_title || ak?.group_title || '',
     bank_scope: r.bank_scope || 'TEACHING_BANK',
     asset_id: r.asset_id || null,
     workflow_status: r.workflow_status || 'OFFICIAL',
@@ -977,8 +986,9 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
         `INSERT INTO question_bank_items (
            id, course_id, subject, question_type, prompt, options_json, answer_key_json,
            points, explanation, correct_feedback, wrong_feedback, difficulty, tags_json,
+           media_url, media_type, media_items_json, child_questions_json, metadata_json,
            bank_scope, workflow_status, clo_id, bloom_level, current_version, created_by, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
       ).run(
         id,
         course.id,
@@ -993,6 +1003,11 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
         spec.wrong_feedback || '',
         difficulty,
         JSON.stringify(tags),
+        spec.media_url || null,
+        spec.media_type || null,
+        JSON.stringify(spec.media_items || []),
+        JSON.stringify(spec.child_questions || []),
+        JSON.stringify({ group_title: spec.answer_key?.group_title || '' }),
         bankScope,
         workflowStatus,
         cloId,
@@ -1040,6 +1055,11 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
           explanation: body.explanation ?? row.explanation,
           correct_feedback: body.correct_feedback ?? row.correct_feedback,
           wrong_feedback: body.wrong_feedback ?? row.wrong_feedback,
+          media_url: body.media_url !== undefined ? body.media_url : row.media_url,
+          media_type: body.media_type !== undefined ? body.media_type : row.media_type,
+          media_items: body.media_items !== undefined ? body.media_items : safeJson(row.media_items_json, []),
+          child_questions: body.child_questions !== undefined ? body.child_questions : safeJson(row.child_questions_json, []),
+          group_title: body.group_title ?? body.title ?? safeJson(row.metadata_json, {}).group_title,
         },
         'Ngân hàng câu hỏi'
       );
@@ -1062,7 +1082,9 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
     await db.prepare(
       `UPDATE question_bank_items
        SET question_type = ?, prompt = ?, options_json = ?, answer_key_json = ?,
-           points = ?, explanation = ?, correct_feedback = ?, wrong_feedback = ?, difficulty = ?, tags_json = ?, updated_at = ?
+           points = ?, explanation = ?, correct_feedback = ?, wrong_feedback = ?,
+           media_url = ?, media_type = ?, media_items_json = ?, child_questions_json = ?, metadata_json = ?,
+           difficulty = ?, tags_json = ?, updated_at = ?
        WHERE id = ?`
     ).run(
       spec.question_type,
@@ -1073,6 +1095,11 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
       spec.explanation || '',
       spec.correct_feedback || '',
       spec.wrong_feedback || '',
+      spec.media_url || null,
+      spec.media_type || null,
+      JSON.stringify(spec.media_items || []),
+      JSON.stringify(spec.child_questions || []),
+      JSON.stringify({ group_title: spec.answer_key?.group_title || '' }),
       difficulty,
       tagsJson,
       now,

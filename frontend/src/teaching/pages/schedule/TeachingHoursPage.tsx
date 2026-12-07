@@ -230,7 +230,7 @@ export const TeachingHoursPage: React.FC = () => {
                 <option key={c.id} value={c.id}>{c.code} - {c.title}</option>
               ))}
             </UiSelect>
-            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: 'pointer' }}>
+            <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 32, cursor: 'pointer' }}>
               <input type="checkbox" checked={includeFuture} onChange={(e) => setIncludeFuture(e.target.checked)} />
               <span>Tính cả các buổi sắp diễn ra trong tháng</span>
             </label>

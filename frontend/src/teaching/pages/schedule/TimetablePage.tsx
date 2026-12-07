@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { ApiHttpError } from '../../../api/elearningClient';
 import {
   AcademicHolidayItem,
   CampusItem,
@@ -195,24 +196,25 @@ export const TimetablePage: React.FC = () => {
   };
 
   const runPublish = async () => {
-    const targetClasses = classId
-      ? [classId]
-      : cohortId
-        ? undefined
-        : Array.from(new Set((gridReq.data?.items || []).map((i) => i.class_id)));
     setBusy(true);
     try {
-      const res = await masterApi.publishTimetable({
-        cohort_id: cohortId || undefined,
-        class_ids: targetClasses && targetClasses.length ? targetClasses : undefined,
-      });
+      const payload = classId
+        ? { class_ids: [classId] }
+        : cohortId
+          ? { cohort_id: cohortId }
+          : { all_scoped: true };
+      const res = await masterApi.publishTimetable(payload);
       toast({
         tone: 'success',
         title: `Đã công bố ${res.published_sessions} buổi học chính thức`,
         detail: `Quy đổi hạn nộp ${res.assignments_due_resolved} bài tập · Gửi ${res.notifications_sent} thông báo cho GV & HV.`,
       });
+      if (res.audit) setAuditReport(res.audit);
       gridReq.reload();
     } catch (ex) {
+      if (ex instanceof ApiHttpError && ex.detail?.audit) {
+        setAuditReport(ex.detail.audit as TimetableAuditReport);
+      }
       toast({ tone: 'error', title: 'Chưa thể công bố Thời khóa biểu', detail: errMsg(ex) });
     } finally {
       setBusy(false);
@@ -332,7 +334,7 @@ export const TimetablePage: React.FC = () => {
 
           {auditReport && (
             <Card
-              title={`Kết quả kiểm tra Thời khóa biểu (${auditReport.checked_classes} lớp · ${auditReport.total_conflicts} xung đột)`}
+              title={`Kết quả kiểm tra Thời khóa biểu (${auditReport.checked_classes ?? auditReport.classes.length} lớp · ${auditReport.total_conflicts ?? 0} xung đột)`}
               actions={<Btn small variant="ghost" onClick={() => setAuditReport(null)}>Đóng báo cáo</Btn>}
             >
               <div className="t-table-wrap">
@@ -347,29 +349,37 @@ export const TimetablePage: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {auditReport.classes.map((cl) => (
-                      <tr key={cl.class_id}>
-                        <td><strong>{cl.class_code}</strong> — {cl.class_title}</td>
-                        <td className="num tabular-nums">{cl.scheduled_periods} / {cl.planned_periods} tiết</td>
-                        <td className="num tabular-nums">{cl.unscheduled_sessions}</td>
-                        <td>
-                          <Tone tone={cl.is_hours_sufficient ? 'success' : 'warning'}>
-                            {cl.is_hours_sufficient ? 'Đủ thời lượng' : 'Chưa đủ tiết'}
-                          </Tone>
-                        </td>
-                        <td>
-                          {cl.conflicts.length === 0 ? (
-                            <Tone tone="success">Hợp lệ 100%</Tone>
-                          ) : (
-                            cl.conflicts.map((cf, i) => (
-                              <div key={i} style={{ fontSize: 12, color: 'var(--status-danger)' }}>
-                                • {cf.date}: {cf.message}
+                    {auditReport.classes.map((cl) => {
+                      const plannedPeriods = cl.planned_periods ?? cl.target_periods ?? 0;
+                      const unscheduledCount = cl.unscheduled_sessions ?? cl.unscheduled_sessions_count ?? 0;
+                      return (
+                        <tr key={cl.class_id}>
+                          <td><strong>{cl.class_code}</strong> — {cl.class_title}</td>
+                          <td className="num tabular-nums">{cl.scheduled_periods ?? 0} / {plannedPeriods} tiết</td>
+                          <td className="num tabular-nums">{unscheduledCount} buổi</td>
+                          <td>
+                            <Tone tone={cl.is_hours_sufficient ? 'success' : 'warning'}>
+                              {cl.is_hours_sufficient ? 'Đủ thời lượng' : 'Chưa đủ tiết'}
+                            </Tone>
+                          </td>
+                          <td>
+                            {cl.conflicts.length === 0 ? (
+                              <Tone tone="success">Hợp lệ 100%</Tone>
+                            ) : (
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                                {cl.conflicts.map((cf, i) => (
+                                  <div key={i} style={{ fontSize: 12, color: 'var(--status-danger)', lineHeight: 1.4 }}>
+                                    • {cf.date ? fmtDate(cf.date) : 'Lịch học'}
+                                    {cf.time ? ` (${cf.time})` : ''}
+                                    {cf.session_title ? ` · ${cf.session_title}` : ''}: {cf.message || 'Xung đột lịch học'}
+                                  </div>
+                                ))}
                               </div>
-                            ))
-                          )}
-                        </td>
-                      </tr>
-                    ))}
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

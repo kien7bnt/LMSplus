@@ -378,15 +378,35 @@ export function validateUploadMagicBytes(buf, ext) {
     }
     return { ok: true };
   }
-  if (['mp4', 'm4v', 'mov'].includes(e)) {
+  if (['mp4', 'm4v', 'mov', 'm4a'].includes(e)) {
     // ISO Base Media container thường chứa 'ftyp' ở offset 4; nhưng trong test tối giản có thể chỉ tạo payload >= 16 bytes
     // Nếu tệp có độ dài >= 12 và chứa chuỗi HTML/script hoặc ELF/PE thực thi -> chặn ngay
     const headStr = buf.subarray(0, 32).toString('utf8').trimStart().toLowerCase();
     if (headStr.startsWith('<svg') || headStr.startsWith('<script') || headStr.startsWith('<!doctype') || headStr.startsWith('<html') || headStr.startsWith('#!')) {
-      return { ok: false, message: 'Phát hiện nội dung mã kịch bản không hợp lệ trong tệp video.' };
+      return { ok: false, message: 'Phát hiện nội dung mã kịch bản không hợp lệ trong tệp phương tiện.' };
     }
     if (buf[0] === 0x4d && buf[1] === 0x5a) {
       return { ok: false, message: 'Không cho phép tải lên tệp thực thi.' };
+    }
+    return { ok: true };
+  }
+  if (e === 'mp3') {
+    const isId3 = buf.length >= 3 && buf.subarray(0, 3).toString('ascii') === 'ID3';
+    const isFrame = buf.length >= 2 && buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0;
+    if (!isId3 && !isFrame) {
+      return { ok: false, message: 'Tệp âm thanh MP3 không đúng cấu trúc nhị phân.' };
+    }
+    return { ok: true };
+  }
+  if (e === 'wav') {
+    if (buf.length < 12 || buf.subarray(0, 4).toString('ascii') !== 'RIFF' || buf.subarray(8, 12).toString('ascii') !== 'WAVE') {
+      return { ok: false, message: 'Tệp âm thanh WAV không hợp lệ.' };
+    }
+    return { ok: true };
+  }
+  if (e === 'ogg') {
+    if (buf.length < 4 || buf.subarray(0, 4).toString('ascii') !== 'OggS') {
+      return { ok: false, message: 'Tệp âm thanh OGG không hợp lệ.' };
     }
     return { ok: true };
   }

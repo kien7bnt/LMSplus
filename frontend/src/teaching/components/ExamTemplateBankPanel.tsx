@@ -55,8 +55,6 @@ export interface ExamTemplateBankPanelProps {
   bankScope: BankScope;
   courses: BankTreeCourse[];
   selectedNode: BankTreeSelectedNode;
-  sidebarCollapsed?: boolean;
-  onShowSidebar?: () => void;
   onOpenMobileTree?: () => void;
   reloadNonce?: number;
   onChanged?: () => void;
@@ -93,8 +91,6 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
   bankScope,
   courses,
   selectedNode,
-  sidebarCollapsed,
-  onShowSidebar,
   onOpenMobileTree,
   reloadNonce: externalReloadNonce = 0,
   onChanged,
@@ -176,12 +172,7 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
               Đề cương
             </Btn>
           )}
-          {sidebarCollapsed && onShowSidebar && (
-            <Btn small variant="secondary" onClick={onShowSidebar}>
-              Hiện Đề cương
-            </Btn>
-          )}
-          <div style={{ flex: '1 1 240px', minWidth: 200 }}>
+          <div style={{ flex: '1 1 240px', minWidth: 0 }}>
             <SearchInput
               value={search}
               onChange={setSearch}
@@ -914,7 +905,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
         </Field>
 
         <div className="t-field t-field--wide" style={{ flexDirection: 'row', gap: 20, flexWrap: 'wrap', paddingTop: 4 }}>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: 'pointer' }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 32, cursor: 'pointer' }}>
             <input
               type="checkbox"
               checked={shuffleQuestions}
@@ -922,7 +913,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
             />
             <span>Xáo trộn thứ tự câu hỏi mỗi lần thi</span>
           </label>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44, cursor: 'pointer' }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 32, cursor: 'pointer' }}>
             <input
               type="checkbox"
               checked={isMandatory}

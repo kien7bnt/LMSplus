@@ -441,7 +441,7 @@ export async function ensureTeachingSchema(db) {
       course_id TEXT NULL REFERENCES courses(id) ON DELETE CASCADE,
       subject TEXT,
       question_type TEXT NOT NULL
-        CHECK (question_type IN ('SINGLE_CHOICE','MULTIPLE_CHOICE','TRUE_FALSE','FILL_BLANK','SHORT_ANSWER')),
+        CHECK (question_type IN ('SINGLE_CHOICE','MULTIPLE_CHOICE','TRUE_FALSE','FILL_BLANK','SHORT_ANSWER','ORDERING','MATCHING','QUESTION_GROUP')),
       prompt TEXT NOT NULL,
       options_json TEXT NOT NULL DEFAULT '[]',
       answer_key_json TEXT NOT NULL DEFAULT '{}',

@@ -397,7 +397,7 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
               />
             </Field>
             <div style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44 }}>
+              <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 32 }}>
                 <input type="checkbox" checked={publishNow} onChange={(e) => setPublishNow(e.target.checked)} />
                 Mở cho học viên làm bài ngay sau khi tạo
               </label>
@@ -456,7 +456,7 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                     role="tab"
                     aria-selected={examSource === 'PAPER_SET'}
                     className={`bento-seg-btn ${examSource === 'PAPER_SET' ? 'is-active' : ''}`}
-                    style={{ minHeight: 44 }}
+                    style={{ minHeight: 34 }}
                     onClick={() => setExamSource('PAPER_SET')}
                   >
                     Bộ đề Chính thức
@@ -466,7 +466,7 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                     role="tab"
                     aria-selected={examSource === 'BLUEPRINT'}
                     className={`bento-seg-btn ${examSource === 'BLUEPRINT' ? 'is-active' : ''}`}
-                    style={{ minHeight: 44 }}
+                    style={{ minHeight: 34 }}
                     onClick={() => setExamSource('BLUEPRINT')}
                   >
                     Sinh từ Ma trận đề
@@ -476,7 +476,7 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                     role="tab"
                     aria-selected={examSource === 'MANUAL_BANK'}
                     className={`bento-seg-btn ${examSource === 'MANUAL_BANK' ? 'is-active' : ''}`}
-                    style={{ minHeight: 44 }}
+                    style={{ minHeight: 34 }}
                     onClick={() => setExamSource('MANUAL_BANK')}
                   >
                     Chọn câu hỏi / Tự nhập
@@ -1581,7 +1581,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
               ))}
             </div>
             <div style={{ gridColumn: '1 / -1' }}>
-              <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44 }}>
+              <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 32 }}>
                 <input type="checkbox" checked={publishNow} onChange={(e) => setPublishNow(e.target.checked)} />
                 Hiển thị cho học viên ngay
               </label>
@@ -1833,7 +1833,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
               />
             </Field>
             <Field label="Quyền nộp lại" asDiv>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 44 }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 32 }}>
                 <input
                   type="checkbox"
                   checked={assignAllowResubmit}

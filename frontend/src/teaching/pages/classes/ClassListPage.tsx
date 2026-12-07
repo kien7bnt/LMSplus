@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ClassOrigin, ClassStatus, ClassSummary, CohortSummary, Course, DeliveryMode, masterApi, teachingApi } from '../../api';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ClassStatus, ClassSummary, DeliveryMode, teachingApi } from '../../api';
 import { IconEdit, IconEye, IconTrash, IconPlus } from '../../components/Icons';
 import { SearchableSelect, SelectOption } from '../../components/SearchableSelect';
 import {
@@ -18,12 +18,6 @@ const DELIVERY_MODE_OPTIONS: SelectOption[] = [
   { value: 'ONLINE', label: 'Trực tuyến' },
 ];
 
-const CLASS_ORIGIN_FILTER_OPTIONS: SelectOption[] = [
-  { value: '', label: 'Mọi loại lớp môn' },
-  { value: 'COHORT_LINKED', label: 'Thuộc Lớp khóa' },
-  { value: 'STANDALONE', label: 'Lớp môn độc lập' },
-];
-
 const STATUS_FILTER_OPTIONS: SelectOption[] = [
   { value: '', label: 'Tất cả trạng thái' },
   ...ALL_STATUSES.map((s) => ({ value: s, label: label('class', s) })),
@@ -34,72 +28,31 @@ const STATUS_FORM_OPTIONS: SelectOption[] = ALL_STATUSES.map((s) => ({
   label: label('class', s),
 }));
 
-export const ClassFormModal: React.FC<{
-  initial?: ClassSummary;
-  defaultCourseId?: string;
+export const EditClassModal: React.FC<{
+  initial: ClassSummary;
   canPickInstructor: boolean;
   onClose: () => void;
   onSaved: (cls: ClassSummary) => void;
-}> = ({ initial, defaultCourseId, canPickInstructor, onClose, onSaved }) => {
+}> = ({ initial, canPickInstructor, onClose, onSaved }) => {
   const toast = useToast();
-  const [courseId, setCourseId] = useState(initial?.course?.id || defaultCourseId || '');
-  const [code, setCode] = useState(initial?.code || '');
-  const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>(initial?.delivery_mode || 'HYBRID');
-  const [title, setTitle] = useState(initial?.title || '');
-  const [classOrigin, setClassOrigin] = useState<ClassOrigin>(
-    initial?.class_origin || (initial ? (initial.cohort_id || initial.cohort?.id ? 'COHORT_LINKED' : 'STANDALONE') : 'COHORT_LINKED')
-  );
-  const [cohortId, setCohortId] = useState(initial?.cohort_id || initial?.cohort?.id || '');
-  const [standaloneReason, setStandaloneReason] = useState(initial?.standalone_reason || '');
+  const [code, setCode] = useState(initial.code || '');
+  const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>(initial.delivery_mode || 'HYBRID');
+  const [title, setTitle] = useState(initial.title || '');
   const [instructorId, setInstructorId] = useState(
-    initial?.staff.find((s) => s.staff_role === 'PRIMARY_INSTRUCTOR')?.id || ''
+    initial.staff.find((s) => s.staff_role === 'PRIMARY_INSTRUCTOR')?.id || ''
   );
-  const [startDate, setStartDate] = useState(initial?.start_date || '');
-  const [endDate, setEndDate] = useState(initial?.end_date || '');
-  const [maxStudents, setMaxStudents] = useState(initial?.max_students ? String(initial.max_students) : '');
-  const [room, setRoom] = useState(initial?.room || '');
-  const [scheduleText, setScheduleText] = useState(initial?.schedule_text || '');
-  const [status, setStatus] = useState<ClassStatus>(initial?.status || 'DRAFT');
+  const [startDate, setStartDate] = useState(initial.start_date || '');
+  const [endDate, setEndDate] = useState(initial.end_date || '');
+  const [maxStudents, setMaxStudents] = useState(initial.max_students ? String(initial.max_students) : '');
+  const [room, setRoom] = useState(initial.room || '');
+  const [scheduleText, setScheduleText] = useState(initial.schedule_text || '');
+  const [status, setStatus] = useState<ClassStatus>(initial.status || 'DRAFT');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const coursesReq = useAsync(() => teachingApi.courses({ page_size: 100 }), []);
-  const cohortsReq = useAsync(
-    () => masterApi.listCohorts({ page_size: 100 }).catch(() => ({ items: [] as CohortSummary[] })),
-    []
-  );
   const instructorsReq = useAsync(
     () => (canPickInstructor ? teachingApi.users('INSTRUCTOR') : Promise.resolve({ items: [] })),
     [canPickInstructor]
-  );
-
-  const availableCourses: Course[] = useMemo(
-    () =>
-      (coursesReq.data?.items || []).filter(
-        (c) => (c.status !== 'ARCHIVED' && c.status !== 'INACTIVE') || c.id === initial?.course?.id
-      ),
-    [coursesReq.data?.items, initial?.course?.id]
-  );
-  const availableCohorts: CohortSummary[] = cohortsReq.data?.items || [];
-
-  const courseOptions = useMemo<SelectOption[]>(
-    () =>
-      availableCourses.map((c) => ({
-        value: c.id,
-        code: c.code,
-        label: `${c.title} (${label('course', c.status)})`,
-      })),
-    [availableCourses]
-  );
-
-  const cohortOptions = useMemo<SelectOption[]>(
-    () =>
-      availableCohorts.map((ch) => ({
-        value: ch.id,
-        code: ch.code,
-        label: `${ch.title} (${label('cohort', ch.status)})`,
-      })),
-    [availableCohorts]
   );
 
   const instructorOptions = useMemo<SelectOption[]>(
@@ -112,82 +65,33 @@ export const ClassFormModal: React.FC<{
     [instructorsReq.data?.items]
   );
 
-  const handleSelectCourse = (nextCourseId: string) => {
-    setCourseId(nextCourseId);
-    const found = availableCourses.find((c) => c.id === nextCourseId);
-    if (!initial && found) {
-      const linkedCohort = availableCohorts.find((ch) => ch.id === cohortId);
-      if (!code.trim()) {
-        setCode(linkedCohort ? `${linkedCohort.code}-${found.code}` : found.code);
-      }
-      if (!title.trim()) {
-        setTitle(linkedCohort ? `${found.title} — ${linkedCohort.code}` : found.title);
-      }
-      if (!instructorId && found.instructor_id) {
-        setInstructorId(found.instructor_id);
-      }
-    }
-  };
-
-  const handleSelectCohort = (nextCohortId: string) => {
-    setCohortId(nextCohortId);
-    const ch = availableCohorts.find((item) => item.id === nextCohortId);
-    const crs = availableCourses.find((c) => c.id === courseId);
-    if (!initial && ch) {
-      if (!startDate && ch.start_date) setStartDate(ch.start_date);
-      if (!endDate && ch.end_date) setEndDate(ch.end_date);
-      if (crs) {
-        if (!code.trim() || code.trim() === crs.code) setCode(`${ch.code}-${crs.code}`);
-        if (!title.trim() || title.trim() === crs.title) setTitle(`${crs.title} — ${ch.code}`);
-      }
-    }
-  };
-
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!courseId) {
-      setError('Vui lòng chọn môn học thuộc khung chương trình.');
-      return;
-    }
     if (!code.trim() || !title.trim()) {
       setError('Vui lòng nhập mã lớp môn học và tên lớp môn học.');
       return;
     }
-    if (classOrigin === 'COHORT_LINKED' && !cohortId) {
-      setError('Lớp môn học mặc định phải chọn một Lớp khóa học. Nếu tạo lớp ngắn hạn/chuyên đề mở, vui lòng chuyển sang "Lớp môn độc lập".');
-      return;
-    }
-    if (!initial && canPickInstructor && !instructorId && (instructorsReq.data?.items.length || 0) > 0) {
-      setError('Vui lòng chọn giảng viên phụ trách.');
-      return;
-    }
     setBusy(true);
     try {
-      const selectedCourse = availableCourses.find((c) => c.id === courseId);
-      const payload: Record<string, unknown> & { class_origin?: ClassOrigin; standalone_reason?: string } = {
-        course_id: courseId || null,
+      const payload: Record<string, unknown> = {
         code: code.trim().toUpperCase(),
         delivery_mode: deliveryMode,
         title: title.trim(),
-        subject: initial?.subject || selectedCourse?.subject || '',
-        class_origin: classOrigin,
-        cohort_id: classOrigin === 'COHORT_LINKED' ? cohortId : null,
-        standalone_reason: classOrigin === 'STANDALONE' ? standaloneReason.trim() : '',
         start_date: startDate || null,
         end_date: endDate || null,
         max_students: maxStudents.trim() ? Number(maxStudents) : null,
         room: room.trim(),
         schedule_text: scheduleText.trim(),
-        status: initial ? status : 'DRAFT',
+        status,
       };
       if (canPickInstructor && instructorId) {
         payload.instructor_id = instructorId;
       }
-      const saved = initial ? await teachingApi.updateClass(initial.id, payload) : await teachingApi.createClass(payload);
+      const saved = await teachingApi.updateClass(initial.id, payload);
       toast({
         tone: 'success',
-        title: initial ? 'Đã cập nhật thông tin lớp môn học' : 'Đã tạo lớp môn học (Nháp)',
+        title: 'Đã cập nhật thông tin lớp môn học',
         detail: title.trim(),
       });
       onSaved(saved);
@@ -199,32 +103,30 @@ export const ClassFormModal: React.FC<{
 
   return (
     <Modal
-      title={initial ? `Chỉnh sửa lớp môn học — ${initial.code}` : 'Tạo lớp môn học mới'}
+      title={`Chỉnh sửa lớp môn học — ${initial.code}`}
       onClose={onClose}
-      width={660}
+      width={640}
       footer={
         <>
           <Btn variant="ghost" onClick={onClose} disabled={busy}>
             Hủy
           </Btn>
           <Btn variant="primary" type="submit" form="class-list-form" loading={busy}>
-            {initial ? 'Lưu thay đổi' : 'Tạo lớp môn học'}
+            Lưu thay đổi
           </Btn>
         </>
       }
     >
       <form id="class-list-form" onSubmit={submit} className="t-form-grid">
-        <Field label="Môn học thuộc khung chương trình" required wide asDiv>
-          <SearchableSelect
-            value={courseId}
-            onChange={handleSelectCourse}
-            options={courseOptions}
-            placeholder="Chọn môn học..."
-            searchPlaceholder="Tìm theo mã hoặc tên môn..."
-            emptyText="Chưa có môn học khả dụng"
-            ariaLabel="Môn học thuộc khung chương trình"
-          />
-        </Field>
+        <div className="m-semantic-notice t-field--wide" data-tone="info" style={{ padding: 12 }}>
+          <div>
+            <strong>Khóa học:</strong>{' '}
+            {initial.cohort ? `${initial.cohort.code} — ${initial.cohort.title}` : 'Dữ liệu cũ chưa gắn khóa'}
+            <br />
+            <strong>Môn học:</strong>{' '}
+            {initial.course ? `${initial.course.code} — ${initial.course.title}` : 'Chưa gắn môn học'}
+          </div>
+        </div>
 
         <Field label="Mã lớp môn học" required>
           <input
@@ -258,76 +160,8 @@ export const ClassFormModal: React.FC<{
           />
         </Field>
 
-        <div className="t-field t-field--wide">
-          <span className="t-field__label">Phân loại nguồn lớp môn *</span>
-          <div className="bento-segmented" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={classOrigin === 'COHORT_LINKED'}
-              className={`bento-seg-btn ${classOrigin === 'COHORT_LINKED' ? 'is-active' : ''}`}
-              style={{ minHeight: 44 }}
-              onClick={() => setClassOrigin('COHORT_LINKED')}
-            >
-              Thuộc Lớp khóa (Mặc định)
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={classOrigin === 'STANDALONE'}
-              className={`bento-seg-btn ${classOrigin === 'STANDALONE' ? 'is-active' : ''}`}
-              style={{ minHeight: 44 }}
-              onClick={() => {
-                setClassOrigin('STANDALONE');
-                setCohortId('');
-              }}
-            >
-              Lớp môn độc lập (STANDALONE)
-            </button>
-          </div>
-          <span className="t-field__hint">
-            {classOrigin === 'COHORT_LINKED'
-              ? 'Lớp môn kế thừa mẫu bài tập/kiểm tra từ môn học và đồng bộ danh sách học viên theo Lớp khóa.'
-              : 'Dùng cho khóa ngắn hạn, chuyên đề tự do hoặc lớp mở không thuộc khóa niên chế.'}
-          </span>
-        </div>
-
-        {classOrigin === 'COHORT_LINKED' ? (
-          <Field
-            label="Lớp khóa học liên kết"
-            required
-            wide
-            asDiv
-            hint="Bắt buộc chọn Lớp khóa học để đồng bộ khung chương trình và học viên."
-          >
-            <SearchableSelect
-              value={cohortId}
-              onChange={handleSelectCohort}
-              options={cohortOptions}
-              placeholder="Chọn Lớp khóa học..."
-              searchPlaceholder="Tìm theo mã hoặc tên khóa học..."
-              emptyText="Chưa có Lớp khóa học khả dụng"
-              ariaLabel="Lớp khóa học liên kết"
-            />
-          </Field>
-        ) : (
-          <Field
-            label="Lý do / Mục đích mở lớp độc lập"
-            wide
-            hint="Ví dụ: Khóa chuyên đề kỹ năng ngắn hạn HK1 2026"
-          >
-            <input
-              className="t-input"
-              value={standaloneReason}
-              maxLength={500}
-              onChange={(e) => setStandaloneReason(e.target.value)}
-              placeholder="Khóa ngắn hạn, chuyên đề hoặc lớp mở…"
-            />
-          </Field>
-        )}
-
         {canPickInstructor && (
-          <Field label="Giảng viên phụ trách" required={!initial} wide asDiv>
+          <Field label="Giảng viên phụ trách" wide asDiv>
             {instructorsReq.loading && !instructorsReq.data ? (
               <Loading rows={1} />
             ) : (
@@ -394,28 +228,15 @@ export const ClassFormModal: React.FC<{
           />
         </Field>
 
-        {initial ? (
-          <Field label="Trạng thái" wide asDiv>
-            <SearchableSelect
-              value={status}
-              onChange={(val) => setStatus(val as ClassStatus)}
-              options={STATUS_FORM_OPTIONS}
-              searchable={false}
-              ariaLabel="Trạng thái lớp môn học"
-            />
-          </Field>
-        ) : (
-          <Field
-            label="Trạng thái"
-            wide
-            asDiv
-            hint="Lớp môn học tạo mới luôn ở trạng thái Nháp; sau khi hoàn tất lịch và danh sách học viên có thể chuyển sang Đang học."
-          >
-            <div style={{ display: 'flex', alignItems: 'center', minHeight: 44 }}>
-              <Badge kind="class" value="DRAFT" />
-            </div>
-          </Field>
-        )}
+        <Field label="Trạng thái" wide asDiv>
+          <SearchableSelect
+            value={status}
+            onChange={(val) => setStatus(val as ClassStatus)}
+            options={STATUS_FORM_OPTIONS}
+            searchable={false}
+            ariaLabel="Trạng thái lớp môn học"
+          />
+        </Field>
 
         {error && (
           <p className="t-field__error t-field--wide" role="alert">
@@ -428,17 +249,14 @@ export const ClassFormModal: React.FC<{
 };
 
 export const ClassListPage: React.FC = () => {
-  const navigate = useNavigate();
   const toast = useToast();
   const [sp, setSp] = useSearchParams();
   const [q, setQ] = useState(sp.get('q') || '');
   const dq = useDebounced(q);
   const status = sp.get('status') || '';
   const courseId = sp.get('course_id') || '';
-  const classOriginFilter = (sp.get('class_origin') as ClassOrigin | '') || '';
   const focusAssessment = sp.get('focus') === 'assessment';
   const page = Math.max(1, Number(sp.get('page')) || 1);
-  const [creating, setCreating] = useState(sp.get('new') === '1');
   const [editing, setEditing] = useState<ClassSummary | null>(null);
   const [deleting, setDeleting] = useState<ClassSummary | null>(null);
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
@@ -459,11 +277,10 @@ export const ClassListPage: React.FC = () => {
         q: dq || undefined,
         status: status || undefined,
         course_id: courseId || undefined,
-        class_origin: classOriginFilter || undefined,
         page,
         page_size: pageSize,
       }),
-    [dq, status, courseId, classOriginFilter, page, pageSize]
+    [dq, status, courseId, page, pageSize]
   );
 
   const changeViewMode = (next: ViewMode) => {
@@ -501,7 +318,7 @@ export const ClassListPage: React.FC = () => {
     }
   };
 
-  const hasFilters = Boolean(q || status || courseId || classOriginFilter);
+  const hasFilters = Boolean(q || status || courseId);
 
   return (
     <div className="t-page">
@@ -539,11 +356,6 @@ export const ClassListPage: React.FC = () => {
                 <span>Bảng</span>
               </button>
             </div>
-            {!focusAssessment && meReq.data?.can_create_class && (
-              <button type="button" className="t-btn t-btn--primary" onClick={() => setCreating(true)}>
-                <IconPlus size={16} /> Tạo lớp môn học
-              </button>
-            )}
           </div>
         }
       />
@@ -567,14 +379,6 @@ export const ClassListPage: React.FC = () => {
           ariaLabel="Lọc theo môn học"
         />
         <SearchableSelect
-          value={classOriginFilter}
-          onChange={(val) => updateParam('class_origin', val)}
-          options={CLASS_ORIGIN_FILTER_OPTIONS}
-          searchable={false}
-          placeholder="Loại lớp môn"
-          ariaLabel="Lọc theo nguồn lớp môn"
-        />
-        <SearchableSelect
           value={status}
           onChange={(val) => updateParam('status', val)}
           options={STATUS_FILTER_OPTIONS}
@@ -591,12 +395,16 @@ export const ClassListPage: React.FC = () => {
           {listReq.data.items.length === 0 ? (
             <EmptyState
               title={hasFilters ? 'Không có lớp môn học phù hợp bộ lọc' : 'Chưa có lớp môn học nào'}
-              text={hasFilters ? 'Thử đổi từ khóa hoặc điều chỉnh các bộ lọc phía trên.' : 'Tạo lớp môn học đầu tiên để bắt đầu quản lý buổi học và điểm danh.'}
+              text={
+                hasFilters
+                  ? 'Thử đổi từ khóa hoặc điều chỉnh các bộ lọc phía trên.'
+                  : 'Lớp môn học được tự động sinh tương ứng từng môn khi khởi tạo Khóa học từ Khung chương trình đã ban hành.'
+              }
               action={
-                !focusAssessment && meReq.data?.can_create_class && !hasFilters ? (
-                  <button type="button" className="t-btn t-btn--primary" onClick={() => setCreating(true)}>
-                    <IconPlus size={16} /> Tạo lớp môn học
-                  </button>
+                !focusAssessment && !hasFilters ? (
+                  <Link className="t-btn t-btn--primary" to="/teaching/cohorts">
+                    <IconPlus size={16} /> Đi tới Tạo khóa học
+                  </Link>
                 ) : undefined
               }
             />
@@ -610,7 +418,8 @@ export const ClassListPage: React.FC = () => {
                     const canManage = cls.capabilities ? cls.capabilities.can_manage_class : Boolean(meReq.data?.can_create_class);
                     const canAttend = cls.capabilities ? cls.capabilities.can_take_attendance : true;
                     const isUnused = cls.status === 'DRAFT' || (cls.student_count === 0 && cls.sessions_total === 0);
-                    const canDelete = canManage && isUnused;
+                    const isCohortLinked = Boolean(cls.cohort_id || cls.cohort?.id);
+                    const canDelete = canManage && isUnused && !isCohortLinked;
                     const dateRange = [cls.start_date ? fmtDate(cls.start_date) : '', cls.end_date ? fmtDate(cls.end_date) : '']
                       .filter(Boolean)
                       .join(' – ');
@@ -694,9 +503,11 @@ export const ClassListPage: React.FC = () => {
                               title={
                                 !canManage
                                   ? 'Bạn không có quyền xóa lớp này'
-                                  : !isUnused
-                                    ? 'Không thể xóa lớp môn học đã có học viên hoặc buổi học'
-                                    : 'Xóa lớp môn học chưa sử dụng'
+                                  : isCohortLinked
+                                    ? 'Lớp đồng bộ 1-1 theo Khung chương trình trong Khóa học (xóa hoặc lưu trữ tại Khóa học)'
+                                    : !isUnused
+                                      ? 'Không thể xóa lớp môn học đã có học viên hoặc buổi học'
+                                      : 'Xóa lớp môn học chưa sử dụng'
                               }
                             >
                               <IconTrash size={16} />
@@ -730,7 +541,8 @@ export const ClassListPage: React.FC = () => {
                         const canManage = cls.capabilities ? cls.capabilities.can_manage_class : Boolean(meReq.data?.can_create_class);
                         const canAttend = cls.capabilities ? cls.capabilities.can_take_attendance : true;
                         const isUnused = cls.status === 'DRAFT' || (cls.student_count === 0 && cls.sessions_total === 0);
-                        const canDelete = canManage && isUnused;
+                        const isCohortLinked = Boolean(cls.cohort_id || cls.cohort?.id);
+                        const canDelete = canManage && isUnused && !isCohortLinked;
                         const dateRange = [cls.start_date ? fmtDate(cls.start_date) : '', cls.end_date ? fmtDate(cls.end_date) : '']
                           .filter(Boolean)
                           .join(' – ');
@@ -842,9 +654,11 @@ export const ClassListPage: React.FC = () => {
                                       title={
                                         !canManage
                                           ? 'Bạn không có quyền xóa lớp này'
-                                          : !isUnused
-                                            ? 'Không thể xóa lớp môn học đã có học viên hoặc buổi học'
-                                            : 'Xóa lớp môn học chưa sử dụng'
+                                          : isCohortLinked
+                                            ? 'Lớp đồng bộ 1-1 theo Khung chương trình trong Khóa học (xóa hoặc lưu trữ tại Khóa học)'
+                                            : !isUnused
+                                              ? 'Không thể xóa lớp môn học đã có học viên hoặc buổi học'
+                                              : 'Xóa lớp môn học chưa sử dụng'
                                       }
                                     >
                                       <IconTrash size={16} />
@@ -877,22 +691,14 @@ export const ClassListPage: React.FC = () => {
         </>
       )}
 
-      {(creating || editing) && (
-        <ClassFormModal
-          initial={editing || undefined}
-          defaultCourseId={courseId || undefined}
+      {editing && (
+        <EditClassModal
+          initial={editing}
           canPickInstructor={Boolean(meReq.data?.can_pick_instructor)}
-          onClose={() => {
-            setCreating(false);
+          onClose={() => setEditing(null)}
+          onSaved={() => {
             setEditing(null);
-            if (sp.get('new')) updateParam('new', '');
-          }}
-          onSaved={(saved) => {
-            const wasCreating = creating;
-            setCreating(false);
-            setEditing(null);
-            if (wasCreating) navigate(`/teaching/classes/${saved.id}`);
-            else listReq.reload();
+            listReq.reload();
           }}
         />
       )}
