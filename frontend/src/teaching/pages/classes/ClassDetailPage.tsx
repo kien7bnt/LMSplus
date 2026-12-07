@@ -4,7 +4,7 @@ import { useBreadcrumbTrail } from '../../../layout/BreadcrumbContext';
 import { masterApi, teachingApi } from '../../api';
 import { Btn, Badge, Card, EmptyState, ErrorState, Field, Loading, Modal, PageHeader, StatCard, Tabs, Tone, displayClassTitle, errMsg, fmtDate, fmtDateTime, fmtPct, label, useAsync, useToast, UiSelect } from '../../ui';
 import { SessionRow } from '../../components/SessionRow';
-import { EditClassModal } from './ClassListPage';
+import { EditClassModal } from './ClassFormModal';
 import { ClassLeaveRequestsPanel } from '../schedule/LeaveRequestsPage';
 import { ForumWorkspace } from '../shared/ForumPanel';
 import { CourseContentSection, StudentsTab } from './ClassRosterAndContentTabs';

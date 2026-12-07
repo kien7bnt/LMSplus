@@ -874,6 +874,11 @@ button:focus-visible:not(:disabled),
   color: var(--brand-ink);
 }
 
+.t-badge--accent {
+  background: var(--accent-learning-tint);
+  color: var(--accent-learning);
+}
+
 .t-badge--muted {
   background: var(--bg-surface-hover);
   color: var(--text-secondary);

@@ -228,7 +228,7 @@ export const CurriculumPloMatrixPanel: React.FC<{
         title="Phiên bản Ma trận Chuẩn đầu ra (PLO – CLO)"
         actions={
           <div className="t-actions" style={{ alignItems: 'center' }}>
-            <Badge kind="lifecycleStatus" value={curriculum.lifecycle_status} />
+            <Badge kind="curriculumLifecycleStatus" value={curriculum.lifecycle_status} />
             <UiSelect
               className="t-select"
               aria-label="Chọn phiên bản xem ma trận PLO-CLO"

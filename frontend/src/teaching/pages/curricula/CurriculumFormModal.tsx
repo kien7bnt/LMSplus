@@ -64,7 +64,7 @@ export const CurriculumFormModal: React.FC<{
       onClose={onClose}
       footer={
         <>
-          <Btn variant="ghost" onClick={onClose} disabled={busy}>Hủy</Btn>
+          <Btn variant="secondary" onClick={onClose} disabled={busy}>Hủy</Btn>
           <Btn variant="primary" type="submit" form={formId} loading={busy}>
             {isEdit ? 'Lưu thay đổi' : 'Lưu khung chương trình'}
           </Btn>
@@ -77,7 +77,7 @@ export const CurriculumFormModal: React.FC<{
             className="t-input"
             value={code}
             onChange={(e) => setCode(e.target.value)}
-            placeholder="Ví dụ: CT-CNTT-2026"
+            placeholder="VD: CT-CNTT-2026"
             required={!isEdit}
             disabled={isEdit}
             maxLength={40}
@@ -88,7 +88,7 @@ export const CurriculumFormModal: React.FC<{
             className="t-input"
             value={version}
             onChange={(e) => setVersion(e.target.value)}
-            placeholder="Ví dụ: 1.0 hoặc 2026.1"
+            placeholder="VD: 1.0 hoặc 2026.1"
             maxLength={32}
           />
         </Field>
@@ -112,11 +112,10 @@ export const CurriculumFormModal: React.FC<{
         </Field>
         <Field
           label="Trạng thái"
-          hint={isEdit ? undefined : 'Cần gửi duyệt và ban hành trước khi mở lớp'}
         >
           <input
             className="t-input"
-            value={label('lifecycleStatus', curr?.lifecycle_status || 'DRAFT')}
+            value={label('curriculumLifecycleStatus', curr?.lifecycle_status || 'DRAFT')}
             disabled
           />
         </Field>

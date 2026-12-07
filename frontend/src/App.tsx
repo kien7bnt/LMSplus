@@ -14,11 +14,11 @@ const AttendancePage = lazy(() => import('./teaching/pages/schedule/AttendancePa
 const BanksPage = lazy(() => import('./teaching/pages/banks/BanksPage').then((m) => ({ default: m.BanksPage })));
 const ClassDetailPage = lazy(() => import('./teaching/pages/classes/ClassDetailPage').then((m) => ({ default: m.ClassDetailPage })));
 const ClassListPage = lazy(() => import('./teaching/pages/classes/ClassListPage').then((m) => ({ default: m.ClassListPage })));
-const CohortDetailPage = lazy(() => import('./teaching/pages/curricula/CohortPages').then((m) => ({ default: m.CohortDetailPage })));
-const CohortListPage = lazy(() => import('./teaching/pages/curricula/CohortPages').then((m) => ({ default: m.CohortListPage })));
+const CohortDetailPage = lazy(() => import('./teaching/pages/cohorts/CohortDetailPage').then((m) => ({ default: m.CohortDetailPage })));
+const CohortListPage = lazy(() => import('./teaching/pages/cohorts/CohortListPage').then((m) => ({ default: m.CohortListPage })));
 const CourseDetailPage = lazy(() => import('./teaching/pages/courses/CourseDetailPage').then((m) => ({ default: m.CourseDetailPage })));
 const CourseListPage = lazy(() => import('./teaching/pages/courses/CourseListPage').then((m) => ({ default: m.CourseListPage })));
-const CurriculumDetailPage = lazy(() => import('./teaching/pages/curricula/CurriculumPages').then((m) => ({ default: m.CurriculumDetailPage })));
+const CurriculumDetailPage = lazy(() => import('./teaching/pages/curricula/CurriculumDetailPage').then((m) => ({ default: m.CurriculumDetailPage })));
 const CurriculumListPage = lazy(() => import('./teaching/pages/curricula/CurriculumPages').then((m) => ({ default: m.CurriculumListPage })));
 const StaffLeaveRequestsPage = lazy(() => import('./teaching/pages/schedule/LeaveRequestsPage').then((m) => ({ default: m.StaffLeaveRequestsPage })));
 const StudentLeaveRequestsPage = lazy(() => import('./teaching/pages/schedule/LeaveRequestsPage').then((m) => ({ default: m.StudentLeaveRequestsPage })));
