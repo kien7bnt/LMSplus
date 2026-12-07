@@ -196,6 +196,7 @@ export const PageHeader: React.FC<{
     <div>
       {breadcrumb && <nav className="t-breadcrumb" aria-label="Vị trí">{breadcrumb}</nav>}
       <h1>{title}</h1>
+      <p>{subtitle}</p>
     </div>
     {actions && <div className="t-actions">{actions}</div>}
   </header>

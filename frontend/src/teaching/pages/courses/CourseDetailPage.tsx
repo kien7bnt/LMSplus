@@ -1435,11 +1435,14 @@ export const CourseDetailPage: React.FC = () => {
   return (
     <div className="t-page">
       <PageHeader
-        title={c.title}
+        title={
+            <span className="t-title-inline">
+              {c.title}
+              <Badge kind="course" value={c.status} />
+              <Badge kind="lifecycleStatus" value={lifecycleStatus} />
+            </span>} 
         subtitle={
           <span style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <Badge kind="course" value={c.status} />
-            <Badge kind="lifecycleStatus" value={lifecycleStatus} />
             {c.version_code && <span className="edu-code tabular-nums">{c.version_code}</span>}
             <span>{c.code}</span>
             {c.subject && <span>· {c.subject}</span>}
