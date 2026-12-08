@@ -1052,6 +1052,9 @@ export const masterApi = {
     send<CampusItem>('POST', '/facilities/campuses', body),
   createClassroom: (body: { campus_id: string; code: string; name: string; room_type: RoomType; capacity: number; equipment_note?: string }) =>
     send<ClassroomItem>('POST', '/facilities/classrooms', body),
+  createShiftPreset: (body: { code: string; title: string; start_time: string; end_time: string; periods_count?: number; sort_order?: number }) =>
+    send<ShiftPresetItem>('POST', '/facilities/shifts', body),
+  deleteShiftPreset: (id: string) => send<{ deleted_id: string }>('DELETE', `/facilities/shifts/${id}`),
   createHoliday: (body: { campus_id?: string | null; title: string; start_date: string; end_date: string; is_recurring_yearly?: boolean; note?: string }) =>
     send<AcademicHolidayItem>('POST', '/facilities/holidays', body),
   deleteHoliday: (id: string) => send<{ deleted_id: string }>('DELETE', `/facilities/holidays/${id}`),

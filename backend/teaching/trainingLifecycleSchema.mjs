@@ -803,7 +803,7 @@ export async function ensureTrainingLifecycleSchema(db) {
 
   const qbTblRow = db.sqlite.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'question_bank_items'").get();
   if (qbTblRow && !String(qbTblRow.sql || '').includes('QUESTION_GROUP')) {
-    const existingCols = (await columnNames(db, 'question_bank_items')).map((c) => c.name);
+    const existingCols = await columnNames(db, 'question_bank_items');
     const targetCols = [
       'id', 'course_id', 'topic_id', 'chapter_id', 'lesson_id', 'subject', 'question_type',
       'prompt', 'options_json', 'answer_key_json', 'points', 'explanation', 'correct_feedback',

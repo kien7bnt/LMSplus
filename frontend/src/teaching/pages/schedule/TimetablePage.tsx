@@ -64,12 +64,20 @@ const WEEKDAYS = [
   { v: 0, l: 'Chủ nhật' },
 ];
 
+type TimetableTab = 'board' | 'campuses' | 'classrooms' | 'shifts' | 'holidays' | 'availability';
+
+const resolveTimetableTab = (raw: string | null): TimetableTab => {
+  if (raw === 'facilities' || raw === 'campuses') return 'campuses';
+  if (raw === 'classrooms' || raw === 'shifts' || raw === 'holidays' || raw === 'availability') return raw;
+  return 'board';
+};
+
 export const TimetablePage: React.FC = () => {
   const [sp, setSp] = useSearchParams();
   const toast = useToast();
   const today = todayVn();
-  const tab: 'board' | 'facilities' = sp.get('tab') === 'facilities' ? 'facilities' : 'board';
-  const setTab = (nextTab: 'board' | 'facilities') => {
+  const tab: TimetableTab = resolveTimetableTab(sp.get('tab'));
+  const setTab = (nextTab: TimetableTab) => {
     const next = new URLSearchParams(sp);
     if (nextTab === 'board') next.delete('tab');
     else next.set('tab', nextTab);
@@ -287,10 +295,14 @@ export const TimetablePage: React.FC = () => {
 
       <Tabs
         active={tab}
-        onChange={(v) => setTab(v as 'board' | 'facilities')}
+        onChange={(v) => setTab(v as TimetableTab)}
         tabs={[
           { id: 'board', label: 'Bảng xếp thời khóa biểu', badge: gridReq.data?.unscheduled_items.length || undefined },
-          { id: 'facilities', label: 'Cơ sở, Phòng học, Ngày nghỉ & Lịch bận GV' },
+          { id: 'campuses', label: 'Cơ sở', badge: facilitiesReq.data?.campuses.length || undefined },
+          { id: 'classrooms', label: 'Phòng học', badge: facilitiesReq.data?.classrooms.length || undefined },
+          { id: 'shifts', label: 'Ca học', badge: facilitiesReq.data?.shifts.length || undefined },
+          { id: 'holidays', label: 'Ngày nghỉ', badge: facilitiesReq.data?.holidays.length || undefined },
+          { id: 'availability', label: 'Lịch bận GV', badge: facilitiesReq.data?.availabilities.length || undefined },
         ]}
       />
 
@@ -544,8 +556,14 @@ export const TimetablePage: React.FC = () => {
         </>
       )}
 
-      {tab === 'facilities' && facilitiesReq.data && (
-        <FacilitiesAndAvailabilityPanel data={facilitiesReq.data} onChanged={facilitiesReq.reload} />
+      {tab !== 'board' && facilitiesReq.loading && !facilitiesReq.data && <Loading rows={4} />}
+      {tab !== 'board' && facilitiesReq.error && <ErrorState error={facilitiesReq.error} onRetry={facilitiesReq.reload} />}
+      {tab !== 'board' && facilitiesReq.data && (
+        <FacilitiesAndAvailabilityPanel
+          section={tab}
+          data={facilitiesReq.data}
+          onChanged={facilitiesReq.reload}
+        />
       )}
 
       {recurrenceOpen && (
@@ -985,10 +1003,14 @@ const AdjustSessionModal: React.FC<{
 };
 
 // ============================================================================
-// TAB 2: QUẢN LÝ CƠ SỞ, PHÒNG HỌC, LỊCH NGHỈ LỄ & LỊCH BẬN GIẢNG VIÊN
+// CÁC TAB DANH MỤC: CƠ SỞ, PHÒNG HỌC, CA HỌC, NGÀY NGHỈ & LỊCH BẬN GIẢNG VIÊN
 // ============================================================================
 
-const FacilitiesAndAvailabilityPanel: React.FC<{ data: FacilitiesOverview; onChanged: () => void }> = ({ data, onChanged }) => {
+const FacilitiesAndAvailabilityPanel: React.FC<{
+  section: Exclude<TimetableTab, 'board'>;
+  data: FacilitiesOverview;
+  onChanged: () => void;
+}> = ({ section, data, onChanged }) => {
   const toast = useToast();
   const canManage = data.capabilities?.can_manage_facilities;
   const [confirmRemove, setConfirmRemove] = useState<{ title: string; onConfirm: () => Promise<void> } | null>(null);
@@ -997,6 +1019,8 @@ const FacilitiesAndAvailabilityPanel: React.FC<{ data: FacilitiesOverview; onCha
   const [cpCode, setCpCode] = useState('');
   const [cpName, setCpName] = useState('');
   const [cpAddr, setCpAddr] = useState('');
+  const [cpOpenTime, setCpOpenTime] = useState('07:00');
+  const [cpCloseTime, setCpCloseTime] = useState('21:30');
 
   // Thêm phòng học
   const [rmCampus, setRmCampus] = useState(data.campuses[0]?.id || '');
@@ -1005,6 +1029,14 @@ const FacilitiesAndAvailabilityPanel: React.FC<{ data: FacilitiesOverview; onCha
   const [rmName, setRmName] = useState('');
   const [rmType, setRmType] = useState<RoomType>('THEORY_ROOM');
   const [rmCap, setRmCap] = useState(35);
+  const [rmEquip, setRmEquip] = useState('');
+
+  // Thêm ca học mới
+  const [shCode, setShCode] = useState('');
+  const [shTitle, setShTitle] = useState('');
+  const [shStart, setShStart] = useState('07:30');
+  const [shEnd, setShEnd] = useState('09:00');
+  const [shPeriods, setShPeriods] = useState(2);
 
   // Thêm lịch nghỉ chung
   const [holTitle, setHolTitle] = useState('');
@@ -1021,7 +1053,13 @@ const FacilitiesAndAvailabilityPanel: React.FC<{ data: FacilitiesOverview; onCha
   const addCampus = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await masterApi.createCampus({ code: cpCode.trim(), name: cpName.trim(), address: cpAddr.trim() || undefined });
+      await masterApi.createCampus({
+        code: cpCode.trim(),
+        name: cpName.trim(),
+        address: cpAddr.trim() || undefined,
+        open_time: cpOpenTime || undefined,
+        close_time: cpCloseTime || undefined,
+      });
       setCpCode('');
       setCpName('');
       setCpAddr('');
@@ -1039,13 +1077,40 @@ const FacilitiesAndAvailabilityPanel: React.FC<{ data: FacilitiesOverview; onCha
       return;
     }
     try {
-      await masterApi.createClassroom({ campus_id: effectiveRmCampus, code: rmCode, name: rmName, room_type: rmType, capacity: rmCap });
+      await masterApi.createClassroom({
+        campus_id: effectiveRmCampus,
+        code: rmCode,
+        name: rmName,
+        room_type: rmType,
+        capacity: rmCap,
+        equipment_note: rmEquip.trim() || undefined,
+      });
       setRmCode('');
       setRmName('');
+      setRmEquip('');
       toast({ tone: 'success', title: 'Đã thêm phòng học mới' });
       onChanged();
     } catch (ex) {
       toast({ tone: 'error', title: 'Không thêm được phòng', detail: errMsg(ex) });
+    }
+  };
+
+  const addShift = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await masterApi.createShiftPreset({
+        code: shCode.trim(),
+        title: shTitle.trim(),
+        start_time: shStart,
+        end_time: shEnd,
+        periods_count: Number(shPeriods) || 2,
+      });
+      setShCode('');
+      setShTitle('');
+      toast({ tone: 'success', title: 'Đã thêm ca học mới' });
+      onChanged();
+    } catch (ex) {
+      toast({ tone: 'error', title: 'Không thêm được ca học', detail: errMsg(ex) });
     }
   };
 
@@ -1081,43 +1146,111 @@ const FacilitiesAndAvailabilityPanel: React.FC<{ data: FacilitiesOverview; onCha
     }
   };
 
+  const roomCountByCampus = useMemo(() => {
+    const map: Record<string, number> = {};
+    for (const r of data.classrooms) {
+      map[r.campus_id] = (map[r.campus_id] || 0) + 1;
+    }
+    return map;
+  }, [data.classrooms]);
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-      <Card title="Danh mục Cơ sở & Phòng học (Kiểm tra loại phòng, sức chứa & thời gian di chuyển liên cơ sở)">
-        <div className="t-table-wrap" style={{ marginBottom: canManage ? 16 : 0 }}>
-          <table className="t-table">
-            <thead>
-              <tr>
-                <th>Cơ sở</th>
-                <th>Mã phòng</th>
-                <th>Tên phòng học</th>
-                <th>Loại phòng</th>
-                <th className="num">Sức chứa</th>
-                <th>Thiết bị</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.classrooms.map((r: ClassroomItem) => (
-                <tr key={r.id}>
-                  <td style={{ minWidth: 210 }}>
-                    <span className="t-code-plain tabular-nums">{r.campus_code}</span>{' '}
-                    <span className="t-nowrap">{r.campus_name}</span>
-                  </td>
-                  <td><span className="t-code-plain tabular-nums">{r.code}</span></td>
-                  <td><strong>{r.name}</strong></td>
-                  <td><Badge kind="roomType" value={r.room_type} /></td>
-                  <td className="num tabular-nums">{r.capacity} chỗ</td>
-                  <td className="t-sub">{r.equipment_note || '—'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+      {section === 'campuses' && (
+        <Card title="Danh mục Cơ sở đào tạo">
+          {data.campuses.length === 0 ? (
+            <EmptyState title="Chưa có cơ sở đào tạo nào" text="Thêm cơ sở đào tạo đầu tiên để quản lý phòng học và lịch giảng dạy." />
+          ) : (
+            <div className="t-table-wrap" style={{ marginBottom: canManage ? 16 : 0 }}>
+              <table className="t-table">
+                <thead>
+                  <tr>
+                    <th>Mã cơ sở</th>
+                    <th>Tên cơ sở</th>
+                    <th>Địa chỉ</th>
+                    <th>Giờ hoạt động</th>
+                    <th className="num">Số phòng</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.campuses.map((cp: CampusItem) => (
+                    <tr key={cp.id}>
+                      <td><span className="t-code-plain tabular-nums">{cp.code}</span></td>
+                      <td><strong>{cp.name}</strong></td>
+                      <td className="t-sub">{cp.address || '—'}</td>
+                      <td className="tabular-nums t-nowrap">{cp.open_time || '07:00'} – {cp.close_time || '21:30'}</td>
+                      <td className="num tabular-nums">{roomCountByCampus[cp.id] || 0}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
 
-        {canManage && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-            <form onSubmit={addRoom} className="t-form-grid">
-              <Field label="Cơ sở">
+          {canManage && (
+            <form onSubmit={addCampus} className="t-form-grid" style={{ paddingTop: 12, borderTop: '1px solid var(--border-subtle)' }}>
+              <Field label="Mã cơ sở mới" required>
+                <input className="t-input" value={cpCode} onChange={(e) => setCpCode(e.target.value)} placeholder="VD: CS3-TX" required />
+              </Field>
+              <Field label="Tên cơ sở mới" required>
+                <input className="t-input" value={cpName} onChange={(e) => setCpName(e.target.value)} placeholder="VD: Cơ sở 3 — Thanh Xuân" required />
+              </Field>
+              <Field label="Giờ mở cửa – đóng cửa">
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input className="t-input tabular-nums" type="time" aria-label="Giờ mở cửa" value={cpOpenTime} onChange={(e) => setCpOpenTime(e.target.value)} />
+                  <input className="t-input tabular-nums" type="time" aria-label="Giờ đóng cửa" value={cpCloseTime} onChange={(e) => setCpCloseTime(e.target.value)} />
+                </div>
+              </Field>
+              <Field label="Địa chỉ cơ sở">
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input className="t-input" style={{ flex: 1 }} value={cpAddr} onChange={(e) => setCpAddr(e.target.value)} placeholder="Số nhà, quận/huyện…" />
+                  <Btn type="submit" variant="primary" icon={<IconPlus size={16} />}>Thêm cơ sở</Btn>
+                </div>
+              </Field>
+            </form>
+          )}
+        </Card>
+      )}
+
+      {section === 'classrooms' && (
+        <Card title="Danh mục Phòng học (Kiểm tra loại phòng, sức chứa & thiết bị)">
+          {data.classrooms.length === 0 ? (
+            <EmptyState title="Chưa có phòng học nào" text="Thêm phòng học thuộc cơ sở để gán vào các buổi học trên thời khóa biểu." />
+          ) : (
+            <div className="t-table-wrap" style={{ marginBottom: canManage ? 16 : 0 }}>
+              <table className="t-table">
+                <thead>
+                  <tr>
+                    <th>Cơ sở</th>
+                    <th>Mã phòng</th>
+                    <th>Tên phòng học</th>
+                    <th>Loại phòng</th>
+                    <th className="num">Sức chứa</th>
+                    <th>Thiết bị</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.classrooms.map((r: ClassroomItem) => (
+                    <tr key={r.id}>
+                      <td style={{ minWidth: 210 }}>
+                        <span className="t-code-plain tabular-nums">{r.campus_code}</span>{' '}
+                        <span className="t-nowrap">{r.campus_name}</span>
+                      </td>
+                      <td><span className="t-code-plain tabular-nums">{r.code}</span></td>
+                      <td><strong>{r.name}</strong></td>
+                      <td><Badge kind="roomType" value={r.room_type} /></td>
+                      <td className="num tabular-nums">{r.capacity} chỗ</td>
+                      <td className="t-sub">{r.equipment_note || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {canManage && (
+            <form onSubmit={addRoom} className="t-form-grid" style={{ paddingTop: 12, borderTop: '1px solid var(--border-subtle)' }}>
+              <Field label="Cơ sở" required>
                 <UiSelect className="t-input" value={effectiveRmCampus} onChange={(e) => setRmCampus(e.target.value)}>
                   {data.campuses.map((c: CampusItem) => (
                     <option key={c.id} value={c.id}>{c.code} - {c.name}</option>
@@ -1138,62 +1271,215 @@ const FacilitiesAndAvailabilityPanel: React.FC<{ data: FacilitiesOverview; onCha
                     <option value="ONLINE">Trực tuyến</option>
                   </UiSelect>
                   <input className="t-input tabular-nums" type="number" min={5} style={{ width: 95 }} aria-label="Sức chứa phòng" value={rmCap} onChange={(e) => setRmCap(Number(e.target.value))} />
+                </div>
+              </Field>
+              <Field label="Ghi chú thiết bị" wide>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input className="t-input" style={{ flex: 1 }} value={rmEquip} onChange={(e) => setRmEquip(e.target.value)} placeholder="VD: Máy chiếu, 35 máy tính, bảng tương tác..." />
                   <Btn type="submit" variant="primary" icon={<IconPlus size={16} />}>Thêm phòng</Btn>
                 </div>
               </Field>
             </form>
+          )}
+        </Card>
+      )}
 
-            <form onSubmit={addCampus} className="t-form-grid" style={{ paddingTop: 12, borderTop: '1px solid var(--border-subtle)' }}>
-              <Field label="Mã cơ sở mới" required>
-                <input className="t-input" value={cpCode} onChange={(e) => setCpCode(e.target.value)} placeholder="VD: CS3-TX" required />
+      {section === 'shifts' && (
+        <Card title="Danh mục Ca học & Khung giờ giảng dạy">
+          {data.shifts.length === 0 ? (
+            <EmptyState title="Chưa có ca học nào" text="Thêm các khung giờ / ca học để hiển thị trên lưới xếp thời khóa biểu." />
+          ) : (
+            <div className="t-table-wrap" style={{ marginBottom: canManage ? 16 : 0 }}>
+              <table className="t-table">
+                <thead>
+                  <tr>
+                    <th>Mã ca</th>
+                    <th>Tên ca học</th>
+                    <th>Giờ bắt đầu</th>
+                    <th>Giờ kết thúc</th>
+                    <th className="num">Số tiết</th>
+                    {canManage && <th className="actions">Thao tác</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.shifts.map((sh: ShiftPresetItem) => (
+                    <tr key={sh.id}>
+                      <td><span className="t-code-plain tabular-nums">{sh.code}</span></td>
+                      <td><strong>{sh.title}</strong></td>
+                      <td className="tabular-nums">{sh.start_time}</td>
+                      <td className="tabular-nums">{sh.end_time}</td>
+                      <td className="num tabular-nums">{sh.periods_count} tiết</td>
+                      {canManage && (
+                        <td className="actions">
+                          <Btn
+                            small
+                            variant="ghost"
+                            onClick={() =>
+                              setConfirmRemove({
+                                title: `Xóa ca học "${sh.code} - ${sh.title}"?`,
+                                onConfirm: async () => {
+                                  try {
+                                    await masterApi.deleteShiftPreset(sh.id);
+                                    setConfirmRemove(null);
+                                    toast({ tone: 'success', title: 'Đã xóa ca học' });
+                                    onChanged();
+                                  } catch (ex) {
+                                    toast({ tone: 'error', title: 'Không xóa được ca học', detail: errMsg(ex) });
+                                  }
+                                },
+                              })
+                            }
+                          >
+                            Xóa
+                          </Btn>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {canManage && (
+            <form onSubmit={addShift} className="t-form-grid" style={{ paddingTop: 12, borderTop: '1px solid var(--border-subtle)' }}>
+              <Field label="Mã ca học" required>
+                <input className="t-input" value={shCode} onChange={(e) => setShCode(e.target.value)} placeholder="VD: CA5" maxLength={32} required />
               </Field>
-              <Field label="Tên cơ sở mới" required>
-                <input className="t-input" value={cpName} onChange={(e) => setCpName(e.target.value)} placeholder="VD: Cơ sở 3 — Thanh Xuân" required />
+              <Field label="Tên ca học" required>
+                <input className="t-input" value={shTitle} onChange={(e) => setShTitle(e.target.value)} placeholder="VD: Ca 5 Chiều muộn (16:00 – 17:30)" maxLength={200} required />
               </Field>
-              <Field label="Địa chỉ cơ sở" wide>
+              <Field label="Khung giờ (Bắt đầu – Kết thúc)" required>
                 <div style={{ display: 'flex', gap: 8 }}>
-                  <input className="t-input" style={{ flex: 1 }} value={cpAddr} onChange={(e) => setCpAddr(e.target.value)} placeholder="Số nhà, quận/huyện…" />
-                  <Btn type="submit" icon={<IconPlus size={16} />}>Thêm cơ sở</Btn>
+                  <input className="t-input tabular-nums" type="time" aria-label="Giờ bắt đầu ca học" value={shStart} onChange={(e) => setShStart(e.target.value)} required />
+                  <input className="t-input tabular-nums" type="time" aria-label="Giờ kết thúc ca học" value={shEnd} onChange={(e) => setShEnd(e.target.value)} required />
+                </div>
+              </Field>
+              <Field label="Số tiết">
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input
+                    className="t-input tabular-nums"
+                    type="number"
+                    min={0.5}
+                    max={20}
+                    step={0.5}
+                    style={{ width: 120 }}
+                    aria-label="Số tiết của ca học"
+                    value={shPeriods}
+                    onChange={(e) => setShPeriods(Number(e.target.value))}
+                    required
+                  />
+                  <Btn type="submit" variant="primary" icon={<IconPlus size={16} />}>Thêm ca học</Btn>
                 </div>
               </Field>
             </form>
-          </div>
-        )}
-      </Card>
+          )}
+        </Card>
+      )}
 
-      <Card title="Lịch nghỉ chung của Trung tâm (Lễ, Tết, Kỷ niệm — Tự động chặn & né lịch)">
-        <div className="t-table-wrap" style={{ marginBottom: canManage ? 16 : 0 }}>
-          <table className="t-table">
-            <thead>
-              <tr>
-                <th>Kỳ nghỉ lễ / Sự kiện</th>
-                <th>Từ ngày</th>
-                <th>Đến ngày</th>
-                {canManage && <th className="actions">Thao tác</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {data.holidays.map((h: AcademicHolidayItem) => (
-                <tr key={h.id}>
-                  <td><strong>{h.title}</strong></td>
-                  <td className="tabular-nums">{fmtDate(h.start_date)}</td>
-                  <td className="tabular-nums">{fmtDate(h.end_date)}</td>
-                  {canManage && (
+      {section === 'holidays' && (
+        <Card title="Lịch nghỉ chung của Trung tâm (Lễ, Tết, Kỷ niệm — Tự động chặn & né lịch)">
+          <div className="t-table-wrap" style={{ marginBottom: canManage ? 16 : 0 }}>
+            <table className="t-table">
+              <thead>
+                <tr>
+                  <th>Kỳ nghỉ lễ / Sự kiện</th>
+                  <th>Từ ngày</th>
+                  <th>Đến ngày</th>
+                  {canManage && <th className="actions">Thao tác</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {data.holidays.map((h: AcademicHolidayItem) => (
+                  <tr key={h.id}>
+                    <td><strong>{h.title}</strong></td>
+                    <td className="tabular-nums">{fmtDate(h.start_date)}</td>
+                    <td className="tabular-nums">{fmtDate(h.end_date)}</td>
+                    {canManage && (
+                      <td className="actions">
+                        <Btn
+                          small
+                          variant="ghost"
+                          onClick={() =>
+                            setConfirmRemove({
+                              title: `Xóa kỳ nghỉ "${h.title}"?`,
+                              onConfirm: async () => {
+                                try {
+                                  await masterApi.deleteHoliday(h.id);
+                                  setConfirmRemove(null);
+                                  toast({ tone: 'success', title: 'Đã xóa lịch nghỉ lễ' });
+                                  onChanged();
+                                } catch (ex) {
+                                  toast({ tone: 'error', title: 'Không xóa được lịch nghỉ', detail: errMsg(ex) });
+                                }
+                              },
+                            })
+                          }
+                        >
+                          Xóa
+                        </Btn>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {canManage && (
+            <form onSubmit={addHoliday} className="t-form-grid">
+              <Field label="Tên kỳ nghỉ lễ" required wide>
+                <input className="t-input" value={holTitle} onChange={(e) => setHolTitle(e.target.value)} placeholder="VD: Nghỉ lễ Quốc khánh 2/9" required />
+              </Field>
+              <Field label="Từ ngày">
+                <input className="t-input" type="date" value={holStart} onChange={(e) => setHolStart(e.target.value)} />
+              </Field>
+              <Field label="Đến ngày">
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <input className="t-input" type="date" aria-label="Ngày kết thúc nghỉ" value={holEnd} onChange={(e) => setHolEnd(e.target.value)} />
+                  <Btn type="submit" variant="primary" icon={<IconPlus size={16} />}>Thêm lịch nghỉ</Btn>
+                </div>
+              </Field>
+            </form>
+          )}
+        </Card>
+      )}
+
+      {section === 'availability' && (
+        <Card title="Lịch bận / Lịch rảnh Giảng viên">
+          <div className="t-table-wrap" style={{ marginBottom: 16 }}>
+            <table className="t-table">
+              <thead>
+                <tr>
+                  <th>Giảng viên</th>
+                  <th>Thứ / Ngày</th>
+                  <th>Khung giờ bận</th>
+                  <th>Lý do</th>
+                  <th className="actions">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.availabilities.map((av: InstructorAvailabilityItem) => (
+                  <tr key={av.id}>
+                    <td><strong>{av.instructor_name}</strong> ({av.instructor_code})</td>
+                    <td>{av.rule_type === 'WEEKLY' ? WEEKDAYS.find((w) => w.v === av.weekday)?.l : fmtDate(av.specific_date)}</td>
+                    <td className="tabular-nums">{av.start_time} – {av.end_time}</td>
+                    <td>{av.note || '—'}</td>
                     <td className="actions">
                       <Btn
                         small
                         variant="ghost"
                         onClick={() =>
                           setConfirmRemove({
-                            title: `Xóa kỳ nghỉ "${h.title}"?`,
+                            title: 'Xóa lịch bận giảng viên?',
                             onConfirm: async () => {
                               try {
-                                await masterApi.deleteHoliday(h.id);
+                                await masterApi.deleteInstructorAvailability(av.id);
                                 setConfirmRemove(null);
-                                toast({ tone: 'success', title: 'Đã xóa lịch nghỉ lễ' });
+                                toast({ tone: 'success', title: 'Đã xóa khung giờ bận' });
                                 onChanged();
                               } catch (ex) {
-                                toast({ tone: 'error', title: 'Không xóa được lịch nghỉ', detail: errMsg(ex) });
+                                toast({ tone: 'error', title: 'Không xóa được khung giờ bận', detail: errMsg(ex) });
                               }
                             },
                           })
@@ -1202,110 +1488,44 @@ const FacilitiesAndAvailabilityPanel: React.FC<{ data: FacilitiesOverview; onCha
                         Xóa
                       </Btn>
                     </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
-        {canManage && (
-          <form onSubmit={addHoliday} className="t-form-grid">
-            <Field label="Tên kỳ nghỉ lễ" required wide>
-              <input className="t-input" value={holTitle} onChange={(e) => setHolTitle(e.target.value)} placeholder="VD: Nghỉ lễ Quốc khánh 2/9" required />
-            </Field>
-            <Field label="Từ ngày">
-              <input className="t-input" type="date" value={holStart} onChange={(e) => setHolStart(e.target.value)} />
-            </Field>
-            <Field label="Đến ngày">
-              <div style={{ display: 'flex', gap: 8 }}>
-                <input className="t-input" type="date" aria-label="Ngày kết thúc nghỉ" value={holEnd} onChange={(e) => setHolEnd(e.target.value)} />
-                <Btn type="submit" variant="primary" icon={<IconPlus size={16} />}>Thêm lịch nghỉ</Btn>
-              </div>
-            </Field>
-          </form>
-        )}
-      </Card>
-
-      <Card title="Lịch bận / Lịch rảnh Giảng viên">
-        <div className="t-table-wrap" style={{ marginBottom: 16 }}>
-          <table className="t-table">
-            <thead>
-              <tr>
-                <th>Giảng viên</th>
-                <th>Thứ / Ngày</th>
-                <th>Khung giờ bận</th>
-                <th>Lý do</th>
-                <th className="actions">Thao tác</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.availabilities.map((av: InstructorAvailabilityItem) => (
-                <tr key={av.id}>
-                  <td><strong>{av.instructor_name}</strong> ({av.instructor_code})</td>
-                  <td>{av.rule_type === 'WEEKLY' ? WEEKDAYS.find((w) => w.v === av.weekday)?.l : fmtDate(av.specific_date)}</td>
-                  <td className="tabular-nums">{av.start_time} – {av.end_time}</td>
-                  <td>{av.note || '—'}</td>
-                  <td className="actions">
-                    <Btn
-                      small
-                      variant="ghost"
-                      onClick={() =>
-                        setConfirmRemove({
-                          title: 'Xóa lịch bận giảng viên?',
-                          onConfirm: async () => {
-                            try {
-                              await masterApi.deleteInstructorAvailability(av.id);
-                              setConfirmRemove(null);
-                              toast({ tone: 'success', title: 'Đã xóa khung giờ bận' });
-                              onChanged();
-                            } catch (ex) {
-                              toast({ tone: 'error', title: 'Không xóa được khung giờ bận', detail: errMsg(ex) });
-                            }
-                          },
-                        })
-                      }
-                    >
-                      Xóa
-                    </Btn>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        <form onSubmit={addAvail} className="t-form-grid">
-          {canManage && (
-            <Field label="Giảng viên">
-              <UiSelect className="t-input" value={avInstructor} onChange={(e) => setAvInstructor(e.target.value)}>
-                {data.instructors.map((ins) => (
-                  <option key={ins.id} value={ins.id}>{ins.full_name}</option>
+          <form onSubmit={addAvail} className="t-form-grid">
+            {canManage && (
+              <Field label="Giảng viên">
+                <UiSelect className="t-input" value={avInstructor} onChange={(e) => setAvInstructor(e.target.value)}>
+                  {data.instructors.map((ins) => (
+                    <option key={ins.id} value={ins.id}>{ins.full_name}</option>
+                  ))}
+                </UiSelect>
+              </Field>
+            )}
+            <Field label="Thứ cố định hàng tuần">
+              <UiSelect className="t-input" value={avWeekday} onChange={(e) => setAvWeekday(Number(e.target.value))}>
+                {WEEKDAYS.map((w) => (
+                  <option key={w.v} value={w.v}>{w.l}</option>
                 ))}
               </UiSelect>
             </Field>
-          )}
-          <Field label="Thứ cố định hàng tuần">
-            <UiSelect className="t-input" value={avWeekday} onChange={(e) => setAvWeekday(Number(e.target.value))}>
-              {WEEKDAYS.map((w) => (
-                <option key={w.v} value={w.v}>{w.l}</option>
-              ))}
-            </UiSelect>
-          </Field>
-          <Field label="Khung giờ bận">
-            <div style={{ display: 'flex', gap: 6 }}>
-              <input className="t-input tabular-nums" type="time" aria-label="Bận từ giờ" value={avStart} onChange={(e) => setAvStart(e.target.value)} />
-              <input className="t-input tabular-nums" type="time" aria-label="Bận đến giờ" value={avEnd} onChange={(e) => setAvEnd(e.target.value)} />
-            </div>
-          </Field>
-          <Field label="Ghi chú">
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input className="t-input" aria-label="Ghi chú bận" value={avNote} onChange={(e) => setAvNote(e.target.value)} placeholder="VD: Họp chuyên môn" />
-              <Btn type="submit" variant="primary" icon={<IconPlus size={16} />}>Đăng ký bận</Btn>
-            </div>
-          </Field>
-        </form>
-      </Card>
+            <Field label="Khung giờ bận">
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input className="t-input tabular-nums" type="time" aria-label="Bận từ giờ" value={avStart} onChange={(e) => setAvStart(e.target.value)} />
+                <input className="t-input tabular-nums" type="time" aria-label="Bận đến giờ" value={avEnd} onChange={(e) => setAvEnd(e.target.value)} />
+              </div>
+            </Field>
+            <Field label="Ghi chú">
+              <div style={{ display: 'flex', gap: 8 }}>
+                <input className="t-input" aria-label="Ghi chú bận" value={avNote} onChange={(e) => setAvNote(e.target.value)} placeholder="VD: Họp chuyên môn" />
+                <Btn type="submit" variant="primary" icon={<IconPlus size={16} />}>Đăng ký bận</Btn>
+              </div>
+            </Field>
+          </form>
+        </Card>
+      )}
 
       {confirmRemove && (
         <ConfirmDialog

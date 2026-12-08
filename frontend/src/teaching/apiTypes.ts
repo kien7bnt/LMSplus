@@ -2304,6 +2304,7 @@ export interface ShiftPresetItem {
   start_time: string;
   end_time: string;
   periods_count: number;
+  sort_order?: number;
 }
 
 export interface AcademicHolidayItem {

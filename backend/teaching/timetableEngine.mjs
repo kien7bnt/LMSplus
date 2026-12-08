@@ -586,6 +586,39 @@ export function registerTimetableRoutes(route) {
     return [201, await db.prepare('SELECT * FROM academic_holidays WHERE id = ?').get(id)];
   });
 
+  route('POST', '/facilities/shifts', async ({ db, user, body }) => {
+    requireSchedulerAccess(user);
+    const code = text(body, 'code', { required: true, max: 32, label: 'mã ca học' }).toUpperCase();
+    const title = text(body, 'title', { required: true, max: 200, label: 'tên ca học' });
+    const startTime = timeField(body, 'start_time', { required: true, label: 'giờ bắt đầu' });
+    const endTime = timeField(body, 'end_time', { required: true, label: 'giờ kết thúc' });
+    if (endTime <= startTime) fail(422, 'VALIDATION_ERROR', 'Giờ kết thúc phải sau giờ bắt đầu.');
+    const periodsRaw = Number(body.periods_count ?? 2);
+    if (!Number.isFinite(periodsRaw) || periodsRaw <= 0 || periodsRaw > 20) {
+      fail(422, 'VALIDATION_ERROR', 'Số tiết của ca học phải lớn hơn 0 và không quá 20.');
+    }
+    const existing = await db.prepare('SELECT 1 FROM shift_presets WHERE UPPER(code) = ?').get(code);
+    if (existing) fail(409, 'SHIFT_CODE_EXISTS', `Mã ca học "${code}" đã tồn tại.`);
+    const maxSortRow = await db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM shift_presets').get();
+    const sortOrder = body.sort_order !== undefined && body.sort_order !== '' && body.sort_order !== null
+      ? intField(body, 'sort_order', { min: 0, max: 9999, label: 'thứ tự' })
+      : Number(maxSortRow?.m || 0) + 10;
+    const id = `sh_${crypto.randomBytes(4).toString('hex')}`;
+    await db.prepare(
+      `INSERT INTO shift_presets (id, code, title, start_time, end_time, periods_count, sort_order)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(id, code, title, startTime, endTime, periodsRaw, sortOrder);
+    appCache.invalidatePrefix(db, 'facilities');
+    return [201, await db.prepare('SELECT * FROM shift_presets WHERE id = ?').get(id)];
+  });
+
+  route('DELETE', '/facilities/shifts/:id', async ({ db, user, params }) => {
+    requireSchedulerAccess(user);
+    await db.prepare('DELETE FROM shift_presets WHERE id = ?').run(params.id);
+    appCache.invalidatePrefix(db, 'facilities');
+    return { deleted_id: params.id };
+  });
+
   route('DELETE', '/facilities/holidays/:id', async ({ db, user, params }) => {
     requireSchedulerAccess(user);
     await db.prepare('DELETE FROM academic_holidays WHERE id = ?').run(params.id);
