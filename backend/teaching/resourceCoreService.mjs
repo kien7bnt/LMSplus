@@ -545,6 +545,7 @@ export async function loadLessonLinkedBundle(db, { courseId, lessonId, classId =
          LEFT JOIN exam_paper_sets ps ON ra.legacy_table = 'exam_paper_sets' AND ps.id = ra.legacy_id AND ps.deleted_at IS NULL
          WHERE lrl.lesson_id = ? AND lrl.is_active = 1 AND ra.deleted_at IS NULL
            ${onlyOfficial ? "AND ra.workflow_status = 'OFFICIAL'" : ''}
+           ${forLearner ? "AND COALESCE(ra.legacy_table, '') NOT IN ('question_bank_items', 'assignment_bank_items', 'exam_paper_sets')" : ''}
          ORDER BY lrl.sort_order ASC, lrl.linked_at ASC`
       )
       .all(lessonId);

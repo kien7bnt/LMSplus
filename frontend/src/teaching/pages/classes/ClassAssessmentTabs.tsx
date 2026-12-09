@@ -1919,26 +1919,26 @@ export const ClassGradebookTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
         {rows.length === 0 ? (
           <EmptyState title="Chưa có dữ liệu điểm" text="Điểm từ bài kiểm tra và bài tập của lớp sẽ tự động tổng hợp vào bảng điểm này." />
         ) : (
-          <div className="t-table-wrap">
-            <table className="t-table">
+          <div className="t-table-wrap t-table-wrap--sticky">
+            <table className="t-table t-table--outcomes t-sub-compact">
               <thead>
                 <tr>
-                  <th>Học viên</th>
+                  <th className="t-sticky-col-wide">Học viên</th>
                   {columns.map((col) => (
-                    <th key={col.key} className="num">
+                    <th key={col.key} className="num" style={{ minWidth: 124, maxWidth: 185 }}>
                       {col.title}
                       {col.max_score ? ` (/${col.max_score})` : ''}
                     </th>
                   ))}
-                  <th className="num">Trung bình (Hệ 10)</th>
+                  <th className="num" style={{ width: 100 }}>Trung bình (Hệ 10)</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.student_id}>
-                    <td>
-                      <strong>{r.full_name}</strong>
-                      <span className="t-sub tabular-nums">{r.code}</span>
+                    <td className="t-sticky-col-wide">
+                      <strong style={{ whiteSpace: 'nowrap' }}>{r.full_name}</strong>
+                      <span className="t-sub tabular-nums" style={{ marginTop: 2 }}>{r.code}</span>
                     </td>
                     {columns.map((col) => {
                       const entry = r.scores?.[col.key];

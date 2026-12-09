@@ -173,6 +173,7 @@ export const AttendancePage: React.FC = () => {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyItems, setHistoryItems] = useState<AttendanceHistoryItem[]>([]);
   const [unlockModalOpen, setUnlockModalOpen] = useState(false);
+  const [pendingSessionId, setPendingSessionId] = useState<string | null>(null);
 
   useBreadcrumbTrail(
     sheet?.class.code
@@ -345,15 +346,20 @@ export const AttendancePage: React.FC = () => {
     void executeSave();
   };
 
-  const handleSwitchSession = (nextId: string) => {
-    if (nextId === selectedSessionId) return;
-    if (dirty && !window.confirm('Bạn có thay đổi điểm danh chưa lưu. Chuyển sang buổi học khác và hủy các thay đổi này?')) {
-      return;
-    }
+  const applySwitchSession = (nextId: string) => {
     setSelectedSessionId(nextId);
     const next = new URLSearchParams(sp);
     next.set('session', nextId);
     setSp(next, { replace: true });
+  };
+
+  const handleSwitchSession = (nextId: string) => {
+    if (nextId === selectedSessionId) return;
+    if (dirty) {
+      setPendingSessionId(nextId);
+      return;
+    }
+    applySwitchSession(nextId);
   };
 
   const openHistory = async () => {
@@ -737,6 +743,20 @@ export const AttendancePage: React.FC = () => {
             </div>
           )}
         </Modal>
+      )}
+      {pendingSessionId && (
+        <ConfirmDialog
+          title="Chuyển buổi học khác?"
+          message="Bạn có thay đổi điểm danh chưa lưu. Chuyển sang buổi học khác sẽ hủy các thay đổi hiện tại."
+          confirmLabel="Chuyển buổi & Hủy thay đổi"
+          danger
+          onCancel={() => setPendingSessionId(null)}
+          onConfirm={() => {
+            const target = pendingSessionId;
+            setPendingSessionId(null);
+            if (target) applySwitchSession(target);
+          }}
+        />
       )}
     </div>
   );

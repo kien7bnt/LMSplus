@@ -442,7 +442,7 @@ export const CourseTrainingProfileSection: React.FC<{
                       }}
                     />
                   </td>
-                  <td>
+                  <td style={{ minWidth: 235 }}>
                     <input
                       className="t-input"
                       aria-label={`Tên đầu điểm ${idx + 1}`}
@@ -543,6 +543,11 @@ export const CourseTrainingProfileSection: React.FC<{
                               </label>
                             );
                           })}
+                          {(courseOutcomesReq.data?.items || []).some((o) => o.eval_method !== 'SCORE') && (
+                            <span className="t-sub" style={{ margin: 0, width: '100%' }}>
+                              Chỉ gắn CĐR đánh giá theo điểm (CĐR giảng viên đánh giá thực hiện trực tiếp tại lớp)
+                            </span>
+                          )}
                         </div>
                       )}
                     </td>

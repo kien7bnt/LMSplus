@@ -340,7 +340,9 @@ export const CurriculumBlueprintWorkspace: React.FC<{
           <div className="t-stat">
             <span className="t-stat__label">Loại khung & Hình thức</span>
             <strong className="t-stat__value" style={{ fontSize: 17 }}>{label('programType', programType)}</strong>
-            <span className="t-stat__hint">{label('delivery', deliveryMode)} · {durationText}</span>
+            <span className="t-stat__hint">
+              {label('delivery', deliveryMode)} · {durationText.replace(/\s*\(\s*\d+\s*tiết\s*\)/i, '').trim() || `${durationMonths} tháng`}
+            </span>
           </div>
           <div className="t-stat">
             <span className="t-stat__label">Tổng thời lượng toàn khung</span>
@@ -349,12 +351,15 @@ export const CurriculumBlueprintWorkspace: React.FC<{
           </div>
           <div className="t-stat">
             <span className="t-stat__label">Học phí tự động cộng</span>
-            <strong className="t-stat__value tabular-nums" style={{ fontSize: 18 }}>{fmtMoney(data.totals.auto_tuition_fee)}</strong>
-            <span className="t-stat__hint tabular-nums">Môn: {fmtMoney(data.totals.subjects_tuition)} + Dịch vụ: {fmtMoney(data.totals.services_tuition)}</span>
+            <strong className="t-stat__value tabular-nums" style={{ fontSize: 18, whiteSpace: 'nowrap' }}>{fmtMoney(data.totals.auto_tuition_fee)}</strong>
+            <span className="t-stat__hint tabular-nums">
+              Môn: <span style={{ whiteSpace: 'nowrap' }}>{fmtMoney(data.totals.subjects_tuition)}</span> + Dịch vụ:{' '}
+              <span style={{ whiteSpace: 'nowrap' }}>{fmtMoney(data.totals.services_tuition)}</span>
+            </span>
           </div>
           <div className="t-stat">
             <span className="t-stat__label">Học phí áp dụng tuyển sinh</span>
-            <strong className="t-stat__value tabular-nums" style={{ fontSize: 18 }}>{fmtMoney(isOverridden ? manualTuition : data.totals.auto_tuition_fee)}</strong>
+            <strong className="t-stat__value tabular-nums" style={{ fontSize: 18, whiteSpace: 'nowrap' }}>{fmtMoney(isOverridden ? manualTuition : data.totals.auto_tuition_fee)}</strong>
             <span className="t-stat__hint"><Badge kind="curriculumLifecycleStatus" value={data.curriculum.lifecycle_status} /></span>
           </div>
         </div>

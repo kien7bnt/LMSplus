@@ -65,14 +65,14 @@ export const AzureWelcomeHero: React.FC<{
 
     <div className="azure-hero-banner__art" aria-hidden="true">
       <svg width="118" height="90" viewBox="0 0 118 90" fill="none">
-        <rect x="14" y="14" width="90" height="62" rx="14" fill="var(--bg-surface)" stroke="var(--hero-surface-border, #DCEBF9)" strokeWidth="1.5" />
-        <rect x="26" y="26" width="38" height="8" rx="4" fill="var(--accent-azure, #0EA5E9)" opacity="0.28" />
+        <rect x="14" y="14" width="90" height="62" rx="14" fill="var(--bg-surface)" stroke="var(--hero-surface-border)" strokeWidth="1.5" />
+        <rect x="26" y="26" width="38" height="8" rx="4" fill="var(--accent-azure)" opacity="0.28" />
         <rect x="26" y="40" width="24" height="24" rx="8" fill="var(--brand-tint)" />
-        <path d="M33 52l4 4 8-8" stroke="var(--brand-ink, #026AA7)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M33 52l4 4 8-8" stroke="var(--brand-ink)" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
         <rect x="58" y="42" width="32" height="6" rx="3" fill="var(--border-strong)" opacity="0.7" />
-        <rect x="58" y="54" width="22" height="6" rx="3" fill="var(--accent-azure, #0EA5E9)" opacity="0.65" />
-        <circle cx="96" cy="24" r="9" fill="var(--brand-tint)" stroke="var(--accent-azure, #0EA5E9)" strokeWidth="1.5" />
-        <path d="M96 20v4l2.5 2" stroke="var(--brand-ink, #026AA7)" strokeWidth="1.6" strokeLinecap="round" />
+        <rect x="58" y="54" width="22" height="6" rx="3" fill="var(--accent-azure)" opacity="0.65" />
+        <circle cx="96" cy="24" r="9" fill="var(--brand-tint)" stroke="var(--accent-azure)" strokeWidth="1.5" />
+        <path d="M96 20v4l2.5 2" stroke="var(--brand-ink)" strokeWidth="1.6" strokeLinecap="round" />
       </svg>
     </div>
   </section>
@@ -173,9 +173,9 @@ export const DeliveryDonutCard: React.FC<{
   const dist = data.delivery_mode_distribution || {};
   const slices = useMemo(() => {
     const raw = [
-      { key: 'OFFLINE', label: 'Trực tiếp tại lớp', value: Number(dist.OFFLINE || 0), color: '#0EA5E9' },
-      { key: 'ONLINE', label: 'Học trực tuyến', value: Number(dist.ONLINE || 0), color: '#14B8A6' },
-      { key: 'HYBRID', label: 'Kết hợp (Hybrid)', value: Number(dist.HYBRID || 0), color: '#F59E0B' },
+      { key: 'OFFLINE', label: 'Trực tiếp tại lớp', value: Number(dist.OFFLINE || 0), color: 'var(--accent-azure)' },
+      { key: 'ONLINE', label: 'Học trực tuyến', value: Number(dist.ONLINE || 0), color: 'var(--accent-learning)' },
+      { key: 'HYBRID', label: 'Kết hợp (Hybrid)', value: Number(dist.HYBRID || 0), color: 'var(--accent-streak)' },
     ];
     const sum = raw.reduce((acc, s) => acc + s.value, 0);
     return { items: raw, total: sum > 0 ? sum : data.counts.classes };
@@ -498,7 +498,7 @@ export const WorkCalendarRail: React.FC<{
               const dotColor = isConfirmed
                 ? 'var(--status-success)'
                 : item.delivery_mode === 'ONLINE'
-                  ? 'var(--accent-azure, #0EA5E9)'
+                  ? 'var(--accent-azure)'
                   : 'var(--status-warning)';
               return (
                 <Link key={item.id} className="azure-agenda-card" to={`/teaching/classes/${item.class_id}`}>

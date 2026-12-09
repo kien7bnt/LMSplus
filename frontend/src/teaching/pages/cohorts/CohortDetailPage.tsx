@@ -363,16 +363,16 @@ export const CohortDetailPage: React.FC = () => {
                 />
               ) : (
                 <div className="t-table-wrap">
-                  <table className="t-table">
+                  <table className="t-table t-table--outcomes t-sub-compact">
                     <thead>
                       <tr>
-                        <th>Mã lớp</th>
-                        <th>Môn học &amp; Lớp môn</th>
-                        <th>Phiên bản gắn (Snapshot)</th>
-                        <th className="t-nowrap">Ngày bắt đầu</th>
-                        <th className="t-nowrap">Ngày kết thúc</th>
-                        <th>Trạng thái</th>
-                        {c.capabilities.can_manage && <th className="t-actions-col">Thao tác</th>}
+                        <th style={{ width: 128 }}>Mã lớp</th>
+                        <th style={{ minWidth: 170 }}>Môn học &amp; Lớp môn</th>
+                        <th style={{ width: 92 }}>Phiên bản</th>
+                        <th style={{ width: 92 }}>Bắt đầu</th>
+                        <th style={{ width: 92 }}>Kết thúc</th>
+                        <th style={{ width: 96 }}>Trạng thái</th>
+                        {c.capabilities.can_manage && <th className="t-actions-col" style={{ width: 88 }}>Thao tác</th>}
                       </tr>
                     </thead>
                     <tbody>

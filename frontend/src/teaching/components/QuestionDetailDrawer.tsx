@@ -6,6 +6,7 @@ import React, { useEffect } from 'react';
 import type { BankQuestionRow } from '../api';
 import { MathText } from './LatexSupport';
 import { MatchingConnectBoard } from './MatchingConnectBoard';
+import { evaluateQuestionCalibration } from './questionCalibration';
 import { QuestionMediaPreview } from './QuestionMediaControl';
 import { Badge, Btn, fmtDateTime, label } from '../ui';
 
@@ -45,14 +46,12 @@ export const QuestionDetailDrawer: React.FC<QuestionDetailDrawerProps> = ({
       ? question.answer_key.correct_option_ids.map(String)
       : opts.filter((o) => o.is_correct).map((o) => o.id)
   );
-  const respCount = Number(question.response_count || 0);
-  const correctCount = Number(question.correct_count || 0);
-  const actualDiffPct =
-    question.actual_difficulty !== null && question.actual_difficulty !== undefined
-      ? Math.round(Number(question.actual_difficulty) * 1000) / 10
-      : respCount > 0
-        ? Math.round((correctCount / respCount) * 1000) / 10
-        : null;
+  const calEval = evaluateQuestionCalibration({
+    difficulty: question.difficulty,
+    responseCount: question.response_count,
+    correctCount: question.correct_count,
+    actualDifficulty: question.actual_difficulty,
+  });
 
   return (
     <div
@@ -81,8 +80,8 @@ export const QuestionDetailDrawer: React.FC<QuestionDetailDrawerProps> = ({
           {/* Meta Chips */}
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
             <span className="edu-code">{label('questionType', question.question_type)}</span>
-            <span className="em-diff-dot" data-level={question.difficulty || 'MEDIUM'}>
-              {label('difficulty', question.difficulty || 'MEDIUM')}
+            <span className="em-diff-dot" data-level={question.difficulty || 'MEDIUM'} title="Nhãn độ khó ban đầu của câu hỏi">
+              Độ khó ban đầu: {label('difficulty', question.difficulty || 'MEDIUM')}
             </span>
             <span className="edu-code tabular-nums">{question.points} điểm</span>
           </div>
@@ -286,7 +285,7 @@ export const QuestionDetailDrawer: React.FC<QuestionDetailDrawerProps> = ({
             </div>
           )}
 
-          {/* Thống kê định cỡ & Item Analysis (EduMate Psychometrics) */}
+          {/* Định cỡ câu hỏi — chỉ hiển thị số lượt làm, tỷ lệ đúng và đánh giá; không chuyển lại nhãn độ khó ban đầu */}
           <div
             style={{
               padding: 16,
@@ -298,31 +297,39 @@ export const QuestionDetailDrawer: React.FC<QuestionDetailDrawerProps> = ({
               gap: 12,
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-              <strong style={{ fontSize: 13 }}>Thống kê sử dụng &amp; Định cỡ câu hỏi</strong>
-              <span className="edu-code">
-                {respCount > 0 ? 'Đã định cỡ thực tế' : 'Chưa có dữ liệu thi'}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <strong style={{ fontSize: 13 }}>Định cỡ câu hỏi</strong>
+              <span className="em-qbadge em-qbadge--cal" data-tone={calEval.tone}>
+                {calEval.shortAssessment}
               </span>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 8 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
               <div style={{ padding: 10, borderRadius: 'var(--radius-sm)', background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)' }}>
-                <div className="t-small t-muted">Số lần ra đề</div>
-                <strong className="tabular-nums" style={{ fontSize: 18 }}>{Number(question.usage_count || 0)}</strong>
+                <div className="t-small t-muted">Số lượt làm</div>
+                <strong className="tabular-nums" style={{ fontSize: 18 }}>{calEval.responseCount}</strong>
               </div>
               <div style={{ padding: 10, borderRadius: 'var(--radius-sm)', background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)' }}>
-                <div className="t-small t-muted">Lượt làm bài</div>
-                <strong className="tabular-nums" style={{ fontSize: 18 }}>{respCount}</strong>
-              </div>
-              <div style={{ padding: 10, borderRadius: 'var(--radius-sm)', background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)' }}>
-                <div className="t-small t-muted">Tỷ lệ làm đúng</div>
+                <div className="t-small t-muted">Tỷ lệ đúng</div>
                 <strong className="tabular-nums" style={{ fontSize: 18 }}>
-                  {actualDiffPct !== null ? `${actualDiffPct}%` : '—'}
+                  {calEval.correctRatePct !== null ? `${calEval.correctRatePct}%` : '—'}
                 </strong>
+              </div>
+            </div>
+            <div
+              className="m-semantic-notice"
+              data-tone={calEval.tone === 'neutral' ? undefined : calEval.tone}
+              style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 4 }}
+            >
+              <div>
+                <strong>Đánh giá:</strong> {calEval.fullAssessment}
+              </div>
+              <div className="t-small t-muted">
+                Nhãn độ khó ban đầu: <strong>{calEval.initialDifficultyLabel}</strong> (không chuyển lại nhãn độ khó ban đầu).
               </div>
             </div>
             {question.last_calibrated_at && (
               <div className="t-small t-muted tabular-nums">
-                Cập nhật định cỡ gần nhất: {fmtDateTime(question.last_calibrated_at)}
+                Cập nhật gần nhất: {fmtDateTime(question.last_calibrated_at)}
               </div>
             )}
           </div>
@@ -335,7 +342,9 @@ export const QuestionDetailDrawer: React.FC<QuestionDetailDrawerProps> = ({
               {question.chapter_title ? ` › ${question.chapter_title}` : ''}
               {question.lesson_title ? ` › ${question.lesson_title}` : ''}
             </div>
-            <div className="tabular-nums">Cập nhật: {fmtDateTime(question.updated_at)}</div>
+            <div className="tabular-nums">
+              Số lần ra đề: {Number(question.usage_count || 0)} · Cập nhật: {fmtDateTime(question.updated_at)}
+            </div>
           </div>
         </div>
 

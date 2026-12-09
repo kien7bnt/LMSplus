@@ -70,7 +70,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
             color: titleColor,
           }}
         >
-          lms
+          LMSPLUS
         </strong>
         {showTagline && (
           <span

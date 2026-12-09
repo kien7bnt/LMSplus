@@ -20,6 +20,7 @@ import {
 } from '../api';
 import { BankTreeSelectedNode } from './BankFolderTreeSidebar';
 import { MathText } from './LatexSupport';
+import { evaluateQuestionCalibration } from './questionCalibration';
 import { QuestionBankExportReviewModal } from './QuestionBankExportReviewModal';
 import { QuestionMediaPreview } from './QuestionMediaControl';
 import { Badge,
@@ -361,8 +362,8 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
       }}
     >
       <option value="all">Định cỡ: Tất cả</option>
-      <option value="calibrated">Đã có dữ liệu làm bài thực tế</option>
-      <option value="uncalibrated">Chưa có dữ liệu làm bài</option>
+      <option value="calibrated">Đã có lượt làm bài thực tế</option>
+      <option value="uncalibrated">Chưa có lượt làm bài</option>
     </UiSelect>
   ) : null;
 
@@ -400,7 +401,9 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
       {/* 2. Thanh thống kê gọn nhẹ theo tổng quan, 4 mức độ khó và trạng thái duyệt */}
       <div className="em-stats-strip" aria-label="Thống kê nhanh ngân hàng câu hỏi">
         <div className="em-stats-group em-stats-group--summary">
-          <span className="em-stats-total tabular-nums">Tổng {effectiveStats.total_count} câu</span>
+          <span className="em-stats-total tabular-nums">
+            {loading && items.length === 0 ? 'Đang tải…' : `Tổng ${effectiveStats.total_count} câu`}
+          </span>
           <span className={`em-stat-item${effectiveStats.mcq_count === 0 ? ' is-zero' : ''}`}>
             <span>Trắc nghiệm</span>
             <strong className="tabular-nums">{effectiveStats.mcq_count}</strong>
@@ -594,11 +597,12 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
           {items.map((item) => {
             const checked = selectedIds.has(item.id);
             const canEditItem = Boolean(item.course_id && editableCourseIds.has(item.course_id));
-            const respCnt = Number(item.response_count || 0);
-            const actualPct =
-              item.actual_difficulty !== null && item.actual_difficulty !== undefined
-                ? Math.round(Number(item.actual_difficulty) * 100)
-                : null;
+            const calEval = evaluateQuestionCalibration({
+              difficulty: item.difficulty,
+              responseCount: item.response_count,
+              correctCount: item.correct_count,
+              actualDifficulty: item.actual_difficulty,
+            });
             const isNeedsReview = (item.workflow_status || 'DRAFT') !== 'OFFICIAL';
 
             return (
@@ -627,9 +631,13 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                         {fmtShortDate(item.updated_at || item.created_at)}
                       </span>
                     </span>
-                    {respCnt > 0 && actualPct !== null && (
-                      <span className="em-qbadge em-qbadge--cal tabular-nums" title={`${respCnt} lượt làm bài`}>
-                        IF {actualPct}% ({respCnt} lượt)
+                    {calEval.responseCount > 0 && calEval.correctRatePct !== null && (
+                      <span
+                        className="em-qbadge em-qbadge--cal tabular-nums"
+                        data-tone={calEval.tone}
+                        title={calEval.fullAssessment}
+                      >
+                        {calEval.responseCount} lượt làm · Đúng {calEval.correctRatePct}% · {calEval.shortAssessment}
                       </span>
                     )}
                   </div>

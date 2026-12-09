@@ -74,7 +74,7 @@ export const QuestionMediaPreview: React.FC<{
   }
   return (
     <div className={compact ? 'qd-media-preview qd-media-preview--compact' : 'qd-media-preview'}>
-      <img src={url} alt="Minh họa câu hỏi" className={compact ? 'qd-media-img--compact' : 'qd-media-img'} />
+      <img src={url} alt="Minh họa câu hỏi" loading="lazy" decoding="async" className={compact ? 'qd-media-img--compact' : 'qd-media-img'} />
     </div>
   );
 };
@@ -154,7 +154,7 @@ export const QuestionMediaControl: React.FC<QuestionMediaControlProps> = ({
           </button>
         ) : (
           <div className="qd-media-compact__chip">
-            <img src={url} alt="Ảnh đính kèm" className="qd-media-compact__thumb" />
+            <img src={url} alt="Ảnh đính kèm" loading="lazy" decoding="async" className="qd-media-compact__thumb" />
             {!disabled && (
               <button
                 type="button"

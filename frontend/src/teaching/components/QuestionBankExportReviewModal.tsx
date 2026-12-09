@@ -195,6 +195,16 @@ export const QuestionBankExportReviewModal: React.FC<QuestionBankExportReviewMod
       })
       .join('');
 
+    const rootStyle = getComputedStyle(document.documentElement);
+    const tk = (name: string, fallback: string) => rootStyle.getPropertyValue(name).trim() || fallback;
+    const cText = tk('--text-primary', 'CanvasText');
+    const cBrand = tk('--brand-ink', 'Highlight');
+    const cSub = tk('--text-secondary', 'GrayText');
+    const cBgSub = tk('--bg-surface-subtle', 'Canvas');
+    const cBgHover = tk('--bg-surface-hover', 'Canvas');
+    const cBdrStrong = tk('--border-strong', 'GrayText');
+    const cSuccess = tk('--status-success', 'CanvasText');
+
     win.document.open();
     win.document.write(`<!doctype html>
 <html lang="vi">
@@ -202,19 +212,19 @@ export const QuestionBankExportReviewModal: React.FC<QuestionBankExportReviewMod
 <meta charset="utf-8" />
 <title>Phiếu rà soát câu hỏi — ${escapeHtml(scopeTitle || vaultTitle)}</title>
 <style>
-  body { font-family: 'Inter', 'Segoe UI', sans-serif; color: #1e293b; margin: 28px 36px; line-height: 1.55; }
-  header { border-bottom: 2px solid #026aa7; padding-bottom: 12px; margin-bottom: 20px; }
-  h1 { margin: 0 0 4px; font-size: 18px; color: #026aa7; }
-  .sub { font-size: 13px; color: #475569; }
-  h2 { font-size: 14px; background: #f1f5f9; padding: 6px 10px; border-radius: 6px; margin: 18px 0 10px; }
-  .qcard { border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 14px; margin-bottom: 10px; page-break-inside: avoid; }
-  .qhead { font-size: 12px; color: #475569; margin-bottom: 6px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .code { font-family: monospace; background: #e2e8f0; padding: 1px 6px; border-radius: 4px; color: #0f172a; }
+  body { font-family: 'Inter', 'Segoe UI', sans-serif; color: ${cText}; margin: 28px 36px; line-height: 1.55; }
+  header { border-bottom: 2px solid ${cBrand}; padding-bottom: 12px; margin-bottom: 20px; }
+  h1 { margin: 0 0 4px; font-size: 18px; color: ${cBrand}; }
+  .sub { font-size: 13px; color: ${cSub}; }
+  h2 { font-size: 14px; background: ${cBgHover}; padding: 6px 10px; border-radius: 6px; margin: 18px 0 10px; }
+  .qcard { border: 1px solid ${cBdrStrong}; border-radius: 8px; padding: 10px 14px; margin-bottom: 10px; page-break-inside: avoid; }
+  .qhead { font-size: 12px; color: ${cSub}; margin-bottom: 6px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .code { font-family: monospace; background: ${cBgHover}; padding: 1px 6px; border-radius: 4px; color: ${cText}; }
   .stem { font-size: 14px; font-weight: 500; margin-bottom: 6px; white-space: pre-wrap; }
   .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; margin-top: 6px; font-size: 13px; }
-  .opt-correct { color: #047857; font-weight: 600; }
+  .opt-correct { color: ${cSuccess}; font-weight: 600; }
   .tick { font-size: 11px; }
-  .expl { margin-top: 6px; font-size: 12px; color: #334155; background: #f8fafc; padding: 6px 8px; border-radius: 6px; }
+  .expl { margin-top: 6px; font-size: 12px; color: ${cSub}; background: ${cBgSub}; padding: 6px 8px; border-radius: 6px; }
   @media print { body { margin: 14px 18px; } }
 </style>
 </head>

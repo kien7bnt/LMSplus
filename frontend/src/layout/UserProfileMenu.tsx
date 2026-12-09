@@ -42,7 +42,10 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({
   const roles = (user.roles || []) as UserRole[];
   const primaryRole = getRoleDisplayName(roles[0], user.role_labels);
   const allRolesLabel = roles.map((r) => getRoleDisplayName(r, user.role_labels)).join(' · ');
-  const avatarChar = user.full_name.trim().split(/\s+/).pop()?.slice(0, 1).toUpperCase() || 'U';
+  const nameWords = user.full_name.trim().split(/\s+/).filter(Boolean);
+  const avatarChar = /quản\s*trị/i.test(user.full_name)
+    ? 'QT'
+    : (nameWords[nameWords.length - 1]?.slice(0, 1).toUpperCase() || 'U');
 
   return (
     <div ref={wrapRef} className="app-header__actions">

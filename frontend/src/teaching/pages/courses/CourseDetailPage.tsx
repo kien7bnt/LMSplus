@@ -265,7 +265,7 @@ const OutlineEditor: React.FC<{ course: CourseDetail; onChanged: () => void; set
             </form>
           ) : (
             <span className="t-tree-label t-tree-label--chapter">
-              Chương {ci + 1}: {ch.title}
+              Chương {ci + 1}: {ch.title.replace(/^Chương\s+\d+\s*[:.-]\s*/i, '')}
             </span>
           )}
 
@@ -435,7 +435,7 @@ const OutlineEditor: React.FC<{ course: CourseDetail; onChanged: () => void; set
                       onClick={(e) => e.stopPropagation()}
                       title={course.capabilities.can_edit_draft ? 'Nhấn để soạn nội dung bài học' : 'Xem nội dung bài học'}
                     >
-                      Bài {ci + 1}.{li + 1}: {l.title}
+                      Bài {ci + 1}.{li + 1}: {l.title.replace(/^Bài\s+\d+(?:\.\d+)?\s*[:.-]\s*/i, '')}
                     </Link>
                   )}
 
@@ -1439,8 +1439,9 @@ export const CourseDetailPage: React.FC = () => {
         title={
             <span className="t-title-inline">
               {c.title}
-              <Badge kind="course" value={c.status} />
-              <Badge kind="lifecycleStatus" value={lifecycleStatus} />
+              {c.lifecycle_status
+                ? <Badge kind="lifecycleStatus" value={lifecycleStatus} />
+                : <Badge kind="course" value={c.status} />}
             </span>} 
         subtitle={
           <span style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -1504,19 +1505,12 @@ export const CourseDetailPage: React.FC = () => {
           {section === 'info' && (
             <>
               {canManage && lifecycleStatus !== 'DRAFT' && (
-                <div className="t-notice" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                  <span>
-                    {lifecycleStatus === 'PENDING_APPROVAL'
-                      ? 'Môn học đang chờ phê duyệt ban hành — không thể sửa thông tin hoặc đầu điểm.'
-                      : lifecycleStatus === 'PUBLISHED'
-                        ? 'Môn học đang ở trạng thái Đã ban hành — thông số đề cương được đóng băng theo snapshot phiên bản.'
-                        : 'Phiên bản này đã ngừng áp dụng — chỉ xem.'}
-                  </span>
-                  {lifecycleStatus === 'PUBLISHED' && (
-                    <Btn small variant="secondary" loading={openingVersion} onClick={openNewDraftVersion} icon={<IconPlus size={14} />}>
-                      Mở phiên bản biên soạn mới
-                    </Btn>
-                  )}
+                <div className="t-notice">
+                  {lifecycleStatus === 'PENDING_APPROVAL'
+                    ? 'Môn học đang chờ phê duyệt ban hành — không thể sửa thông tin hoặc đầu điểm.'
+                    : lifecycleStatus === 'PUBLISHED'
+                      ? 'Môn học đang ở trạng thái Đã ban hành — thông số đề cương được đóng băng theo snapshot phiên bản.'
+                      : 'Phiên bản này đã ngừng áp dụng — chỉ xem.'}
                 </div>
               )}
               <div className="t-stats">
@@ -1527,8 +1521,14 @@ export const CourseDetailPage: React.FC = () => {
               </div>
               <Card title="Thông tin chung">
                 {c.thumbnail_url && (
-                  <div className="t-img-preview" style={{ marginBottom: 16 }}>
+                  <div className="t-img-preview t-course-cover-preview" style={{ marginBottom: 16 }}>
                     <SmartImage src={c.thumbnail_url} alt={c.title} />
+                    {c.thumbnail_url.startsWith('data:image/') && (
+                      <div className="t-course-cover-scrim">
+                        <span className="t-course-cover-scrim__code tabular-nums">{c.code}</span>
+                        <strong>{c.title}</strong>
+                      </div>
+                    )}
                   </div>
                 )}
                 <dl className="t-dl">

@@ -158,10 +158,12 @@ export const ClassListPage: React.FC = () => {
                       return (
                         <tr key={cls.id}>
                           <td style={{maxWidth: 350}}>
-                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', flexDirection: 'column'  }}>
+                            <div style={{ display: 'flex', gap: 4, flexDirection: 'column', alignItems: 'flex-start' }}>
                               <span className="t-code-plain tabular-nums">{cls.code}</span>
                               <Link to={`/teaching/classes/${cls.id}`} className="t-course-table__link">
-                                {fullTitle}
+                                {fullTitle
+                                  .replace(new RegExp(`^Lớp\\s+${cls.code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*[·—-]\\s*`, 'i'), '')
+                                  .replace(new RegExp(`\\s*[–-]\\s*${cls.cohort?.code || ''}$`, 'i'), '')}
                               </Link>
                             </div>
                             {dateRange && <div className="t-sub t-nowrap tabular-nums">{dateRange}</div>}

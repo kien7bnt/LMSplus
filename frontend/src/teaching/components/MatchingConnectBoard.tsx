@@ -49,7 +49,7 @@ const MatchingCellContent: React.FC<{
         {item.media_type === 'audio' ? (
           <audio controls src={item.media_url} className="qd-media-audio" />
         ) : (
-          <img src={item.media_url} alt={item.text || fallbackLabel} className="qd-match-board__thumb" />
+          <img src={item.media_url} alt={item.text || fallbackLabel} loading="lazy" decoding="async" className="qd-match-board__thumb" />
         )}
       </div>
     )}

@@ -794,19 +794,16 @@ export const AttendanceAndResultsTab: React.FC<{ cls: ClassDetail; mode: 'attend
               showClass={false}
               showDate
               actions={
-                <>
-                  <Badge kind="attendanceState" value={s.attendance_state} />
-                  {s.session_status !== 'CANCELLED' && (
-                    <>
-                      <Link className="t-btn t-btn--small" to={virtualSessionLink(s)}>
-                        Phòng trực tuyến
-                      </Link>
-                      <Link className={`t-btn t-btn--small ${s.attendance_state === 'NEEDS_ATTENDANCE' ? 't-btn--primary' : ''}`} to={attendanceLink(s)}>
-                        {s.attendance_state === 'NEEDS_ATTENDANCE' ? 'Điểm danh ngay' : 'Mở bảng điểm danh'}
-                      </Link>
-                    </>
-                  )}
-                </>
+                s.session_status !== 'CANCELLED' ? (
+                  <>
+                    <Link className="t-btn t-btn--small" to={virtualSessionLink(s)}>
+                      Phòng trực tuyến
+                    </Link>
+                    <Link className={`t-btn t-btn--small ${s.attendance_state === 'NEEDS_ATTENDANCE' ? 't-btn--primary' : ''}`} to={attendanceLink(s)}>
+                      {s.attendance_state === 'NEEDS_ATTENDANCE' ? 'Điểm danh ngay' : 'Mở bảng điểm danh'}
+                    </Link>
+                  </>
+                ) : null
               }
             />
           ))

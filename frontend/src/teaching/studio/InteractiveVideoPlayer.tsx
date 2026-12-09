@@ -1048,6 +1048,29 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
           <div ref={ytHostRef} className="ls-player-yt-host" />
         )}
 
+        {!pb.error && !pb.ready && !activeMarker && (
+          <div className="ls-player-poster-overlay" aria-hidden="true">
+            {(thumbnailUrl || (sourceType === 'YOUTUBE' && videoId)) && (
+              <img
+                src={
+                  extractImageUrlCandidates(thumbnailUrl)[0] ||
+                  (videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : '')
+                }
+                alt=""
+                loading="lazy"
+                decoding="async"
+                referrerPolicy="no-referrer"
+                className="ls-player-poster-overlay__img"
+              />
+            )}
+            <span className="ls-player-poster-overlay__play">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                <polygon points="7 4 20 12 7 20 7 4" />
+              </svg>
+            </span>
+          </div>
+        )}
+
         {pb.error && (
           <div className="ls-player-error" role="alert">
             {(thumbnailUrl || (sourceType === 'YOUTUBE' && videoId)) && (
@@ -1057,6 +1080,8 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
                   (videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : '')
                 }
                 alt=""
+                loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 style={{
                   position: 'absolute',

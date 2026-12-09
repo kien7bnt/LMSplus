@@ -528,6 +528,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
           <BankFolderTreeSidebar
             className="em-tree-desktop"
             bankScope="TEACHING_BANK"
+            activeTab={bankTab}
             courses={treeRes.data?.courses || []}
             loading={treeRes.loading}
             error={treeRes.error}
@@ -545,14 +546,14 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
               active={bankTab}
               onChange={(t) => { setBankTab(t as typeof bankTab); setPage(1); }}
               tabs={[
-                { id: 'questions', label: 'Ngân hàng câu hỏi', badge: questionsRes.data?.total },
-                { id: 'assignments', label: 'Ngân hàng bài tập', badge: assignmentsRes.data?.total },
+                { id: 'questions', label: 'Ngân hàng câu hỏi', badge: questionsRes.data?.total ?? (treeRes.data ? teachingVaultStats.questions : undefined) },
+                { id: 'assignments', label: 'Ngân hàng bài tập', badge: assignmentsRes.data?.total ?? (treeRes.data ? teachingVaultStats.assignments : undefined) },
                 {
                   id: 'exam_templates',
                   label: 'Ngân hàng bài kiểm tra',
-                  badge: bankTab === 'exam_templates' ? (teachingExamCount ?? scopedTeachingExamCount) : undefined,
+                  badge: bankTab === 'exam_templates' ? (teachingExamCount ?? scopedTeachingExamCount) : (treeRes.data ? teachingVaultStats.examTemplates : undefined),
                 },
-                { id: 'resources', label: 'Ngân hàng tài liệu', badge: resourcesRes.data?.total },
+                { id: 'resources', label: 'Ngân hàng tài liệu', badge: resourcesRes.data?.total ?? (treeRes.data ? teachingVaultStats.resources : undefined) },
                 { id: 'assets', label: 'Kho dùng chung & Độc lập', badge: assetsRes.data?.total },
               ]}
             />
@@ -612,7 +613,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                   setCreateQuestionOpen(true);
                 }}
                 onOpenImport={() => setImportQuestionOpen(true)}
-                canCreate={canCreateAny}
+                canCreate={treeRes.loading && !treeRes.data ? true : canCreateAny}
               />
             ) : bankTab === 'exam_templates' ? (
               <Card>
@@ -723,7 +724,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                                 </div>
                               </td>
                               <td className="actions">
-                                <div className="t-actions">
+                                <div className="t-actions" style={{ flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
                                   {a.asset_id && (
                                     <>
                                       <Btn small variant="secondary" onClick={() => setWorkflowAssetId(a.asset_id!)}>
@@ -853,7 +854,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                                 </div>
                               </td>
                               <td className="actions">
-                                <div className="t-actions">
+                                <div className="t-actions" style={{ flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
                                   {r.asset_id && (
                                     <>
                                       <Btn small variant="secondary" onClick={() => setWorkflowAssetId(r.asset_id!)}>
@@ -973,7 +974,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                                 </div>
                               </td>
                               <td className="actions">
-                                <div className="t-actions">
+                                <div className="t-actions" style={{ flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
                                   <Btn small variant="primary" onClick={() => setWorkflowAssetId(ast.id)}>
                                     Quy trình
                                   </Btn>

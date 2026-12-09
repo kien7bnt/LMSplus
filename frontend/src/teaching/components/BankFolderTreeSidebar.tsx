@@ -41,6 +41,7 @@ export function countExamTemplatesInNode(courses: BankTreeCourse[], node: BankTr
 
 interface BankFolderTreeSidebarProps {
   bankScope: BankScope;
+  activeTab?: 'questions' | 'assignments' | 'exam_templates' | 'resources' | 'assets';
   courses: BankTreeCourse[];
   loading: boolean;
   error: unknown;
@@ -52,8 +53,17 @@ interface BankFolderTreeSidebarProps {
   className?: string;
 }
 
+const stripNodePrefix = (title: string, kind: 'topic' | 'chapter' | 'lesson'): string => {
+  const s = String(title || '').trim();
+  if (!s) return '';
+  if (kind === 'topic') return s.replace(/^Chủ đề\s*\d+\s*[:.\-–]?\s*/i, '').trim() || s;
+  if (kind === 'chapter') return s.replace(/^Chương\s*\d+\s*[:.\-–]?\s*/i, '').trim() || s;
+  return s.replace(/^Bài\s*\d+(?:\.\d+)?\s*[:.\-–]?\s*/i, '').trim() || s;
+};
+
 export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
   bankScope,
+  activeTab = 'questions',
   courses,
   loading,
   error,
@@ -116,12 +126,23 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
     setExpanded((prev) => ({ ...prev, [id]: !isExpanded(id, prev) }));
   };
 
-  const getCount = (item: { questions_count: number }) => item.questions_count || 0;
+  const getCount = (item: {
+    questions_count: number;
+    assignments_count?: number;
+    exam_templates_count?: number;
+    resources_count?: number;
+  }) => {
+    if (activeTab === 'assignments') return item.assignments_count || 0;
+    if (activeTab === 'exam_templates') return item.exam_templates_count || 0;
+    if (activeTab === 'resources') return item.resources_count || 0;
+    if (activeTab === 'assets') return null;
+    return item.questions_count || 0;
+  };
 
-  const totalCount = useMemo(
-    () => displayedCourses.reduce((sum, c) => sum + getCount(c), 0),
-    [displayedCourses]
-  );
+  const totalCount = useMemo(() => {
+    if (activeTab === 'assets') return null;
+    return displayedCourses.reduce((sum, c) => sum + (getCount(c) || 0), 0);
+  }, [displayedCourses, activeTab]);
 
   const filteredCourses = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -173,16 +194,26 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
     }
   };
 
-  const rootLabel = activeFocusedCourseId
-    ? `Tất cả câu hỏi`
-    : bankScope === 'EXAM_BANK'
-      ? 'Tất cả câu hỏi thi'
-      : 'Tất cả câu hỏi';
+  const rootLabel =
+    activeTab === 'assignments'
+      ? 'Tất cả bài tập'
+      : activeTab === 'exam_templates'
+        ? 'Tất cả bài kiểm tra'
+        : activeTab === 'resources'
+          ? 'Tất cả tài liệu'
+          : activeTab === 'assets'
+            ? 'Tất cả môn (Kho dùng chung)'
+            : activeFocusedCourseId
+              ? 'Tất cả câu hỏi'
+              : bankScope === 'EXAM_BANK'
+                ? 'Tất cả câu hỏi thi'
+                : 'Tất cả câu hỏi';
 
   const isRootActive =
-    selected.level === 'ALL' ||
-    (Boolean(activeFocusedCourseId) && selected.level === 'COURSE' && selected.courseId === activeFocusedCourseId) ||
-    (hideCourseHeader && selected.level === 'COURSE');
+    activeTab !== 'assets' &&
+    (selected.level === 'ALL' ||
+      (Boolean(activeFocusedCourseId) && selected.level === 'COURSE' && selected.courseId === activeFocusedCourseId) ||
+      (hideCourseHeader && selected.level === 'COURSE'));
 
   return (
     <aside className={`em-tree-card ${className}`} aria-label="Cây đề cương ngân hàng câu hỏi">
@@ -223,7 +254,7 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
             <option value="">Tất cả môn học ({courses.length})</option>
             {courses.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.code} - {c.title} ({getCount(c)})
+                {c.code} - {c.title}{getCount(c) !== null ? ` (${getCount(c)})` : ''}
               </option>
             ))}
           </UiSelect>
@@ -260,7 +291,9 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
           }}
         >
           <span className="em-tree-item__name">{rootLabel}</span>
-          <span className="em-tree-count">{totalCount}</span>
+          {!(loading && courses.length === 0) && totalCount !== null && (
+            <span className="em-tree-count">{totalCount}</span>
+          )}
         </button>
 
         {loading && courses.length === 0 && <Loading rows={4} />}
@@ -310,9 +343,9 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                       >
                         <span className="em-tree-item__content">
                           {tpTag && <span className="em-tree-tag em-tree-tag--topic">{tpTag}</span>}
-                          <span className="em-tree-item__name">{tp.title}</span>
+                          <span className="em-tree-item__name">{stripNodePrefix(tp.title, 'topic')}</span>
                         </span>
-                        <span className="em-tree-count">{getCount(tp)}</span>
+                        {getCount(tp) !== null && <span className="em-tree-count">{getCount(tp)}</span>}
                       </button>
                     </div>
 
@@ -355,9 +388,9 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                               >
                                 <span className="em-tree-item__content">
                                   {chTag && <span className="em-tree-tag em-tree-tag--chapter">{chTag}</span>}
-                                  <span className="em-tree-item__name">{ch.title}</span>
+                                  <span className="em-tree-item__name">{stripNodePrefix(ch.title, 'chapter')}</span>
                                 </span>
-                                <span className="em-tree-count">{getCount(ch)}</span>
+                                {getCount(ch) !== null && <span className="em-tree-count">{getCount(ch)}</span>}
                               </button>
                             </div>
 
@@ -384,9 +417,9 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                                     >
                                       <span className="em-tree-item__content">
                                         {lTag && <span className="em-tree-tag em-tree-tag--lesson">{lTag}</span>}
-                                        <span className="em-tree-item__name">{l.title}</span>
+                                        <span className="em-tree-item__name">{stripNodePrefix(l.title, 'lesson')}</span>
                                       </span>
-                                      <span className="em-tree-count">{getCount(l)}</span>
+                                      {getCount(l) !== null && <span className="em-tree-count">{getCount(l)}</span>}
                                     </button>
                                   </div>
                                 );

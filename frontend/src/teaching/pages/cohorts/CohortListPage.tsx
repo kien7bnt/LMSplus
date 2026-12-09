@@ -159,7 +159,7 @@ export const CohortListPage: React.FC = () => {
                     <tr key={ch.id}>
                       <td style={{ minWidth: 180, maxWidth: 350 }}>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2 }}>
                             <span className="t-code-plain tabular-nums">{ch.code}</span>
                             <Link to={`/teaching/cohorts/${ch.id}`} className="t-course-table__link">
                               {ch.title}

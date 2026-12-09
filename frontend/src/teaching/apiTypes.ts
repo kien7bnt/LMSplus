@@ -476,6 +476,7 @@ export interface LessonLinkedAssetItem {
   points?: number | null;
   paper_set_id?: string | null;
   paper_set_code?: string | null;
+  legacy_table?: string | null;
   total_questions?: number | null;
   total_points?: number | null;
   duration_minutes?: number | null;
@@ -1675,6 +1676,7 @@ export interface ClassExamItem {
   source_template_id?: string | null;
   paper_set_id?: string | null;
   paper_set_code?: string | null;
+  legacy_table?: string | null;
   paper_set_title?: string | null;
   blueprint_id?: string | null;
   scope_type: ExamScopeType;
@@ -3610,6 +3612,7 @@ export interface CohortOutcomesReportData {
       status: OutcomeResultStatus;
       warning: string | null;
       evidence_items: Array<{
+        class_id?: string;
         subject_class_id?: string;
         class_code?: string;
         course_id: string;

@@ -1012,7 +1012,7 @@ export function registerCurriculaAndCohortRoutes(route) {
         avg_completion_pct: avgCompletion,
         transferred_count: studentsRaw.filter((s) => s.status === 'TRANSFERRED').length,
         withdrawn_count: studentsRaw.filter((s) => s.status === 'WITHDRAWN').length,
-        no_double_counting_note: 'Các Lớp môn học thuộc khóa tự động dùng chung danh sách học viên này (thêm, chuyển khóa hoặc rút khỏi khóa cập nhật ngay vào các lớp môn). Tổng sĩ số lớp khóa học được đếm theo từng mã học viên duy nhất (DISTINCT).',
+        no_double_counting_note: 'Các Lớp môn học thuộc khóa tự động dùng chung danh sách học viên này (thêm, chuyển khóa hoặc rút khỏi khóa cập nhật ngay vào các lớp môn). Tổng sĩ số lớp khóa học được tính một lần cho mỗi học viên duy nhất.',
       },
       audit_logs: auditLogs,
       capabilities: {

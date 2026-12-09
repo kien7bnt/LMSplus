@@ -280,12 +280,14 @@ export const CourseListPage: React.FC = () => {
                       <td title={primaryDept || 'Chưa phân đơn vị'}>
                         {primaryDept || '—'}
                       </td>
-                      <td><Badge kind="course" value={c.status} /></td>
                       <td>
-                        <div className="t-inline-pills">
-                          <span className="t-version-pill tabular-nums">{c.version_code || 'v2026.1'}</span>
-                          <Badge kind="lifecycleStatus" value={lifecycle} />
-                        </div>
+                        <Badge
+                          kind="lifecycleStatus"
+                          value={lifecycle === 'PUBLISHED' || c.status === 'PUBLISHED' ? lifecycle : c.status}
+                        />
+                      </td>
+                      <td>
+                        <span className="t-version-pill tabular-nums">{c.version_code || 'v2026.1'}</span>
                       </td>
                       <td className="center">{c.classes_count}</td>
                       <td className="t-actions-col">

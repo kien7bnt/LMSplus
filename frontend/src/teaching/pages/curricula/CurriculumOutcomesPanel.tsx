@@ -233,13 +233,13 @@ export const CurriculumOutcomesPanel: React.FC<{
             <table className="t-table t-sub-compact t-table--outcomes">
               <thead>
                 <tr>
-                  <th style={{ width: 72 }}>Mã</th>
+                  <th style={{ width: 68 }}>Mã</th>
                   <th>Chuẩn đầu ra chương trình</th>
-                  <th style={{ width: 118 }}>Điều kiện đạt</th>
+                  <th style={{ width: 128 }}>Điều kiện đạt</th>
                   <th>Chuẩn đầu ra môn học liên kết</th>
-                  <th style={{ width: 80 }}>Bắt buộc</th>
-                  <th style={{ width: 116 }}>Trạng thái</th>
-                  <th className="t-actions-col">Thao tác</th>
+                  <th style={{ width: 84 }}>Bắt buộc</th>
+                  <th style={{ width: 118 }}>Trạng thái</th>
+                  {canManage && <th className="t-actions-col">Thao tác</th>}
                 </tr>
               </thead>
               <tbody>
@@ -299,35 +299,33 @@ export const CurriculumOutcomesPanel: React.FC<{
                         {po.status === 'ACTIVE' ? 'Đang sử dụng' : 'Ngừng sử dụng'}
                       </Tone>
                     </td>
+                    {canManage && (
                     <td className="t-actions-col">
                       <div className="t-actions" style={{ flexWrap: 'nowrap' }}>
-                        {canManage && (
-                          <>
-                            <Btn
-                              small
-                              disabled={idx === 0 || busyId === po.id}
-                              onClick={() => moveItem(idx, -1)}
-                              aria-label="Chuyển lên"
-                              icon={<IconArrowUp size={13} />}
-                            />
-                            <Btn
-                              small
-                              disabled={idx === items.length - 1 || busyId === po.id}
-                              onClick={() => moveItem(idx, 1)}
-                              aria-label="Chuyển xuống"
-                              icon={<IconArrowDown size={13} />}
-                            />
-                            <Btn small onClick={() => openEditModal(po)}>Sửa</Btn>
-                            <Btn small disabled={busyId === po.id} onClick={() => handleToggleStatus(po)}>
-                              {po.status === 'ACTIVE' ? 'Ngừng' : 'Mở lại'}
-                            </Btn>
-                            {po.can_hard_delete && (
-                              <Btn small variant="danger" onClick={() => setDeleteTarget(po)}>Xóa</Btn>
-                            )}
-                          </>
+                        <Btn
+                          small
+                          disabled={idx === 0 || busyId === po.id}
+                          onClick={() => moveItem(idx, -1)}
+                          aria-label="Chuyển lên"
+                          icon={<IconArrowUp size={13} />}
+                        />
+                        <Btn
+                          small
+                          disabled={idx === items.length - 1 || busyId === po.id}
+                          onClick={() => moveItem(idx, 1)}
+                          aria-label="Chuyển xuống"
+                          icon={<IconArrowDown size={13} />}
+                        />
+                        <Btn small onClick={() => openEditModal(po)}>Sửa</Btn>
+                        <Btn small disabled={busyId === po.id} onClick={() => handleToggleStatus(po)}>
+                          {po.status === 'ACTIVE' ? 'Ngừng' : 'Mở lại'}
+                        </Btn>
+                        {po.can_hard_delete && (
+                          <Btn small variant="danger" onClick={() => setDeleteTarget(po)}>Xóa</Btn>
                         )}
                       </div>
                     </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

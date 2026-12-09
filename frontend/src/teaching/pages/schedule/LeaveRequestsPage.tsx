@@ -289,9 +289,11 @@ export const StudentLeaveRequestsPage: React.FC<{ fixedClassId?: string }> = ({ 
     <Card
       title="Đơn xin nghỉ phép của tôi"
       actions={
-        <Btn small variant="primary" onClick={() => setCreating(true)} icon={<IconPlus size={14} />}>
-          Gửi đơn xin nghỉ
-        </Btn>
+        visibleItems.length > 0 ? (
+          <Btn small variant="primary" onClick={() => setCreating(true)} icon={<IconPlus size={14} />}>
+            Gửi đơn xin nghỉ
+          </Btn>
+        ) : undefined
       }
     >
       {list.loading && <Loading rows={3} />}

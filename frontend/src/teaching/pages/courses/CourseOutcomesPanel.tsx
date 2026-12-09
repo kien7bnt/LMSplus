@@ -385,7 +385,7 @@ export const CourseOutcomesPanel: React.FC<{
                             <span className="tabular-nums">{item.assessment_links_count} nguồn liên kết</span>
                           </Btn>
                           {item.assessment_links_count === 0 && (
-                            <span className="t-sub" style={{ margin: 0, color: 'var(--status-warning-fg, #b45309)' }}>
+                            <span className="t-sub" style={{ margin: 0, color: 'var(--status-warning)' }}>
                               Chưa gắn học liệu
                             </span>
                           )}
