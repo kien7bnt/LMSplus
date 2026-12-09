@@ -28,6 +28,7 @@ import { Btn,
 import { BankTreeSelectedNode } from './BankFolderTreeSidebar';
 import { MathText } from './LatexSupport';
 import { IconPlus } from './Icons';
+import { OutcomeMultiSelectField } from './OutcomeHelpers';
 
 const SCOPE_LABELS: Record<ExamScopeType, string> = {
   COURSE: 'Toàn môn học',
@@ -415,6 +416,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
   }, [bankScope, existing]);
 
   const [courseId, setCourseId] = useState(initialCourseId);
+  const [outcomeIds, setOutcomeIds] = useState<string[]>(existing?.outcome_ids || []);
   const [scopeType, setScopeType] = useState<ExamScopeType>(initialScopeType);
   const [topicId, setTopicId] = useState(
     existing?.topic_id || (selectedNode.level === 'TOPIC' || selectedNode.level === 'CHAPTER' || selectedNode.level === 'LESSON' ? selectedNode.topicId || '' : '')
@@ -570,6 +572,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
           pass_score_pct: Number(passScorePct) || 50,
           shuffle_questions: shuffleQuestions,
           is_mandatory: isMandatory,
+          outcome_ids: outcomeIds,
         });
       } else {
         await masterApi.createCourseExamTemplate(courseId, {
@@ -584,6 +587,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
           pass_score_pct: Number(passScorePct) || 50,
           shuffle_questions: shuffleQuestions,
           is_mandatory: isMandatory,
+          outcome_ids: outcomeIds,
         });
       }
       onSaved();
@@ -921,6 +925,14 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
             />
             <span>Bài kiểm tra bắt buộc hoàn thành</span>
           </label>
+        </div>
+
+        <div className="t-field--wide" style={{ gridColumn: '1 / -1' }}>
+          <OutcomeMultiSelectField
+            courseId={courseId}
+            selectedIds={outcomeIds}
+            onChange={setOutcomeIds}
+          />
         </div>
       </form>
     </Modal>

@@ -277,6 +277,16 @@ export const EmptyState: React.FC<{ title: string; text?: string; action?: React
   </div>
 );
 
+/** Trạng thái thống nhất khi tính năng Chuẩn đầu ra đang được cập nhật. */
+export const OutcomesUpdatingPanel: React.FC<{ title?: string }> = ({ title = 'Chuẩn đầu ra' }) => (
+  <Card title={title} actions={<Tone tone="warning">Đang cập nhật</Tone>}>
+    <EmptyState
+      title="Tính năng Chuẩn đầu ra đang cập nhật"
+      text="Phần cấu hình và theo dõi chuẩn đầu ra đang được nâng cấp và sẽ mở lại ở bản cập nhật tiếp theo."
+    />
+  </Card>
+);
+
 const LABELS: Record<string, Record<string, [string, string]>> = {
   course: {
     DRAFT: ['Bản nháp', 'warning'],

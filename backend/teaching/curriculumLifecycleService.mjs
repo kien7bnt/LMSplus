@@ -100,6 +100,21 @@ export async function syncCourseClosFromArray(db, courseId, rawClos = [], now = 
     const bloomLevel = !isStr && raw?.bloom_level ? String(raw.bloom_level).trim().toUpperCase().slice(0, 40) : (matched?.bloom_level || null);
     const assessmentLevel = String(!isStr && raw?.assessment_level !== undefined ? raw.assessment_level : (matched?.assessment_level || '')).trim().slice(0, 120);
     const evidence = String(!isStr && raw?.evidence !== undefined ? raw.evidence : (matched?.evidence || '')).trim().slice(0, 500);
+    const groupId = !isStr && raw?.group_id !== undefined ? (raw.group_id ? String(raw.group_id).trim() : null) : (matched?.group_id || null);
+    const evalMethod = !isStr && raw?.eval_method !== undefined
+      ? (['SCORE', 'INSTRUCTOR'].includes(raw.eval_method) ? raw.eval_method : null)
+      : (matched?.eval_method || null);
+    const passThresholdPct = evalMethod === 'SCORE'
+      ? (!isStr && raw?.pass_threshold_pct !== undefined && raw?.pass_threshold_pct !== null
+          ? Math.max(0, Math.min(100, Number(raw.pass_threshold_pct)))
+          : (matched?.pass_threshold_pct ?? 70))
+      : null;
+    const isRequired = !isStr && raw?.is_required !== undefined
+      ? (raw.is_required === null ? null : (raw.is_required ? 1 : 0))
+      : (matched?.is_required ?? null);
+    const status = !isStr && ['ACTIVE', 'INACTIVE'].includes(raw?.status)
+      ? raw.status
+      : (matched?.status || 'ACTIVE');
 
     normalized.push({
       id: cloId,
@@ -109,6 +124,11 @@ export async function syncCourseClosFromArray(db, courseId, rawClos = [], now = 
       bloom_level: bloomLevel,
       assessment_level: assessmentLevel,
       evidence,
+      group_id: groupId,
+      eval_method: evalMethod,
+      pass_threshold_pct: passThresholdPct,
+      is_required: isRequired,
+      status,
       sort_order: sortOrder,
       existed: Boolean(matched),
       created_at: matched?.created_at || now,
@@ -125,17 +145,17 @@ export async function syncCourseClosFromArray(db, courseId, rawClos = [], now = 
     if (item.existed) {
       await db
         .prepare(
-          `UPDATE course_clos SET code = ?, title = ?, description = ?, bloom_level = ?, assessment_level = ?, evidence = ?, sort_order = ?, updated_at = ?
+          `UPDATE course_clos SET code = ?, title = ?, description = ?, bloom_level = ?, assessment_level = ?, evidence = ?, group_id = ?, eval_method = ?, pass_threshold_pct = ?, is_required = ?, status = ?, sort_order = ?, updated_at = ?
            WHERE id = ? AND course_version_id IS NULL`
         )
-        .run(item.code, item.title, item.description, item.bloom_level, item.assessment_level, item.evidence, item.sort_order, now, item.id);
+        .run(item.code, item.title, item.description, item.bloom_level, item.assessment_level, item.evidence, item.group_id, item.eval_method, item.pass_threshold_pct, item.is_required, item.status, item.sort_order, now, item.id);
     } else {
       await db
         .prepare(
-          `INSERT INTO course_clos (id, course_id, course_version_id, source_clo_id, code, title, description, bloom_level, assessment_level, evidence, sort_order, created_at, updated_at)
-           VALUES (?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO course_clos (id, course_id, course_version_id, source_clo_id, code, title, description, bloom_level, assessment_level, evidence, group_id, eval_method, pass_threshold_pct, is_required, status, sort_order, created_at, updated_at)
+           VALUES (?, ?, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
-        .run(item.id, courseId, item.code, item.title, item.description, item.bloom_level, item.assessment_level, item.evidence, item.sort_order, now, now);
+        .run(item.id, courseId, item.code, item.title, item.description, item.bloom_level, item.assessment_level, item.evidence, item.group_id, item.eval_method, item.pass_threshold_pct, item.is_required, item.status, item.sort_order, now, now);
     }
   }
 
@@ -157,15 +177,44 @@ export async function freezeCourseClosSnapshot(db, courseId, courseVersionId, no
     }
   }
   const cloned = [];
+  const draftToSnapId = new Map();
   for (const c of draftClos) {
     const snapId = `clo_${crypto.randomBytes(6).toString('hex')}`;
+    draftToSnapId.set(c.id, snapId);
     await db
       .prepare(
-        `INSERT INTO course_clos (id, course_id, course_version_id, source_clo_id, code, title, description, bloom_level, assessment_level, evidence, sort_order, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO course_clos (id, course_id, course_version_id, source_clo_id, code, title, description, bloom_level, assessment_level, evidence, group_id, eval_method, pass_threshold_pct, is_required, status, sort_order, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(snapId, courseId, courseVersionId, c.id, c.code, c.title || c.code, c.description, c.bloom_level || null, c.assessment_level || '', c.evidence || '', Number(c.sort_order || 10), now, now);
+      .run(
+        snapId, courseId, courseVersionId, c.id, c.code, c.title || c.code, c.description,
+        c.bloom_level || null, c.assessment_level || '', c.evidence || '',
+        c.group_id || null, c.eval_method || null, c.pass_threshold_pct ?? null,
+        c.is_required ?? null, c.status || 'ACTIVE', Number(c.sort_order || 10), now, now
+      );
     cloned.push({ ...c, id: snapId, source_clo_id: c.id, course_version_id: courseVersionId });
+  }
+  const draftLinks = await db
+    .prepare('SELECT * FROM outcome_assessment_links WHERE course_id = ? AND course_version_id IS NULL')
+    .all(courseId);
+  for (const lnk of draftLinks) {
+    const snapOutcomeId = draftToSnapId.get(lnk.outcome_id);
+    if (!snapOutcomeId) continue;
+    await db
+      .prepare(
+        `INSERT INTO outcome_assessment_links (id, course_id, course_version_id, outcome_id, source_type, source_id, created_by, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`
+      )
+      .run(
+        `oal_${crypto.randomBytes(6).toString('hex')}`,
+        courseId,
+        courseVersionId,
+        snapOutcomeId,
+        lnk.source_type,
+        lnk.source_id,
+        lnk.created_by || null,
+        now
+      );
   }
   return cloned;
 }
@@ -453,7 +502,7 @@ export async function buildCurriculumSnapshotPayload(db, curr, { versionLabel, c
   }
 
   const plos = await db
-    .prepare('SELECT id, code, title, description, assessment_level, evidence, sort_order FROM curriculum_plos WHERE curriculum_id = ? AND curriculum_version_id IS NULL ORDER BY sort_order, code')
+    .prepare('SELECT id, code, title, description, assessment_level, evidence, group_id, aggregation_rule, is_required, status, sort_order FROM curriculum_plos WHERE curriculum_id = ? AND curriculum_version_id IS NULL ORDER BY sort_order, code')
     .all(curr.id);
 
   const rawMappings = await db
@@ -682,8 +731,8 @@ export async function transitionCurriculumLifecycle(db, curr, user, { action, no
       draftToFrozenPlo.set(p.id, frozenPloId);
       await db
         .prepare(
-          `INSERT INTO curriculum_plos (id, curriculum_id, curriculum_version_id, source_plo_id, code, title, description, assessment_level, evidence, sort_order, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO curriculum_plos (id, curriculum_id, curriculum_version_id, source_plo_id, code, title, description, assessment_level, evidence, group_id, aggregation_rule, is_required, status, sort_order, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           frozenPloId,
@@ -695,6 +744,10 @@ export async function transitionCurriculumLifecycle(db, curr, user, { action, no
           p.description,
           p.assessment_level || '',
           p.evidence || '',
+          p.group_id || null,
+          p.aggregation_rule || null,
+          p.is_required ?? null,
+          p.status || 'ACTIVE',
           Number(p.sort_order || 10),
           now,
           now
@@ -986,6 +1039,8 @@ export async function initializeOrGenerateCohortClasses(db, user, options) {
         curriculum_version_label: targetCurrVer.version_label,
         tuition_fee_snapshot: tuitionSnapshot,
       }, user);
+
+      await snapshotCohortOutcomeConfig(db, cohortId, curr.id, targetCurrVer.id, snapshot, user.id, now);
     }
 
     if (shouldGenerateClasses) {
@@ -1584,6 +1639,11 @@ export async function publishCourseVersionSnapshot(db, course, user, {
         bloom_level: c.bloom_level,
         assessment_level: c.assessment_level,
         evidence: c.evidence,
+        group_id: c.group_id || null,
+        eval_method: c.eval_method || null,
+        pass_threshold_pct: c.pass_threshold_pct ?? null,
+        is_required: c.is_required ?? null,
+        status: c.status || 'ACTIVE',
         sort_order: c.sort_order,
       }));
       const enrichedSnap = {
@@ -1620,4 +1680,229 @@ export async function publishCourseVersionSnapshot(db, course, user, {
     topics_count: Array.isArray(snap?.topics) ? snap.topics.length : 0,
     clos_count: frozenClos.length,
   };
+}
+
+/**
+ * Xây dựng bản chụp cấu hình Chuẩn đầu ra cho một Khóa học (`cohort_outcome_configs`)
+ * từ `curriculum_version_id` (hoặc live curriculum), bảo đảm khóa học đang chạy cô lập khỏi thay đổi sau này.
+ */
+export async function buildCohortOutcomeConfigPayload(db, curriculumId, curriculumVersionId = null, preloadedSnapshot = null) {
+  let snapshot = preloadedSnapshot;
+  let versionId = curriculumVersionId;
+  if (!snapshot && versionId) {
+    const ver = await db
+      .prepare('SELECT * FROM curriculum_versions WHERE id = ? AND curriculum_id = ?')
+      .get(versionId, curriculumId);
+    if (ver) snapshot = safeJson(ver.snapshot_json, null);
+  }
+  if (!versionId) {
+    const latestVer = await db
+      .prepare("SELECT * FROM curriculum_versions WHERE curriculum_id = ? AND status = 'PUBLISHED' ORDER BY version_number DESC LIMIT 1")
+      .get(curriculumId);
+    if (latestVer) {
+      versionId = latestVer.id;
+      snapshot = safeJson(latestVer.snapshot_json, snapshot);
+    }
+  }
+
+  let programRows = versionId
+    ? await db
+        .prepare('SELECT * FROM curriculum_plos WHERE curriculum_id = ? AND curriculum_version_id = ? ORDER BY sort_order, code')
+        .all(curriculumId, versionId)
+    : [];
+  if (programRows.length === 0 && Array.isArray(snapshot?.plos) && snapshot.plos.length > 0) {
+    programRows = snapshot.plos;
+  }
+  if (programRows.length === 0) {
+    programRows = await db
+      .prepare('SELECT * FROM curriculum_plos WHERE curriculum_id = ? AND curriculum_version_id IS NULL ORDER BY sort_order, code')
+      .all(curriculumId);
+  }
+
+  let rawMappings = versionId
+    ? await db
+        .prepare('SELECT * FROM plo_clo_mappings WHERE curriculum_id = ? AND curriculum_version_id = ?')
+        .all(curriculumId, versionId)
+    : [];
+  if (rawMappings.length === 0 && Array.isArray(snapshot?.plo_clo_mappings) && snapshot.plo_clo_mappings.length > 0) {
+    rawMappings = snapshot.plo_clo_mappings;
+  }
+  if (rawMappings.length === 0) {
+    rawMappings = await db
+      .prepare('SELECT * FROM plo_clo_mappings WHERE curriculum_id = ? AND curriculum_version_id IS NULL')
+      .all(curriculumId);
+  }
+
+  const snapSubjects = Array.isArray(snapshot?.subjects) && snapshot.subjects.length > 0
+    ? snapshot.subjects
+    : await db
+        .prepare(
+          `SELECT cs.course_id, c.code AS course_code, c.title AS course_title, cs.is_mandatory, c.published_version_id AS course_version_id
+           FROM curriculum_subjects cs JOIN courses c ON c.id = cs.course_id
+           WHERE cs.curriculum_id = ? ORDER BY cs.sort_order, c.title`
+        )
+        .all(curriculumId);
+
+  const subjectOutcomes = [];
+  const assessmentLinks = [];
+  const seenAssessmentLink = new Set();
+  const cloAliasToCanonical = new Map();
+
+  for (const s of snapSubjects) {
+    let clos = s.course_version_id
+      ? await db.prepare('SELECT * FROM course_clos WHERE course_version_id = ? ORDER BY sort_order, code').all(s.course_version_id)
+      : [];
+    let resolvedCourseVerId = clos.length > 0 ? s.course_version_id : null;
+    if (clos.length === 0) {
+      clos = await db.prepare('SELECT * FROM course_clos WHERE course_id = ? AND course_version_id IS NULL ORDER BY sort_order, code').all(s.course_id);
+    }
+
+    const cloIdsForLinks = clos.map((cl) => cl.id);
+    let rawOal = [];
+    if (cloIdsForLinks.length > 0) {
+      const ph = cloIdsForLinks.map(() => '?').join(',');
+      rawOal = await db
+        .prepare(`SELECT * FROM outcome_assessment_links WHERE outcome_id IN (${ph})`)
+        .all(...cloIdsForLinks);
+    }
+    if (rawOal.length === 0 && clos.some((cl) => cl.source_clo_id)) {
+      const srcIds = clos.map((cl) => cl.source_clo_id).filter(Boolean);
+      if (srcIds.length > 0) {
+        const ph = srcIds.map(() => '?').join(',');
+        rawOal = await db.prepare(`SELECT * FROM outcome_assessment_links WHERE outcome_id IN (${ph})`).all(...srcIds);
+      }
+    }
+
+    const sourceIdByDraft = new Map();
+    for (const cl of clos) {
+      const canonicalId = cl.source_clo_id || cl.id;
+      cloAliasToCanonical.set(cl.id, canonicalId);
+      if (cl.source_clo_id) cloAliasToCanonical.set(cl.source_clo_id, canonicalId);
+      sourceIdByDraft.set(cl.id, canonicalId);
+      subjectOutcomes.push({
+        id: canonicalId,
+        snapshot_id: cl.id,
+        source_clo_id: cl.source_clo_id || null,
+        course_id: s.course_id,
+        course_code: s.course_code || s.code || '',
+        course_title: s.course_title || s.title || '',
+        course_version_id: resolvedCourseVerId,
+        is_course_mandatory: Boolean(s.is_mandatory ?? true),
+        code: cl.code,
+        title: cl.title || cl.code,
+        name: cl.title && cl.title !== cl.code ? cl.title : (cl.description || cl.code),
+        description: cl.description || '',
+        group_id: cl.group_id || null,
+        eval_method: cl.eval_method || null,
+        pass_threshold_pct: cl.pass_threshold_pct !== null && cl.pass_threshold_pct !== undefined ? Number(cl.pass_threshold_pct) : null,
+        is_required: cl.is_required === null || cl.is_required === undefined ? null : Boolean(cl.is_required),
+        status: cl.status || 'ACTIVE',
+        sort_order: Number(cl.sort_order || 10),
+        is_legacy_unconfigured: !cl.eval_method,
+      });
+    }
+
+    for (const lnk of rawOal) {
+      const canonicalOutcomeId = cloAliasToCanonical.get(lnk.outcome_id) || lnk.outcome_id;
+      const k = `${canonicalOutcomeId}:${lnk.source_type}:${lnk.source_id}`;
+      if (seenAssessmentLink.has(k)) continue;
+      seenAssessmentLink.add(k);
+      assessmentLinks.push({
+        outcome_id: canonicalOutcomeId,
+        course_id: s.course_id,
+        source_type: lnk.source_type,
+        source_id: lnk.source_id,
+      });
+    }
+  }
+
+  const ploAliasToCanonical = new Map();
+  const programOutcomes = programRows.map((p) => {
+    const canonicalId = p.source_plo_id || p.id;
+    ploAliasToCanonical.set(p.id, canonicalId);
+    if (p.source_plo_id) ploAliasToCanonical.set(p.source_plo_id, canonicalId);
+    return {
+      id: canonicalId,
+      snapshot_id: p.id,
+      source_plo_id: p.source_plo_id || null,
+      curriculum_id: curriculumId,
+      code: p.code,
+      title: p.title || p.code,
+      name: p.title && p.title !== p.code ? p.title : (p.description || p.code),
+      description: p.description || '',
+      group_id: p.group_id || null,
+      aggregation_rule: p.aggregation_rule || null,
+      is_required: p.is_required === null || p.is_required === undefined ? null : Boolean(p.is_required),
+      status: p.status || 'ACTIVE',
+      sort_order: Number(p.sort_order || 10),
+      is_legacy_unconfigured: !p.aggregation_rule,
+    };
+  });
+
+  const programSubjectLinks = [];
+  const seenPs = new Set();
+  for (const m of rawMappings) {
+    const pId = ploAliasToCanonical.get(m.plo_id) || m.plo_id;
+    const cId = cloAliasToCanonical.get(m.clo_id) || m.clo_id;
+    if (!pId || !cId) continue;
+    const key = `${pId}:${cId}`;
+    if (seenPs.has(key)) continue;
+    seenPs.add(key);
+    programSubjectLinks.push({
+      program_outcome_id: pId,
+      course_id: m.course_id,
+      subject_outcome_id: cId,
+    });
+  }
+
+  return {
+    source_curriculum_version_id: versionId || null,
+    program_outcomes: programOutcomes,
+    subject_outcomes: subjectOutcomes,
+    program_subject_links: programSubjectLinks,
+    assessment_links: assessmentLinks,
+  };
+}
+
+/** Lưu hoặc cập nhật bản cấu hình Chuẩn đầu ra gắn riêng cho Khóa học (`cohort_outcome_configs`). */
+export async function snapshotCohortOutcomeConfig(db, cohortId, curriculumId, curriculumVersionId = null, preloadedSnapshot = null, actorId = null, now = nowIso()) {
+  const payload = await buildCohortOutcomeConfigPayload(db, curriculumId, curriculumVersionId, preloadedSnapshot);
+  const existing = await db.prepare('SELECT id FROM cohort_outcome_configs WHERE cohort_id = ?').get(cohortId);
+  if (existing) {
+    await db.prepare(
+      `UPDATE cohort_outcome_configs
+       SET source_curriculum_version_id = ?, program_outcomes_json = ?, subject_outcomes_json = ?,
+           program_subject_links_json = ?, assessment_links_json = ?, synced_at = ?, synced_by = ?, updated_at = ?
+       WHERE cohort_id = ?`
+    ).run(
+      payload.source_curriculum_version_id,
+      JSON.stringify(payload.program_outcomes),
+      JSON.stringify(payload.subject_outcomes),
+      JSON.stringify(payload.program_subject_links),
+      JSON.stringify(payload.assessment_links),
+      now,
+      actorId,
+      now,
+      cohortId
+    );
+  } else {
+    await db.prepare(
+      `INSERT INTO cohort_outcome_configs (
+         id, cohort_id, source_curriculum_version_id, program_outcomes_json, subject_outcomes_json,
+         program_subject_links_json, assessment_links_json, synced_at, synced_by, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      `coc_${crypto.randomBytes(5).toString('hex')}`,
+      cohortId,
+      payload.source_curriculum_version_id,
+      JSON.stringify(payload.program_outcomes),
+      JSON.stringify(payload.subject_outcomes),
+      JSON.stringify(payload.program_subject_links),
+      JSON.stringify(payload.assessment_links),
+      now,
+      actorId,
+      now
+    );
+  }
+  return payload;
 }

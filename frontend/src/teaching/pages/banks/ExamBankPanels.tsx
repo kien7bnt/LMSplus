@@ -10,7 +10,6 @@ import {
   AssetWorkflowStatus,
   BankQuestionRow,
   BankTreeCourse,
-  CourseCloItem,
   ExamBlueprintItem,
   ExamBlueprintPreview,
   ExamPaperSetItem,
@@ -22,6 +21,7 @@ import { BankFolderTreeSidebar, BankTreeSelectedNode, countExamTemplatesInNode }
 import { ExamMatrix2DBuilderModal, ExamMatrixDetailModal } from '../../components/ExamMatrix2DModal';
 import { ExamTemplateBankPanel } from '../../components/ExamTemplateBankPanel';
 import { LatexInputControl, MathText } from '../../components/LatexSupport';
+import { OutcomeMultiSelectField } from '../../components/OutcomeHelpers';
 import { PaperSetVariantsModal } from '../../components/PaperSetVariantsModal';
 import { QuestionBankEduMatePanel } from '../../components/QuestionBankEduMatePanel';
 import { QuestionDetailDrawer } from '../../components/QuestionDetailDrawer';
@@ -105,7 +105,6 @@ export const ExamBankWorkspace: React.FC<{
   useEffect(() => {
     setExamTemplatesCount(undefined);
   }, [selectedNode, reloadNonce, subTab]);
-  const [cloFilter, setCloFilter] = useState('');
   const [questionTypeFilter, setQuestionTypeFilter] = useState<QuestionType | ''>('');
   const [difficultyFilter, setDifficultyFilter] = useState<QuestionDifficulty | ''>('');
   const [statusFilter, setStatusFilter] = useState<AssetWorkflowStatus | ''>('');
@@ -145,12 +144,6 @@ export const ExamBankWorkspace: React.FC<{
     selectedNode.level === 'CHAPTER' || selectedNode.level === 'LESSON' ? selectedNode.chapterId : '';
   const activeLessonId = selectedNode.level === 'LESSON' ? selectedNode.lessonId : '';
 
-  const closReq = useAsync(
-    () => (activeCourseId ? masterApi.listCourseClos(activeCourseId) : Promise.resolve(null)),
-    [activeCourseId]
-  );
-  const clos: CourseCloItem[] = closReq.data?.items || [];
-
   const questionsReq = useAsync(
     () =>
       subTab === 'questions'
@@ -160,7 +153,6 @@ export const ExamBankWorkspace: React.FC<{
             topic_id: activeTopicId || undefined,
             chapter_id: activeChapterId || undefined,
             lesson_id: activeLessonId || undefined,
-            clo_id: cloFilter || undefined,
             question_type: questionTypeFilter || undefined,
             difficulty: difficultyFilter || undefined,
             workflow_status: statusFilter || undefined,
@@ -176,7 +168,6 @@ export const ExamBankWorkspace: React.FC<{
       activeTopicId,
       activeChapterId,
       activeLessonId,
-      cloFilter,
       questionTypeFilter,
       difficultyFilter,
       statusFilter,
@@ -270,7 +261,6 @@ export const ExamBankWorkspace: React.FC<{
         selected={selectedNode}
         onSelect={(node) => {
           onSelectNode(node);
-          setCloFilter('');
           setPage(1);
         }}
       />
@@ -308,7 +298,6 @@ export const ExamBankWorkspace: React.FC<{
             loading={questionsReq.loading}
             error={questionsReq.error}
             stats={questionsReq.data?.stats}
-            clos={clos}
             search={q}
             onSearchChange={setQ}
             workflowFilter={statusFilter}
@@ -317,8 +306,6 @@ export const ExamBankWorkspace: React.FC<{
             onQuestionTypeFilterChange={setQuestionTypeFilter}
             difficultyFilter={difficultyFilter}
             onDifficultyFilterChange={setDifficultyFilter}
-            cloFilter={cloFilter}
-            onCloFilterChange={setCloFilter}
             calibrationFilter={calibrationFilter}
             onCalibrationFilterChange={setCalibrationFilter}
             onPageChange={setPage}
@@ -402,7 +389,7 @@ export const ExamBankWorkspace: React.FC<{
               {!blueprintsReq.loading && blueprintsReq.data && blueprintsReq.data.items.length === 0 && (
                 <EmptyState
                   title="Chưa có ma trận đề thi nào"
-                  text="Dựng ma trận đề thi 2D theo Chủ đề/Chương hoặc CLO để kiểm tra tồn kho Chính thức và sinh đề tự động."
+                  text="Dựng ma trận đề thi 2D theo Chủ đề/Chương để kiểm tra tồn kho Chính thức và sinh đề tự động."
                 />
               )}
               {blueprintsReq.data && blueprintsReq.data.items.length > 0 && (
@@ -431,7 +418,7 @@ export const ExamBankWorkspace: React.FC<{
                             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                               {bp.rules.slice(0, 6).map((r, idx) => (
                                 <span key={idx} className="t-code-plain tabular-nums">
-                                  {r.row_label || r.chapter_title || r.topic_title || r.clo_code || 'Chung'} ·{' '}
+                                  {r.row_label || r.chapter_title || r.topic_title || 'Chung'} ·{' '}
                                   {r.difficulty ? label('difficulty', r.difficulty) : 'Mọi độ khó'} · {r.question_count}c
                                 </span>
                               ))}
@@ -638,7 +625,6 @@ export const ExamBankWorkspace: React.FC<{
             selected={selectedNode}
             onSelect={(node) => {
               onSelectNode(node);
-              setCloFilter('');
               setPage(1);
             }}
             onCloseMobile={() => setMobileTreeOpen(false)}
@@ -1034,6 +1020,7 @@ const CreateExamAssignmentModal: React.FC<{
   onCreated: () => void;
 }> = ({ courses, defaultCourseId, onClose, onCreated }) => {
   const [courseId, setCourseId] = useState(defaultCourseId || courses[0]?.id || '');
+  const [outcomeIds, setOutcomeIds] = useState<string[]>([]);
   const [title, setTitle] = useState('');
   const [instructions, setInstructions] = useState('');
   const [submissionType, setSubmissionType] = useState<AssignmentSubmissionType>('MIXED');
@@ -1059,6 +1046,7 @@ const CreateExamAssignmentModal: React.FC<{
         submission_type: submissionType,
         max_score: Number(maxScore) || 10,
         due_at: fromDateTimeLocal(dueAt),
+        outcome_ids: outcomeIds,
       });
       onCreated();
     } catch (ex) {
@@ -1083,7 +1071,7 @@ const CreateExamAssignmentModal: React.FC<{
     >
       <form id="create-exam-asg-form" className="t-form-grid" onSubmit={submit}>
         <Field label="Môn học" required wide>
-          <UiSelect className="t-input" value={courseId} onChange={(e) => setCourseId(e.target.value)}>
+          <UiSelect className="t-input" value={courseId} onChange={(e) => { setCourseId(e.target.value); setOutcomeIds([]); }}>
             {courses.map((c) => (
               <option key={c.id} value={c.id}>{c.code} - {c.title}</option>
             ))}
@@ -1118,6 +1106,13 @@ const CreateExamAssignmentModal: React.FC<{
             required
           />
         </Field>
+        <div className="t-field--wide" style={{ gridColumn: '1 / -1' }}>
+          <OutcomeMultiSelectField
+            courseId={courseId}
+            selectedIds={outcomeIds}
+            onChange={setOutcomeIds}
+          />
+        </div>
         {err && <p className="t-field__error t-field--wide" role="alert">{err}</p>}
       </form>
     </Modal>

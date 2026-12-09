@@ -18,6 +18,7 @@ import { ClassLeaveRequestsPanel } from '../schedule/LeaveRequestsPage';
 import { CourseContentSection } from './ClassRosterAndContentTabs';
 import { BankQuestionAttachment, BankQuestionPicker, extractBankQuestionAttachments, mergeInstructionsWithQuestions } from '../../components/BankQuestionPicker';
 import { IconPlus } from '../../components/Icons';
+import { OutcomeMultiSelectField } from '../../components/OutcomeHelpers';
 
 // ------------------------------------------------------------------ Tabs: Kiểm tra, Bài tập lớp, Bảng điểm & Nâng cấp Snapshot
 
@@ -29,6 +30,7 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
   const [deleteExamTarget, setDeleteExamTarget] = useState<ClassExamItem | null>(null);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [examOutcomeIds, setExamOutcomeIds] = useState<string[]>([]);
   const [timeLimit, setTimeLimit] = useState(30);
   const [maxAttempts, setMaxAttempts] = useState(2);
   const [passPct, setPassPct] = useState(60);
@@ -163,6 +165,7 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
         ? { questions_per_attempt: Number(questionsPerAttempt), max_question_overlap: maxOverlapPct / 100 }
         : {}),
       status: publishNow ? 'PUBLISHED' : 'DRAFT',
+      ...(examOutcomeIds.length > 0 ? { outcome_ids: examOutcomeIds } : {}),
     };
 
     if (examSource === 'PAPER_SET') {
@@ -227,6 +230,7 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
       setSelectedBlueprintId('');
       setSelectedBankIds([]);
       setCustomPrompt('');
+      setExamOutcomeIds([]);
       req.reload();
     } catch (ex) {
       toast({ tone: 'error', title: 'Không tạo được bài kiểm tra', detail: errMsg(ex) });
@@ -396,6 +400,15 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                 ariaLabel="Mô tả hoặc lưu ý"
               />
             </Field>
+            {cls.course?.id && (
+              <div className="t-field--wide" style={{ gridColumn: '1 / -1' }}>
+                <OutcomeMultiSelectField
+                  courseId={cls.course.id}
+                  selectedIds={examOutcomeIds}
+                  onChange={setExamOutcomeIds}
+                />
+              </div>
+            )}
             <div style={{ gridColumn: '1 / -1', display: 'flex', flexDirection: 'column', gap: 10 }}>
               <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 32 }}>
                 <input type="checkbox" checked={publishNow} onChange={(e) => setPublishNow(e.target.checked)} />
@@ -913,6 +926,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
   const [dueAt, setDueAt] = useState('');
   const [publishNow, setPublishNow] = useState(true);
   const [rubric, setRubric] = useState<RubricItem[]>([]);
+  const [assignOutcomeIds, setAssignOutcomeIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [syncingTemplates, setSyncingTemplates] = useState(false);
   const [publishAssignTarget, setPublishAssignTarget] = useState<ClassAssignmentItem | null>(null);
@@ -1036,6 +1050,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
     setDueAt('');
     setPublishNow(true);
     setRubric([]);
+    setAssignOutcomeIds([]);
     setCreateOpen(true);
   };
 
@@ -1083,6 +1098,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
         status: publishNow ? 'PUBLISHED' : 'DRAFT',
         rubric: validRubric.length > 0 ? validRubric : undefined,
         attachments: allAttachments.length > 0 ? allAttachments : undefined,
+        ...(assignOutcomeIds.length > 0 ? { outcome_ids: assignOutcomeIds } : {}),
       });
       toast({ tone: 'success', title: 'Đã giao bài tập mới cho lớp' });
       setCreateOpen(false);
@@ -1090,6 +1106,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
       setTitle('');
       setInstructions('');
       setRubric([]);
+      setAssignOutcomeIds([]);
       setSelectedQuestions([]);
       setInlineQuestions([]);
       setMaxScoreTouched(false);
@@ -1278,6 +1295,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                       setSelectedQuestions(extractBankQuestionAttachments(picked.attachments));
                       setInlineQuestions([]);
                       setRubric(Array.isArray(picked.rubric) ? (picked.rubric as unknown as RubricItem[]) : []);
+                      setAssignOutcomeIds(Array.isArray(picked.outcome_ids) ? picked.outcome_ids : []);
                       setMaxScoreTouched(false);
                     }
                   }}
@@ -1338,6 +1356,15 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
               onChange={handleQuestionsChange}
               onInsertPrompt={handleInsertPrompt}
             />
+            {cls.course?.id && (
+              <div className="t-field--wide" style={{ gridColumn: '1 / -1' }}>
+                <OutcomeMultiSelectField
+                  courseId={cls.course.id}
+                  selectedIds={assignOutcomeIds}
+                  onChange={setAssignOutcomeIds}
+                />
+              </div>
+            )}
             <div
               className="t-field t-field--wide"
               style={{

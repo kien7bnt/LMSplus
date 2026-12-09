@@ -16,6 +16,7 @@ import path from 'node:path';
 import { fail, pageParams, nowIso, text, intField, oneOf, isoDateTimeField, tx , mapAsync} from './http.mjs';
 import { validateUploadMagicBytes } from '../common/security.mjs';
 import { createStorageAdapter } from '../storage/adapter.mjs';
+import { getSourceOutcomeIdsMap, syncSourceOutcomeLinks } from './outcomeLinks.mjs';
 
 const MAX_BANK_UPLOAD_BYTES = 15 * 1024 * 1024;
 const BANK_ALLOWED_EXT = {
@@ -438,8 +439,11 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
     } else if (calStatus === 'uncalibrated') {
       where.push('COALESCE(qb.response_count, 0) = 0');
     }
-    const cloFilter = (url.searchParams.get('clo_id') || '').trim();
-    if (cloFilter) { where.push('qb.clo_id = ?'); params.push(cloFilter); }
+    const outcomeFilter = (url.searchParams.get('outcome_id') || url.searchParams.get('clo_id') || '').trim();
+    if (outcomeFilter) {
+      where.push("(qb.clo_id = ? OR EXISTS (SELECT 1 FROM outcome_assessment_links oal WHERE oal.source_type = 'QUESTION' AND oal.source_id = qb.id AND oal.outcome_id = ?))");
+      params.push(outcomeFilter, outcomeFilter);
+    }
     const qType = url.searchParams.get('question_type');
     if (qType) { where.push('qb.question_type = ?'); params.push(qType); }
     const diff = url.searchParams.get('difficulty');
@@ -488,11 +492,13 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
         .all(...params, size, offset),
     ]);
     const total = Number(totalRow?.n || 0);
+    const qbOutcomesMap = await getSourceOutcomeIdsMap(db, 'QUESTION', rows.map((r) => r.id));
 
     return {
       items: rows.map((r) => {
         const ak = safeJson(r.answer_key_json, {});
         const meta = safeJson(r.metadata_json, {});
+        const linkedOutcomes = qbOutcomesMap.get(r.id) || [];
         const dto = {
           id: r.id,
           asset_code: r.asset_code || '',
@@ -526,6 +532,8 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
           workflow_status: r.asset_workflow_status || r.workflow_status || 'OFFICIAL',
           clo_id: r.clo_id || null,
           clo_code: r.clo_code || '',
+          outcomes: linkedOutcomes,
+          outcome_ids: linkedOutcomes.map((o) => o.id),
           bloom_level: r.bloom_level || null,
           current_version: Number(r.asset_version_number || r.current_version || 1),
           links_count: Number(r.links_count || (r.lesson_id ? 1 : 0)),
@@ -619,10 +627,24 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
         lessonId: lesson?.id || null,
         resourceRole: bankScope === 'EXAM_BANK' ? 'ASSESSMENT' : 'PRACTICE',
       });
+      const inputOutcomeIds = Array.isArray(body?.outcome_ids)
+        ? body.outcome_ids
+        : (cloId ? [cloId] : []);
+      if (inputOutcomeIds.length > 0) {
+        await syncSourceOutcomeLinks(db, {
+          courseId: course.id,
+          sourceType: 'QUESTION',
+          sourceId: id,
+          outcomeIds: inputOutcomeIds,
+          actorId: user.id,
+        });
+      }
     });
+    const qbOutcomes = (await getSourceOutcomeIdsMap(db, 'QUESTION', [id])).get(id) || [];
     return [201, hydrateQuestionMedia({
       ...spec, id, course_id: course.id, topic_id: topic?.id || null, chapter_id: chapter?.id || null, lesson_id: lesson?.id || null,
       group_title: groupTitle, difficulty, tags, bank_scope: bankScope, asset_id: assetId, workflow_status: workflowStatus,
+      outcomes: qbOutcomes, outcome_ids: qbOutcomes.map((o) => o.id),
       clo_id: cloId, bloom_level: bloomLevel, current_version: 1, updated_at: now,
     }, jwtSecret, user.id)];
   });
@@ -701,10 +723,22 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
         tags,
         contentSnapshot: { ...spec, difficulty, clo_id: cloId, bloom_level: bloomLevel, tags },
       });
+      if ('outcome_ids' in body || 'clo_id' in body) {
+        const nextIds = Array.isArray(body.outcome_ids) ? body.outcome_ids : (cloId ? [cloId] : []);
+        await syncSourceOutcomeLinks(db, {
+          courseId: row.course_id,
+          sourceType: 'QUESTION',
+          sourceId: row.id,
+          outcomeIds: nextIds,
+          actorId: user.id,
+        });
+      }
     });
+    const updatedOutcomes = (await getSourceOutcomeIdsMap(db, 'QUESTION', [row.id])).get(row.id) || [];
     return hydrateQuestionMedia({
       ...spec, id: row.id, lesson_id: lessonId, chapter_id: chapterId, topic_id: topicId,
-      group_title: groupTitle, difficulty, clo_id: cloId, bloom_level: bloomLevel, tags,
+      group_title: groupTitle, difficulty, clo_id: updatedOutcomes[0]?.id || cloId, bloom_level: bloomLevel, tags,
+      outcomes: updatedOutcomes, outcome_ids: updatedOutcomes.map((o) => o.id),
       bank_scope: row.bank_scope || 'TEACHING_BANK', asset_id: row.asset_id || null,
       workflow_status: row.workflow_status || 'OFFICIAL', updated_at: now,
     }, jwtSecret, user.id);
@@ -1066,21 +1100,27 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
       )
       .all(...params, size, offset);
 
+    const abOutcomesMap = await getSourceOutcomeIdsMap(db, 'ASSIGNMENT', rows.map((r) => r.id));
     return {
-      items: rows.map((r) => ({
-        ...r,
-        topic_id: r.resolved_topic_id || r.topic_id || null,
-        chapter_id: r.resolved_chapter_id || r.chapter_id || null,
-        allow_resubmit: Boolean(r.allow_resubmit),
-        rubric: safeJson(r.rubric_json, []),
-        attachments: safeJson(r.attachments_json, []),
-        tags: safeJson(r.tags_json, []),
-        bank_scope: r.bank_scope || 'TEACHING_BANK',
-        asset_id: r.asset_id || null,
-        workflow_status: r.asset_workflow_status || r.workflow_status || 'OFFICIAL',
-        current_version: Number(r.asset_version_number || r.current_version || 1),
-        links_count: Number(r.links_count || 1),
-      })),
+      items: rows.map((r) => {
+        const linkedOutcomes = abOutcomesMap.get(r.id) || [];
+        return {
+          ...r,
+          topic_id: r.resolved_topic_id || r.topic_id || null,
+          chapter_id: r.resolved_chapter_id || r.chapter_id || null,
+          allow_resubmit: Boolean(r.allow_resubmit),
+          rubric: safeJson(r.rubric_json, []),
+          attachments: safeJson(r.attachments_json, []),
+          tags: safeJson(r.tags_json, []),
+          bank_scope: r.bank_scope || 'TEACHING_BANK',
+          asset_id: r.asset_id || null,
+          workflow_status: r.asset_workflow_status || r.workflow_status || 'OFFICIAL',
+          current_version: Number(r.asset_version_number || r.current_version || 1),
+          links_count: Number(r.links_count || 1),
+          outcomes: linkedOutcomes,
+          outcome_ids: linkedOutcomes.map((o) => o.id),
+        };
+      }),
       page,
       page_size: size,
       total,
@@ -1143,8 +1183,22 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
         resourceRole: 'ASSIGNMENT',
         usageType: isMandatory ? 'MANDATORY' : 'REFERENCE',
       });
+      const inputOutcomeIds = Array.isArray(body?.outcome_ids)
+        ? body.outcome_ids
+        : (body?.clo_id ? [body.clo_id] : []);
+      if (inputOutcomeIds.length > 0) {
+        await syncSourceOutcomeLinks(db, {
+          courseId: course.id,
+          sourceType: 'ASSIGNMENT',
+          sourceId: id,
+          outcomeIds: inputOutcomeIds,
+          actorId: user.id,
+        });
+      }
     });
-    return [201, await db.prepare('SELECT * FROM assignment_bank_items WHERE id = ?').get(id)];
+    const abCreated = await db.prepare('SELECT * FROM assignment_bank_items WHERE id = ?').get(id);
+    const abOuts = (await getSourceOutcomeIdsMap(db, 'ASSIGNMENT', [id])).get(id) || [];
+    return [201, { ...abCreated, outcomes: abOuts, outcome_ids: abOuts.map((o) => o.id) }];
   });
 
   route('POST', '/banks/assignments/import', async ({ db, user, body }) => {
@@ -1246,6 +1300,16 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
     const keys = Object.keys(f);
     await db.prepare(`UPDATE assignment_bank_items SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`)
       .run(...keys.map((k) => f[k]), nowIso(), row.id);
+    if ('outcome_ids' in body || 'clo_id' in body) {
+      const nextIds = Array.isArray(body.outcome_ids) ? body.outcome_ids : (body.clo_id ? [body.clo_id] : []);
+      await syncSourceOutcomeLinks(db, {
+        courseId: row.course_id,
+        sourceType: 'ASSIGNMENT',
+        sourceId: row.id,
+        outcomeIds: nextIds,
+        actorId: user.id,
+      });
+    }
     const updatedAb = await db.prepare('SELECT * FROM assignment_bank_items WHERE id = ?').get(row.id);
     await syncLegacyToAssetCore(db, user, {
       legacyTable: 'assignment_bank_items',
@@ -1253,6 +1317,7 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
       bankScope: row.bank_scope || 'TEACHING_BANK',
       assetKind: 'ASSIGNMENT',
       courseId: row.course_id,
+      cloId: updatedAb.clo_id || null,
       title: updatedAb.title,
       description: updatedAb.description || '',
       tags: safeJson(updatedAb.tags_json, []),
@@ -1266,7 +1331,8 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
         rubric: safeJson(updatedAb.rubric_json, []),
       },
     });
-    return updatedAb;
+    const abOuts = (await getSourceOutcomeIdsMap(db, 'ASSIGNMENT', [row.id])).get(row.id) || [];
+    return { ...updatedAb, outcomes: abOuts, outcome_ids: abOuts.map((o) => o.id) };
   });
 
   route('DELETE', '/banks/assignments/:id', async ({ db, user, params }) => {

@@ -1507,9 +1507,9 @@ export const CourseDetailPage: React.FC = () => {
                 <div className="t-notice" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
                   <span>
                     {lifecycleStatus === 'PENDING_APPROVAL'
-                      ? 'Môn học đang chờ phê duyệt ban hành — không thể sửa thông tin, CLO hoặc đầu điểm.'
+                      ? 'Môn học đang chờ phê duyệt ban hành — không thể sửa thông tin hoặc đầu điểm.'
                       : lifecycleStatus === 'PUBLISHED'
-                        ? 'Môn học đang ở trạng thái Đã ban hành — thông số đề cương & CLO được đóng băng theo snapshot phiên bản.'
+                        ? 'Môn học đang ở trạng thái Đã ban hành — thông số đề cương được đóng băng theo snapshot phiên bản.'
                         : 'Phiên bản này đã ngừng áp dụng — chỉ xem.'}
                   </span>
                   {lifecycleStatus === 'PUBLISHED' && (
@@ -1560,7 +1560,6 @@ export const CourseDetailPage: React.FC = () => {
                   )}
                   {[
                     ['Mô tả / Mục tiêu học tập', c.description],
-                    ['Chuẩn đầu ra', c.objectives],
                     ['Đối tượng học', c.target_audience],
                   ].map(([k, v]) => (
                     <React.Fragment key={k}>

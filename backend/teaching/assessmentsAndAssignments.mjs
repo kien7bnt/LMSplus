@@ -19,6 +19,8 @@ import {
   seededShuffle,
   selectOfficialQuestionsForBlueprint,
 } from './resourceCoreService.mjs';
+import { getSourceOutcomeIdsMap, syncSourceOutcomeLinks } from './outcomeLinks.mjs';
+import { recalculateOutcomesOnGradeChange } from './outcomeEvaluator.mjs';
 
 const STUDENT_UPLOAD_MIME_MAP = {
   pdf: 'application/pdf',
@@ -354,6 +356,7 @@ async function syncGradebookEntry(db, { classId, studentId, sourceType, sourceId
        graded_by = excluded.graded_by,
        updated_at = excluded.updated_at`
   ).run(crypto.randomUUID(), classId, studentId, sourceType, sourceId, title, score, maxScore, gradedBy || null, now);
+  await recalculateOutcomesOnGradeChange(db, classId, studentId, gradedBy ? { id: gradedBy } : null);
 }
 
 async function syncExamGradebookForStudent(db, exam, studentId, gradedBy = null) {
@@ -541,6 +544,10 @@ async function hydrateExamDto(db, exam) {
     created_by: exam.created_by,
     created_at: exam.created_at,
     updated_at: exam.updated_at,
+    ...await (async () => {
+      const outs = (await getSourceOutcomeIdsMap(db, 'CLASS_EXAM', [exam.id])).get(exam.id) || [];
+      return { outcomes: outs, outcome_ids: outs.map((o) => o.id) };
+    })(),
   };
 }
 
@@ -594,6 +601,10 @@ async function hydrateAssignmentDto(db, a) {
     created_by: a.created_by,
     created_at: a.created_at,
     updated_at: a.updated_at,
+    ...await (async () => {
+      const outs = (await getSourceOutcomeIdsMap(db, 'CLASS_ASSIGNMENT', [a.id])).get(a.id) || [];
+      return { outcomes: outs, outcome_ids: outs.map((o) => o.id) };
+    })(),
   };
 }
 
@@ -986,6 +997,15 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
           await db.prepare('UPDATE question_bank_items SET usage_count = COALESCE(usage_count, 0) + 1 WHERE id = ?').run(item.bank_question_id);
         }
       }
+      if (Array.isArray(body?.outcome_ids) && body.outcome_ids.length > 0 && cls.course_id) {
+        await syncSourceOutcomeLinks(db, {
+          courseId: cls.course_id,
+          sourceType: 'CLASS_EXAM',
+          sourceId: id,
+          outcomeIds: body.outcome_ids,
+          actorId: user.id,
+        });
+      }
     });
 
     if (status === 'PUBLISHED') {
@@ -1124,6 +1144,15 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
             (idx + 1) * 10
           );
         }
+      }
+      if ('outcome_ids' in (body || {}) && exam.course_id) {
+        await syncSourceOutcomeLinks(db, {
+          courseId: exam.course_id,
+          sourceType: 'CLASS_EXAM',
+          sourceId: exam.id,
+          outcomeIds: Array.isArray(body.outcome_ids) ? body.outcome_ids : [],
+          actorId: user.id,
+        });
       }
     });
 
@@ -1660,6 +1689,15 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
     }
 
     const created = await db.prepare('SELECT * FROM class_assignments WHERE id = ?').get(id);
+    if (Array.isArray(body?.outcome_ids) && body.outcome_ids.length > 0 && cls.course_id) {
+      await syncSourceOutcomeLinks(db, {
+        courseId: cls.course_id,
+        sourceType: 'CLASS_ASSIGNMENT',
+        sourceId: id,
+        outcomeIds: body.outcome_ids,
+        actorId: user.id,
+      });
+    }
     return [201, await hydrateAssignmentDto(db, created)];
   });
 
@@ -1709,6 +1747,15 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
       nowIso(),
       a.id
     );
+    if ('outcome_ids' in (body || {}) && cls.course_id) {
+      await syncSourceOutcomeLinks(db, {
+        courseId: cls.course_id,
+        sourceType: 'CLASS_ASSIGNMENT',
+        sourceId: a.id,
+        outcomeIds: Array.isArray(body.outcome_ids) ? body.outcome_ids : [],
+        actorId: user.id,
+      });
+    }
 
     return await hydrateAssignmentDto(db, await db.prepare('SELECT * FROM class_assignments WHERE id = ?').get(a.id));
   });
@@ -2667,15 +2714,21 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
          ORDER BY cet.sort_order ASC, cet.created_at DESC`
       )
       .all(...qParams);
+    const tplOutMap = await getSourceOutcomeIdsMap(db, 'EXAM', rows.map((r) => r.id));
     return {
-      items: rows.map((r) => ({
-        ...r,
-        bank_scope: r.bank_scope || 'EXAM_BANK',
-        shuffle_questions: Boolean(r.shuffle_questions),
-        is_mandatory: Boolean(r.is_mandatory),
-        question_ids: safeJson(r.question_ids_json, []),
-        question_ids_json: undefined,
-      })),
+      items: rows.map((r) => {
+        const outs = tplOutMap.get(r.id) || [];
+        return {
+          ...r,
+          bank_scope: r.bank_scope || 'EXAM_BANK',
+          shuffle_questions: Boolean(r.shuffle_questions),
+          is_mandatory: Boolean(r.is_mandatory),
+          question_ids: safeJson(r.question_ids_json, []),
+          question_ids_json: undefined,
+          outcomes: outs,
+          outcome_ids: outs.map((o) => o.id),
+        };
+      }),
     };
   });
 
@@ -2731,7 +2784,17 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
       isMandatory, sortOrder, user.id, now, now
     );
     const created = await db.prepare('SELECT * FROM course_exam_templates WHERE id = ?').get(id);
-    return [201, { ...created, bank_scope: created.bank_scope || bankScope, shuffle_questions: Boolean(created.shuffle_questions), is_mandatory: Boolean(created.is_mandatory), question_ids: safeJson(created.question_ids_json, []), question_ids_json: undefined }];
+    if (Array.isArray(body?.outcome_ids) && body.outcome_ids.length > 0) {
+      await syncSourceOutcomeLinks(db, {
+        courseId: course.id,
+        sourceType: 'EXAM',
+        sourceId: id,
+        outcomeIds: body.outcome_ids,
+        actorId: user.id,
+      });
+    }
+    const outs = (await getSourceOutcomeIdsMap(db, 'EXAM', [id])).get(id) || [];
+    return [201, { ...created, bank_scope: created.bank_scope || bankScope, shuffle_questions: Boolean(created.shuffle_questions), is_mandatory: Boolean(created.is_mandatory), question_ids: safeJson(created.question_ids_json, []), question_ids_json: undefined, outcomes: outs, outcome_ids: outs.map((o) => o.id) }];
   });
 
   route('PATCH', '/courses/:id/exam-templates/:templateId', async ({ db, user, body, params }) => {
@@ -2799,8 +2862,18 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
       paperSetId, blueprintId, questionIdsJson,
       timeLimitMinutes, maxAttempts, shuffleQuestions, scoringPolicy, passScorePct, isMandatory, nowIso(), tpl.id
     );
+    if ('outcome_ids' in (body || {})) {
+      await syncSourceOutcomeLinks(db, {
+        courseId: course.id,
+        sourceType: 'EXAM',
+        sourceId: tpl.id,
+        outcomeIds: Array.isArray(body.outcome_ids) ? body.outcome_ids : [],
+        actorId: user.id,
+      });
+    }
     const updated = await db.prepare('SELECT * FROM course_exam_templates WHERE id = ?').get(tpl.id);
-    return { ...updated, bank_scope: updated.bank_scope || 'EXAM_BANK', shuffle_questions: Boolean(updated.shuffle_questions), is_mandatory: Boolean(updated.is_mandatory), question_ids: safeJson(updated.question_ids_json, []), question_ids_json: undefined };
+    const outs = (await getSourceOutcomeIdsMap(db, 'EXAM', [tpl.id])).get(tpl.id) || [];
+    return { ...updated, bank_scope: updated.bank_scope || 'EXAM_BANK', shuffle_questions: Boolean(updated.shuffle_questions), is_mandatory: Boolean(updated.is_mandatory), question_ids: safeJson(updated.question_ids_json, []), question_ids_json: undefined, outcomes: outs, outcome_ids: outs.map((o) => o.id) };
   });
 
   route('DELETE', '/courses/:id/exam-templates/:templateId', async ({ db, user, params }) => {

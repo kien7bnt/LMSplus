@@ -33,6 +33,34 @@ export const isInstructor = (user) => has(user, 'INSTRUCTOR');
 export const isTA = (user) => has(user, 'TEACHING_ASSISTANT');
 export const isStudent = (user) => has(user, 'STUDENT');
 
+/** Kiểm tra quyền chức năng thống nhất từ RBAC (`user.permissions`), giữ fallback tương thích ngược nếu mock unit test không nạp permissions. */
+export function hasOutcomePermission(user, permKey) {
+  if (!user) return false;
+  if (isSuperAdmin(user)) return true;
+  if (Array.isArray(user.permissions)) {
+    return user.permissions.includes(permKey);
+  }
+  if (isAdmin(user)) return true;
+  switch (permKey) {
+    case 'outcomes.view':
+      return isStaff(user) || isHeadOfDepartment(user) || isInstructor(user) || isTA(user) || isStudent(user);
+    case 'outcomes.manage':
+    case 'outcomes.finalize':
+      return isStaff(user) || isHeadOfDepartment(user);
+    case 'outcomes.evaluate':
+      return isStaff(user) || isHeadOfDepartment(user) || isInstructor(user);
+    default:
+      return false;
+  }
+}
+
+export function requireOutcomePermission(user, permKey, message = 'Tài khoản của bạn chưa được cấp quyền thực hiện thao tác chuẩn đầu ra này.') {
+  if (!hasOutcomePermission(user, permKey)) {
+    fail(403, 'OUTCOME_PERMISSION_DENIED', message);
+  }
+  return true;
+}
+
 /** Danh sách vai trò thuộc nhóm Cán bộ & Giáo viên (loại trừ Học viên / Khách). */
 export const PERSONNEL_ROLES = Object.freeze([
   'SUPER_ADMIN',
@@ -280,13 +308,16 @@ export async function classRole(db, user, cls) {
 
 export async function classCapabilities(db, user, cls) {
   const role = await classRole(db, user, cls);
-  const assignment = role && ['PRIMARY_INSTRUCTOR', 'CO_INSTRUCTOR', 'TEACHING_ASSISTANT'].includes(role)
-    ? (await staffAssignments(db, user.id, cls.id))[0]
+  const assignment = cls?.id && user?.id && !['ADMIN', 'STUDENT'].includes(role || '')
+    ? ((await staffAssignments(db, user.id, cls.id))[0] || null)
     : null;
   const perms = assignment ? assignment.permissions : {};
   const admin = role === 'ADMIN' || role === 'ACADEMIC_STAFF';
   const deptHead = role === 'HEAD_OF_DEPARTMENT';
-  const instructor = role === 'PRIMARY_INSTRUCTOR' || role === 'CO_INSTRUCTOR';
+  const instructor =
+    role === 'PRIMARY_INSTRUCTOR' ||
+    role === 'CO_INSTRUCTOR' ||
+    Boolean(assignment && ['PRIMARY_INSTRUCTOR', 'CO_INSTRUCTOR'].includes(assignment.staff_role));
   const isDraft = cls.status === 'DRAFT';
   return {
     role,

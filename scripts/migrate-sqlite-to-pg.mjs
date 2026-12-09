@@ -134,7 +134,7 @@ try {
           return `(${placeholders.join(', ')})`;
         });
         const insertSql = `INSERT INTO "${tbl}" (${colList}) VALUES ${tuples.join(', ')} ON CONFLICT DO NOTHING`;
-        await txDb.pool.query(insertSql, params);
+        await txDb.query(insertSql, params);
       }
       totalCopied += rows.length;
     }

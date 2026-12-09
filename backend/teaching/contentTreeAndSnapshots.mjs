@@ -521,6 +521,11 @@ export function registerContentTreeAndSnapshotRoutes(route) {
             bloom_level: c.bloom_level,
             assessment_level: c.assessment_level,
             evidence: c.evidence,
+            group_id: c.group_id || null,
+            eval_method: c.eval_method || null,
+            pass_threshold_pct: c.pass_threshold_pct ?? null,
+            is_required: c.is_required ?? null,
+            status: c.status || 'ACTIVE',
             sort_order: c.sort_order,
           })),
           now
@@ -528,24 +533,35 @@ export function registerContentTreeAndSnapshotRoutes(route) {
       }
 
       if (Array.isArray(snap.assessment_components) && snap.assessment_components.length > 0) {
-        await db.prepare('DELETE FROM course_assessment_components WHERE course_id = ?').run(course.id);
-        for (const [idx, ac] of snap.assessment_components.entries()) {
-          await db.prepare(
-            `INSERT INTO course_assessment_components (id, course_id, code, title, weight_pct, source_type, source_config_json, is_mandatory, sort_order, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-          ).run(
-            `cac_${crypto.randomBytes(5).toString('hex')}`,
-            course.id,
-            ac.code || `D${idx + 1}`,
-            ac.title || `Thành phần ${idx + 1}`,
-            Number(ac.weight_pct || 0),
-            ac.source_type || 'MANUAL',
-            ac.source_config_json || JSON.stringify(ac.source_config || {}),
-            ac.is_mandatory ? 1 : 0,
-            ac.sort_order ?? (idx + 1) * 10,
-            now,
-            now
-          );
+        const existingComps = await db.prepare('SELECT id, code FROM course_assessment_components WHERE course_id = ?').all(course.id);
+        const byCode = new Map(existingComps.map((c) => [String(c.code || '').toUpperCase(), c.id]));
+        const snapComps = snap.assessment_components;
+        const keepIds = new Set();
+        for (const [idx, ac] of snapComps.entries()) {
+          const code = ac.code || `D${idx + 1}`;
+          const keptId = (ac.id && existingComps.some((e) => e.id === ac.id))
+            ? ac.id
+            : (byCode.get(String(code).toUpperCase()) || ac.id || `cac_${crypto.randomBytes(5).toString('hex')}`);
+          keepIds.add(keptId);
+          if (existingComps.some((e) => e.id === keptId)) {
+            await db.prepare(
+              `UPDATE course_assessment_components SET code = ?, title = ?, weight_pct = ?, source_type = ?, source_config_json = ?, is_mandatory = ?, sort_order = ?, updated_at = ? WHERE id = ?`
+            ).run(
+              code, ac.title || `Thành phần ${idx + 1}`, Number(ac.weight_pct || 0), ac.source_type || 'MANUAL',
+              ac.source_config_json || JSON.stringify(ac.source_config || {}), ac.is_mandatory ? 1 : 0, ac.sort_order ?? (idx + 1) * 10, now, keptId
+            );
+          } else {
+            await db.prepare(
+              `INSERT INTO course_assessment_components (id, course_id, code, title, weight_pct, source_type, source_config_json, is_mandatory, sort_order, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            ).run(
+              keptId, course.id, code, ac.title || `Thành phần ${idx + 1}`, Number(ac.weight_pct || 0), ac.source_type || 'MANUAL',
+              ac.source_config_json || JSON.stringify(ac.source_config || {}), ac.is_mandatory ? 1 : 0, ac.sort_order ?? (idx + 1) * 10, now, now
+            );
+          }
+        }
+        for (const old of existingComps) {
+          if (!keepIds.has(old.id)) await db.prepare('DELETE FROM course_assessment_components WHERE id = ?').run(old.id);
         }
       }
 

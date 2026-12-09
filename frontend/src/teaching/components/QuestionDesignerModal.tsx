@@ -1,7 +1,7 @@
 /**
  * LMSPLUS — Bộ thiết kế tạo & chỉnh sửa Câu hỏi 8 dạng (tham khảo EDUcoremate).
  * Bước 1: Lưới 8 thẻ chọn loại câu hỏi (4×2).
- * Bước 2: Biểu mẫu chi tiết theo từng dạng + Đề cương + CĐR + Độ khó + Media + Giải thích.
+ * Bước 2: Biểu mẫu chi tiết theo từng dạng + Đề cương + Độ khó + Media + Giải thích.
  * Bước 3: Xem trước tương tác chế độ học viên + Quay lại Đổi loại.
  */
 import React, { useEffect, useMemo, useState } from 'react';
@@ -9,13 +9,12 @@ import {
   BankQuestionRow,
   BankScope,
   BankTreeCourse,
-  CourseCloItem,
   QuestionDifficulty,
   QuestionType,
   masterApi,
 } from '../api';
 import type { SimpleCourseOption } from '../pages/banks/BankWorkflowAndSharingPanels';
-import { Btn, Field, Modal, Tone, UiSelect, errMsg, useAsync, useToast } from '../ui';
+import { Btn, Field, Modal, Tone, UiSelect, errMsg, useToast } from '../ui';
 import {
   IconArrowDown,
   IconArrowLeft,
@@ -37,6 +36,7 @@ import {
 } from './Icons';
 import { LatexInputControl } from './LatexSupport';
 import { QuestionMediaControl } from './QuestionMediaControl';
+import { OutcomeMultiSelectField } from './OutcomeHelpers';
 import {
   QuestionDraft,
   QuestionStudentPreview,
@@ -177,6 +177,13 @@ export const QuestionDesignerModal: React.FC<QuestionDesignerModalProps> = ({
     '';
 
   const [courseId, setCourseId] = useState<string>(initialCourseId);
+  const [outcomeIds, setOutcomeIds] = useState<string[]>(() =>
+    existing?.outcome_ids?.length
+      ? existing.outcome_ids
+      : existing?.clo_id
+        ? [existing.clo_id]
+        : []
+  );
   const [topicId, setTopicId] = useState<string>(existing?.topic_id || initialLessonMatch?.topicId || defaultTopicId || '');
   const [chapterId, setChapterId] = useState<string>(existing?.chapter_id || initialLessonMatch?.chapterId || defaultChapterId || '');
   const [lessonId, setLessonId] = useState<string>(existing?.lesson_id || initialLessonMatch?.lessonId || '');
@@ -186,7 +193,6 @@ export const QuestionDesignerModal: React.FC<QuestionDesignerModalProps> = ({
 
   // Metadata
   const [difficulty, setDifficulty] = useState<QuestionDifficulty>(existing?.difficulty || 'MEDIUM');
-  const [cloId, setCloId] = useState<string>(existing?.clo_id || '');
   const [tagsText, setTagsText] = useState<string>((existing?.tags || []).join(', '));
 
   // Question Group tabs & collapsed state
@@ -209,12 +215,6 @@ export const QuestionDesignerModal: React.FC<QuestionDesignerModalProps> = ({
       }
     }
   }, [isEdit, bankScope, lessonId, courseId, lessonOptions]);
-
-  const closReq = useAsync(
-    () => (courseId ? masterApi.listCourseClos(courseId) : Promise.resolve(null)),
-    [courseId]
-  );
-  const clos: CourseCloItem[] = closReq.data?.items || [];
 
   const activeTreeCourse = useMemo(
     () => treeCourses.find((c) => c.id === courseId) || null,
@@ -370,8 +370,8 @@ export const QuestionDesignerModal: React.FC<QuestionDesignerModalProps> = ({
         node_level: lessonId ? 'LESSON' : undefined,
         is_independent: bankScope === 'EXAM_BANK' && !lessonId,
         difficulty,
-        clo_id: cloId || undefined,
         tags,
+        outcome_ids: outcomeIds,
       };
 
       const saved = existing
@@ -517,9 +517,9 @@ export const QuestionDesignerModal: React.FC<QuestionDesignerModalProps> = ({
                     onChange={(e) => {
                       const nextCid = e.target.value;
                       setCourseId(nextCid);
+                      setOutcomeIds([]);
                       setTopicId('');
                       setChapterId('');
-                      setCloId('');
                       const firstLesson = lessonOptions.find((l) => l.courseId === nextCid);
                       if (bankScope === 'TEACHING_BANK' && firstLesson) {
                         setTopicId(firstLesson.topicId || '');
@@ -833,7 +833,7 @@ export const QuestionDesignerModal: React.FC<QuestionDesignerModalProps> = ({
             />
           )}
 
-          {/* Metadata Footer Bar: Điểm + Độ khó (4 mức) + CĐR (CLO) + Thẻ */}
+          {/* Metadata Footer Bar: Điểm + Độ khó (4 mức) + Thẻ */}
           <div className="qd-meta-panel">
             <div className="qd-meta-grid">
               <Field
@@ -871,24 +871,6 @@ export const QuestionDesignerModal: React.FC<QuestionDesignerModalProps> = ({
                   ))}
                 </UiSelect>
               </Field>
-
-              <Field label="Mã Chuẩn đầu ra (CLO)">
-                <UiSelect
-                  className="t-input t-input--sm"
-                  value={cloId}
-                  disabled={!courseId || clos.length === 0}
-                  onChange={(e) => setCloId(e.target.value)}
-                >
-                  <option value="">
-                    {clos.length === 0 ? '-- Môn chưa có CLO --' : '-- Không gán CLO --'}
-                  </option>
-                  {clos.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.code} — {c.title}
-                    </option>
-                  ))}
-                </UiSelect>
-              </Field>
             </div>
 
             {draft.question_type === 'SHORT_ANSWER' && (
@@ -917,6 +899,13 @@ export const QuestionDesignerModal: React.FC<QuestionDesignerModalProps> = ({
                   placeholder="VD: giữa kỳ, đọc hiểu, nâng cao"
                 />
               </Field>
+              <div style={{ gridColumn: '1 / -1' }}>
+                <OutcomeMultiSelectField
+                  courseId={courseId}
+                  selectedIds={outcomeIds}
+                  onChange={setOutcomeIds}
+                />
+              </div>
             </div>
           </div>
 

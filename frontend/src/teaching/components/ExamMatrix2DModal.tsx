@@ -1253,7 +1253,7 @@ export const ExamMatrixDetailModal: React.FC<{
               <tbody>
                 {blueprint.rules.map((r, idx) => (
                   <tr key={idx}>
-                    <td><strong>{r.row_label || r.chapter_title || r.topic_title || r.clo_code || 'Mọi nội dung'}</strong></td>
+                    <td><strong>{r.row_label || r.chapter_title || r.topic_title || 'Mọi nội dung'}</strong></td>
                     <td>{r.question_format === 'ESSAY' ? 'Tự luận' : r.question_format === 'OBJECTIVE' ? 'Khách quan' : 'Mọi dạng'}</td>
                     <td>{r.difficulty ? <span className="em-diff-dot" data-level={r.difficulty}>{label('difficulty', r.difficulty)}</span> : 'Tất cả'}</td>
                     <td className="num tabular-nums"><strong>{r.question_count}</strong></td>

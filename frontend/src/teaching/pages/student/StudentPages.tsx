@@ -13,6 +13,7 @@ import { StudentWikiPanel } from '../shared/WikiPanel';
 import { ForumWorkspace } from '../shared/ForumPanel';
 import { WikiAnnotatedText, WikiReaderProvider } from '../../WikiText';
 import { IconCheck, IconMoon, IconSun } from '../../components/Icons';
+import { OutcomeStatusPill, formatOutcomeLabel } from '../../components/OutcomeHelpers';
 
 // ------------------------------------------------------------------ /learn — Trang chủ học viên
 
@@ -20,6 +21,7 @@ export const StudentHomePage: React.FC = () => {
   const toast = useToast();
   const overviewReq = useAsync(() => masterApi.getStudentOverview(), []);
   const classesReq = useAsync(() => teachingApi.learnClasses(), []);
+  const learnOutcomesReq = useAsync(() => masterApi.getLearnOutcomes().catch(() => ({ items: [] })), []);
   const [code, setCode] = useState('');
   const [checkInOpen, setCheckInOpen] = useState(false);
   const [checkingIn, setCheckingIn] = useState(false);
@@ -432,6 +434,52 @@ export const StudentHomePage: React.FC = () => {
         </>
       )}
 
+      {/* Chuẩn đầu ra Khóa học của tôi (§12.1 — tự động ẩn nếu khóa học không dùng chuẩn đầu ra) */}
+      {(learnOutcomesReq.data?.items || []).length > 0 && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {(learnOutcomesReq.data?.items || []).map((cohOut) => (
+            <Card
+              key={cohOut.cohort_id}
+              title={`Chuẩn đầu ra khóa học: ${cohOut.cohort_title}`}
+              actions={
+                <span className="t-sub tabular-nums" style={{ margin: 0, fontWeight: 600 }}>
+                  Đã đạt {cohOut.passed_count}/{cohOut.total_outcomes} ({fmtPct(cohOut.completion_pct)})
+                </span>
+              }
+            >
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <ProgressMeter value={cohOut.passed_count} total={Math.max(1, cohOut.total_outcomes)} label="Tiến độ chuẩn đầu ra" />
+                {cohOut.missing_mandatory_outcomes.length > 0 && (
+                  <div className="m-semantic-notice" data-tone="warning">
+                    <strong>Chuẩn đầu ra bắt buộc còn thiếu:</strong>{' '}
+                    {cohOut.missing_mandatory_outcomes.map((m) => formatOutcomeLabel(m.name)).join(' · ')}
+                  </div>
+                )}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 8 }}>
+                  {cohOut.outcomes.map((o) => (
+                    <div
+                      key={o.id}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 8,
+                        padding: '8px 10px',
+                        borderRadius: 'var(--radius-sm)',
+                        border: '1px solid var(--border-subtle)',
+                      }}
+                    >
+                      <span style={{ fontSize: 13 }}>{formatOutcomeLabel(o.name)}</span>
+                      <OutcomeStatusPill status={o.status} />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+
       {view === 'classes' && classesReq.loading && <Loading rows={4} />}
       {view === 'classes' && classesReq.error && <ErrorState error={classesReq.error} onRetry={classesReq.reload} />}
 
@@ -595,8 +643,8 @@ export const StudentHomePage: React.FC = () => {
 
 // ------------------------------------------------------------------ /learn/classes/:classId
 
-type StudentClassTab = 'lessons' | 'attendance' | 'exams' | 'assignments' | 'grades' | 'leave' | 'wiki' | 'forum';
-const VALID_STUDENT_TABS = new Set<StudentClassTab>(['lessons', 'attendance', 'exams', 'assignments', 'grades', 'leave', 'wiki', 'forum']);
+type StudentClassTab = 'lessons' | 'attendance' | 'exams' | 'assignments' | 'grades' | 'outcomes' | 'leave' | 'wiki' | 'forum';
+const VALID_STUDENT_TABS = new Set<StudentClassTab>(['lessons', 'attendance', 'exams', 'assignments', 'grades', 'outcomes', 'leave', 'wiki', 'forum']);
 
 export const StudentClassPage: React.FC = () => {
   const { classId = '' } = useParams();
@@ -615,6 +663,10 @@ export const StudentClassPage: React.FC = () => {
   const gradesReq = useAsync(
     () => (tab === 'grades' ? masterApi.getStudentClassGrades(classId) : Promise.resolve(null)),
     [classId, tab]
+  );
+  const classOutcomesReq = useAsync(
+    () => masterApi.getLearnClassOutcomes(classId).catch(() => null),
+    [classId]
   );
 
   if (detailReq.loading) return <Loading rows={5} />;
@@ -738,6 +790,7 @@ export const StudentClassPage: React.FC = () => {
           { id: 'exams', label: 'Kiểm tra' },
           { id: 'assignments', label: 'Bài tập' },
           { id: 'grades', label: 'Bảng điểm' },
+          ...(classOutcomesReq.data?.has_outcomes ? [{ id: 'outcomes', label: 'Chuẩn đầu ra', badge: `${classOutcomesReq.data.passed_count}/${classOutcomesReq.data.total_outcomes}` }] : []),
           { id: 'leave', label: 'Xin nghỉ phép' },
           { id: 'wiki', label: 'Wiki' },
           { id: 'forum', label: 'Diễn đàn' },
@@ -891,6 +944,64 @@ export const StudentClassPage: React.FC = () => {
             </Card>
           </div>
         )
+      )}
+      {tab === 'outcomes' && classOutcomesReq.data?.has_outcomes && (
+        <Card
+          title="Kết quả chuẩn đầu ra môn học"
+          actions={
+            <span className="t-sub tabular-nums" style={{ margin: 0, fontWeight: 600 }}>
+              Đã đạt {classOutcomesReq.data.passed_count}/{classOutcomesReq.data.total_outcomes}
+            </span>
+          }
+        >
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <ProgressMeter
+              value={classOutcomesReq.data.passed_count}
+              total={Math.max(1, classOutcomesReq.data.total_outcomes)}
+              label="Tiến độ chuẩn đầu ra môn học"
+            />
+            {classOutcomesReq.data.items.map((o) => (
+              <div
+                key={o.id}
+                style={{
+                  padding: '12px 14px',
+                  border: '1px solid var(--border-subtle)',
+                  borderRadius: 'var(--radius-md)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 6,
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <div>
+                    <strong style={{ fontSize: 14 }}>{formatOutcomeLabel(o.name)}</strong>
+                    {o.eval_method === 'SCORE' && o.pass_threshold_pct !== null && (
+                      <span className="t-sub tabular-nums" style={{ margin: '0 0 0 8px' }}>
+                        (Yêu cầu &ge; {o.pass_threshold_pct}%)
+                      </span>
+                    )}
+                  </div>
+                  <OutcomeStatusPill status={o.status} pct={o.eval_method === 'SCORE' ? o.computed_pct : null} />
+                </div>
+                {o.instructor_comment && (
+                  <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)' }}>
+                    Nhận xét giảng viên: {o.instructor_comment}
+                  </p>
+                )}
+                {o.related_activities.length > 0 && (
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <span className="t-sub" style={{ margin: 0 }}>Hoạt động liên quan:</span>
+                    {o.related_activities.map((act) => (
+                      <Link key={act.id} to={act.link} className="t-btn t-btn--small">
+                        {act.title}
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </Card>
       )}
       {tab === 'leave' && <StudentLeaveRequestsPage fixedClassId={classId} />}
       {tab === 'wiki' && <StudentWikiPanel classId={classId} />}

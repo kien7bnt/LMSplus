@@ -113,6 +113,33 @@ export const PERMISSION_GROUPS = [
     ],
   },
   {
+    key: 'outcomes',
+    label: 'Chuẩn đầu ra & Đánh giá năng lực',
+    description: 'Quản lý danh mục chuẩn đầu ra, liên kết học liệu, đánh giá và chốt kết quả.',
+    permissions: [
+      {
+        key: 'outcomes.view',
+        label: 'Xem chuẩn đầu ra & kết quả',
+        description: 'Xem cấu hình chuẩn đầu ra và kết quả đạt chuẩn đầu ra trong phạm vi được cấp.',
+      },
+      {
+        key: 'outcomes.manage',
+        label: 'Khai báo & liên kết chuẩn đầu ra',
+        description: 'Thêm, sửa, sao chép, ngừng sử dụng chuẩn đầu ra môn học, chương trình và gắn học liệu đánh giá.',
+      },
+      {
+        key: 'outcomes.evaluate',
+        label: 'Đánh giá chuẩn đầu ra lớp môn học',
+        description: 'Đánh giá trực tiếp, đánh giá hàng loạt và tính toán lại kết quả chuẩn đầu ra cho học viên.',
+      },
+      {
+        key: 'outcomes.finalize',
+        label: 'Chốt & mở lại kết quả chuẩn đầu ra',
+        description: 'Chốt chính thức, mở lại hoặc điều chỉnh kết quả chuẩn đầu ra đã chốt và xem xét hoàn thành khóa học.',
+      },
+    ],
+  },
+  {
     key: 'learning',
     label: 'Không gian Học tập',
     description: 'Trải nghiệm học tập của học viên đối với các lớp được tham gia.',
@@ -182,6 +209,10 @@ export const ROLE_CATALOG = [
       'classes.attendance.mark',
       'classes.grading.manage',
       'teaching.hours.confirm',
+      'outcomes.view',
+      'outcomes.manage',
+      'outcomes.evaluate',
+      'outcomes.finalize',
     ],
   },
   {
@@ -207,6 +238,10 @@ export const ROLE_CATALOG = [
       'classes.attendance.mark',
       'classes.grading.manage',
       'teaching.hours.confirm',
+      'outcomes.view',
+      'outcomes.manage',
+      'outcomes.evaluate',
+      'outcomes.finalize',
     ],
   },
   {
@@ -229,6 +264,8 @@ export const ROLE_CATALOG = [
       'classes.attendance.mark',
       'classes.grading.manage',
       'teaching.hours.confirm',
+      'outcomes.view',
+      'outcomes.evaluate',
     ],
   },
   {
@@ -245,6 +282,7 @@ export const ROLE_CATALOG = [
       'courses.view',
       'classes.attendance.mark',
       'classes.grading.manage',
+      'outcomes.view',
     ],
   },
   {
@@ -260,6 +298,7 @@ export const ROLE_CATALOG = [
     default_permissions: [
       'courses.view',
       'learn.portal.access',
+      'outcomes.view',
     ],
   },
 ];

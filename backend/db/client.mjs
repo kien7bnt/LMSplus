@@ -298,6 +298,10 @@ export function createDbClient() {
         await getRunner().query(sql);
       },
 
+      async query(sql, params = []) {
+        return await getRunner().query(sql, params);
+      },
+
       async columnNames(table) {
         const res = await getRunner().query(
           `SELECT column_name AS name

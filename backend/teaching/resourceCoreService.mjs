@@ -25,6 +25,7 @@ import {
 } from './scope.mjs';
 import { resolveLessonTreeIds } from './masterSchema.mjs';
 import { normalizeQuestionSpec, hydrateQuestionMedia, QuizValidationError } from './quizEngine.mjs';
+import { getSourceOutcomeIdsMap, syncSourceOutcomeLinks } from './outcomeLinks.mjs';
 
 export const BANK_SCOPES = ['TEACHING_BANK', 'EXAM_BANK'];
 export const ASSET_KINDS = [
@@ -1075,12 +1076,21 @@ async function hydrateAssetDetail(db, user, asset) {
     legacyData = safeJson(versions[0].content_snapshot_json, null);
   }
 
+  let linkedOutcomes = [];
+  if (asset.legacy_table === 'question_bank_items' && asset.legacy_id) {
+    linkedOutcomes = (await getSourceOutcomeIdsMap(db, 'QUESTION', [asset.legacy_id])).get(asset.legacy_id) || [];
+  } else if (asset.legacy_table === 'assignment_bank_items' && asset.legacy_id) {
+    linkedOutcomes = (await getSourceOutcomeIdsMap(db, 'ASSIGNMENT', [asset.legacy_id])).get(asset.legacy_id) || [];
+  }
+
   return {
     ...asset,
     tags: safeJson(asset.tags_json, []),
     tags_json: undefined,
     course: course || null,
     clo: clo || null,
+    outcomes: linkedOutcomes,
+    outcome_ids: linkedOutcomes.map((o) => o.id),
     workflow_config: wf,
     capabilities: caps,
     versions: versions.map((v) => ({ ...v, content_snapshot: safeJson(v.content_snapshot_json, {}), content_snapshot_json: undefined })),
@@ -1534,6 +1544,17 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
           now
         );
       }
+
+      const assetOutcomeIds = Array.isArray(body.outcome_ids) ? body.outcome_ids : (cloId ? [cloId] : []);
+      if (assetOutcomeIds.length > 0 && (legacyTable === 'question_bank_items' || legacyTable === 'assignment_bank_items') && legacyId) {
+        await syncSourceOutcomeLinks(db, {
+          courseId,
+          sourceType: legacyTable === 'question_bank_items' ? 'QUESTION' : 'ASSIGNMENT',
+          sourceId: legacyId,
+          outcomeIds: assetOutcomeIds,
+          actorId: user.id,
+        });
+      }
     });
 
     const created = await db.prepare('SELECT * FROM resource_assets WHERE id = ?').get(assetId);
@@ -1577,6 +1598,16 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
 
       const updated = await db.prepare('SELECT * FROM resource_assets WHERE id = ?').get(asset.id);
       await syncAssetToLegacyRecord(db, updated, now);
+      if (('outcome_ids' in body || 'clo_id' in body) && (updated.legacy_table === 'question_bank_items' || updated.legacy_table === 'assignment_bank_items') && updated.legacy_id) {
+        const nextIds = Array.isArray(body.outcome_ids) ? body.outcome_ids : (cloId ? [cloId] : []);
+        await syncSourceOutcomeLinks(db, {
+          courseId: updated.course_id,
+          sourceType: updated.legacy_table === 'question_bank_items' ? 'QUESTION' : 'ASSIGNMENT',
+          sourceId: updated.legacy_id,
+          outcomeIds: nextIds,
+          actorId: user.id,
+        });
+      }
     });
 
     const refreshed = await db.prepare('SELECT * FROM resource_assets WHERE id = ?').get(asset.id);
@@ -2063,6 +2094,16 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
 
       const updated = await db.prepare('SELECT * FROM resource_assets WHERE id = ?').get(asset.id);
       await syncAssetToLegacyRecord(db, updated, now);
+      if (('outcome_ids' in body || 'clo_id' in body) && (updated.legacy_table === 'question_bank_items' || updated.legacy_table === 'assignment_bank_items') && updated.legacy_id) {
+        const nextIds = Array.isArray(body.outcome_ids) ? body.outcome_ids : (cloId ? [cloId] : []);
+        await syncSourceOutcomeLinks(db, {
+          courseId: updated.course_id,
+          sourceType: updated.legacy_table === 'question_bank_items' ? 'QUESTION' : 'ASSIGNMENT',
+          sourceId: updated.legacy_id,
+          outcomeIds: nextIds,
+          actorId: user.id,
+        });
+      }
     });
 
     log('INFO', `[workflow] asset=${asset.id} ${fromStatus} -> ${toStatus} (${action}) by ${user.id}`);

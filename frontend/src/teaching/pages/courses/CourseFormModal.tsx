@@ -125,7 +125,7 @@ export const CourseFormModal: React.FC<{
         code: f.code.trim().toUpperCase(),
         title: f.title.trim(),
         description: f.description.trim(),
-        objectives: f.objectives.trim(),
+        ...(course?.objectives ? { objectives: course.objectives } : {}),
         target_audience: f.target_audience.trim(),
         co_teaching_department_ids: cleanCoDepts,
       };
@@ -286,21 +286,6 @@ export const CourseFormModal: React.FC<{
             onChange={(e) => setF((p) => ({ ...p, description: e.target.value }))}
             maxLength={2000}
             placeholder="Nhập mô tả ngắn gọn và mục tiêu cần đạt của môn học..."
-          />
-        </Field>
-
-        <Field
-          label="Chuẩn đầu ra chung của môn học"
-          error={errors.objectives}
-          wide
-        >
-          <textarea
-            className="t-input"
-            rows={3}
-            value={f.objectives}
-            onChange={(e) => setF((p) => ({ ...p, objectives: e.target.value }))}
-            maxLength={5000}
-            placeholder="Nhập thông tin chuẩn đầu ra chung sau khi hoàn thành môn học..."
           />
         </Field>
 

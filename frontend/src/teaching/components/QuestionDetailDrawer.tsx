@@ -85,7 +85,6 @@ export const QuestionDetailDrawer: React.FC<QuestionDetailDrawerProps> = ({
               {label('difficulty', question.difficulty || 'MEDIUM')}
             </span>
             <span className="edu-code tabular-nums">{question.points} điểm</span>
-            {question.clo_code && <span className="edu-code">{question.clo_code}</span>}
           </div>
 
           {/* Nội dung câu hỏi */}

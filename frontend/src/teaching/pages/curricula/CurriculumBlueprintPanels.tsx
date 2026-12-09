@@ -90,8 +90,14 @@ export const CurriculumBlueprintWorkspace: React.FC<{
   const [minElectives, setMinElectives] = useState(0);
   const [minAvgScore, setMinAvgScore] = useState(5);
   const [minAttendancePct, setMinAttendancePct] = useState(80);
+  const [requireMandatoryOutcomes, setRequireMandatoryOutcomes] = useState(false);
   const [extraReqsText, setExtraReqsText] = useState('');
   const [certCode, setCertCode] = useState('CERT-STD-2026');
+
+  const currOutcomesReq = useAsync(
+    () => (section === 'overview' && overviewSubTab === 'graduation' ? masterApi.listCurriculumOutcomes(curriculumId) : Promise.resolve(null)),
+    [curriculumId, section, overviewSubTab]
+  );
 
   const [fees, setFees] = useState<CurriculumServiceFeeItem[]>([]);
   const [stages, setStages] = useState<Array<{ id?: string; code: string; title: string; stage_type: 'SEMESTER' | 'PHASE' | 'CUSTOM' }>>([]);
@@ -162,6 +168,7 @@ export const CurriculumBlueprintWorkspace: React.FC<{
     setMinElectives(g.min_electives_passed ?? 0);
     setMinAvgScore(g.min_avg_score ?? 5);
     setMinAttendancePct(g.min_attendance_pct ?? 80);
+    setRequireMandatoryOutcomes(Boolean(g.require_mandatory_outcomes ?? false));
     setExtraReqsText((g.extra_requirements || []).join('\n'));
     setCertCode(g.certificate_template_code || 'CERT-STD-2026');
 
@@ -217,6 +224,7 @@ export const CurriculumBlueprintWorkspace: React.FC<{
           min_electives_passed: minElectives,
           min_avg_score: minAvgScore,
           min_attendance_pct: minAttendancePct,
+          require_mandatory_outcomes: requireMandatoryOutcomes,
           extra_requirements: extraReqsText.split('\n').map((s) => s.trim()).filter(Boolean),
           certificate_template_code: certCode,
         },
@@ -622,6 +630,39 @@ export const CurriculumBlueprintWorkspace: React.FC<{
               <Field label="Chuyên cần tối thiểu toàn khóa (%)">
                 <input className="t-input tabular-nums" type="number" min={0} max={100} value={minAttendancePct} onChange={(e) => setMinAttendancePct(Number(e.target.value))} disabled={!canManage} />
               </Field>
+              {(() => {
+                const reqOutcomesCount = (currOutcomesReq.data?.program_outcomes || []).filter(
+                  (o) => o.status === 'ACTIVE' && o.is_required === true
+                ).length;
+                const noOutcomesConfigured = currOutcomesReq.data !== null && reqOutcomesCount === 0;
+                return (
+                  <Field label="Điều kiện chuẩn đầu ra chương trình" wide>
+                    <label
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 8,
+                        fontSize: 14,
+                        cursor: !canManage || noOutcomesConfigured ? 'not-allowed' : 'pointer',
+                        opacity: noOutcomesConfigured ? 0.65 : 1,
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={requireMandatoryOutcomes}
+                        disabled={!canManage || (noOutcomesConfigured && !requireMandatoryOutcomes)}
+                        onChange={(e) => setRequireMandatoryOutcomes(e.target.checked)}
+                      />
+                      <span>Yêu cầu đạt tất cả chuẩn đầu ra bắt buộc để xét hoàn thành khóa học</span>
+                    </label>
+                    {noOutcomesConfigured && (
+                      <div className="t-sub" style={{ margin: '4px 0 0' }}>
+                        Khung chương trình chưa khai báo chuẩn đầu ra bắt buộc nên chưa thể bật điều kiện này.
+                      </div>
+                    )}
+                  </Field>
+                );
+              })()}
               <Field label="Mẫu chứng nhận / chứng chỉ hoàn thành (Biểu mẫu)" wide>
                 <UiSelect className="t-input" value={certCode} onChange={(e) => setCertCode(e.target.value)} disabled={!canManage}>
                   {data.certificate_templates.map((tpl) => (

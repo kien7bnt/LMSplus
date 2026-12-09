@@ -7,7 +7,7 @@ import { apiRequest, apiDownload } from '../api/elearningClient';
 
 const T = '/api/v1/teaching';
 
-import type { CourseStatus, ClassStatus, ClassOrigin, DeliveryMode, AttendanceStatus, LessonStatus, CompletionRule, QuestionType, MarkerBehavior, QuizKind, Paged, AttendancePolicy, TeachingMe, Course, OutlineLesson, EnrollmentSource, CourseTopicSummary, OutlineChapter, CourseDetail, CourseStats, BlockType, BlockDisplayConfig, LessonBlock, QuestionOptionSpec, QuestionSpec, QuestionBankItem, VideoQuizMarker, StudentVideoMarker, VideoWatchProgress, QuizBlockState, MarkerSubmitResult, QuizSubmitResult, LessonEditorData, Resource, StudioCourseData, StudioClassData, StudioClassLessonData, LessonVersionItem, VideoLinkValidation, ClassQuizAnalytics, YouTubeCheck, StaffMember, SessionSummary, VirtualProviderType, VirtualAttendanceStatus, VirtualSyncStatus, VirtualRoomSummary, VirtualProviderConfig, VirtualParticipantSession, VirtualMergedInterval, VirtualAttendanceRow, VirtualAttendanceRules, VirtualSessionDetail, VirtualJoinResult, VirtualAttendanceHistory, ClassCapabilities, ClassSummary, ClassDetail, RosterStudent, EnrollResult, AttendanceRow, AttendanceSheet, AttendanceHistoryItem, AttendanceStats, QrState, Dashboard, LearnClass, LearnClassDetail, LearnLesson, CurriculumStatus, CohortStatus, ExamScopeType, ScoringPolicy, AssignmentSubmissionType, LeaveRequestStatus, LeaveReasonCategory, ForumCategory, CurriculumItem, CurriculumSubjectItem, CohortSummary, CurriculumDetail, CohortStudentProgressRow, CohortDetail, ContentTreeLesson, ContentTreeChapter, ContentTreeTopic, CourseVersionSummary, WikiPageItem, WikiPageDetail, BankTreeCourse, BankQuestionRow, AssignmentBankItem, BankResourceItem, ClassExamItem, StudentExamItem, RubricItem, RubricScoreItem, GradeAppealItem, ClassAssignmentItem, AssignmentSubmissionRow, StudentAssignmentItem, LeaveRequestItem, ForumInfo, ForumThreadItem, ForumReplyItem, NotificationItem, StudentOverviewData, ExamAttemptDetail, LifecycleStatus, RoomType, AssessmentSourceType, AssessmentComponentItem, SessionPlanItem, CourseTrainingProfile, CourseSyllabusData, CourseVersionCompareData, CurriculumStageItem, CurriculumStructureSubject, CurriculumServiceFeeItem, CurriculumStructureTotals, CurriculumBlueprintData, CurriculumVersionCompareData, CampusItem, ClassroomItem, ShiftPresetItem, AcademicHolidayItem, InstructorAvailabilityItem, FacilitiesOverview, TimetableSessionItem, UnscheduledSessionItem, TimetableGridData, TimetableSlotHint, TimetableAuditReport, InstructorQuotaRow, TeachingHoursAnalytics, TeachingTimesheetItem, TeachingTimesheetLineItem, DepartmentMembershipItem, CourseOwnershipData, CourseOwnershipTransferItem, CourseDepartmentRelationItem, CourseCloItem, CurriculumPloItem, PloCloMatrixData, PloCloMappingItem, PloCloCoverageData, BloomLevel, BankScope, AssetKind, AssetWorkflowStatus, ShareMode, AssetPermissionRole, ResourceRole, WorkflowLevelDef, WorkflowConfigItem, ResourceAssetItem, ResourceAssetDetail, ExamBankInventory, ExamMatrix2DConfig, ExamBlueprintValidationResult, ExamBlueprintRule, ExamBlueprintItem, ExamBlueprintPreview, ExamPaperSetItem, ExamPaperSetDetail, ExamPaperVariantItem, ExamPaperVariantDetail, PaperSetOverlapSimulation, DuplicateQuestionScanResult, CourseExamTemplateItem } from './apiTypes';
+import type { CourseStatus, ClassStatus, ClassOrigin, DeliveryMode, AttendanceStatus, LessonStatus, CompletionRule, QuestionType, MarkerBehavior, QuizKind, Paged, AttendancePolicy, TeachingMe, Course, OutlineLesson, EnrollmentSource, CourseTopicSummary, OutlineChapter, CourseDetail, CourseStats, BlockType, BlockDisplayConfig, LessonBlock, QuestionOptionSpec, QuestionSpec, QuestionBankItem, VideoQuizMarker, StudentVideoMarker, VideoWatchProgress, QuizBlockState, MarkerSubmitResult, QuizSubmitResult, LessonEditorData, Resource, StudioCourseData, StudioClassData, StudioClassLessonData, LessonVersionItem, VideoLinkValidation, ClassQuizAnalytics, YouTubeCheck, StaffMember, SessionSummary, VirtualProviderType, VirtualAttendanceStatus, VirtualSyncStatus, VirtualRoomSummary, VirtualProviderConfig, VirtualParticipantSession, VirtualMergedInterval, VirtualAttendanceRow, VirtualAttendanceRules, VirtualSessionDetail, VirtualJoinResult, VirtualAttendanceHistory, ClassCapabilities, ClassSummary, ClassDetail, RosterStudent, EnrollResult, AttendanceRow, AttendanceSheet, AttendanceHistoryItem, AttendanceStats, QrState, Dashboard, LearnClass, LearnClassDetail, LearnLesson, CurriculumStatus, CohortStatus, ExamScopeType, ScoringPolicy, AssignmentSubmissionType, LeaveRequestStatus, LeaveReasonCategory, ForumCategory, CurriculumItem, CurriculumSubjectItem, CohortSummary, CurriculumDetail, CohortStudentProgressRow, CohortDetail, ContentTreeLesson, ContentTreeChapter, ContentTreeTopic, CourseVersionSummary, WikiPageItem, WikiPageDetail, BankTreeCourse, BankQuestionRow, AssignmentBankItem, BankResourceItem, ClassExamItem, StudentExamItem, RubricItem, RubricScoreItem, GradeAppealItem, ClassAssignmentItem, AssignmentSubmissionRow, StudentAssignmentItem, LeaveRequestItem, ForumInfo, ForumThreadItem, ForumReplyItem, NotificationItem, StudentOverviewData, ExamAttemptDetail, LifecycleStatus, RoomType, AssessmentSourceType, AssessmentComponentItem, SessionPlanItem, CourseTrainingProfile, CourseSyllabusData, CourseVersionCompareData, CurriculumStageItem, CurriculumStructureSubject, CurriculumServiceFeeItem, CurriculumStructureTotals, CurriculumBlueprintData, CurriculumVersionCompareData, CampusItem, ClassroomItem, ShiftPresetItem, AcademicHolidayItem, InstructorAvailabilityItem, FacilitiesOverview, TimetableSessionItem, UnscheduledSessionItem, TimetableGridData, TimetableSlotHint, TimetableAuditReport, InstructorQuotaRow, TeachingHoursAnalytics, TeachingTimesheetItem, TeachingTimesheetLineItem, DepartmentMembershipItem, CourseOwnershipData, CourseOwnershipTransferItem, CourseDepartmentRelationItem, CourseCloItem, CurriculumPloItem, PloCloMatrixData, PloCloMappingItem, PloCloCoverageData, BloomLevel, BankScope, AssetKind, AssetWorkflowStatus, ShareMode, AssetPermissionRole, ResourceRole, WorkflowLevelDef, WorkflowConfigItem, ResourceAssetItem, ResourceAssetDetail, ExamBankInventory, ExamMatrix2DConfig, ExamBlueprintValidationResult, ExamBlueprintRule, ExamBlueprintItem, ExamBlueprintPreview, ExamPaperSetItem, ExamPaperSetDetail, ExamPaperVariantItem, ExamPaperVariantDetail, PaperSetOverlapSimulation, DuplicateQuestionScanResult, CourseExamTemplateItem, OutcomeGroupItem, CourseOutcomesData, CourseOutcomeItem, AssessmentSourceCandidate, AssessmentSourceLinkItem, OutcomeSourceType, CurriculumOutcomesData, ProgramOutcomeItem, ClassOutcomesData, OutcomeEvaluationLogItem, CohortOutcomesReportData, CohortOutcomeSyncPreview, CohortCompletionCheckData, StudentCohortOutcomesItem, StudentClassOutcomesData } from './apiTypes';
 export * from './apiTypes';
 
 const qs = (params: Record<string, string | number | boolean | undefined | null>) => {
@@ -1408,6 +1408,7 @@ export const masterApi = {
       scoring_policy?: ScoringPolicy;
       pass_score_pct?: number;
       is_mandatory?: boolean;
+      outcome_ids?: string[];
     }
   ) => send<CourseExamTemplateItem>('POST', `/courses/${courseId}/exam-templates`, body),
   updateCourseExamTemplate: (
@@ -1429,6 +1430,7 @@ export const masterApi = {
       scoring_policy: ScoringPolicy;
       pass_score_pct: number;
       is_mandatory: boolean;
+      outcome_ids: string[];
     }>
   ) => send<CourseExamTemplateItem>('PATCH', `/courses/${courseId}/exam-templates/${templateId}`, body),
   deleteCourseExamTemplate: (courseId: string, templateId: string) =>
@@ -1439,6 +1441,143 @@ export const masterApi = {
       `/classes/${classId}/sync-templates`,
       {}
     ),
+
+  // Chuẩn đầu ra Đào tạo ngắn hạn
+  listOutcomeGroups: (includeInactive = false) =>
+    get<{ items: OutcomeGroupItem[]; capabilities: { can_manage: boolean } }>(`/outcome-groups${qs({ include_inactive: includeInactive ? 1 : undefined })}`),
+  createOutcomeGroup: (body: { code?: string; name: string; description?: string; sort_order?: number }) =>
+    send<OutcomeGroupItem>('POST', '/outcome-groups', body),
+  updateOutcomeGroup: (groupId: string, body: Partial<{ name: string; description: string; sort_order: number; is_active: boolean }>) =>
+    send<OutcomeGroupItem>('PATCH', `/outcome-groups/${groupId}`, body),
+  deleteOutcomeGroup: (groupId: string) =>
+    send<{ deleted_id: string }>('DELETE', `/outcome-groups/${groupId}`),
+
+  listCourseOutcomes: (courseId: string, p: { version_id?: string; include_inactive?: boolean } = {}) =>
+    get<CourseOutcomesData>(`/courses/${courseId}/outcomes${qs({
+      version_id: p.version_id,
+      include_inactive: p.include_inactive === false ? 0 : undefined,
+    })}`),
+  createCourseOutcome: (
+    courseId: string,
+    body: {
+      name: string;
+      description?: string;
+      group_id?: string | null;
+      eval_method: 'SCORE' | 'INSTRUCTOR';
+      pass_threshold_pct?: number | null;
+      is_required?: boolean;
+      status?: 'ACTIVE' | 'INACTIVE';
+      fork_new_version?: boolean;
+    }
+  ) => send<CourseOutcomeItem>('POST', `/courses/${courseId}/outcomes`, body),
+  updateCourseOutcome: (
+    outcomeId: string,
+    body: Partial<{
+      name: string;
+      description: string;
+      group_id: string | null;
+      eval_method: 'SCORE' | 'INSTRUCTOR';
+      pass_threshold_pct: number | null;
+      is_required: boolean;
+      status: 'ACTIVE' | 'INACTIVE';
+      sort_order: number;
+    }>
+  ) => send<CourseOutcomeItem>('PATCH', `/outcomes/${outcomeId}`, body),
+  duplicateCourseOutcome: (outcomeId: string, body: { copy_links?: boolean } = {}) =>
+    send<CourseOutcomeItem>('POST', `/outcomes/${outcomeId}/duplicate`, body),
+  reorderCourseOutcomes: (courseId: string, ordered_ids: string[]) =>
+    send<{ course_id: string; items: CourseOutcomeItem[] }>('PUT', `/courses/${courseId}/outcomes/reorder`, { ordered_ids }),
+  deleteCourseOutcome: (outcomeId: string) =>
+    send<{ deleted_id: string }>('DELETE', `/outcomes/${outcomeId}`),
+  getOutcomeUsages: (outcomeId: string) =>
+    get<CourseOutcomeItem & { assessment_links_count: number; assessment_links: AssessmentSourceLinkItem[] }>(`/outcomes/${outcomeId}/usages`),
+
+  getCourseAssessmentSourceCandidates: (courseId: string, classId?: string) =>
+    get<{
+      course_id: string;
+      questions: AssessmentSourceCandidate[];
+      assignments: AssessmentSourceCandidate[];
+      exams: AssessmentSourceCandidate[];
+      components: AssessmentSourceCandidate[];
+      class_exams: AssessmentSourceCandidate[];
+      class_assignments: AssessmentSourceCandidate[];
+    }>(`/courses/${courseId}/assessment-source-candidates${qs({ class_id: classId })}`),
+  getOutcomeAssessmentLinks: (outcomeId: string) =>
+    get<{ outcome_id: string; items: AssessmentSourceLinkItem[] }>(`/outcomes/${outcomeId}/assessment-links`),
+  saveOutcomeAssessmentLinks: (outcomeId: string, links: Array<{ source_type: OutcomeSourceType; source_id: string }>) =>
+    send<{ outcome_id: string; items: AssessmentSourceLinkItem[] }>('PUT', `/outcomes/${outcomeId}/assessment-links`, { links }),
+  getSourceOutcomes: (sourceType: OutcomeSourceType, sourceId: string) =>
+    get<{ source_type: OutcomeSourceType; source_id: string; outcomes: Array<{ id: string; code: string; name: string }> }>(`/assessment-sources/${sourceType}/${sourceId}/outcomes`),
+  saveSourceOutcomes: (sourceType: OutcomeSourceType, sourceId: string, outcome_ids: string[], course_id?: string) =>
+    send<{ source_type: OutcomeSourceType; source_id: string; outcome_ids: string[] }>('PUT', `/assessment-sources/${sourceType}/${sourceId}/outcomes`, { outcome_ids, course_id }),
+
+  listCurriculumOutcomes: (curriculumId: string, versionId?: string) =>
+    get<CurriculumOutcomesData>(`/curricula/${curriculumId}/outcomes${qs({ version_id: versionId })}`),
+  createProgramOutcome: (
+    curriculumId: string,
+    body: {
+      name: string;
+      description?: string;
+      group_id?: string | null;
+      aggregation_rule?: 'ALL' | 'ANY';
+      is_required?: boolean;
+      status?: 'ACTIVE' | 'INACTIVE';
+      linked_course_outcome_ids?: string[];
+    }
+  ) => send<ProgramOutcomeItem>('POST', `/curricula/${curriculumId}/outcomes`, body),
+  updateProgramOutcome: (
+    outcomeId: string,
+    body: Partial<{
+      name: string;
+      description: string;
+      group_id: string | null;
+      aggregation_rule: 'ALL' | 'ANY';
+      is_required: boolean;
+      status: 'ACTIVE' | 'INACTIVE';
+      sort_order: number;
+      linked_course_outcome_ids: string[];
+    }>
+  ) => send<ProgramOutcomeItem>('PATCH', `/program-outcomes/${outcomeId}`, body),
+  reorderProgramOutcomes: (curriculumId: string, ordered_ids: string[]) =>
+    send<{ curriculum_id: string; items: ProgramOutcomeItem[] }>('PUT', `/curricula/${curriculumId}/outcomes/reorder`, { ordered_ids }),
+  deleteProgramOutcome: (outcomeId: string) =>
+    send<{ deleted_id: string }>('DELETE', `/program-outcomes/${outcomeId}`),
+
+  getClassOutcomes: (classId: string, p: { q?: string; status?: string; outcome_id?: string } = {}) =>
+    get<ClassOutcomesData>(`/classes/${classId}/outcomes${qs(p)}`),
+  recalculateClassOutcomes: (classId: string) =>
+    send<{ class_id: string; recalculated_rows: number }>('POST', `/classes/${classId}/outcomes/recalculate`, {}),
+  evaluateClassOutcomes: (
+    classId: string,
+    body:
+      | { evaluations: Array<{ student_id: string; outcome_id: string; manual_status: 'NOT_EVALUATED' | 'PASSED' | 'FAILED'; instructor_comment?: string; evidence_url?: string; evidence_name?: string }> }
+      | { student_id: string; outcome_id: string; manual_status: 'NOT_EVALUATED' | 'PASSED' | 'FAILED'; instructor_comment?: string; evidence_url?: string; evidence_name?: string }
+      | { student_ids: string[]; outcome_id: string; manual_status: 'NOT_EVALUATED' | 'PASSED' | 'FAILED'; instructor_comment?: string; overwrite_existing?: boolean }
+  ) => send<{ class_id: string; updated_count: number; skipped_existing_count: number }>('POST', `/classes/${classId}/outcomes/evaluate`, body),
+  finalizeClassOutcomes: (classId: string) =>
+    send<{ class_id: string; status: string; finalized_at: string; finalized_count: number }>('POST', `/classes/${classId}/outcomes/finalize`, {}),
+  reopenClassOutcomes: (classId: string, reason: string) =>
+    send<{ class_id: string; status: string; reopen_reason: string }>('POST', `/classes/${classId}/outcomes/reopen`, { reason }),
+  listClassOutcomeLogs: (classId: string, p: { student_id?: string; outcome_id?: string } = {}) =>
+    get<{ class_id: string; items: OutcomeEvaluationLogItem[] }>(`/classes/${classId}/outcomes/logs${qs(p)}`),
+
+  getCohortOutcomesReport: (cohortId: string) =>
+    get<CohortOutcomesReportData>(`/cohorts/${cohortId}/outcomes`),
+  getCohortOutcomeSyncPreview: (cohortId: string) =>
+    get<CohortOutcomeSyncPreview>(`/cohorts/${cohortId}/outcomes/sync-preview`),
+  syncCohortOutcomesFromCurriculum: (cohortId: string) =>
+    send<{ cohort_id: string; synced: boolean }>('POST', `/cohorts/${cohortId}/outcomes/sync-from-curriculum`, { confirmed: true }),
+  getCohortStudentOutcomeDetail: (cohortId: string, studentId: string) =>
+    get<{ cohort: { id: string; code: string; title: string }; program_outcomes: CohortOutcomesReportData['program_outcomes']; student: CohortOutcomesReportData['students'][number] }>(
+      `/cohorts/${cohortId}/outcomes/students/${studentId}`
+    ),
+  checkCohortOutcomesCompletion: (cohortId: string, student_id?: string) =>
+    get<CohortCompletionCheckData>(`/cohorts/${cohortId}/outcomes/completion-check${qs({ student_id })}`),
+
+  getLearnOutcomes: () =>
+    get<{ items: StudentCohortOutcomesItem[] }>('/learn/outcomes'),
+  getLearnClassOutcomes: (classId: string) =>
+    get<StudentClassOutcomesData>(`/learn/classes/${classId}/outcomes`),
 };
 
 

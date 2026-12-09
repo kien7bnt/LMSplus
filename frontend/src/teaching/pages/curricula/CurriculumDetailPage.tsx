@@ -30,7 +30,7 @@ import {
 } from '../../ui';
 import { CohortInitializeWizardModal, CurriculumBlueprintWorkspace } from './CurriculumBlueprintPanels';
 import { CurriculumFormModal } from './CurriculumFormModal';
-import { CurriculumPloMatrixPanel } from './CurriculumPloMatrixPanel';
+import { CurriculumOutcomesPanel } from './CurriculumOutcomesPanel';
 import { IconEdit, IconPlus, IconRocket, IconTrash } from '../../components/Icons';
 import { SearchableSelect, SelectOption } from '../../components/SearchableSelect';
 
@@ -129,14 +129,7 @@ export const CurriculumDetailPage: React.FC = () => {
             { id: 'overview', label: 'Chi tiết khung chương trình' },
             { id: 'structure', label: 'Giai đoạn & Tiên quyết', count: c.subjects.length },
             { id: 'subjects', label: 'Danh sách môn học', count: c.subjects.length },
-            {
-              id: 'plo-matrix',
-              label: (
-                <span>
-                  Chuẩn đầu ra &amp; Ma trận <span className="t-nowrap">PLO–CLO</span>
-                </span>
-              ),
-            },
+            { id: 'plo-matrix', label: 'Chuẩn đầu ra' },
             { id: 'sessions', label: 'Chia buổi học' },
             { id: 'cohorts', label: 'Khóa học áp dụng', count: c.cohorts.length },
             { id: 'audit', label: 'Lịch sử', count: c.audit_logs.length },
@@ -162,7 +155,7 @@ export const CurriculumDetailPage: React.FC = () => {
           )}
 
           {tab === 'plo-matrix' && (
-            <CurriculumPloMatrixPanel curriculumId={c.id} onChanged={detail.reload} />
+            <CurriculumOutcomesPanel curriculumId={c.id} onChanged={detail.reload} />
           )}
 
           {tab === 'subjects' && (

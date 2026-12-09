@@ -15,6 +15,7 @@ import {
 import { buildCourseSnapshotPayload } from './masterSchema.mjs';
 import { syncCohortRosterToClasses } from './curriculaAndCohorts.mjs';
 import { buildPloCloCoverageReport } from './outcomesService.mjs';
+import { getSourceOutcomeIdsMap, syncSourceOutcomeLinks } from './outcomeLinks.mjs';
 import {
   LIFECYCLE_STATES,
   assertCourseEditable,
@@ -150,10 +151,20 @@ export function registerTrainingPrepRoutes(route) {
       .prepare("SELECT id, code, title, subject, lifecycle_status FROM courses WHERE id <> ? AND status <> 'ARCHIVED' ORDER BY code")
       .all(course.id);
 
-    const components = (await db
+    const rawComponents = await db
       .prepare('SELECT * FROM course_assessment_components WHERE course_id = ? ORDER BY sort_order, id')
-      .all(course.id))
-      .map((c) => ({ ...c, source_config: safeJson(c.source_config_json, {}), is_mandatory: Boolean(c.is_mandatory) }));
+      .all(course.id);
+    const compOutcomeMap = await getSourceOutcomeIdsMap(db, 'COMPONENT', rawComponents.map((c) => c.id));
+    const components = rawComponents.map((c) => {
+      const linkedOutcomes = compOutcomeMap.get(c.id) || [];
+      return {
+        ...c,
+        source_config: safeJson(c.source_config_json, {}),
+        is_mandatory: Boolean(c.is_mandatory),
+        outcomes: linkedOutcomes,
+        outcome_ids: linkedOutcomes.map((o) => o.id),
+      };
+    });
 
     const weightSum = Math.round(components.reduce((s, c) => s + Number(c.weight_pct || 0), 0) * 100) / 100;
     const minsPerPeriod = Number(course.minutes_per_period || 45);
@@ -418,6 +429,12 @@ export function registerTrainingPrepRoutes(route) {
     const rawItems = Array.isArray(body.items) ? body.items : [];
     if (rawItems.length === 0) fail(422, 'VALIDATION_ERROR', 'Cần ít nhất 1 đầu điểm đánh giá.');
 
+    const existingComps = await db
+      .prepare('SELECT id, code, created_at FROM course_assessment_components WHERE course_id = ?')
+      .all(course.id);
+    const existingById = new Map(existingComps.map((c) => [c.id, c]));
+    const existingByCode = new Map(existingComps.map((c) => [String(c.code || '').toUpperCase(), c]));
+
     const normalized = rawItems.map((it, idx) => {
       const title = String(it?.title || '').trim();
       if (!title) fail(422, 'VALIDATION_ERROR', `Đầu điểm thứ ${idx + 1} thiếu tên gọi.`);
@@ -426,14 +443,19 @@ export function registerTrainingPrepRoutes(route) {
         fail(422, 'VALIDATION_ERROR', `Trọng số của "${title}" phải lớn hơn 0% và tối đa 100%.`);
       }
       const sourceType = ASSESSMENT_SOURCES.includes(it?.source_type) ? it.source_type : 'MANUAL';
+      const code = String(it?.code || `D${idx + 1}`).trim().toUpperCase().slice(0, 24);
+      const matched = (it?.id && existingById.get(String(it.id))) || existingByCode.get(code) || null;
       return {
-        code: String(it?.code || `D${idx + 1}`).trim().toUpperCase().slice(0, 24),
+        id: matched?.id || `cac_${crypto.randomBytes(5).toString('hex')}`,
+        existed: Boolean(matched),
+        code,
         title: title.slice(0, 200),
         weight_pct: Math.round(weight * 100) / 100,
         source_type: sourceType,
         source_config: it?.source_config && typeof it.source_config === 'object' ? it.source_config : {},
         is_mandatory: Boolean(it?.is_mandatory ?? true),
         sort_order: (idx + 1) * 10,
+        outcome_ids: Array.isArray(it?.outcome_ids) ? it.outcome_ids : null,
       };
     });
 
@@ -443,29 +465,54 @@ export function registerTrainingPrepRoutes(route) {
     }
 
     const now = nowIso();
+    const keepIds = new Set(normalized.map((c) => c.id));
     await tx(db, async () => {
-      await db.prepare('DELETE FROM course_assessment_components WHERE course_id = ?').run(course.id);
+      for (const old of existingComps) {
+        if (!keepIds.has(old.id)) {
+          await db.prepare("DELETE FROM outcome_assessment_links WHERE course_id = ? AND source_type = 'COMPONENT' AND source_id = ?").run(course.id, old.id);
+          await db.prepare('DELETE FROM course_assessment_components WHERE id = ?').run(old.id);
+        }
+      }
       for (const c of normalized) {
-        await db.prepare(
-          `INSERT INTO course_assessment_components (id, course_id, code, title, weight_pct, source_type, source_config_json, is_mandatory, sort_order, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        ).run(
-          `cac_${crypto.randomBytes(5).toString('hex')}`,
-          course.id,
-          c.code,
-          c.title,
-          c.weight_pct,
-          c.source_type,
-          JSON.stringify(c.source_config),
-          c.is_mandatory ? 1 : 0,
-          c.sort_order,
-          now,
-          now
-        );
+        if (c.existed) {
+          await db.prepare(
+            `UPDATE course_assessment_components
+             SET code = ?, title = ?, weight_pct = ?, source_type = ?, source_config_json = ?, is_mandatory = ?, sort_order = ?, updated_at = ?
+             WHERE id = ?`
+          ).run(c.code, c.title, c.weight_pct, c.source_type, JSON.stringify(c.source_config), c.is_mandatory ? 1 : 0, c.sort_order, now, c.id);
+        } else {
+          await db.prepare(
+            `INSERT INTO course_assessment_components (id, course_id, code, title, weight_pct, source_type, source_config_json, is_mandatory, sort_order, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          ).run(c.id, course.id, c.code, c.title, c.weight_pct, c.source_type, JSON.stringify(c.source_config), c.is_mandatory ? 1 : 0, c.sort_order, now, now);
+        }
+        if (Array.isArray(c.outcome_ids)) {
+          await syncSourceOutcomeLinks(db, {
+            courseId: course.id,
+            sourceType: 'COMPONENT',
+            sourceId: c.id,
+            outcomeIds: c.outcome_ids,
+            actorId: user.id,
+          });
+        }
       }
     });
 
-    return { items: normalized, weight_sum_pct: sum };
+    const savedRows = await db.prepare('SELECT * FROM course_assessment_components WHERE course_id = ? ORDER BY sort_order, id').all(course.id);
+    const savedOutMap = await getSourceOutcomeIdsMap(db, 'COMPONENT', savedRows.map((r) => r.id));
+    return {
+      items: savedRows.map((r) => {
+        const outs = savedOutMap.get(r.id) || [];
+        return {
+          ...r,
+          source_config: safeJson(r.source_config_json, {}),
+          is_mandatory: Boolean(r.is_mandatory),
+          outcomes: outs,
+          outcome_ids: outs.map((o) => o.id),
+        };
+      }),
+      weight_sum_pct: sum,
+    };
   });
 
   // 1.1.5 Đề cương môn học hợp nhất & gắn tag Bắt buộc / Tham khảo
@@ -852,12 +899,33 @@ export function registerTrainingPrepRoutes(route) {
     const manualTuition = Math.max(0, Number(body.final_tuition_fee ?? curr.final_tuition_fee ?? 0));
 
     const prevGrad = safeJson(curr.graduation_criteria_json, {});
+    const requestedRequireOutcomes =
+      body.graduation_criteria && typeof body.graduation_criteria === 'object' && 'require_mandatory_outcomes' in body.graduation_criteria
+        ? Boolean(body.graduation_criteria.require_mandatory_outcomes)
+        : Boolean(prevGrad.require_mandatory_outcomes ?? false);
+    if (requestedRequireOutcomes) {
+      const reqOutcomesCnt = Number(
+        (await db.prepare(
+          `SELECT COUNT(*) n FROM curriculum_plos
+           WHERE curriculum_id = ? AND curriculum_version_id IS NULL
+             AND COALESCE(status, 'ACTIVE') = 'ACTIVE' AND COALESCE(is_required, 0) = 1`
+        ).get(curr.id))?.n || 0
+      );
+      if (reqOutcomesCnt === 0) {
+        fail(
+          422,
+          'OUTCOMES_REQUIRED_FOR_CRITERIA',
+          'Khung chương trình chưa khai báo chuẩn đầu ra bắt buộc nên không thể bật điều kiện xét hoàn thành theo chuẩn đầu ra.'
+        );
+      }
+    }
     const grad = body.graduation_criteria && typeof body.graduation_criteria === 'object'
       ? {
           pass_all_mandatory: Boolean(body.graduation_criteria.pass_all_mandatory ?? prevGrad.pass_all_mandatory ?? true),
           min_electives_passed: Math.max(0, Math.round(Number(body.graduation_criteria.min_electives_passed ?? prevGrad.min_electives_passed ?? 0))),
           min_avg_score: Math.max(0, Number(body.graduation_criteria.min_avg_score ?? prevGrad.min_avg_score ?? 5)),
           min_attendance_pct: Math.max(0, Math.min(100, Number(body.graduation_criteria.min_attendance_pct ?? prevGrad.min_attendance_pct ?? 80))),
+          require_mandatory_outcomes: requestedRequireOutcomes,
           extra_requirements: Array.isArray(body.graduation_criteria.extra_requirements)
             ? body.graduation_criteria.extra_requirements.map((x) => String(x).trim()).filter(Boolean)
             : prevGrad.extra_requirements || [],

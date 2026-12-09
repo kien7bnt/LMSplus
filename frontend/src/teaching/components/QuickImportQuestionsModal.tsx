@@ -8,12 +8,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BankScope,
   BankTreeCourse,
-  CourseCloItem,
   QuestionDifficulty,
   masterApi,
 } from '../api';
 import type { LeafLessonOption } from '../pages/banks/BankWorkflowAndSharingPanels';
-import { Btn, Field, Modal, UiSelect, errMsg, label, useAsync } from '../ui';
+import { Btn, Field, Modal, UiSelect, errMsg, label } from '../ui';
 import { IconDownload, IconUpload } from './Icons';
 import {
   ImportParseResult,
@@ -63,7 +62,6 @@ export const QuickImportQuestionsModal: React.FC<QuickImportQuestionsModalProps>
   const [courseId, setCourseId] = useState(defaultCourseId || courses[0]?.id || '');
   const [topicId, setTopicId] = useState(defaultTopicId);
   const [chapterId, setChapterId] = useState(defaultChapterId);
-  const [cloId, setCloId] = useState('');
   const [overrides, setOverrides] = useState<
     Record<number, { difficulty?: QuestionDifficulty; points?: number; removed?: boolean }>
   >({});
@@ -77,17 +75,10 @@ export const QuickImportQuestionsModal: React.FC<QuickImportQuestionsModalProps>
       setCourseId(defaultCourseId || courses[0]?.id || '');
       setTopicId(defaultTopicId || '');
       setChapterId(defaultChapterId || '');
-      setCloId('');
       setOverrides({});
       setErr(null);
     }
   }, [open, defaultLessonId, defaultCourseId, defaultTopicId, defaultChapterId, lessonOptions, courses]);
-
-  const closReq = useAsync(
-    () => (open && bankScope === 'EXAM_BANK' && courseId ? masterApi.listCourseClos(courseId) : Promise.resolve(null)),
-    [open, bankScope, courseId]
-  );
-  const clos: CourseCloItem[] = closReq.data?.items || [];
 
   const activeCourseTree = useMemo(() => courses.find((c) => c.id === courseId), [courses, courseId]);
   const availableChapters = useMemo(() => {
@@ -221,7 +212,6 @@ export const QuickImportQuestionsModal: React.FC<QuickImportQuestionsModalProps>
           course_id: courseId,
           topic_id: topicId || undefined,
           chapter_id: chapterId || undefined,
-          clo_id: cloId || undefined,
           bank_scope: 'EXAM_BANK',
           items: finalItems as unknown as Array<Record<string, unknown>>,
         });
@@ -286,22 +276,11 @@ export const QuickImportQuestionsModal: React.FC<QuickImportQuestionsModalProps>
                   setCourseId(e.target.value);
                   setTopicId('');
                   setChapterId('');
-                  setCloId('');
                 }}
               >
                 {courses.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.code} - {c.title}
-                  </option>
-                ))}
-              </UiSelect>
-            </Field>
-            <Field label="Chuẩn đầu ra CLO (tùy chọn)">
-              <UiSelect className="t-input" value={cloId} onChange={(e) => setCloId(e.target.value)}>
-                <option value="">Không gắn CLO</option>
-                {clos.map((cl) => (
-                  <option key={cl.id} value={cl.id}>
-                    {cl.code} - {cl.title}
                   </option>
                 ))}
               </UiSelect>

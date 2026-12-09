@@ -7,7 +7,6 @@ import {
   AssetKind,
   AssetPermissionRole,
   BankScope,
-  CourseCloItem,
   DepartmentItem,
   ManagedUserItem,
   QuestionDifficulty,
@@ -286,7 +285,6 @@ export const AssetDetailAndWorkflowModal: React.FC<{
                 <Badge kind="assetWorkflow" value={detail.workflow_status} />
                 <span className="edu-code tabular-nums">v{detail.current_version_number}</span>
                 <span className="edu-code tabular-nums">{detail.links_count} bài học gắn kết</span>
-                {detail.clo_code && <span className="edu-code">{detail.clo_code}</span>}
                 {detail.difficulty && <Badge kind="difficulty" value={detail.difficulty} />}
               </div>
               <div className="t-small t-muted" style={{ marginTop: 8 }}>
@@ -1107,7 +1105,6 @@ export const CreateIndependentAssetModal: React.FC<{
   const [boolAns, setBoolAns] = useState(true);
   const [acceptedTexts, setAcceptedTexts] = useState('');
   const [difficulty, setDifficulty] = useState<QuestionDifficulty>('MEDIUM');
-  const [cloId, setCloId] = useState('');
   const [points, setPoints] = useState(1);
   const [explanation, setExplanation] = useState('');
 
@@ -1117,12 +1114,6 @@ export const CreateIndependentAssetModal: React.FC<{
 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-
-  const closReq = useAsync(
-    () => (courseId ? masterApi.listCourseClos(courseId) : Promise.resolve(null)),
-    [courseId]
-  );
-  const clos: CourseCloItem[] = closReq.data?.items || [];
 
   const filteredLessons = useMemo(
     () => (courseId ? lessonOptions.filter((l) => l.courseId === courseId) : lessonOptions),
@@ -1152,7 +1143,6 @@ export const CreateIndependentAssetModal: React.FC<{
         lesson_id: lessonId || undefined,
         description: description.trim(),
         difficulty,
-        clo_id: isQuestion && cloId ? cloId : undefined,
       };
 
       if (isQuestion) {
@@ -1270,7 +1260,7 @@ export const CreateIndependentAssetModal: React.FC<{
         </Field>
 
         <Field label="Môn học liên quan (tùy chọn)">
-          <UiSelect className="t-input" value={courseId} onChange={(e) => { setCourseId(e.target.value); setLessonId(''); setCloId(''); }}>
+          <UiSelect className="t-input" value={courseId} onChange={(e) => { setCourseId(e.target.value); setLessonId(''); }}>
             <option value="">Kho dùng chung toàn trường / đơn vị</option>
             {courses.map((c) => (
               <option key={c.id} value={c.id}>{c.code} - {c.title}</option>
@@ -1306,14 +1296,6 @@ export const CreateIndependentAssetModal: React.FC<{
                 <option value="TRUE_FALSE">Đúng / Sai</option>
                 <option value="FILL_BLANK">Điền khuyết</option>
                 <option value="SHORT_ANSWER">Tự luận ngắn</option>
-              </UiSelect>
-            </Field>
-            <Field label="Chuẩn đầu ra CLO">
-              <UiSelect className="t-input" value={cloId} onChange={(e) => setCloId(e.target.value)}>
-                <option value="">Chưa gắn CLO</option>
-                {clos.map((c) => (
-                  <option key={c.id} value={c.id}>{c.code} - {c.title}</option>
-                ))}
               </UiSelect>
             </Field>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>

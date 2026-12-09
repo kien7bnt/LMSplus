@@ -900,6 +900,7 @@ export async function ensureTrainingLifecycleSchema(db) {
   await addColumn(db, 'learning_resources', 'workflow_status', "TEXT NOT NULL DEFAULT 'OFFICIAL'");
   await addColumn(db, 'learning_resources', 'current_version', 'INTEGER NOT NULL DEFAULT 1');
 
+  await ensureShortTermOutcomesSchema(db);
   await seedDefaultWorkflowConfigs(db);
   await backfillAssetCoreFromLegacy(db);
 
@@ -1271,8 +1272,219 @@ export async function backfillAssetCoreFromLegacy(db) {
   ).run();
 }
 
+/**
+ * Migration 030 (SQLite runtime parity): Bảng & cột Chuẩn đầu ra trung tâm đào tạo ngắn hạn.
+ * Tuyệt đối KHÔNG tự áp đặt pass_threshold_pct = 70 hay is_required = 1 lên dữ liệu course_clos / curriculum_plos cũ.
+ */
+async function ensureShortTermOutcomesSchema(db) {
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS outcome_groups (
+      id TEXT PRIMARY KEY,
+      code TEXT NOT NULL,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      sort_order INTEGER NOT NULL DEFAULT 10,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      department_id TEXT NULL REFERENCES departments(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_outcome_groups_code ON outcome_groups(UPPER(code));
+    CREATE INDEX IF NOT EXISTS idx_outcome_groups_active ON outcome_groups(is_active, sort_order);
+
+    CREATE TABLE IF NOT EXISTS outcome_assessment_links (
+      id TEXT PRIMARY KEY,
+      course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+      course_version_id TEXT NULL REFERENCES course_versions(id) ON DELETE CASCADE,
+      outcome_id TEXT NOT NULL REFERENCES course_clos(id) ON DELETE CASCADE,
+      source_type TEXT NOT NULL CHECK (source_type IN ('QUESTION', 'ASSIGNMENT', 'EXAM', 'COMPONENT', 'CLASS_ASSIGNMENT', 'CLASS_EXAM')),
+      source_id TEXT NOT NULL,
+      created_by TEXT NULL REFERENCES users(id) ON DELETE SET NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_outcome_assessment_link
+      ON outcome_assessment_links(outcome_id, source_type, source_id);
+    CREATE INDEX IF NOT EXISTS idx_oal_course_outcome
+      ON outcome_assessment_links(course_id, outcome_id);
+    CREATE INDEX IF NOT EXISTS idx_oal_source
+      ON outcome_assessment_links(source_type, source_id);
+
+    CREATE TABLE IF NOT EXISTS cohort_outcome_configs (
+      id TEXT PRIMARY KEY,
+      cohort_id TEXT NOT NULL UNIQUE REFERENCES program_cohorts(id) ON DELETE CASCADE,
+      source_curriculum_version_id TEXT NULL REFERENCES curriculum_versions(id) ON DELETE SET NULL,
+      program_outcomes_json TEXT NOT NULL DEFAULT '[]',
+      subject_outcomes_json TEXT NOT NULL DEFAULT '[]',
+      program_subject_links_json TEXT NOT NULL DEFAULT '[]',
+      assessment_links_json TEXT NOT NULL DEFAULT '[]',
+      synced_at TEXT NOT NULL,
+      synced_by TEXT NULL REFERENCES users(id) ON DELETE SET NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS student_course_outcome_results (
+      id TEXT PRIMARY KEY,
+      subject_class_id TEXT NOT NULL REFERENCES subject_classes(id) ON DELETE CASCADE,
+      cohort_id TEXT NULL REFERENCES program_cohorts(id) ON DELETE SET NULL,
+      course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+      student_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      outcome_id TEXT NOT NULL,
+      eval_method TEXT NOT NULL CHECK (eval_method IN ('SCORE', 'INSTRUCTOR')),
+      pass_threshold_pct REAL NULL,
+      is_required INTEGER NOT NULL DEFAULT 1 CHECK (is_required IN (0, 1)),
+      status TEXT NOT NULL DEFAULT 'NOT_EVALUATED'
+        CHECK (status IN ('NOT_EVALUATED', 'INSUFFICIENT_DATA', 'PASSED', 'FAILED')),
+      computed_pct REAL NULL,
+      earned_points REAL NULL,
+      max_points REAL NULL,
+      manual_status TEXT NULL CHECK (manual_status IS NULL OR manual_status IN ('NOT_EVALUATED', 'PASSED', 'FAILED')),
+      instructor_comment TEXT NOT NULL DEFAULT '',
+      evidence_url TEXT NOT NULL DEFAULT '',
+      evidence_name TEXT NOT NULL DEFAULT '',
+      breakdown_json TEXT NOT NULL DEFAULT '[]',
+      config_warning TEXT NULL,
+      is_finalized INTEGER NOT NULL DEFAULT 0 CHECK (is_finalized IN (0, 1)),
+      finalized_status TEXT NULL CHECK (finalized_status IS NULL OR finalized_status IN ('NOT_EVALUATED', 'INSUFFICIENT_DATA', 'PASSED', 'FAILED')),
+      finalized_pct REAL NULL,
+      has_source_drift INTEGER NOT NULL DEFAULT 0 CHECK (has_source_drift IN (0, 1)),
+      drift_detail_json TEXT NULL,
+      evaluated_by TEXT NULL REFERENCES users(id) ON DELETE SET NULL,
+      evaluated_by_name TEXT NULL,
+      evaluated_at TEXT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS uq_student_class_outcome
+      ON student_course_outcome_results(subject_class_id, student_id, outcome_id);
+    CREATE INDEX IF NOT EXISTS idx_scor_cohort_student
+      ON student_course_outcome_results(cohort_id, student_id);
+    CREATE INDEX IF NOT EXISTS idx_scor_class
+      ON student_course_outcome_results(subject_class_id);
+
+    CREATE TABLE IF NOT EXISTS class_outcome_locks (
+      subject_class_id TEXT PRIMARY KEY REFERENCES subject_classes(id) ON DELETE CASCADE,
+      status TEXT NOT NULL DEFAULT 'OPEN' CHECK (status IN ('OPEN', 'FINALIZED')),
+      finalized_at TEXT NULL,
+      finalized_by TEXT NULL REFERENCES users(id) ON DELETE SET NULL,
+      finalized_by_name TEXT NULL,
+      reopen_reason TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS outcome_evaluation_logs (
+      id TEXT PRIMARY KEY,
+      subject_class_id TEXT NOT NULL REFERENCES subject_classes(id) ON DELETE CASCADE,
+      cohort_id TEXT NULL REFERENCES program_cohorts(id) ON DELETE SET NULL,
+      student_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      outcome_id TEXT NOT NULL,
+      action TEXT NOT NULL,
+      previous_status TEXT NULL,
+      new_status TEXT NOT NULL,
+      previous_pct REAL NULL,
+      new_pct REAL NULL,
+      reason TEXT NOT NULL DEFAULT '',
+      actor_id TEXT NULL REFERENCES users(id) ON DELETE SET NULL,
+      actor_name TEXT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_oel_class_created
+      ON outcome_evaluation_logs(subject_class_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_oel_student_outcome
+      ON outcome_evaluation_logs(subject_class_id, student_id, outcome_id, created_at DESC);
+  `);
+
+  await addColumn(db, 'course_clos', 'group_id', 'TEXT NULL REFERENCES outcome_groups(id) ON DELETE SET NULL');
+  await addColumn(db, 'course_clos', 'eval_method', "TEXT NULL CHECK (eval_method IS NULL OR eval_method IN ('SCORE', 'INSTRUCTOR'))");
+  await addColumn(db, 'course_clos', 'pass_threshold_pct', 'REAL NULL CHECK (pass_threshold_pct IS NULL OR (pass_threshold_pct >= 0 AND pass_threshold_pct <= 100))');
+  await addColumn(db, 'course_clos', 'is_required', 'INTEGER NULL CHECK (is_required IS NULL OR is_required IN (0, 1))');
+  await addColumn(db, 'course_clos', 'status', "TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE'))");
+
+  await addColumn(db, 'curriculum_plos', 'group_id', 'TEXT NULL REFERENCES outcome_groups(id) ON DELETE SET NULL');
+  await addColumn(db, 'curriculum_plos', 'aggregation_rule', "TEXT NULL CHECK (aggregation_rule IS NULL OR aggregation_rule IN ('ALL', 'ANY'))");
+  await addColumn(db, 'curriculum_plos', 'is_required', 'INTEGER NULL CHECK (is_required IS NULL OR is_required IN (0, 1))');
+  await addColumn(db, 'curriculum_plos', 'status', "TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'INACTIVE'))");
+
+  await addColumn(db, 'courses', 'outcome_seq_counter', 'INTEGER NOT NULL DEFAULT 0');
+  await addColumn(db, 'curricula', 'program_outcome_seq_counter', 'INTEGER NOT NULL DEFAULT 0');
+
+  await db.prepare(
+    `INSERT INTO outcome_groups (id, code, name, description, sort_order, is_active, department_id, created_at, updated_at)
+     VALUES
+       ('ogr_knowledge', 'KIEN_THUC', 'Kiến thức', 'Nhóm chuẩn đầu ra về kiến thức chuyên môn', 10, 1, NULL, '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z'),
+       ('ogr_skills', 'KY_NANG', 'Kỹ năng', 'Nhóm chuẩn đầu ra về kỹ năng thực hành & ứng dụng', 20, 1, NULL, '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z'),
+       ('ogr_attitude', 'THAI_DO', 'Thái độ', 'Nhóm chuẩn đầu ra về thái độ, tác phong & đạo đức nghề nghiệp', 30, 1, NULL, '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z'),
+       ('ogr_competency', 'NANG_LUC', 'Năng lực', 'Nhóm chuẩn đầu ra về năng lực tự chủ & giải quyết vấn đề', 40, 1, NULL, '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z')
+     ON CONFLICT (id) DO NOTHING`
+  ).run();
+
+  // Safe counter backfill for existing courses & curricula (highest numeric suffix OR count)
+  const cloRows = await db.prepare('SELECT course_id, course_version_id, code FROM course_clos').all();
+  const maxByCourse = new Map();
+  const cntByCourse = new Map();
+  for (const r of cloRows) {
+    if (!r.course_version_id) cntByCourse.set(r.course_id, (cntByCourse.get(r.course_id) || 0) + 1);
+    const m = String(r.code || '').match(/(\d+)$/);
+    if (m) {
+      const n = Number(m[1]);
+      if (Number.isFinite(n)) maxByCourse.set(r.course_id, Math.max(maxByCourse.get(r.course_id) || 0, n));
+    }
+  }
+  const coursesToSync = await db.prepare('SELECT id, outcome_seq_counter FROM courses').all();
+  for (const c of coursesToSync) {
+    const target = Math.max(Number(c.outcome_seq_counter || 0), maxByCourse.get(c.id) || 0, cntByCourse.get(c.id) || 0);
+    if (target > Number(c.outcome_seq_counter || 0)) {
+      await db.prepare('UPDATE courses SET outcome_seq_counter = ? WHERE id = ?').run(target, c.id);
+    }
+  }
+
+  const ploRows = await db.prepare('SELECT curriculum_id, curriculum_version_id, code FROM curriculum_plos').all();
+  const maxByCurr = new Map();
+  const cntByCurr = new Map();
+  for (const r of ploRows) {
+    if (!r.curriculum_version_id) cntByCurr.set(r.curriculum_id, (cntByCurr.get(r.curriculum_id) || 0) + 1);
+    const m = String(r.code || '').match(/(\d+)$/);
+    if (m) {
+      const n = Number(m[1]);
+      if (Number.isFinite(n)) maxByCurr.set(r.curriculum_id, Math.max(maxByCurr.get(r.curriculum_id) || 0, n));
+    }
+  }
+  const currsToSync = await db.prepare('SELECT id, program_outcome_seq_counter FROM curricula').all();
+  for (const cu of currsToSync) {
+    const target = Math.max(Number(cu.program_outcome_seq_counter || 0), maxByCurr.get(cu.id) || 0, cntByCurr.get(cu.id) || 0);
+    if (target > Number(cu.program_outcome_seq_counter || 0)) {
+      await db.prepare('UPDATE curricula SET program_outcome_seq_counter = ? WHERE id = ?').run(target, cu.id);
+    }
+  }
+
+  // Backfill legacy clo_id on questions & assignments into outcome_assessment_links (only valid course_clos FK targets)
+  if (await hasTable(db, 'question_bank_items')) {
+    await db.prepare(
+      `INSERT INTO outcome_assessment_links (id, course_id, course_version_id, outcome_id, source_type, source_id, created_by, created_at)
+       SELECT 'oal_qb_' || qb.id, qb.course_id, NULL, qb.clo_id, 'QUESTION', qb.id, qb.created_by, COALESCE(qb.updated_at, qb.created_at, '2026-09-01T00:00:00Z')
+       FROM question_bank_items qb
+       JOIN course_clos cc ON cc.id = qb.clo_id
+       WHERE qb.clo_id IS NOT NULL AND qb.clo_id <> '' AND qb.course_id IS NOT NULL AND qb.deleted_at IS NULL
+       ON CONFLICT DO NOTHING`
+    ).run();
+  }
+  if (await hasTable(db, 'assignment_bank_items')) {
+    await db.prepare(
+      `INSERT INTO outcome_assessment_links (id, course_id, course_version_id, outcome_id, source_type, source_id, created_by, created_at)
+       SELECT 'oal_ab_' || ab.id, ab.course_id, NULL, ab.clo_id, 'ASSIGNMENT', ab.id, ab.created_by, COALESCE(ab.updated_at, ab.created_at, '2026-09-01T00:00:00Z')
+       FROM assignment_bank_items ab
+       JOIN course_clos cc ON cc.id = ab.clo_id
+       WHERE ab.clo_id IS NOT NULL AND ab.clo_id <> '' AND ab.course_id IS NOT NULL AND ab.deleted_at IS NULL
+       ON CONFLICT DO NOTHING`
+    ).run();
+  }
+}
+
 export async function clearTrainingLifecycleData(db) {
   await db.exec(`
+    DELETE FROM outcome_evaluation_logs;
+    DELETE FROM class_outcome_locks;
+    DELETE FROM student_course_outcome_results;
+    DELETE FROM cohort_outcome_configs;
+    DELETE FROM outcome_assessment_links;
     DELETE FROM course_exam_templates;
     DELETE FROM exam_paper_set_questions;
     DELETE FROM exam_paper_sets;

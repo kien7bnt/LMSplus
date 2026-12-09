@@ -10,6 +10,7 @@ import { ForumWorkspace } from '../shared/ForumPanel';
 import { CourseContentSection, StudentsTab } from './ClassRosterAndContentTabs';
 import { AttendanceAndResultsTab, ScheduleTab, TeachingLogTab } from './ClassScheduleAndLogTabs';
 import { ClassAssignmentsTab, ClassExamsTab, ClassGradebookTab } from './ClassAssessmentTabs';
+import { ClassOutcomesTab } from './ClassOutcomesTab';
 
 type ClassTab =
   | 'overview'
@@ -20,6 +21,7 @@ type ClassTab =
   | 'exams'
   | 'assignments'
   | 'gradebook'
+  | 'outcomes'
   | 'results'
   | 'log'
   | 'leave'
@@ -200,6 +202,7 @@ export const ClassDetailPage: React.FC = () => {
           { id: 'exams', label: 'Kiểm tra' },
           { id: 'assignments', label: 'Bài tập' },
           { id: 'gradebook', label: 'Bảng điểm' },
+          { id: 'outcomes', label: 'Chuẩn đầu ra' },
           { id: 'results', label: 'Kết quả' },
           { id: 'log', label: 'Nhật ký', badge: cls.logs_unconfirmed.length || undefined },
           { id: 'leave', label: 'Đơn nghỉ' },
@@ -290,6 +293,7 @@ export const ClassDetailPage: React.FC = () => {
       {activeTab === 'exams' && <ClassExamsTab cls={cls} />}
       {activeTab === 'assignments' && <ClassAssignmentsTab cls={cls} onOpenEditClass={() => setEditing(true)} />}
       {activeTab === 'gradebook' && <ClassGradebookTab cls={cls} />}
+      {activeTab === 'outcomes' && <ClassOutcomesTab cls={cls} />}
       {activeTab === 'results' && <AttendanceAndResultsTab cls={cls} mode="results" />}
       {activeTab === 'log' && <TeachingLogTab cls={cls} onChanged={clsReq.reload} />}
       {activeTab === 'leave' && <ClassLeaveRequestsPanel classId={cls.id} />}

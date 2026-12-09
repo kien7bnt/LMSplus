@@ -1,6 +1,5 @@
 /**
- * Cấp 2 — Chi tiết Khóa học (Program Cohort Detail) với 9 tab đầy đủ (kèm Chuẩn đầu ra PLO/CLO)
- * và đồng bộ quân số xuống các Lớp môn học (Cấp 3) giữ nguyên học viên học bù/học lại.
+ * Cấp 2 — Chi tiết Khóa học (Program Cohort Detail) và đồng bộ quân số xuống các Lớp môn học (Cấp 3) giữ nguyên học viên học bù/học lại.
  */
 import React, { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
@@ -8,7 +7,6 @@ import { useBreadcrumbTrail } from '../../../layout/BreadcrumbContext';
 import {
   CohortDetail,
   CohortStudentProgressRow,
-  PloMappingLevel,
   masterApi,
   saveBlob,
   teachingApi,
@@ -34,255 +32,13 @@ import {
   useToast,
 } from '../../ui';
 import { IconCheck, IconEdit, IconPlus, IconRocket } from '../../components/Icons';
+import { CohortOutcomesTab } from './CohortOutcomesTab';
 import { getCohortTransitionState } from './cohortHelpers';
 import {
   AddCohortStudentsModal,
   EditCohortModal,
   EditCohortSubjectClassModal,
 } from './CohortModals';
-
-const OUTCOME_LEVEL_LABELS: Record<PloMappingLevel, string> = {
-  I: 'I — Giới thiệu (Introduced)',
-  R: 'R — Củng cố (Reinforced)',
-  M: 'M — Thành thạo (Mastered)',
-};
-
-const CohortOutcomesSection: React.FC<{ cohort: CohortDetail }> = ({ cohort }) => {
-  const outcomes = cohort.outcomes;
-  const grad = outcomes?.graduation_criteria || cohort.pinned_curriculum_version?.graduation_criteria || null;
-  const plos = outcomes?.plos || [];
-  const subjects = outcomes?.subjects || [];
-  const mappings = outcomes?.mappings || [];
-  const summary = outcomes?.summary;
-
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-      {summary && (
-        <div className="t-stats">
-          <StatCard
-            label="Chuẩn đầu ra Chương trình (PLO)"
-            value={`${summary.covered_plos}/${summary.total_plos}`}
-            hint={
-              summary.total_plos > 0
-                ? `${summary.coverage_pct}% đã ánh xạ CLO · ${summary.mastered_plos} đạt mức Thành thạo (M)`
-                : 'Chưa khai báo PLO tại Khung chương trình'
-            }
-            tone={summary.total_plos > 0 && summary.uncovered_plos === 0 ? 'success' : 'warning'}
-          />
-          <StatCard
-            label="Chuẩn đầu ra Môn học (CLO)"
-            value={`${summary.mapped_clos}/${summary.total_clos}`}
-            hint={`${summary.total_mappings} ánh xạ (${summary.level_counts.I} I · ${summary.level_counts.R} R · ${summary.level_counts.M} M)`}
-          />
-          <StatCard
-            label="Điều kiện tốt nghiệp"
-            value={grad ? `TB ≥ ${grad.min_avg_score} · CC ≥ ${grad.min_attendance_pct}%` : 'Theo Khung CT'}
-            hint={
-              grad
-                ? `${grad.pass_all_mandatory ? 'Đạt 100% môn bắt buộc' : 'Linh hoạt môn bắt buộc'}${grad.certificate_template_code ? ` · ${grad.certificate_template_code}` : ''}`
-                : undefined
-            }
-          />
-        </div>
-      )}
-
-      <div
-        className="m-semantic-notice"
-        data-tone={outcomes && outcomes.uncovered_plos.length > 0 ? 'warning' : 'info'}
-        style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <span>
-            {outcomes?.source === 'PINNED_SNAPSHOT'
-              ? `Chuẩn đầu ra khóa học được đóng băng từ Khung chương trình (${outcomes.scope_version_label || 'bản ban hành'}) — mọi thay đổi sau này ở bản nháp Khung CT không làm lệch cam kết của khóa đang chạy.`
-              : 'Đang hiển thị chuẩn đầu ra từ Khung chương trình liên kết (chưa ghim snapshot).'}
-          </span>
-          {outcomes && outcomes.uncovered_plos.length > 0 && (
-            <span className="t-small" style={{ color: 'var(--status-warning)' }}>
-              Cảnh báo độ phủ: {outcomes.uncovered_plos.length} PLO chưa có CLO đóng góp ({outcomes.uncovered_plos.map((u) => u.code).join(', ')}).
-            </span>
-          )}
-          {grad?.extra_requirements && grad.extra_requirements.length > 0 && (
-            <span className="t-small t-muted">
-              Yêu cầu bổ sung: {grad.extra_requirements.join(' · ')}
-            </span>
-          )}
-        </div>
-        <Link className="t-btn t-btn--sm" to={`/teaching/curricula/${cohort.curriculum?.id || ''}?tab=plo-matrix`}>
-          Mở PLO – CLO tại Khung CT
-        </Link>
-      </div>
-
-      <Card
-        title={`1. Chuẩn đầu ra Chương trình (PLO) (${plos.length})`}
-        actions={
-          outcomes?.scope_version_label ? (
-            <span className="edu-code">Phiên bản {outcomes.scope_version_label}</span>
-          ) : undefined
-        }
-      >
-        {plos.length === 0 ? (
-          <EmptyState
-            title="Khóa học chưa có Chuẩn đầu ra (PLO)"
-            text="Hãy khai báo Chuẩn đầu ra Chương trình (PLO) và ánh xạ với CLO của các môn học trong Khung chương trình."
-            action={
-              <Link className="t-btn t-btn--primary" to={`/teaching/curricula/${cohort.curriculum?.id || ''}?tab=plo-matrix`}>
-                Thiết lập Chuẩn đầu ra tại Khung CT
-              </Link>
-            }
-          />
-        ) : (
-          <div className="t-table-wrap">
-            <table className="t-table">
-              <thead>
-                <tr>
-                  <th>Mã PLO</th>
-                  <th>Tên &amp; Mô tả Chuẩn đầu ra</th>
-                  <th>Mức đánh giá</th>
-                  <th>Minh chứng kỳ vọng</th>
-                  <th className="t-num-col">CLO đóng góp</th>
-                </tr>
-              </thead>
-              <tbody>
-                {plos.map((p) => (
-                  <tr key={p.plo_id}>
-                    <td><span className="t-code-plain tabular-nums">{p.code}</span></td>
-                    <td>
-                      <strong>{p.title || p.code}</strong>
-                      {p.description && (
-                        <div className="t-small t-muted" style={{ maxWidth: '68ch', marginTop: 4 }}>
-                          {p.description}
-                        </div>
-                      )}
-                    </td>
-                    <td className="t-small t-nowrap">{p.assessment_level || '—'}</td>
-                    <td className="t-small">{p.evidence || '—'}</td>
-                    <td className="t-num-col tabular-nums">
-                      <span className={`t-badge ${p.is_covered ? 't-badge--success' : 't-badge--warning'}`}>
-                        {p.mapped_clos_count} CLO ({p.courses_count} môn)
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
-
-      <Card title="2. Chuẩn đầu ra từng Môn học (CLO) &amp; Ma trận đóng góp PLO – CLO">
-        {subjects.length === 0 ? (
-          <EmptyState title="Khung chương trình chưa có môn học" />
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            {subjects.map((sub) => {
-              const linkedCls = cohort.subject_classes.find((sc) => sc.course_id === sub.course_id);
-              return (
-                <div
-                  key={sub.course_id}
-                  style={{
-                    border: '1px solid var(--border-subtle)',
-                    borderRadius: 'var(--radius-md)',
-                    padding: 16,
-                    backgroundColor: 'var(--bg-surface)',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <span className="edu-code tabular-nums">{sub.course_code}</span>
-                      <strong>{sub.course_title}</strong>
-                      <span className="t-version-pill tabular-nums">
-                        {sub.course_version_label || (sub.course_version_number ? `v${sub.course_version_number}.0` : 'Môn học')}
-                      </span>
-                    </div>
-                    <div className="t-actions">
-                      {linkedCls && (
-                        <Link to={`/teaching/classes/${linkedCls.id}`} className="t-btn t-btn--sm">
-                          Lớp: {linkedCls.code}
-                        </Link>
-                      )}
-                      <Link to={`/teaching/courses/${sub.course_id}`} className="t-btn t-btn--sm t-btn--ghost">
-                        Chi tiết môn
-                      </Link>
-                    </div>
-                  </div>
-
-                  {sub.clos.length === 0 ? (
-                    <p className="t-small t-muted" style={{ margin: 0 }}>
-                      Môn học này chưa khai báo CLO ở phiên bản đã ghim.
-                    </p>
-                  ) : (
-                    <div className="t-table-wrap">
-                      <table className="t-table">
-                        <thead>
-                          <tr>
-                            <th>CLO môn học</th>
-                            {plos.map((p) => (
-                              <th key={p.plo_id} className="t-num-col" title={p.description}>
-                                <span className="edu-code">{p.code}</span>
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {sub.clos.map((clo) => (
-                            <tr key={clo.id}>
-                              <td>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                                  <span className="t-code-plain tabular-nums">{clo.code}</span>
-                                  <strong>{clo.title || clo.code}</strong>
-                                  {clo.bloom_level && <span className="t-muted t-small">({clo.bloom_level})</span>}
-                                </div>
-                                {clo.description && (
-                                  <div className="t-small t-muted" style={{ maxWidth: '68ch', marginTop: 4 }}>
-                                    {clo.description}
-                                  </div>
-                                )}
-                              </td>
-                              {plos.map((p) => {
-                                const cell = mappings.find(
-                                  (m) =>
-                                    m.plo_id === p.plo_id &&
-                                    (m.clo_id === clo.id ||
-                                      (m.course_id === sub.course_id &&
-                                        String((m as { clo_code?: string }).clo_code || '').toUpperCase() === String(clo.code || '').toUpperCase()))
-                                );
-                                return (
-                                  <td key={p.plo_id} className="t-num-col tabular-nums">
-                                    {cell ? (
-                                      <span
-                                        className="t-code-plain tabular-nums"
-                                        title={[
-                                          OUTCOME_LEVEL_LABELS[cell.mapping_level],
-                                          cell.contribution_weight ? `Trọng số ${cell.contribution_weight}%` : '',
-                                          cell.assessment_method ? `Đánh giá: ${cell.assessment_method}` : '',
-                                          cell.evidence ? `Minh chứng: ${cell.evidence}` : '',
-                                        ].filter(Boolean).join(' · ')}
-                                      >
-                                        {cell.mapping_level}
-                                        {cell.contribution_weight ? ` (${cell.contribution_weight}%)` : ''}
-                                      </span>
-                                    ) : (
-                                      <span className="t-muted">—</span>
-                                    )}
-                                  </td>
-                                );
-                              })}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </Card>
-    </div>
-  );
-};
 
 export const CohortDetailPage: React.FC = () => {
   const { cohortId = '' } = useParams();
@@ -365,7 +121,7 @@ export const CohortDetailPage: React.FC = () => {
   const navItems: Array<{ id: string; label: string; count?: number }> = [
     { id: 'students', label: 'Học viên', count: c.students.length },
     { id: 'curriculum', label: 'Khung chương trình', count: c.curriculum_subjects.length },
-    { id: 'outcomes', label: 'Chuẩn đầu ra', count: c.outcomes?.plos?.length ?? 0 },
+    { id: 'outcomes', label: 'Chuẩn đầu ra' },
     { id: 'classes', label: 'Lớp môn học', count: c.subject_classes.length },
     { id: 'instructors', label: 'Giảng viên', count: c.instructors.length },
     { id: 'schedule', label: 'Lịch học', count: c.schedule.length },
@@ -577,7 +333,7 @@ export const CohortDetailPage: React.FC = () => {
             </Card>
           )}
 
-          {tab === 'outcomes' && <CohortOutcomesSection cohort={c} />}
+          {tab === 'outcomes' && <CohortOutcomesTab cohort={c} onChanged={detail.reload} />}
 
           {tab === 'classes' && (
             <Card

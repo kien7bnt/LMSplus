@@ -4,7 +4,6 @@ import { ApiHttpError } from '../../../api/elearningClient';
 import {
   AssessmentComponentItem,
   AssessmentSourceType,
-  BloomLevel,
   CourseDetail,
   RoomType,
   SessionPlanItem,
@@ -13,7 +12,6 @@ import {
 import { Badge,
   Btn,
   Card,
-  ConfirmDialog,
   EmptyState,
   ErrorState,
   Field,
@@ -28,9 +26,11 @@ import { Badge,
   label,
   useAsync,
   useToast, UiSelect } from '../../ui';
-import { IconBolt, IconCheck, IconEdit, IconTrash, IconPlus } from '../../components/Icons';
+import { IconBolt, IconCheck, IconPlus } from '../../components/Icons';
 import { LatexInputControl } from '../../components/LatexSupport';
+import { formatOutcomeCode, formatOutcomeLabel } from '../../components/OutcomeHelpers';
 import { MultiSearchSelect, SearchableSelect } from '../../components/SearchableSelect';
+import { CourseOutcomesPanel } from './CourseOutcomesPanel';
 
 const ROOM_OPTIONS: RoomType[] = ['THEORY_ROOM', 'COMPUTER_LAB', 'ONLINE'];
 const GRADING_SCALE_OPTIONS = [
@@ -39,27 +39,9 @@ const GRADING_SCALE_OPTIONS = [
   { value: '100', label: 'Thang 100' },
 ];
 const SOURCE_OPTIONS: AssessmentSourceType[] = ['ATTENDANCE', 'ASSIGNMENT', 'EXAM', 'EXAM_MATRIX', 'MANUAL'];
-const BLOOM_OPTIONS: Array<{ value: BloomLevel; label: string }> = [
-  { value: 'REMEMBER', label: 'Nhớ (Remember)' },
-  { value: 'UNDERSTAND', label: 'Hiểu (Understand)' },
-  { value: 'APPLY', label: 'Vận dụng (Apply)' },
-  { value: 'ANALYZE', label: 'Phân tích (Analyze)' },
-  { value: 'EVALUATE', label: 'Đánh giá (Evaluate)' },
-  { value: 'CREATE', label: 'Sáng tạo (Create)' },
-];
-
-type EditableClo = {
-  id?: string;
-  code: string;
-  title: string;
-  description: string;
-  bloom_level: BloomLevel | '';
-  assessment_level: string;
-  evidence: string;
-};
 
 // ============================================================================
-// 1.1.1, 1.1.2 & 1.1.3 — HỒ SƠ ĐÀO TẠO MÔN HỌC (CLO, TIÊN QUYẾT, THỜI LƯỢNG, ĐẦU ĐIỂM)
+// 1.1.1, 1.1.2 & 1.1.3 — HỒ SƠ ĐÀO TẠO MÔN HỌC (TIÊN QUYẾT, THỜI LƯỢNG, ĐẦU ĐIỂM)
 // ============================================================================
 
 const formatVndInput = (val: number): string => {
@@ -78,12 +60,9 @@ export const CourseTrainingProfileSection: React.FC<{
 }> = ({ courseId, onChanged }) => {
   const toast = useToast();
   const req = useAsync(() => masterApi.getCourseTrainingProfile(courseId), [courseId]);
+  const courseOutcomesReq = useAsync(() => masterApi.listCourseOutcomes(courseId, { include_inactive: false }), [courseId]);
   const [activeTab, setActiveTab] = useState<'info' | 'clo' | 'prereq' | 'assessment'>('info');
 
-  const [clos, setClos] = useState<EditableClo[]>([]);
-  const [cloModal, setCloModal] = useState<null | { mode: 'create' | 'edit'; index?: number; draft: EditableClo }>(null);
-  const [cloFormErr, setCloFormErr] = useState<string | null>(null);
-  const [deletingCloIdx, setDeletingCloIdx] = useState<number | null>(null);
   const [openingVersion, setOpeningVersion] = useState(false);
   const [tuitionFee, setTuitionFee] = useState(0);
   const [theoryPeriods, setTheoryPeriods] = useState(15);
@@ -102,34 +81,12 @@ export const CourseTrainingProfileSection: React.FC<{
   const [prereqIds, setPrereqIds] = useState<string[]>([]);
   const [components, setComponents] = useState<AssessmentComponentItem[]>([]);
   const [savingProfile, setSavingProfile] = useState(false);
-  const [savingClo, setSavingClo] = useState(false);
   const [savingPrereq, setSavingPrereq] = useState(false);
   const [savingAssess, setSavingAssess] = useState(false);
 
   useEffect(() => {
     if (!req.data) return;
     const c = req.data.course;
-    const normalizedClos: EditableClo[] =
-      c.clos && c.clos.length > 0
-        ? c.clos.map((item) => ({
-            id: item.id,
-            code: item.code,
-            title: item.title || '',
-            description: item.description || '',
-            bloom_level: item.bloom_level || '',
-            assessment_level: item.assessment_level || '',
-            evidence: item.evidence || '',
-          }))
-        : (c.outcomes || []).map((o, idx) => ({
-            id: o.id,
-            code: o.code || `CLO${idx + 1}`,
-            title: '',
-            description: o.text || '',
-            bloom_level: '',
-            assessment_level: '',
-            evidence: '',
-          }));
-    setClos(normalizedClos);
     setTuitionFee(c.reference_tuition_fee || 0);
     setTheoryPeriods(c.theory_periods ?? 15);
     setPracticePeriods(c.practice_periods ?? 15);
@@ -190,25 +147,9 @@ export const CourseTrainingProfileSection: React.FC<{
     }
   };
 
-  const buildProfilePayload = (overrideClos?: EditableClo[]) => {
-    const targetClos = overrideClos ?? clos;
+  const buildProfilePayload = () => {
     const cleanRoomTypes: RoomType[] = roomTypes.length > 0 ? roomTypes : ['THEORY_ROOM'];
     return {
-      outcomes: targetClos.map((item, idx) => ({
-        id: item.id,
-        code: item.code.trim() || `CLO${idx + 1}`,
-        text: item.description.trim() || item.title.trim(),
-      })),
-      clos: targetClos.map((item, idx) => ({
-        id: item.id,
-        code: item.code.trim() || `CLO${idx + 1}`,
-        title: item.title.trim(),
-        description: item.description.trim() || item.title.trim(),
-        bloom_level: item.bloom_level || null,
-        assessment_level: item.assessment_level.trim(),
-        evidence: item.evidence.trim(),
-        sort_order: idx + 1,
-      })),
       reference_tuition_fee: tuitionFee,
       theory_periods: theoryPeriods,
       practice_periods: practicePeriods,
@@ -244,93 +185,6 @@ export const CourseTrainingProfileSection: React.FC<{
     } finally {
       setSavingProfile(false);
     }
-  };
-
-  const persistClos = async (nextClos: EditableClo[], successTitle: string) => {
-    setSavingClo(true);
-    try {
-      const r = await masterApi.saveCourseTrainingProfile(courseId, buildProfilePayload(nextClos));
-      setClos(nextClos);
-      toast({
-        tone: 'success',
-        title: successTitle,
-        detail: `Phiên bản hiện tại: ${r.version_code}`,
-      });
-      setCloModal(null);
-      setDeletingCloIdx(null);
-      req.reload();
-      onChanged?.();
-    } catch (ex) {
-      toast({ tone: 'error', title: 'Không thể lưu chuẩn đầu ra', detail: errMsg(ex) });
-    } finally {
-      setSavingClo(false);
-    }
-  };
-
-  const openCreateCloModal = () => {
-    setCloFormErr(null);
-    setCloModal({
-      mode: 'create',
-      draft: {
-        code: `CLO${clos.length + 1}`,
-        title: '',
-        description: '',
-        bloom_level: '',
-        assessment_level: '',
-        evidence: '',
-      },
-    });
-  };
-
-  const openEditCloModal = (idx: number) => {
-    const target = clos[idx];
-    if (!target) return;
-    setCloFormErr(null);
-    setCloModal({
-      mode: 'edit',
-      index: idx,
-      draft: { ...target },
-    });
-  };
-
-  const submitCloModal = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!cloModal) return;
-    const cleanCode = cloModal.draft.code.trim().toUpperCase();
-    const cleanDesc = cloModal.draft.description.trim();
-    if (!cleanCode) {
-      setCloFormErr('Vui lòng nhập mã chuẩn đầu ra.');
-      return;
-    }
-    if (!cleanDesc) {
-      setCloFormErr('Vui lòng nhập nội dung chuẩn đầu ra.');
-      return;
-    }
-    const isDupCode = clos.some(
-      (item, idx) =>
-        (cloModal.mode === 'create' || idx !== cloModal.index) &&
-        item.code.trim().toUpperCase() === cleanCode
-    );
-    if (isDupCode) {
-      setCloFormErr(`Mã chuẩn đầu ra "${cleanCode}" đã tồn tại.`);
-      return;
-    }
-    setCloFormErr(null);
-    const savedItem: EditableClo = {
-      ...cloModal.draft,
-      code: cleanCode,
-      description: cleanDesc,
-      assessment_level: cloModal.draft.assessment_level.trim(),
-      evidence: cloModal.draft.evidence.trim(),
-    };
-    const nextClos =
-      cloModal.mode === 'edit' && cloModal.index !== undefined
-        ? clos.map((item, idx) => (idx === cloModal.index ? savedItem : item))
-        : [...clos, savedItem];
-    await persistClos(
-      nextClos,
-      cloModal.mode === 'edit' ? `Đã cập nhật chuẩn đầu ra ${cleanCode}` : `Đã thêm chuẩn đầu ra ${cleanCode}`
-    );
   };
 
   const savePrereqs = async () => {
@@ -370,9 +224,9 @@ export const CourseTrainingProfileSection: React.FC<{
         >
           <span>
             {lifecycleStatus === 'PENDING_APPROVAL'
-              ? 'Phiên bản đang chờ phê duyệt ban hành — hồ sơ đào tạo, CLO và trọng số đầu điểm đang tạm khóa.'
+              ? 'Phiên bản đang chờ phê duyệt ban hành — hồ sơ đào tạo và trọng số đầu điểm đang tạm khóa.'
               : lifecycleStatus === 'PUBLISHED'
-                ? 'Phiên bản đã ban hành (bất biến để bảo vệ snapshot lớp học & ma trận PLO–CLO). Cần tạo phiên bản nháp mới trước khi chỉnh sửa thông số hoặc CLO.'
+                ? 'Phiên bản đã ban hành (bất biến để bảo vệ snapshot lớp học). Cần tạo phiên bản nháp mới trước khi chỉnh sửa thông số.'
                 : 'Phiên bản này đã ngừng áp dụng và chỉ được phép xem lại.'}
           </span>
           {lifecycleStatus === 'PUBLISHED' && (
@@ -414,7 +268,7 @@ export const CourseTrainingProfileSection: React.FC<{
         tabs={[
           { id: 'info', label: 'Thông tin' },
           { id: 'prereq', label: 'Môn tiên quyết', badge: prereqIds.length },
-          { id: 'clo', label: 'Chuẩn đầu ra (CLO)', badge: clos.length },
+          { id: 'clo', label: 'Chuẩn đầu ra' },
           { id: 'assessment', label: 'Đánh giá & Điều kiện đạt', badge: components.length },
         ]}
       />
@@ -515,180 +369,16 @@ export const CourseTrainingProfileSection: React.FC<{
       </Card>
       )}
 
-      {/* Khối section riêng: Chuẩn đầu ra (CLO) */}
+      {/* Khối section riêng: Chuẩn đầu ra môn học */}
       {activeTab === 'clo' && (
-        <>
-          <Card
-            title="Chuẩn đầu ra (CLO)"
-            actions={
-              isDraftEditable && (
-                <Btn small variant="primary" onClick={openCreateCloModal} icon={<IconPlus size={14} />}>
-                  Thêm chuẩn đầu ra
-                </Btn>
-              )
-            }
-            padded={false}
-          >
-            {clos.length === 0 ? (
-              <div style={{ padding: 24 }}>
-                <EmptyState
-                  title="Chưa khai báo chuẩn đầu ra (CLO)"
-                  text="Thêm chuẩn đầu ra với mã chuẩn hóa, nội dung, hình thức đánh giá và minh chứng đạt chuẩn để liên kết với ma trận PLO–CLO."
-                  action={
-                    isDraftEditable ? (
-                      <Btn variant="primary" onClick={openCreateCloModal} icon={<IconPlus size={16} />}>
-                        Thêm chuẩn đầu ra
-                      </Btn>
-                    ) : undefined
-                  }
-                />
-              </div>
-            ) : (
-              <div className="t-table-wrap">
-                <table className="t-table t-course-table">
-                  <thead>
-                    <tr>
-                      <th style={{ width: 120 }}>Mã chuẩn đầu ra</th>
-                      <th>Nội dung chuẩn đầu ra</th>
-                      <th>Hình thức đánh giá</th>
-                      <th>Minh chứng đạt chuẩn</th>
-                      {isDraftEditable && <th className="t-actions-col">Thao tác</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {clos.map((item, idx) => (
-                      <tr key={item.id || `${item.code}-${idx}`}>
-                        <td>
-                          <span className="t-code-plain tabular-nums">{item.code}</span>
-                        </td>
-                        <td>
-                          <div style={{ maxWidth: '65ch' }}>
-                            <strong>{item.description || item.title || '—'}</strong>
-                          </div>
-                        </td>
-                        <td>{item.assessment_level || <span className="t-muted">—</span>}</td>
-                        <td>{item.evidence || <span className="t-muted">—</span>}</td>
-                        {isDraftEditable && (
-                          <td className="t-actions-col">
-                            <div className="t-course-row-actions">
-                              <button
-                                type="button"
-                                className="t-icon-action"
-                                onClick={() => openEditCloModal(idx)}
-                                aria-label={`Chỉnh sửa chuẩn đầu ra ${item.code}`}
-                                title="Chỉnh sửa chuẩn đầu ra"
-                              >
-                                <IconEdit size={16} />
-                              </button>
-                              <button
-                                type="button"
-                                className="t-icon-action t-icon-action--danger"
-                                onClick={() => setDeletingCloIdx(idx)}
-                                aria-label={`Xóa chuẩn đầu ra ${item.code}`}
-                                title="Xóa chuẩn đầu ra"
-                              >
-                                <IconTrash size={16} />
-                              </button>
-                            </div>
-                          </td>
-                        )}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </Card>
-
-          {cloModal && (
-            <Modal
-              title={cloModal.mode === 'create' ? 'Thêm chuẩn đầu ra (CLO)' : `Chỉnh sửa chuẩn đầu ra — ${cloModal.draft.code}`}
-              onClose={() => !savingClo && setCloModal(null)}
-              width={580}
-              footer={
-                <>
-                  <Btn variant="ghost" onClick={() => setCloModal(null)} disabled={savingClo}>
-                    Hủy
-                  </Btn>
-                  <Btn variant="primary" type="submit" form="clo-modal-form" loading={savingClo}>
-                    {cloModal.mode === 'create' ? 'Thêm chuẩn đầu ra' : 'Lưu thay đổi'}
-                  </Btn>
-                </>
-              }
-            >
-              <form id="clo-modal-form" className="t-form-grid" onSubmit={submitCloModal}>
-                <Field label="Mã chuẩn đầu ra" required wide>
-                  <input
-                    className="t-input tabular-nums"
-                    value={cloModal.draft.code}
-                    onChange={(e) =>
-                      setCloModal((prev) =>
-                        prev ? { ...prev, draft: { ...prev.draft, code: e.target.value.toUpperCase() } } : null
-                      )
-                    }
-                    placeholder="VD: CLO1"
-                    maxLength={24}
-                    required
-                  />
-                </Field>
-                <Field label="Nội dung chuẩn đầu ra" required wide>
-                  <textarea
-                    className="t-input"
-                    rows={3}
-                    value={cloModal.draft.description}
-                    onChange={(e) =>
-                      setCloModal((prev) =>
-                        prev ? { ...prev, draft: { ...prev.draft, description: e.target.value } } : null
-                      )
-                    }
-                    placeholder="VD: Học viên có thể phân tích yêu cầu và thiết kế cơ sở dữ liệu quan hệ chuẩn 3NF..."
-                    required
-                  />
-                </Field>
-                <Field label="Hình thức đánh giá" wide>
-                  <input
-                    className="t-input"
-                    value={cloModal.draft.assessment_level}
-                    onChange={(e) =>
-                      setCloModal((prev) =>
-                        prev ? { ...prev, draft: { ...prev.draft, assessment_level: e.target.value } } : null
-                      )
-                    }
-                    placeholder="VD: Bài thực hành Lab, Kiểm tra giữa kỳ, Thi cuối môn"
-                  />
-                </Field>
-                <Field label="Minh chứng đạt chuẩn" wide>
-                  <input
-                    className="t-input"
-                    value={cloModal.draft.evidence}
-                    onChange={(e) =>
-                      setCloModal((prev) =>
-                        prev ? { ...prev, draft: { ...prev.draft, evidence: e.target.value } } : null
-                      )
-                    }
-                    placeholder="VD: Đạt >= 70% điểm bài kiểm tra thực hành / bảo vệ đồ án"
-                  />
-                </Field>
-                {cloFormErr && <p className="t-field__error t-field--wide" role="alert">{cloFormErr}</p>}
-              </form>
-            </Modal>
-          )}
-
-          {deletingCloIdx !== null && clos[deletingCloIdx] && (
-            <ConfirmDialog
-              title={`Xóa chuẩn đầu ra "${clos[deletingCloIdx].code}"?`}
-              message={`Chuẩn đầu ra "${clos[deletingCloIdx].description || clos[deletingCloIdx].code}" sẽ bị gỡ khỏi danh sách chuẩn đầu ra của môn học.`}
-              confirmLabel="Xóa chuẩn đầu ra"
-              danger
-              onCancel={() => setDeletingCloIdx(null)}
-              onConfirm={async () => {
-                const targetCode = clos[deletingCloIdx]?.code || '';
-                const nextClos = clos.filter((_, i) => i !== deletingCloIdx);
-                await persistClos(nextClos, `Đã xóa chuẩn đầu ra ${targetCode}`);
-              }}
-            />
-          )}
-        </>
+        <CourseOutcomesPanel
+          courseId={courseId}
+          onChanged={() => {
+            req.reload();
+            courseOutcomesReq.reload();
+            onChanged?.();
+          }}
+        />
       )}
       
       {/* 1.1.3: Đánh giá, Đầu điểm & Điều kiện đạt môn */}
@@ -732,6 +422,7 @@ export const CourseTrainingProfileSection: React.FC<{
                 <th className="num">Trọng số (%)</th>
                 <th>Nguồn lấy điểm</th>
                 <th>Bắt buộc</th>
+                {(courseOutcomesReq.data?.items || []).length > 0 && <th>Chuẩn đầu ra đánh giá</th>}
                 {isDraftEditable && <th className="actions">Thao tác</th>}
               </tr>
             </thead>
@@ -810,6 +501,52 @@ export const CourseTrainingProfileSection: React.FC<{
                       }}
                     />
                   </td>
+                  {(courseOutcomesReq.data?.items || []).length > 0 && (
+                    <td style={{ minWidth: 200 }}>
+                      {comp.source_type === 'ATTENDANCE' ? (
+                        <span className="t-sub" style={{ margin: 0 }}>Không áp dụng (chuyên cần)</span>
+                      ) : (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                          {(courseOutcomesReq.data?.items || []).filter((o) => o.eval_method === 'SCORE').map((o) => {
+                            const selected = (comp.outcome_ids || []).includes(o.id);
+                            return (
+                              <label
+                                key={o.id}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                  fontSize: 12,
+                                  padding: '2px 6px',
+                                  borderRadius: 'var(--radius-sm)',
+                                  border: '1px solid var(--border-subtle)',
+                                  background: selected ? 'var(--bg-surface-subtle)' : 'transparent',
+                                  cursor: isDraftEditable ? 'pointer' : 'default',
+                                }}
+                                title={formatOutcomeLabel(o.name)}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={selected}
+                                  disabled={!isDraftEditable}
+                                  onChange={(e) => {
+                                    const next = [...components];
+                                    const prevIds = comp.outcome_ids || [];
+                                    next[idx] = {
+                                      ...comp,
+                                      outcome_ids: e.target.checked ? [...prevIds, o.id] : prevIds.filter((x) => x !== o.id),
+                                    };
+                                    setComponents(next);
+                                  }}
+                                />
+                                <span className="tabular-nums">{formatOutcomeCode(o.code)}</span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </td>
+                  )}
                   {isDraftEditable && (
                     <td className="actions">
                       <Btn small variant="ghost" disabled={components.length <= 1} onClick={() => setComponents(components.filter((_, i) => i !== idx))}>

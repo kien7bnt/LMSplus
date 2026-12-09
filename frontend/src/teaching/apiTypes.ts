@@ -324,6 +324,8 @@ export interface QuestionBankItem extends QuestionSpec {
   subject: string;
   difficulty: QuestionDifficulty;
   tags: string[];
+  outcomes?: Array<{ id: string; code: string; title: string; name: string; eval_method?: OutcomeEvalMethod | null }>;
+  outcome_ids?: string[];
   updated_at: string;
 }
 
@@ -498,6 +500,8 @@ export interface LessonLinkedExamItem {
   open_at: string | null;
   close_at: string | null;
   status: 'DRAFT' | 'PUBLISHED' | 'CLOSED';
+  outcomes?: Array<{ id: string; code: string; title: string; name: string; eval_method?: OutcomeEvalMethod | null }>;
+  outcome_ids?: string[];
   question_count: number;
 }
 
@@ -1628,6 +1632,8 @@ export interface AssignmentBankItem {
   workflow_status?: AssetWorkflowStatus;
   current_version?: number;
   links_count?: number;
+  outcomes?: Array<{ id: string; code: string; title: string; name: string; eval_method?: OutcomeEvalMethod | null }>;
+  outcome_ids?: string[];
   updated_at: string;
 }
 
@@ -1657,6 +1663,8 @@ export interface BankResourceItem {
   workflow_status?: AssetWorkflowStatus;
   current_version?: number;
   links_count?: number;
+  outcomes?: Array<{ id: string; code: string; title: string; name: string; eval_method?: OutcomeEvalMethod | null }>;
+  outcome_ids?: string[];
   updated_at: string;
 }
 
@@ -1690,6 +1698,8 @@ export interface ClassExamItem {
   open_at: string | null;
   close_at: string | null;
   status: 'DRAFT' | 'PUBLISHED' | 'CLOSED';
+  outcomes?: Array<{ id: string; code: string; title: string; name: string; eval_method?: OutcomeEvalMethod | null }>;
+  outcome_ids?: string[];
   question_count: number;
   total_points: number;
   attempt_count: number;
@@ -1831,6 +1841,8 @@ export interface ClassAssignmentItem {
   students_touched: number;
   submissions_total: number;
   pending_grade_count: number;
+  outcomes?: Array<{ id: string; code: string; title: string; name: string; eval_method?: OutcomeEvalMethod | null }>;
+  outcome_ids?: string[];
   updated_at: string;
 }
 
@@ -2053,6 +2065,8 @@ export interface AssessmentComponentItem {
   weight_pct: number;
   source_type: AssessmentSourceType;
   is_mandatory: boolean;
+  outcomes?: Array<{ id: string; code: string; title: string; name: string; eval_method?: OutcomeEvalMethod | null }>;
+  outcome_ids?: string[];
 }
 
 export interface SessionPlanItem {
@@ -2247,6 +2261,7 @@ export interface CurriculumBlueprintData extends CurriculumStructureTotals {
       min_electives_passed: number;
       min_avg_score: number;
       min_attendance_pct: number;
+      require_mandatory_outcomes?: boolean;
       extra_requirements: string[];
       certificate_template_code: string;
     };
@@ -3254,8 +3269,435 @@ export interface CourseExamTemplateItem {
   is_mandatory: boolean;
   sort_order: number;
   status: 'ACTIVE' | 'ARCHIVED';
+  outcomes?: Array<{ id: string; code: string; title: string; name: string; eval_method?: OutcomeEvalMethod | null }>;
+  outcome_ids?: string[];
   created_at: string;
   updated_at: string;
   can_edit?: boolean;
 }
+
+// =========================================================================
+// CHUẨN ĐẦU RA ĐÀO TẠO NGẮN HẠN (Không sử dụng thuật ngữ PLO/CLO trên UI)
+// =========================================================================
+
+export type OutcomeEvalMethod = 'SCORE' | 'INSTRUCTOR';
+export type OutcomeAggRule = 'ALL' | 'ANY';
+export type OutcomeResultStatus = 'NOT_EVALUATED' | 'INSUFFICIENT_DATA' | 'PASSED' | 'FAILED';
+export type OutcomeSourceType = 'QUESTION' | 'ASSIGNMENT' | 'EXAM' | 'COMPONENT' | 'CLASS_ASSIGNMENT' | 'CLASS_EXAM';
+
+export interface OutcomeGroupItem {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  sort_order: number;
+  is_active: boolean;
+  department_id?: string | null;
+}
+
+export interface AssessmentSourceLinkItem {
+  id?: string;
+  source_type: OutcomeSourceType;
+  source_id: string;
+  type_label?: string;
+  title?: string;
+  max_points?: number | null;
+  meta?: string;
+  missing_target?: boolean;
+}
+
+export interface CourseOutcomeItem {
+  id: string;
+  course_id: string;
+  course_version_id?: string | null;
+  source_clo_id?: string | null;
+  code: string;
+  title: string;
+  name: string;
+  description: string;
+  full_description?: string;
+  group_id: string | null;
+  group_name: string | null;
+  eval_method: OutcomeEvalMethod | null;
+  pass_threshold_pct: number | null;
+  is_required: boolean | null;
+  status: 'ACTIVE' | 'INACTIVE';
+  sort_order: number;
+  is_legacy_unconfigured: boolean;
+  assessment_links: AssessmentSourceLinkItem[];
+  assessment_links_count: number;
+  config_warnings?: string[];
+  linked_programs_count?: number;
+  linked_curricula?: Array<{ id: string; code: string; title: string; program_outcome_id: string; program_outcome_code: string; program_outcome_title: string }>;
+  used_in_cohorts?: Array<{ cohort_id: string; cohort_code: string; cohort_title: string; cohort_status: string }>;
+  evaluation_results_count?: number;
+  can_hard_delete?: boolean;
+  delete_block_reason?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface CourseOutcomesData {
+  course: {
+    id: string;
+    code: string;
+    title: string;
+    lifecycle_status: LifecycleStatus;
+    version_code: string;
+    published_version_id: string | null;
+  };
+  scope_version_id: string | null;
+  can_manage: boolean;
+  has_outcomes_permission: boolean;
+  groups: OutcomeGroupItem[];
+  items: CourseOutcomeItem[];
+}
+
+export interface AssessmentSourceCandidate {
+  source_type: OutcomeSourceType;
+  source_id: string;
+  type_label: string;
+  title: string;
+  max_points: number | null;
+  meta: string;
+  component_source_type?: string;
+}
+
+export interface ProgramOutcomeLinkRef {
+  mapping_id?: string;
+  course_id: string;
+  course_version_id?: string | null;
+  course_code: string;
+  course_title: string;
+  course_outcome_id: string;
+  course_outcome_code: string;
+  course_outcome_name: string;
+}
+
+export interface ProgramOutcomeItem {
+  id: string;
+  curriculum_id: string;
+  curriculum_version_id?: string | null;
+  code: string;
+  title: string;
+  name: string;
+  description: string;
+  group_id: string | null;
+  group_name: string | null;
+  aggregation_rule: OutcomeAggRule | null;
+  is_required: boolean | null;
+  status: 'ACTIVE' | 'INACTIVE';
+  sort_order: number;
+  is_legacy_unconfigured: boolean;
+  linked_course_outcomes: ProgramOutcomeLinkRef[];
+  linked_course_outcome_ids: string[];
+  can_hard_delete: boolean;
+  delete_block_reason: string | null;
+}
+
+export interface CurriculumOutcomesData {
+  curriculum: {
+    id: string;
+    code: string;
+    title: string;
+    lifecycle_status: LifecycleStatus;
+    version: string;
+  };
+  scope_version_id: string | null;
+  versions: Array<{ id: string; version_number: number; version_label: string; status: string; published_at: string }>;
+  groups: OutcomeGroupItem[];
+  can_manage: boolean;
+  program_outcomes: ProgramOutcomeItem[];
+  subjects_with_outcomes: Array<{
+    course_id: string;
+    course_code: string;
+    course_title: string;
+    course_version_id: string | null;
+    course_version_label: string | null;
+    outcomes: Array<{
+      id: string;
+      course_id: string;
+      course_code: string;
+      course_title: string;
+      code: string;
+      name: string;
+      description: string;
+      eval_method: OutcomeEvalMethod | null;
+      pass_threshold_pct: number | null;
+      is_required: boolean | null;
+      status: 'ACTIVE' | 'INACTIVE';
+      is_legacy_unconfigured: boolean;
+    }>;
+  }>;
+}
+
+export interface OutcomeScoreBreakdownItem {
+  source_type: string;
+  source_id: string;
+  parent_title?: string;
+  title: string;
+  earned_points: number | null;
+  max_points: number;
+  score_state: 'GRADED' | 'PENDING_GRADE' | 'MISSING';
+}
+
+export interface ClassOutcomeCell {
+  outcome_id: string;
+  eval_method: OutcomeEvalMethod | null;
+  status: OutcomeResultStatus;
+  computed_pct: number | null;
+  earned_points: number | null;
+  max_points: number | null;
+  manual_status: 'NOT_EVALUATED' | 'PASSED' | 'FAILED' | null;
+  instructor_comment: string;
+  evidence_url: string;
+  evidence_name: string;
+  breakdown: OutcomeScoreBreakdownItem[];
+  config_warning: string | null;
+  is_finalized: boolean;
+  has_source_drift: boolean;
+  drift_detail: {
+    finalized_status: OutcomeResultStatus;
+    finalized_pct: number | null;
+    latest_status: OutcomeResultStatus;
+    latest_pct: number | null;
+    detected_at: string;
+    reason: string;
+  } | null;
+  evaluated_by_name: string | null;
+  evaluated_at: string | null;
+}
+
+export interface ClassOutcomesData {
+  class_id: string;
+  class_code: string;
+  has_outcomes: boolean;
+  source: string;
+  lock: {
+    subject_class_id: string;
+    status: 'OPEN' | 'FINALIZED';
+    finalized_at: string | null;
+    finalized_by_name: string | null;
+    reopen_reason: string;
+  };
+  has_multi_class_conflicts: boolean;
+  drift_count: number;
+  capabilities: {
+    can_evaluate: boolean;
+    can_finalize: boolean;
+    can_reopen: boolean;
+  };
+  summary: {
+    total_students: number;
+    total_outcomes: number;
+    passed_all_mandatory: number;
+    failed_mandatory: number;
+    insufficient_or_pending: number;
+    outcome_pass_rates: Array<{
+      outcome_id: string;
+      code: string;
+      name: string;
+      passed: number;
+      failed: number;
+      insufficient: number;
+      not_evaluated: number;
+      pass_rate_all_pct: number;
+      pass_rate_evaluated_pct: number | null;
+    }>;
+  };
+  outcomes: Array<{
+    id: string;
+    code: string;
+    name: string;
+    description: string;
+    eval_method: OutcomeEvalMethod | null;
+    pass_threshold_pct: number | null;
+    is_required: boolean | null;
+    status: 'ACTIVE' | 'INACTIVE';
+    is_legacy_unconfigured?: boolean;
+  }>;
+  rows: Array<{
+    student_id: string;
+    student_code: string;
+    full_name: string;
+    email: string;
+    overall_status: OutcomeResultStatus;
+    multi_class_conflict: Array<{ class_id: string; class_code: string }> | null;
+    cells: Record<string, ClassOutcomeCell>;
+  }>;
+}
+
+export interface OutcomeEvaluationLogItem {
+  id: string;
+  subject_class_id: string;
+  student_id: string;
+  student_code?: string;
+  student_name?: string;
+  outcome_id: string;
+  action: string;
+  previous_status: string | null;
+  new_status: string;
+  previous_pct: number | null;
+  new_pct: number | null;
+  reason: string;
+  actor_name: string | null;
+  created_at: string;
+}
+
+export interface CohortOutcomesReportData {
+  has_outcomes: boolean;
+  cohort_id: string;
+  require_mandatory_outcomes: boolean;
+  config_synced_at: string | null;
+  summary: {
+    total_students: number;
+    total_program_outcomes: number;
+    required_program_outcomes: number;
+    students_passed_mandatory: number;
+    students_failed_mandatory: number;
+    students_pending_mandatory: number;
+    pass_rate_all_pct: number;
+    pass_rate_evaluated_pct: number | null;
+  };
+  program_outcomes: Array<{
+    id: string;
+    code: string;
+    name: string;
+    aggregation_rule: OutcomeAggRule | null;
+    is_required: boolean | null;
+    status: string;
+    is_legacy_unconfigured?: boolean;
+  }>;
+  program_outcome_stats: Array<{
+    id: string;
+    code: string;
+    name: string;
+    aggregation_rule: OutcomeAggRule | null;
+    is_required: boolean | null;
+    is_legacy_unconfigured: boolean;
+    passed_count: number;
+    failed_count: number;
+    insufficient_count: number;
+    not_evaluated_count: number;
+    total_students: number;
+    fully_evaluated_students: number;
+    pass_rate_all_pct: number;
+    pass_rate_evaluated_pct: number | null;
+    linked_course_outcomes_count: number;
+  }>;
+  course_stats: Array<{
+    course_id: string;
+    course_code: string;
+    course_title: string;
+    outcomes_count: number;
+    total_cells: number;
+    passed_cells: number;
+    evaluated_cells: number;
+    pass_rate_all_pct: number;
+    pass_rate_evaluated_pct: number | null;
+  }>;
+  students: Array<{
+    student_id: string;
+    student_code: string;
+    full_name: string;
+    email: string;
+    passed_count: number;
+    total_outcomes: number;
+    mandatory_status: OutcomeResultStatus;
+    missing_mandatory_outcomes: Array<{ id: string; code: string; name: string; status: OutcomeResultStatus }>;
+    cells: Record<string, {
+      program_outcome_id: string;
+      status: OutcomeResultStatus;
+      warning: string | null;
+      evidence_items: Array<{
+        subject_class_id?: string;
+        class_code?: string;
+        course_id: string;
+        course_code: string;
+        course_title: string;
+        subject_outcome_id: string;
+        subject_outcome_code: string;
+        subject_outcome_name: string;
+        eval_method?: OutcomeEvalMethod | null;
+        status: OutcomeResultStatus;
+        computed_pct?: number | null;
+        instructor_comment?: string;
+        evidence_url?: string;
+        breakdown?: OutcomeScoreBreakdownItem[];
+        warning?: string;
+      }>;
+    }>;
+  }>;
+}
+
+export interface CohortOutcomeSyncPreview {
+  cohort_id: string;
+  can_sync: boolean;
+  block_reason: string | null;
+  target_curriculum_version_id: string | null;
+  diff: {
+    program_outcomes_added: Array<{ code: string; name: string }>;
+    program_outcomes_removed: Array<{ code: string; name: string }>;
+    subject_outcomes_added: Array<{ code: string; name: string; course_code: string }>;
+    subject_outcomes_removed: Array<{ code: string; name: string; course_code: string }>;
+    links_before: number;
+    links_after: number;
+  };
+}
+
+export interface CohortCompletionCheckData {
+  cohort_id: string;
+  require_mandatory_outcomes: boolean;
+  items: Array<{
+    student_id: string;
+    student_code: string;
+    full_name: string;
+    require_mandatory_outcomes: boolean;
+    eligible_by_outcomes: boolean;
+    all_mandatory_outcomes_passed: boolean;
+    mandatory_status: OutcomeResultStatus;
+    missing_mandatory_outcomes: Array<{ id: string; code: string; name: string; status: OutcomeResultStatus }>;
+  }>;
+}
+
+export interface StudentCohortOutcomesItem {
+  cohort_id: string;
+  cohort_code: string;
+  cohort_title: string;
+  passed_count: number;
+  total_outcomes: number;
+  completion_pct: number;
+  mandatory_status: OutcomeResultStatus;
+  missing_mandatory_outcomes: Array<{ id: string; code: string; name: string; status: OutcomeResultStatus }>;
+  outcomes: Array<{
+    id: string;
+    code: string;
+    name: string;
+    is_required: boolean | null;
+    status: OutcomeResultStatus;
+  }>;
+}
+
+export interface StudentClassOutcomesData {
+  class_id: string;
+  class_code?: string;
+  course_title?: string;
+  has_outcomes: boolean;
+  passed_count: number;
+  total_outcomes: number;
+  completion_pct?: number;
+  items: Array<{
+    id: string;
+    code: string;
+    name: string;
+    eval_method: OutcomeEvalMethod | null;
+    pass_threshold_pct: number | null;
+    is_required: boolean | null;
+    status: OutcomeResultStatus;
+    computed_pct: number | null;
+    instructor_comment: string;
+    related_activities: Array<{ type: 'ASSIGNMENT' | 'EXAM'; id: string; title: string; link: string }>;
+  }>;
+}
+
 

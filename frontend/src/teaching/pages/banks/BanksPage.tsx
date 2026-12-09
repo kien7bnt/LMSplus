@@ -1,7 +1,7 @@
 /**
  * Hệ thống Ngân hàng Học liệu & Kho Đề thi LMSPLUS:
  * - Ngân hàng Giảng dạy: đồng bộ từ Cây nội dung Môn học -> Chủ đề -> Chương -> Bài học + Kho dùng chung độc lập.
- * - Kho Đề thi & Khảo thí: Câu hỏi thi chuẩn hóa (CLO / 4 mức độ khó) + Ma trận đề thi + Quy trình duyệt đa cấp.
+ * - Kho Đề thi & Khảo thí: Câu hỏi thi chuẩn hóa (4 mức độ khó) + Ma trận đề thi + Quy trình duyệt đa cấp.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
@@ -29,6 +29,7 @@ import {
   LatexInputControl,
   MathText,
 } from '../../components/LatexSupport';
+import { OutcomeMultiSelectField } from '../../components/OutcomeHelpers';
 import {
   AssetDetailAndWorkflowModal,
   AssetShareAndLinksModal,
@@ -378,7 +379,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
               <h1>{bankScope === 'EXAM_BANK' ? 'Kho Đề thi' : 'Ngân hàng Học liệu'}</h1>
               <p className="em-header-sub">
                 {bankScope === 'EXAM_BANK'
-                  ? 'Kho Khảo thí — Câu hỏi kiểm tra chuẩn hóa (CLO / 4 mức độ khó), Ma trận đề thi 2D, Bộ đề gốc & Sinh mã đề qua quy trình duyệt đa cấp.'
+                  ? 'Kho Khảo thí — Câu hỏi kiểm tra chuẩn hóa (4 mức độ khó), Ma trận đề thi 2D, Bộ đề gốc & Sinh mã đề qua quy trình duyệt đa cấp.'
                   : 'Kho Giảng dạy — Câu hỏi luyện tập, bài tập mẫu, bài kiểm tra & tài liệu gắn theo cây Đề cương 4 cấp và Kho dùng chung độc lập.'}
               </p>
             </div>
@@ -1351,6 +1352,7 @@ const CreateBankAssignmentModal: React.FC<{
   const [isMandatory, setIsMandatory] = useState(existing ? Boolean(existing.is_mandatory) : true);
   const [maxScoreTouched, setMaxScoreTouched] = useState(Boolean(existing));
   const [selectedQuestions, setSelectedQuestions] = useState<BankQuestionAttachment[]>(existingAttachments);
+  const [outcomeIds, setOutcomeIds] = useState<string[]>(existing?.outcome_ids || []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -1358,6 +1360,7 @@ const CreateBankAssignmentModal: React.FC<{
     const nextOption = options.find((o) => o.lessonId === nextLessonId);
     if (nextOption && picked && nextOption.courseId !== picked.courseId) {
       setSelectedQuestions([]);
+      setOutcomeIds([]);
     }
     setLessonId(nextLessonId);
   };
@@ -1400,6 +1403,7 @@ const CreateBankAssignmentModal: React.FC<{
         relative_due_days: null,
         is_mandatory: isMandatory,
         attachments: selectedQuestions as unknown as Array<Record<string, unknown>>,
+        outcome_ids: outcomeIds,
       };
       if (existing) {
         await masterApi.updateAssignmentBankItem(existing.id, payload);
@@ -1482,6 +1486,13 @@ const CreateBankAssignmentModal: React.FC<{
           onChange={handleQuestionsChange}
           onInsertPrompt={handleInsertPrompt}
         />
+        <div className="t-field--wide" style={{ gridColumn: '1 / -1' }}>
+          <OutcomeMultiSelectField
+            courseId={picked?.courseId}
+            selectedIds={outcomeIds}
+            onChange={setOutcomeIds}
+          />
+        </div>
         <Field label="Hướng dẫn chi tiết cho học viên" required={selectedQuestions.length === 0} wide>
           <LatexInputControl
             as="textarea"

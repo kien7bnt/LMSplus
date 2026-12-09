@@ -3,9 +3,9 @@
  * Khớp bố cục mẫu:
  *  - Header: Nút "Hiện đề cương" (khi thu gọn) + Tiêu đề phạm vi + "Nhật ký & Version" + "Xuất / In rà soát câu hỏi" + "Import câu hỏi" + "+ Tạo câu hỏi"
  *  - Thanh thống kê tổng hợp (Tổng câu, Trắc nghiệm, Tự luận, Dễ/TB/Khó/Rất khó, Chính thức/Chờ duyệt)
- *  - Hàng lọc 4 cột (Tìm nội dung | Trạng thái duyệt | Loại câu hỏi | Độ khó) + lọc CLO/Định cỡ cho Kho Khảo thí
+ *  - Hàng lọc 4 cột (Tìm nội dung | Trạng thái duyệt | Loại câu hỏi | Độ khó) + Định cỡ cho Kho Khảo thí
  *  - Hàng chọn tất cả trang này / chọn toàn bộ tất cả các trang + Thanh thao tác hàng loạt (Chuyển chương/mục, Đổi độ khó, Gửi duyệt, Xóa)
- *  - Danh sách Card câu hỏi với Action inline: Chi tiết, Chuyển chương/mục, Duyệt câu hỏi, Nhật ký, Sửa, Xóa + Xem đáp án & giải thích.
+ *  - Danh sách Card câu hỏi tinh gọn: nhấn vào nội dung câu hỏi để mở ngăn kéo Chi tiết, Đáp án & Giải thích; góc phải gồm 3 icon (Quy trình/Lịch sử, Sửa, Xóa).
  */
 import React, { useMemo, useState } from 'react';
 import {
@@ -13,7 +13,6 @@ import {
   BankQuestionRow,
   BankScope,
   BankTreeCourse,
-  CourseCloItem,
   QuestionBankStats,
   QuestionDifficulty,
   QuestionType,
@@ -21,7 +20,6 @@ import {
 } from '../api';
 import { BankTreeSelectedNode } from './BankFolderTreeSidebar';
 import { MathText } from './LatexSupport';
-import { MatchingConnectBoard } from './MatchingConnectBoard';
 import { QuestionBankExportReviewModal } from './QuestionBankExportReviewModal';
 import { QuestionMediaPreview } from './QuestionMediaControl';
 import { Badge,
@@ -85,7 +83,6 @@ interface QuestionBankEduMatePanelProps {
   loading: boolean;
   error: unknown;
   stats?: QuestionBankStats;
-  clos?: CourseCloItem[];
   search: string;
   onSearchChange: (v: string) => void;
   workflowFilter: AssetWorkflowStatus | '';
@@ -94,8 +91,6 @@ interface QuestionBankEduMatePanelProps {
   onQuestionTypeFilterChange: (v: QuestionType | '') => void;
   difficultyFilter: QuestionDifficulty | '';
   onDifficultyFilterChange: (v: QuestionDifficulty | '') => void;
-  cloFilter?: string;
-  onCloFilterChange?: (v: string) => void;
   calibrationFilter?: 'all' | 'calibrated' | 'uncalibrated';
   onCalibrationFilterChange?: (v: 'all' | 'calibrated' | 'uncalibrated') => void;
   onPageChange: (p: number) => void;
@@ -124,7 +119,6 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
   loading,
   error,
   stats,
-  clos = [],
   search,
   onSearchChange,
   workflowFilter,
@@ -133,8 +127,6 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
   onQuestionTypeFilterChange,
   difficultyFilter,
   onDifficultyFilterChange,
-  cloFilter = '',
-  onCloFilterChange,
   calibrationFilter = 'all',
   onCalibrationFilterChange,
   onPageChange,
@@ -153,7 +145,6 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
   const toast = useToast();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectingAllPages, setSelectingAllPages] = useState(false);
-  const [expandedAnswerIds, setExpandedAnswerIds] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
 
@@ -243,7 +234,6 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
         topic_id: activeTopicId || undefined,
         chapter_id: activeChapterId || undefined,
         lesson_id: activeLessonId || undefined,
-        clo_id: cloFilter || undefined,
         question_type: questionTypeFilter || undefined,
         difficulty: difficultyFilter || undefined,
         workflow_status: workflowFilter || undefined,
@@ -260,15 +250,6 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
     } finally {
       setSelectingAllPages(false);
     }
-  };
-
-  const toggleAnswerPreview = (id: string) => {
-    setExpandedAnswerIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
   };
 
   const runBulkAction = async (action: 'delete' | 'set_difficulty' | 'submit_review', difficulty?: QuestionDifficulty) => {
@@ -367,7 +348,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
   );
 
   const showInlineCalibration =
-    bankScope === 'EXAM_BANK' && clos.length === 0 && Boolean(onCalibrationFilterChange);
+    bankScope === 'EXAM_BANK' && Boolean(onCalibrationFilterChange);
 
   const calibrationSelectEl = onCalibrationFilterChange ? (
     <UiSelect
@@ -464,7 +445,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
         </div>
       </div>
 
-      {/* 3. Hàng lọc ngang (4 hoặc 5 cột khi Kho Khảo thí không có danh sách CLO) */}
+      {/* 3. Hàng lọc ngang (4 hoặc 5 cột khi Kho Khảo thí có lọc Định cỡ) */}
       <div className={showInlineCalibration ? 'em-qb-filters-5' : 'em-qb-filters-4'}>
         <SearchInput
           value={search}
@@ -519,29 +500,6 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
         </UiSelect>
         {showInlineCalibration && calibrationSelectEl}
       </div>
-
-      {/* Bộ lọc phụ cho Kho Khảo thí khi có danh sách CLO */}
-      {bankScope === 'EXAM_BANK' && clos.length > 0 && (
-        <div className="em-qb-exam-extras">
-          {onCloFilterChange && (
-            <UiSelect
-              className="t-input"
-              aria-label="Lọc theo Chuẩn đầu ra CLO"
-              value={cloFilter}
-              onChange={(e) => {
-                onCloFilterChange(e.target.value);
-                onPageChange(1);
-              }}
-            >
-              <option value="">Tất cả Chuẩn đầu ra (CLO)</option>
-              {clos.map((c) => (
-                <option key={c.id} value={c.id}>{c.code} - {c.title}</option>
-              ))}
-            </UiSelect>
-          )}
-          {calibrationSelectEl}
-        </div>
-      )}
 
       {/* 4. Thanh chọn hàng loạt */}
       {items.length > 0 && (
@@ -635,14 +593,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
         <div className={`em-qcard-list${loading ? ' em-refreshing' : ''}`}>
           {items.map((item) => {
             const checked = selectedIds.has(item.id);
-            const expanded = expandedAnswerIds.has(item.id);
             const canEditItem = Boolean(item.course_id && editableCourseIds.has(item.course_id));
-            const opts = Array.isArray(item.options) ? item.options : [];
-            const correctIds = new Set<string>(
-              Array.isArray(item.answer_key?.correct_option_ids)
-                ? item.answer_key.correct_option_ids.map(String)
-                : opts.filter((o) => o.is_correct).map((o) => o.id)
-            );
             const respCnt = Number(item.response_count || 0);
             const actualPct =
               item.actual_difficulty !== null && item.actual_difficulty !== undefined
@@ -662,7 +613,6 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                       aria-label={item.asset_code ? `Chọn câu hỏi ${item.asset_code}` : 'Chọn câu hỏi'}
                     />
                     <Badge kind="assetWorkflow" value={item.workflow_status || 'DRAFT'} />
-                    {item.clo_code && <span className="em-qbadge em-qbadge--clo">{item.clo_code}</span>}
                     <span className="em-qbadge">
                       {label('questionType', item.question_type)}
                     </span>
@@ -685,44 +635,13 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                   </div>
 
                   <div className="em-qcard-actions">
-                    <button
-                      type="button"
-                      className="em-qact-btn"
-                      onClick={() => onOpenDetailDrawer(item)}
-                      title="Xem chi tiết câu hỏi & định cỡ"
-                    >
-                      Chi tiết
-                    </button>
-                    {canEditItem && (
-                      <button
-                        type="button"
-                        className="em-qact-btn"
-                        onClick={() => openMoveCurriculum([item])}
-                        title="Chuyển câu hỏi sang Chương / Mục khác"
-                      >
-                        Chuyển mục
-                      </button>
-                    )}
                     {item.asset_id && (
                       <button
                         type="button"
-                        className={`em-qact-btn${isNeedsReview ? ' em-qact-btn--pending' : ''}`}
+                        className={`em-qact-icon${isNeedsReview ? ' em-qact-btn--pending' : ''}`}
                         onClick={() => onOpenWorkflow(item.asset_id!)}
-                        title="Phê duyệt & Công bố chính thức"
-                      >
-                        {isNeedsReview ? 'Duyệt' : 'Quy trình'}
-                      </button>
-                    )}
-                    {(item.asset_id || (canEditItem && (onOpenEdit || onDeleteQuestion))) && (
-                      <span className="em-qact-sep" aria-hidden="true" />
-                    )}
-                    {item.asset_id && (
-                      <button
-                        type="button"
-                        className="em-qact-icon"
-                        onClick={() => onOpenWorkflow(item.asset_id!)}
-                        title="Lịch sử duyệt & Phiên bản"
-                        aria-label="Lịch sử duyệt và phiên bản"
+                        title={isNeedsReview ? 'Quy trình duyệt & Công bố chính thức' : 'Lịch sử duyệt & Phiên bản'}
+                        aria-label={isNeedsReview ? 'Quy trình duyệt và công bố chính thức' : 'Lịch sử duyệt và phiên bản'}
                       >
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
                           <circle cx="12" cy="12" r="9" />
@@ -762,7 +681,19 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                   </div>
                 </div>
 
-                <div className="em-qcard-stem" onClick={() => onOpenDetailDrawer(item)}>
+                <div
+                  className="em-qcard-stem"
+                  role="button"
+                  tabIndex={0}
+                  title="Nhấn để xem chi tiết, đáp án và giải thích"
+                  onClick={() => onOpenDetailDrawer(item)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onOpenDetailDrawer(item);
+                    }
+                  }}
+                >
                   {item.question_type === 'QUESTION_GROUP' && item.group_title && (
                     <div className="t-small" style={{ fontWeight: 700, marginBottom: 4, color: 'var(--brand-ink)' }}>
                       {item.group_title} ({Array.isArray(item.child_questions) ? item.child_questions.length : Number(item.answer_key?.child_count || 0)} câu con)
@@ -786,109 +717,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                     {item.lesson_title ? ` › ${item.lesson_title}` : ''}
                     {item.asset_code ? ` · ${item.asset_code}` : ''}
                   </span>
-                  {(opts.length > 0 ||
-                    item.explanation ||
-                    item.question_type === 'ORDERING' ||
-                    item.question_type === 'MATCHING' ||
-                    item.question_type === 'FILL_BLANK' ||
-                    item.question_type === 'SHORT_ANSWER' ||
-                    item.question_type === 'QUESTION_GROUP') && (
-                    <button
-                      type="button"
-                      className="em-qcard-expand-btn"
-                      onClick={() => toggleAnswerPreview(item.id)}
-                    >
-                      {expanded ? 'Thu gọn đáp án' : 'Xem đáp án & giải thích'}
-                    </button>
-                  )}
                 </div>
-
-                {expanded && (
-                  <div className="em-qcard-answer-box">
-                    {opts.length > 0 && (
-                      <div className="em-export-opts">
-                        {opts.map((opt, idx) => {
-                          const isCorr = Boolean(opt.is_correct) || correctIds.has(opt.id);
-                          return (
-                            <div key={opt.id} className={isCorr ? 'em-export-opt is-correct' : 'em-export-opt'}>
-                              <strong>{String.fromCharCode(65 + idx)}.</strong> <MathText text={opt.text} />
-                              {opt.media_url && <QuestionMediaPreview url={opt.media_url} mediaType={opt.media_type} compact />}
-                              {isCorr ? ' ✓' : ''}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                    {item.question_type === 'FILL_BLANK' && (
-                      <div className="t-small" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                        {Array.isArray(item.answer_key?.blanks) && item.answer_key.blanks.length > 0 ? (
-                          item.answer_key.blanks.map((b) => (
-                            <div key={b.index}>
-                              <strong className="tabular-nums">Ô #{b.index}:</strong>{' '}
-                              <span style={{ color: 'var(--status-success)', fontWeight: 600 }}>
-                                {(b.acceptable_answers || []).join(' | ')}
-                              </span>
-                            </div>
-                          ))
-                        ) : (
-                          <div>
-                            <strong>Chấp nhận:</strong>{' '}
-                            <span style={{ color: 'var(--status-success)', fontWeight: 600 }}>
-                              {(item.answer_key?.accepted_texts || []).join(' | ') || '—'}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                    {item.question_type === 'ORDERING' && (
-                      <div className="t-small">
-                        <strong>Câu đúng:</strong>{' '}
-                        <span style={{ color: 'var(--status-success)', fontWeight: 600 }}>
-                          {item.answer_key?.correct_sentence || '—'}
-                        </span>
-                      </div>
-                    )}
-                    {item.question_type === 'MATCHING' && Array.isArray(item.answer_key?.left_items) && (
-                      <div style={{ marginTop: 4 }}>
-                        <MatchingConnectBoard
-                          leftItems={item.answer_key.left_items || []}
-                          rightItems={item.answer_key.right_items || []}
-                          pairs={item.answer_key.correct_pairs || []}
-                          readonly
-                          showSummary
-                        />
-                      </div>
-                    )}
-                    {item.question_type === 'SHORT_ANSWER' && (
-                      <div className="t-small">
-                        {item.answer_key?.sample_answer ? (
-                          <div><strong>Đáp án mẫu:</strong> <MathText text={String(item.answer_key.sample_answer)} /></div>
-                        ) : item.answer_key?.keywords?.length ? (
-                          <div><strong>Từ khóa:</strong> {item.answer_key.keywords.join(', ')}</div>
-                        ) : (
-                          <span className="t-muted">Giáo viên chấm điểm theo thang điểm.</span>
-                        )}
-                      </div>
-                    )}
-                    {item.question_type === 'QUESTION_GROUP' && Array.isArray(item.child_questions) && (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                        {item.child_questions.map((cq, cIdx) => (
-                          <div key={cq.id || cIdx} className="qd-child-pill">
-                            <strong className="tabular-nums">Câu {cIdx + 1}:</strong>
-                            <span>{label('questionType', cq.question_type)}</span>
-                            <span className="t-muted tabular-nums">· {cq.points ?? 1}đ ·</span>
-                            <MathText text={cq.prompt || ''} />
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    {item.explanation && (
-                      <div className="t-small t-muted" style={{ marginTop: 8 }}>
-                        <strong>Giải thích:</strong> <MathText text={item.explanation} />
-                      </div>
-                    )}
-                  </div>
-                )}
               </article>
             );
           })}

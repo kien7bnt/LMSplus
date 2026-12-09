@@ -71,7 +71,6 @@ export const CreateCohortModal: React.FC<{ onClose: () => void; onCreated: (c: C
     [selectedCurriculumId]
   );
   const currSubjects = bpReq.data?.subjects || [];
-  const currPlos = bpReq.data?.plos || [];
   const hasEmptySubjects = Boolean(selectedCurriculumId && !bpReq.loading && currSubjects.length === 0);
 
   const submit = async (e: React.FormEvent) => {
@@ -151,7 +150,6 @@ export const CreateCohortModal: React.FC<{ onClose: () => void; onCreated: (c: C
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%' }}>
                   <strong>
                     Đóng gói 1-1 theo Khung: tự động tạo {currSubjects.length} lớp môn học tương ứng
-                    {currPlos.length > 0 ? ` · ${currPlos.length} chuẩn đầu ra (PLO)` : ''}
                   </strong>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                     {currSubjects.map((s) => (
@@ -160,16 +158,6 @@ export const CreateCohortModal: React.FC<{ onClose: () => void; onCreated: (c: C
                       </span>
                     ))}
                   </div>
-                  {currPlos.length > 0 && (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                      <span className="t-small t-muted">Chuẩn đầu ra:</span>
-                      {currPlos.map((p) => (
-                        <span key={p.id} className="t-badge t-badge--info" style={{ fontSize: 12 }} title={p.description}>
-                          {p.code}: {p.title || p.description}
-                        </span>
-                      ))}
-                    </div>
-                  )}
                 </div>
               )}
             </div>
