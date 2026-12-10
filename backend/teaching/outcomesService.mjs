@@ -1688,7 +1688,10 @@ export function registerOutcomesAndMatrixRoutes(route) {
 
     const linksByProgramOutcome = new Map();
     const courseOutcomeById = new Map();
+    const courseOutcomeByCode = new Map();
+    const subjectMetaByCourseId = new Map();
     const subjectOutGroups = subjects.map((s) => {
+      subjectMetaByCourseId.set(s.course_id, s);
       const outcomes = (s.clos || []).map((cl) => {
         const dto = {
           id: cl.id,
@@ -1708,6 +1711,12 @@ export function registerOutcomesAndMatrixRoutes(route) {
           is_legacy_unconfigured: !cl.eval_method,
         };
         courseOutcomeById.set(cl.id, dto);
+        if (cl.source_clo_id && !courseOutcomeById.has(cl.source_clo_id)) {
+          courseOutcomeById.set(cl.source_clo_id, dto);
+        }
+        if (cl.code) {
+          courseOutcomeByCode.set(`${s.course_id}:${String(cl.code).toUpperCase()}`, dto);
+        }
         return dto;
       });
       return {
@@ -1722,14 +1731,35 @@ export function registerOutcomesAndMatrixRoutes(route) {
 
     for (const m of mappings) {
       const arr = linksByProgramOutcome.get(m.plo_id) || [];
-      const co = courseOutcomeById.get(m.clo_id);
+      let co = courseOutcomeById.get(m.clo_id);
+      if (!co && m.clo_id) {
+        const rawClo = await db.prepare('SELECT id, course_id, source_clo_id, code, title, description FROM course_clos WHERE id = ?').get(m.clo_id);
+        if (rawClo) {
+          co = (rawClo.source_clo_id && courseOutcomeById.get(rawClo.source_clo_id))
+            || (rawClo.code && courseOutcomeByCode.get(`${rawClo.course_id}:${String(rawClo.code).toUpperCase()}`));
+          if (!co) {
+            const sm = subjectMetaByCourseId.get(rawClo.course_id);
+            co = {
+              id: m.clo_id,
+              course_code: sm?.course_code || '',
+              course_title: sm?.course_title || '',
+              course_version_id: m.course_version_id || null,
+              code: rawClo.code || '',
+              name: rawClo.title && rawClo.title !== rawClo.code ? rawClo.title : (rawClo.description || rawClo.code || ''),
+            };
+          }
+        }
+      }
+      const sm = subjectMetaByCourseId.get(m.course_id);
+      const resolvedId = co?.id || m.clo_id;
+      if (arr.some((x) => x.course_outcome_id === resolvedId)) continue;
       arr.push({
         mapping_id: m.id,
         course_id: m.course_id,
         course_version_id: m.course_version_id || co?.course_version_id || null,
-        course_code: co?.course_code || '',
-        course_title: co?.course_title || '',
-        course_outcome_id: m.clo_id,
+        course_code: co?.course_code || sm?.course_code || '',
+        course_title: co?.course_title || sm?.course_title || '',
+        course_outcome_id: resolvedId,
         course_outcome_code: co?.code || m.clo_code || '',
         course_outcome_name: co?.name || '',
       });

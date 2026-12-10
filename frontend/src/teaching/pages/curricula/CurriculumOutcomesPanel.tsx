@@ -230,15 +230,15 @@ export const CurriculumOutcomesPanel: React.FC<{
           </div>
         ) : (
           <div className="t-table-wrap">
-            <table className="t-table t-sub-compact">
+            <table className="t-table t-sub-compact t-table--outcomes">
               <thead>
                 <tr>
-                  <th style={{ width: 84 }}>Mã</th>
+                  <th style={{ width: 72 }}>Mã</th>
                   <th>Chuẩn đầu ra chương trình</th>
-                  <th style={{ width: 150 }}>Điều kiện đạt</th>
+                  <th style={{ width: 118 }}>Điều kiện đạt</th>
                   <th>Chuẩn đầu ra môn học liên kết</th>
-                  <th style={{ width: 92 }}>Bắt buộc</th>
-                  <th style={{ width: 120 }}>Trạng thái</th>
+                  <th style={{ width: 80 }}>Bắt buộc</th>
+                  <th style={{ width: 116 }}>Trạng thái</th>
                   <th className="t-actions-col">Thao tác</th>
                 </tr>
               </thead>
@@ -248,7 +248,7 @@ export const CurriculumOutcomesPanel: React.FC<{
                     <td>
                       <span className="t-code-plain tabular-nums">{formatOutcomeCode(po.code)}</span>
                     </td>
-                    <td style={{ minWidth: 210 }}>
+                    <td style={{ minWidth: 180 }}>
                       <strong style={{ display: 'block' }}>{formatOutcomeLabel(po.name)}</strong>
                       {(po.group_name || po.description) && (
                         <div className="t-sub" style={{ margin: '2px 0 0' }}>
@@ -270,7 +270,7 @@ export const CurriculumOutcomesPanel: React.FC<{
                           ? 'Đạt ít nhất một'
                           : 'Chưa cấu hình'}
                     </td>
-                    <td style={{ minWidth: 220 }}>
+                    <td style={{ minWidth: 165 }}>
                       {po.linked_course_outcomes.length === 0 ? (
                         <span className="t-sub">Chưa liên kết môn học</span>
                       ) : (

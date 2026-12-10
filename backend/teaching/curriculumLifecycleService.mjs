@@ -1648,20 +1648,19 @@ export async function buildCohortOutcomeConfigPayload(db, curriculumId, curricul
       clos = await db.prepare('SELECT * FROM course_clos WHERE course_id = ? AND course_version_id IS NULL ORDER BY sort_order, code').all(s.course_id);
     }
 
-    const cloIdsForLinks = clos.map((cl) => cl.id);
+    // Ánh xạ toàn bộ CLO mọi phiên bản của môn học về ID chuẩn (source_clo_id || id) để liên kết từ các snapshot khác phiên bản không bị gãy
+    const allCourseClos = await db.prepare('SELECT id, source_clo_id FROM course_clos WHERE course_id = ?').all(s.course_id);
+    for (const anyClo of allCourseClos) {
+      cloAliasToCanonical.set(anyClo.id, anyClo.source_clo_id || anyClo.id);
+    }
+
+    const cloIdsForLinks = [...new Set([...clos.map((cl) => cl.id), ...clos.map((cl) => cl.source_clo_id).filter(Boolean)])];
     let rawOal = [];
     if (cloIdsForLinks.length > 0) {
       const ph = cloIdsForLinks.map(() => '?').join(',');
       rawOal = await db
         .prepare(`SELECT * FROM outcome_assessment_links WHERE outcome_id IN (${ph})`)
         .all(...cloIdsForLinks);
-    }
-    if (rawOal.length === 0 && clos.some((cl) => cl.source_clo_id)) {
-      const srcIds = clos.map((cl) => cl.source_clo_id).filter(Boolean);
-      if (srcIds.length > 0) {
-        const ph = srcIds.map(() => '?').join(',');
-        rawOal = await db.prepare(`SELECT * FROM outcome_assessment_links WHERE outcome_id IN (${ph})`).all(...srcIds);
-      }
     }
 
     const sourceIdByDraft = new Map();
