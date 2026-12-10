@@ -1050,13 +1050,23 @@ export const masterApi = {
   getFacilitiesOverview: () => get<FacilitiesOverview>('/facilities/overview'),
   createCampus: (body: { code: string; name: string; address?: string; open_time?: string; close_time?: string; travel_buffers?: Record<string, number> }) =>
     send<CampusItem>('POST', '/facilities/campuses', body),
-  createClassroom: (body: { campus_id: string; code: string; name: string; room_type: RoomType; capacity: number; equipment_note?: string }) =>
+  updateCampus: (id: string, body: Partial<{ code: string; name: string; address: string; open_time: string; close_time: string }>) =>
+    send<CampusItem>('PATCH', `/facilities/campuses/${id}`, body),
+  deleteCampus: (id: string) => send<{ deleted_id: string }>('DELETE', `/facilities/campuses/${id}`),
+  createClassroom: (body: { campus_id: string; code: string; name: string; floor?: string; room_type: RoomType; capacity: number; equipment_note?: string }) =>
     send<ClassroomItem>('POST', '/facilities/classrooms', body),
+  updateClassroom: (id: string, body: Partial<{ campus_id: string; code: string; name: string; floor: string; room_type: RoomType; capacity: number; equipment_note: string }>) =>
+    send<ClassroomItem>('PATCH', `/facilities/classrooms/${id}`, body),
+  deleteClassroom: (id: string) => send<{ deleted_id: string }>('DELETE', `/facilities/classrooms/${id}`),
   createShiftPreset: (body: { code: string; title: string; start_time: string; end_time: string; periods_count?: number; sort_order?: number }) =>
     send<ShiftPresetItem>('POST', '/facilities/shifts', body),
+  updateShiftPreset: (id: string, body: Partial<{ code: string; title: string; start_time: string; end_time: string; periods_count: number; sort_order: number }>) =>
+    send<ShiftPresetItem>('PATCH', `/facilities/shifts/${id}`, body),
   deleteShiftPreset: (id: string) => send<{ deleted_id: string }>('DELETE', `/facilities/shifts/${id}`),
   createHoliday: (body: { campus_id?: string | null; title: string; start_date: string; end_date: string; is_recurring_yearly?: boolean; note?: string }) =>
     send<AcademicHolidayItem>('POST', '/facilities/holidays', body),
+  updateHoliday: (id: string, body: Partial<{ title: string; start_date: string; end_date: string; note: string }>) =>
+    send<AcademicHolidayItem>('PATCH', `/facilities/holidays/${id}`, body),
   deleteHoliday: (id: string) => send<{ deleted_id: string }>('DELETE', `/facilities/holidays/${id}`),
   createInstructorAvailability: (body: {
     instructor_id?: string;
@@ -1068,6 +1078,19 @@ export const masterApi = {
     status?: 'BUSY' | 'AVAILABLE';
     note?: string;
   }) => send<InstructorAvailabilityItem>('POST', '/facilities/instructor-availabilities', body),
+  updateInstructorAvailability: (
+    id: string,
+    body: Partial<{
+      instructor_id: string;
+      rule_type: 'WEEKLY' | 'DATE';
+      weekday: number;
+      specific_date: string;
+      start_time: string;
+      end_time: string;
+      status: 'BUSY' | 'AVAILABLE';
+      note: string;
+    }>
+  ) => send<InstructorAvailabilityItem>('PATCH', `/facilities/instructor-availabilities/${id}`, body),
   deleteInstructorAvailability: (id: string) => send<{ deleted_id: string }>('DELETE', `/facilities/instructor-availabilities/${id}`),
   getTimetableGrid: (p: {
     from?: string;

@@ -1198,8 +1198,7 @@ textarea.t-input {
 .t-nowrap {
   white-space: nowrap;
 }
-.t-card--flush .t-table th:first-child,
-.t-card--flush .t-table td:first-child {
+.t-card--flush .t-table th:first-child{
   padding-left: var(--card-pad);
 }
 .t-card--flush .t-table th:last-child,
@@ -11441,7 +11440,7 @@ table.t-table td.actions .t-actions {
 .t-tt-table {
   table-layout: fixed;
   width: 100%;
-  min-width: 980px;
+  min-width: 1120px;
 }
 
 .t-tt-table th,
@@ -11449,13 +11448,24 @@ table.t-table td.actions .t-actions {
   padding: 10px 8px;
 }
 
+.t-tt-room-cell {
+  width: 132px;
+  text-align: center;
+  vertical-align: middle;
+  background-color: var(--bg-surface-subtle);
+  border-right: 1px solid var(--border-subtle);
+}
+
 .t-tt-shift-cell {
-  vertical-align: top;
-  width: 96px;
+  vertical-align: middle;
+  width: 120px;
   white-space: nowrap;
 }
 
 .t-tt-shift-cell .t-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
   white-space: nowrap;
 }
 

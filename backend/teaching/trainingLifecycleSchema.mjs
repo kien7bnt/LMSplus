@@ -106,6 +106,7 @@ export async function ensureTrainingLifecycleSchema(db) {
   await addColumn(db, 'sessions', 'schedule_state', "TEXT NOT NULL DEFAULT 'PUBLISHED'");
   await addColumn(db, 'sessions', 'planned_periods', 'REAL NOT NULL DEFAULT 2');
   await addColumn(db, 'sessions', 'actual_periods', 'REAL NULL');
+  await addColumn(db, 'classrooms', 'floor', "TEXT DEFAULT ''");
   await addColumn(db, 'sessions', 'hour_category', "TEXT NOT NULL DEFAULT 'THEORY'");
   await addColumn(db, 'sessions', 'merged_group_code', 'TEXT NULL');
   await addColumn(db, 'sessions', 'session_kind', "TEXT NOT NULL DEFAULT 'REGULAR'");
@@ -236,6 +237,7 @@ export async function ensureTrainingLifecycleSchema(db) {
       campus_id TEXT NOT NULL REFERENCES campuses(id) ON DELETE CASCADE,
       code TEXT NOT NULL UNIQUE,
       name TEXT NOT NULL,
+      floor TEXT DEFAULT '',
       room_type TEXT NOT NULL DEFAULT 'THEORY_ROOM' CHECK (room_type IN ('THEORY_ROOM','COMPUTER_LAB','ONLINE')),
       capacity INTEGER NOT NULL DEFAULT 40,
       equipment_note TEXT,
