@@ -175,6 +175,7 @@ export const AdminAccountsPage: React.FC = () => {
     <div className="t-page">
       <PageHeader
         title="Tài khoản người dùng"
+        subtitle={`Tổng ${items.length.toLocaleString('vi-VN')} tài khoản`}
         actions={
           <div className="t-actions">
             <Btn variant="secondary" onClick={() => navigate('/admin/roles')}>

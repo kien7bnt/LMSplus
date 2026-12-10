@@ -114,17 +114,8 @@ export const ClassDetailPage: React.FC = () => {
         subtitle={
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px 12px', flexWrap: 'wrap' }}>
             <Badge kind="class" value={cls.status} />
-            <Badge kind="classOrigin" value={cls.class_origin || (cls.cohort_id ? 'COHORT_LINKED' : 'STANDALONE')} />
-            <span className="t-nowrap">{label('delivery', cls.delivery_mode)}</span>
-            {cls.room ? <span className="t-nowrap">{cls.room}</span> : null}
-            {cls.schedule_text ? <span className="t-nowrap">{cls.schedule_text}</span> : null}
-            {cls.cohort && (
-              <Link className="t-row-link" to={`/teaching/cohorts/${cls.cohort.id}`}>
-                Lớp khóa học: {cls.cohort.code}
-              </Link>
-            )}
             {cls.course_version && (
-              <Tone tone="info">Phiên bản ghim: {cls.course_version.version_label}</Tone>
+              <Tone tone="info">{cls.course_version.version_label}</Tone>
             )}
           </span>
         }
@@ -237,7 +228,13 @@ export const ClassDetailPage: React.FC = () => {
                   'Chưa liên kết'
                 )}
               </dd>
-              <dt>Snapshot nội dung đang ghim</dt>
+              <dt>Hình thức đào tạo</dt>
+              <dd>{label('delivery', cls.delivery_mode)}</dd>
+              <dt>Phòng học</dt>
+              <dd>{cls.room ? <span className="t-nowrap">{cls.room}</span> : null}</dd>
+              <dt>Lịch học</dt>
+              <dd>{cls.schedule_text ? <span className="t-nowrap">{cls.schedule_text}</span> : null}</dd>
+              <dt>Phiên bản áp dụng</dt>
               <dd>
                 {cls.course_version ? (
                   <Tone tone="info">{cls.course_version.version_label} (#{cls.course_version.version_number})</Tone>

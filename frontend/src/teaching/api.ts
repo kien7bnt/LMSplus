@@ -400,7 +400,7 @@ export const teachingApi = {
   downloadResource: (id: string) => apiDownload(`${T}/resources/${id}/download`),
 
   // Lớp học
-  classes: (p: { q?: string; status?: string; course_id?: string; class_origin?: ClassOrigin | ''; page?: number; page_size?: number }) => get<Paged<ClassSummary>>(`/classes${qs(p)}`),
+  classes: (p: { q?: string; status?: string; course_id?: string; cohort_id?: string; class_origin?: ClassOrigin | ''; page?: number; page_size?: number }) => get<Paged<ClassSummary>>(`/classes${qs(p)}`),
   klass: (id: string) => get<ClassDetail>(`/classes/${id}`),
   createClass: (body: Record<string, unknown> & { class_origin?: ClassOrigin; standalone_reason?: string; skip_template_inheritance?: boolean }) =>
     send<ClassSummary>('POST', '/classes', body),

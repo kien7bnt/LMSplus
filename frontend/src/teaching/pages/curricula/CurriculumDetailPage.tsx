@@ -83,10 +83,12 @@ export const CurriculumDetailPage: React.FC = () => {
       <PageHeader
         title={
           <span className="t-title-inline">
-            {c.title} <Badge kind="curriculumLifecycleStatus" value={effLifecycle} />
+            {c.title} 
+            <Badge kind="curriculumLifecycleStatus" value={effLifecycle} />
+            <span className="t-version-pill tabular-nums">{c.version || 'v2026.1'}</span>
+            <span className="t-version-pill tabular-nums">{c.code}</span>
           </span>
         }
-        subtitle={`Mã ${c.code} · Phiên bản ${c.version} · Hiệu lực ${fmtDate(c.effective_date)} · ${c.subjects.length} môn học`}
         actions={
           <>
             {canEdit && (
@@ -127,12 +129,12 @@ export const CurriculumDetailPage: React.FC = () => {
         <nav className="t-sidenav" aria-label="Mục quản lý khung chương trình">
           {([
             { id: 'overview', label: 'Chi tiết khung chương trình' },
-            { id: 'structure', label: 'Giai đoạn & Tiên quyết', count: c.subjects.length },
-            { id: 'subjects', label: 'Danh sách môn học', count: c.subjects.length },
+            { id: 'structure', label: 'Giai đoạn & Tiên quyết'},
+            { id: 'subjects', label: 'Danh sách môn học'},
             { id: 'plo-matrix', label: 'Chuẩn đầu ra' },
             { id: 'sessions', label: 'Chia buổi học' },
-            { id: 'cohorts', label: 'Khóa học áp dụng', count: c.cohorts.length },
-            { id: 'audit', label: 'Lịch sử', count: c.audit_logs.length },
+            { id: 'cohorts', label: 'Khóa học áp dụng'},
+            { id: 'audit', label: 'Lịch sử'},
             { id: 'lifecycle', label: 'Phiên bản & Ban hành' },
           ] as Array<{ id: string; label: React.ReactNode; count?: number }>).map((s) => (
             <button key={s.id} type="button" aria-current={tab === s.id} onClick={() => setTab(s.id)}>

@@ -4,7 +4,7 @@ import { Course, DepartmentItem, teachingApi } from '../../api';
 import { IconEdit, IconEye, IconPlus, IconTrash } from '../../components/Icons';
 import { SearchableSelect, SelectOption } from '../../components/SearchableSelect';
 import {
-  Badge, Btn, ConfirmDialog, EmptyState, ErrorState, Loading, PageHeader, Pagination, SearchInput, errMsg, useAsync, useDebounced, useToast,
+  Badge, Btn, ConfirmDialog, EmptyState, ErrorState, Loading, PageHeader, Pagination, SearchInput, errMsg, label, useAsync, useDebounced, useToast,
 } from '../../ui';
 import { CourseFormModal } from './CourseFormModal';
 
@@ -87,6 +87,7 @@ export const CourseListPage: React.FC = () => {
         instructor_id: instructorId,
         status,
         lifecycle_status: versionFilter || undefined,
+        sort: 'title_asc',
         page,
         page_size: pageSize,
       }),
@@ -165,6 +166,7 @@ export const CourseListPage: React.FC = () => {
     <div className="t-page">
       <PageHeader
         title="Quản lý môn học"
+        subtitle={data ? `Tổng ${data.total.toLocaleString('vi-VN')} môn học` : undefined}
         actions={
           me.data?.can_create_course ? (
             <Btn variant="primary" icon={<IconPlus size={16} />} onClick={() => setParams({ new: '1' })}>
@@ -234,17 +236,25 @@ export const CourseListPage: React.FC = () => {
       {data && data.items.length > 0 && (
         <div className="t-card t-card--flush" aria-busy={loading}>
           <div className="t-table-wrap">
-            <table className="t-table t-course-table t-sub-compact">
+            <table className="t-table t-course-table t-course-list-table t-sub-compact">
+              <colgroup>
+                <col style={{ width: 120 }} />
+                <col />
+                <col style={{ width: 250 }} />
+                <col style={{ width: 250 }} />
+                <col style={{ width: 120 }} />
+                <col style={{ width: 200 }} />
+                <col style={{ width: 130 }} />
+              </colgroup>
               <thead>
                 <tr>
                   <th>Mã môn</th>
                   <th>Tên môn</th>
                   <th>Giảng viên</th>
-                  <th>Đơn vị</th> 
+                  <th>Đơn vị</th>
                   <th>Trạng thái</th>
                   <th>Phiên bản</th>
-                  <th className='center'>Số lớp</th>
-                  <th className='actions t-padding-actions'>Thao tác</th>
+                  <th className="actions">Thao tác</th>
                 </tr>
               </thead>
               <tbody>
@@ -256,12 +266,8 @@ export const CourseListPage: React.FC = () => {
                   return (
                     <tr key={c.id}>
                       <td><span className="tabular-nums">{c.code}</span></td>
-                      <td style={{ minWidth: 160, maxWidth: 240 }}>
-                        <Link to={`/teaching/courses/${c.id}`} className="t-course-table__link">
-                          <span>{c.title}</span>
-                        </Link>
-                      </td>
-                      <td title={instr.full} style={{ minWidth: 150 }}>
+                      <td><Link to={`/teaching/courses/${c.id}`} className="t-course-table__link"><span>{c.title}</span></Link></td>
+                      <td>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
                           {instr.display.includes(', ') ? (
                             instr.display.split(', ').map((name, idx, arr) => (
@@ -277,17 +283,15 @@ export const CourseListPage: React.FC = () => {
                           )}
                         </span>
                       </td>
-                      <td title={primaryDept || 'Chưa phân đơn vị'}>
-                        {primaryDept || '—'}
-                      </td>
+                      <td title={primaryDept || 'Chưa phân đơn vị'}>{primaryDept || ''}</td>
                       <td><Badge kind="course" value={c.status} /></td>
                       <td>
-                        <div className="t-inline-pills">
-                          <span className="t-version-pill tabular-nums">{c.version_code || 'v2026.1'}</span>
-                          <Badge kind="lifecycleStatus" value={lifecycle} />
-                        </div>
+                        <Badge kind="lifecycleStatus" value={lifecycle}>
+                          <span className="tabular-nums">
+                            {label('lifecycleStatus', lifecycle)} ({c.version_code || 'v2026.1'})
+                          </span>
+                        </Badge>
                       </td>
-                      <td className="center">{c.classes_count}</td>
                       <td className="t-actions-col">
                         <div className="t-course-row-actions">
                           <Link

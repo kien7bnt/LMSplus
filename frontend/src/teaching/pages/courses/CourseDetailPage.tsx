@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useBreadcrumbTrail } from '../../../layout/BreadcrumbContext';
 import { ApiHttpError } from '../../../api/elearningClient';
@@ -16,8 +16,10 @@ import { Badge, Btn, Card, ConfirmDialog, EmptyState, ErrorState, Field, Loading
 import {
   IconArchiveBox,
   IconBookOpen,
+  IconCheck,
   IconChevronDown,
   IconChevronRight,
+  IconCopy,
   IconFolderTree,
   IconLayers,
   IconPencil,
@@ -28,6 +30,7 @@ import {
 } from '../../components/Icons';
 import { CourseFormModal } from './CourseFormModal';
 import {
+  CourseInfoSubTab,
   CourseLifecycleAndDiffPanel,
   CourseTrainingProfileSection,
 } from './CourseTrainingPanels';
@@ -35,10 +38,9 @@ import { CourseWikiPanel } from '../shared/WikiPanel';
 import { CourseOwnershipPanel } from './CourseOwnershipPanel';
 import { BanksPage } from '../banks/BanksPage';
 
-type Section = 'info' | 'framework' | 'content' | 'banks' | 'exam-bank' | 'versions' | 'wiki' | 'classes';
+type Section = 'info' | 'content' | 'banks' | 'exam-bank' | 'versions' | 'wiki' | 'classes';
 const SECTIONS: Array<{ id: Section; label: string }> = [
   { id: 'info', label: 'Thông tin môn học' },
-  { id: 'framework', label: 'Khung môn học' },
   { id: 'content', label: 'Đề cương' },
   { id: 'banks', label: 'Ngân hàng học liệu' },
   { id: 'exam-bank', label: 'Kho Đề thi' },
@@ -48,7 +50,7 @@ const SECTIONS: Array<{ id: Section; label: string }> = [
 ];
 
 function resolveSection(raw: string | null, scope?: string | null): Section {
-  if (raw === 'framework' || raw === 'training') return 'framework';
+  if (raw === 'framework' || raw === 'training') return 'info';
   if (raw === 'content') return 'content';
   if (raw === 'exam-bank' || raw === 'exam_bank' || (raw === 'banks' && scope === 'EXAM_BANK')) return 'exam-bank';
   if (raw === 'banks' || raw === 'syllabus' || raw === 'resources') return 'banks';
@@ -56,6 +58,11 @@ function resolveSection(raw: string | null, scope?: string | null): Section {
   if (raw === 'wiki') return 'wiki';
   if (raw === 'classes') return 'classes';
   return 'info';
+}
+
+function resolveInfoSubTab(raw: string | null): CourseInfoSubTab {
+  if (raw === 'schedule_fee' || raw === 'ownership' || raw === 'prereq' || raw === 'clo' || raw === 'assessment') return raw;
+  return 'general';
 }
 
 // ------------------------------------------------------------------ Outline editor (minimal tree + toggleable reorder)
@@ -269,21 +276,25 @@ const OutlineEditor: React.FC<{ course: CourseDetail; onChanged: () => void; set
             </span>
           )}
 
-          {ch.status === 'ARCHIVED' && <Badge kind="lesson" value="ARCHIVED" />}
-          <span className="t-tree-count tabular-nums" title={`${ch.lessons.length} bài học`}>
-            {ch.lessons.length} bài học
-          </span>
+          <div className="t-tree-tags">
+            {ch.status === 'ARCHIVED' && <Badge kind="lesson" value="ARCHIVED" />}
+            <span className="t-tree-count tabular-nums" title={`${ch.lessons.length} bài học`}>
+              {ch.lessons.length} bài học
+            </span>
+          </div>
 
           {canManage && editing?.id !== ch.id && (
             <div className="t-tree-actions" onClick={(e) => e.stopPropagation()}>
               {reorderMode ? (
                 <>
+                  <span className="t-tree-action-spacer" aria-hidden="true" />
+                  <span className="t-tree-action-spacer" aria-hidden="true" />
                   <button type="button" className="t-tree-icon-btn" aria-label="Chuyển chương lên" title="Chuyển lên" disabled={ci === 0} onClick={() => moveChapter(ci, ci - 1)}>↑</button>
                   <button type="button" className="t-tree-icon-btn" aria-label="Chuyển chương xuống" title="Chuyển xuống" disabled={ci === outline.length - 1} onClick={() => moveChapter(ci, ci + 1)}>↓</button>
                 </>
               ) : (
                 <>
-                  {ch.status !== 'ARCHIVED' && (
+                  {ch.status !== 'ARCHIVED' ? (
                     <button
                       type="button"
                       className="t-tree-icon-btn"
@@ -297,6 +308,8 @@ const OutlineEditor: React.FC<{ course: CourseDetail; onChanged: () => void; set
                     >
                       <IconPlus size={15} />
                     </button>
+                  ) : (
+                    <span className="t-tree-action-spacer" aria-hidden="true" />
                   )}
                   <button
                     type="button"
@@ -439,22 +452,27 @@ const OutlineEditor: React.FC<{ course: CourseDetail; onChanged: () => void; set
                     </Link>
                   )}
 
-                  <span className="t-tree-meta tabular-nums">{l.duration_minutes}p</span>
-                  {l.publish_status === 'ARCHIVED' && <Badge kind="lesson" value="ARCHIVED" />}
-                  {l.has_unpublished_changes && l.publish_status !== 'ARCHIVED' && <Tone tone="warning">Nháp</Tone>}
+                  <div className="t-tree-tags">
+                    {l.publish_status === 'ARCHIVED' && <Badge kind="lesson" value="ARCHIVED" />}
+                    {l.has_unpublished_changes && l.publish_status !== 'ARCHIVED' && <Tone tone="warning">Nháp</Tone>}
+                    <span className="t-tree-meta tabular-nums">{l.duration_minutes}p</span>
+                  </div>
 
                   {editingLesson?.id !== l.id && (canManage || course.capabilities.can_edit_draft) && (
                     <div className="t-tree-actions" onClick={(e) => e.stopPropagation()}>
                       {reorderMode ? (
                         canManage && (
                           <>
+                            <span className="t-tree-action-spacer" aria-hidden="true" />
+                            <span className="t-tree-action-spacer" aria-hidden="true" />
                             <button type="button" className="t-tree-icon-btn" aria-label="Chuyển bài lên" title="Chuyển lên" disabled={li === 0} onClick={() => moveLesson(l.id, ch.id, li - 1)}>↑</button>
                             <button type="button" className="t-tree-icon-btn" aria-label="Chuyển bài xuống" title="Chuyển xuống" disabled={li === ch.lessons.length - 1} onClick={() => moveLesson(l.id, ch.id, li + 2)}>↓</button>
                           </>
                         )
                       ) : (
                         <>
-                          {l.publish_status !== 'ARCHIVED' && (
+                          <span className="t-tree-action-spacer" aria-hidden="true" />
+                          {l.publish_status !== 'ARCHIVED' ? (
                             <button
                               type="button"
                               className="t-tree-icon-btn"
@@ -464,6 +482,8 @@ const OutlineEditor: React.FC<{ course: CourseDetail; onChanged: () => void; set
                             >
                               <IconPencil size={15} />
                             </button>
+                          ) : (
+                            <span className="t-tree-action-spacer" aria-hidden="true" />
                           )}
                           {canManage && (
                             l.publish_status === 'ARCHIVED' ? (
@@ -549,9 +569,18 @@ const OutlineEditor: React.FC<{ course: CourseDetail; onChanged: () => void; set
     );
   };
 
+  const totalOutlineLessons = outline.reduce((sum, ch) => sum + ch.lessons.length, 0);
+
   return (
     <Card
-      title="Đề cương môn học"
+      title={
+        <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+          <span>Đề cương môn học</span>
+          <span className="t-sub tabular-nums" style={{ margin: 0, fontWeight: 500, fontSize: 13 }}>
+            {topics.length} chủ đề · {outline.length} chương · {totalOutlineLessons} bài
+          </span>
+        </span>
+      }
       actions={
         <div className="t-actions">
           <Link
@@ -693,9 +722,11 @@ const OutlineEditor: React.FC<{ course: CourseDetail; onChanged: () => void; set
                   </span>
                 )}
 
-                <span className="t-tree-count tabular-nums" title={`${topicChapters.length} chương · ${lessonsTotal} bài học`}>
-                  {topicChapters.length} chương
-                </span>
+                <div className="t-tree-tags">
+                  <span className="t-tree-count tabular-nums" title={`${topicChapters.length} chương · ${lessonsTotal} bài học`}>
+                    {topicChapters.length} chương
+                  </span>
+                </div>
 
                 {canManage && !reorderMode && editingTopic?.id !== tp.id && (
                   <div className="t-tree-actions" onClick={(e) => e.stopPropagation()}>
@@ -721,6 +752,7 @@ const OutlineEditor: React.FC<{ course: CourseDetail; onChanged: () => void; set
                     >
                       <IconPencil size={15} />
                     </button>
+                    <span className="t-tree-action-spacer" aria-hidden="true" />
                     <button
                       type="button"
                       className="t-tree-icon-btn t-tree-icon-btn--danger"
@@ -1372,12 +1404,103 @@ const CourseExamTemplatesCard: React.FC<{ course: CourseDetail; canManage: boole
   );
 };
 
+// ------------------------------------------------------------------ Status dropdown (header quick switcher)
+
+const COURSE_STATUS_MENU: Array<{
+  value: CourseStatus;
+  label: string;
+  desc: string;
+  tone: 'warning' | 'success' | 'danger' | 'muted';
+}> = [
+  { value: 'DRAFT', label: 'Bản nháp', desc: 'Chưa công bố cho học viên', tone: 'warning' },
+  { value: 'PUBLISHED', label: 'Đã xuất bản', desc: 'Hiển thị với học viên các lớp sử dụng', tone: 'success' },
+  { value: 'INACTIVE', label: 'Ngừng hoạt động', desc: 'Tạm ngừng, không liên kết lớp mới', tone: 'danger' },
+  { value: 'ARCHIVED', label: 'Đã lưu trữ', desc: 'Ẩn khỏi danh sách mặc định, giữ dữ liệu', tone: 'muted' },
+];
+
+const CourseStatusDropdown: React.FC<{
+  status: CourseStatus;
+  disabled?: boolean;
+  onSelect: (next: CourseStatus) => void;
+}> = ({ status, disabled, onSelect }) => {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const current = COURSE_STATUS_MENU.find((o) => o.value === status) || COURSE_STATUS_MENU[0];
+
+  useEffect(() => {
+    if (!open) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  return (
+    <div className="t-status-menu" ref={wrapRef}>
+      <button
+        type="button"
+        className={`t-btn t-status-trigger t-status-trigger--${current.tone}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={disabled}
+        title={disabled ? 'Môn học đang chờ phê duyệt ban hành — tạm khóa đổi trạng thái' : 'Điều chỉnh trạng thái môn học'}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span className={`t-status-dot t-status-dot--${current.tone}`} aria-hidden="true" />
+        <span>{current.label}</span>
+        <IconChevronDown size={14} className={open ? 't-status-chevron is-open' : 't-status-chevron'} />
+      </button>
+      {open && (
+        <div className="t-status-menu__panel" role="menu" aria-label="Chọn trạng thái môn học">
+          <div className="t-status-menu__heading">Điều chỉnh trạng thái</div>
+          {COURSE_STATUS_MENU.map((opt) => {
+            const active = opt.value === status;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                role="menuitemradio"
+                aria-checked={active}
+                className={`t-status-menu__item${active ? ' is-active' : ''}`}
+                onClick={() => {
+                  setOpen(false);
+                  if (!active) onSelect(opt.value);
+                }}
+              >
+                <span className={`t-status-dot t-status-dot--${opt.tone}`} aria-hidden="true" />
+                <span className="t-status-menu__text">
+                  <strong>{opt.label}</strong>
+                  <span>{opt.desc}</span>
+                </span>
+                {active && (
+                  <span className="t-status-menu__check" aria-hidden="true">
+                    <IconCheck size={15} />
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+};
+
 // ------------------------------------------------------------------ Page
 
 export const CourseDetailPage: React.FC = () => {
   const { courseId = '' } = useParams();
   const [params, setParams] = useSearchParams();
   const section = resolveSection(params.get('section'), params.get('scope'));
+  const infoSubTab = resolveInfoSubTab(params.get('sub'));
   const navigate = useNavigate();
   const toast = useToast();
   const { data, setData, error, loading, reload } = useAsync(() => teachingApi.course(courseId), [courseId]);
@@ -1433,162 +1556,150 @@ export const CourseDetailPage: React.FC = () => {
     ARCHIVED: 'Khóa học được lưu trữ, ẩn khỏi danh sách mặc định. Dữ liệu được giữ nguyên.',
   };
 
-  return (
-    <div className="t-page">
-      <PageHeader
-        title={
-            <span className="t-title-inline">
-              {c.title}
-              <Badge kind="course" value={c.status} />
-              <Badge kind="lifecycleStatus" value={lifecycleStatus} />
-            </span>} 
-        subtitle={
-          <span style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            {c.version_code && <span className="edu-code tabular-nums">{c.version_code}</span>}
-            <span>{c.code}</span>
-            {c.subject && <span>· {c.subject}</span>}
-            {c.department_name && <span>· Khoa chủ quản: {c.department_name}</span>}
-            {Array.isArray(c.department_relations) &&
-              c.department_relations.filter((r) => r.relation_type === 'CO_TEACHING').length > 0 && (
-                <Tone tone="info">
-                  Phối hợp: {c.department_relations.filter((r) => r.relation_type === 'CO_TEACHING').map((r) => r.department_name || r.department_code).join(', ')}
-                </Tone>
-              )}
-            <span>· Phụ trách: {authorInstructors.map((u) => u.full_name).join(', ') || c.instructor_name}</span>
-            {extraTeachingInstructors.length > 0 && (
-              <span>· Đứng lớp: {extraTeachingInstructors.map((u) => u.full_name).join(', ')}</span>
-            )}
-          </span>
-        }
-        actions={
+  const generalInfoCard = (
+    <Card title="Thông tin chung">
+      <dl className="t-dl t-dl--course-info">
+        <dt>Mã môn học</dt>
+        <dd className="tabular-nums">{c.code}</dd>
+        {c.subject && (
           <>
-            {canManage && lifecycleStatus === 'PUBLISHED' && (
-              <Btn variant="secondary" loading={openingVersion} onClick={openNewDraftVersion} icon={<IconPlus size={16} />}>
-                Mở phiên bản biên soạn mới
-              </Btn>
-            )}
-            {canManage && c.status !== 'PUBLISHED' && <Btn variant="primary" onClick={() => setStatusConfirm('PUBLISHED')}>Xuất bản môn học</Btn>}
-            {isDraftEditable && <Btn onClick={() => setEditOpen(true)}>Sửa thông tin</Btn>}
-            {c.capabilities.can_duplicate && <Btn variant="ghost" onClick={() => setDupOpen(true)}>Sao chép</Btn>}
-            {canDeletePerm && (
-              <Btn
-                variant="danger"
-                disabled={!canDeleteCourse}
-                onClick={() => setDeleteOpen(true)}
-                title={
-                  c.classes.length > 0
-                    ? 'Không thể xóa môn học đã đưa vào sử dụng cho lớp học'
-                    : 'Xóa môn học'
-                }
-              >
-                <IconTrash size={15} /> Xóa môn học
-              </Btn>
-            )}
+            <dt>Lĩnh vực / Bộ môn</dt>
+            <dd>{c.subject}</dd>
           </>
-        }
-      />
+        )}
+        <dt>Khoa / Đơn vị chủ quản</dt>
+        <dd>{c.department_name || <span className="t-sub">Chưa phân đơn vị</span>}</dd>
+        {Array.isArray(c.department_relations) &&
+          c.department_relations.filter((r) => r.relation_type === 'CO_TEACHING').length > 0 && (
+            <>
+              <dt>Đơn vị phối hợp</dt>
+              <dd>
+                {c.department_relations
+                  .filter((r) => r.relation_type === 'CO_TEACHING')
+                  .map((r) => r.department_name || r.department_code)
+                  .filter(Boolean)
+                  .join(', ')}
+              </dd>
+            </>
+          )}
+        <dt>Đội ngũ giảng viên biên soạn</dt>
+        <dd>
+          {authorInstructors.length > 0 ? (
+            authorInstructors
+              .map((u, idx) => `${u.full_name}${idx === 0 && authorInstructors.length > 1 ? ' (Chính)' : ''}`)
+              .join(', ')
+          ) : c.instructor_name ? (
+            c.instructor_name
+          ) : (
+            <span className="t-sub">Chưa cập nhật</span>
+          )}
+        </dd>
+        {(Array.isArray(c.teaching_instructors) && c.teaching_instructors.length > 0) || extraTeachingInstructors.length > 0 ? (
+          <>
+            <dt>Giảng viên đứng lớp (theo Lớp môn học)</dt>
+            <dd>
+              {(c.teaching_instructors && c.teaching_instructors.length > 0
+                ? c.teaching_instructors
+                : extraTeachingInstructors
+              )
+                .map((u) => u.full_name)
+                .filter(Boolean)
+                .join(', ')}
+            </dd>
+          </>
+        ) : null}
+        {[
+          ['Mô tả / Mục tiêu học tập', c.description],
+          ['Đối tượng học', c.target_audience],
+        ].map(([k, v]) => (
+          <React.Fragment key={k}>
+            <dt>{k}</dt>
+            <dd style={{ whiteSpace: 'pre-line' }}>{v || <span className="t-sub">Chưa cập nhật</span>}</dd>
+          </React.Fragment>
+        ))}
+      </dl>
+    </Card>
+  );
 
-      <div className="t-split">
-        <nav className="t-sidenav" aria-label="Mục quản lý môn học">
+  return (
+    <div className="t-page t-course-detail-page">
+      <div className="t-course-hero">
+        <PageHeader
+          title={c.title}
+          subtitle={
+            <span className="t-course-hero__meta">
+              <span className="t-code-plain tabular-nums">{c.code}</span>
+              {c.department_name && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{c.department_name}</span>
+                </>
+              )}
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">Cập nhật {fmtDate(c.updated_at)}</span>
+            </span>
+          }
+          actions={
+            <>
+              {canManage && (
+                <CourseStatusDropdown
+                  status={c.status}
+                  disabled={lifecycleStatus === 'PENDING_APPROVAL'}
+                  onSelect={(next) => setStatusConfirm(next)}
+                />
+              )}
+              {canManage && lifecycleStatus === 'PUBLISHED' && (
+                <Btn variant="primary" loading={openingVersion} onClick={openNewDraftVersion} icon={<IconPlus size={15} />}>
+                  Mở phiên bản biên soạn mới
+                </Btn>
+              )}
+              {isDraftEditable && (
+                <Btn variant="primary" icon={<IconPencil size={15} />} onClick={() => setEditOpen(true)}>
+                  Sửa thông tin
+                </Btn>
+              )}
+              {c.capabilities.can_duplicate && (
+                <Btn variant="secondary" icon={<IconCopy size={15} />} onClick={() => setDupOpen(true)}>
+                  Sao chép
+                </Btn>
+              )}
+              {canDeletePerm && (
+                <Btn
+                  variant="danger"
+                  icon={<IconTrash size={15} />}
+                  disabled={!canDeleteCourse}
+                  onClick={() => setDeleteOpen(true)}
+                  title={
+                    c.classes.length > 0
+                      ? 'Không thể xóa môn học đã đưa vào sử dụng cho lớp học'
+                      : 'Xóa môn học'
+                  }
+                >
+                  Xóa môn học
+                </Btn>
+              )}
+            </>
+          }
+        />
+
+        <nav className="t-sidenav t-course-nav" aria-label="Mục quản lý môn học">
           {SECTIONS.map((s) => (
             <button key={s.id} type="button" aria-current={section === s.id} onClick={() => setParams({ section: s.id })}>
               {s.label}
-              <span className="t-sub tabular-nums" style={{ margin: 0 }}>
-                {s.id === 'content' ? c.lessons_count : s.id === 'classes' ? c.classes.length : ''}
-              </span>
             </button>
           ))}
         </nav>
+      </div>
 
+      <div className="t-split">
         <div style={{ display: 'flex', flexDirection: 'column', gap: 24, minWidth: 0 }}>
           {section === 'info' && (
-            <>
-              {canManage && lifecycleStatus !== 'DRAFT' && (
-                <div className="t-notice" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                  <span>
-                    {lifecycleStatus === 'PENDING_APPROVAL'
-                      ? 'Môn học đang chờ phê duyệt ban hành — không thể sửa thông tin hoặc đầu điểm.'
-                      : lifecycleStatus === 'PUBLISHED'
-                        ? 'Môn học đang ở trạng thái Đã ban hành — thông số đề cương được đóng băng theo snapshot phiên bản.'
-                        : 'Phiên bản này đã ngừng áp dụng — chỉ xem.'}
-                  </span>
-                  {lifecycleStatus === 'PUBLISHED' && (
-                    <Btn small variant="secondary" loading={openingVersion} onClick={openNewDraftVersion} icon={<IconPlus size={14} />}>
-                      Mở phiên bản biên soạn mới
-                    </Btn>
-                  )}
-                </div>
-              )}
-              <div className="t-stats">
-                <div className="t-stat"><span className="t-stat__label">Chương</span><strong className="t-stat__value tabular-nums">{c.chapters_count}</strong></div>
-                <div className="t-stat"><span className="t-stat__label">Bài học</span><strong className="t-stat__value tabular-nums">{c.lessons_count}</strong></div>
-                <div className="t-stat"><span className="t-stat__label">Lớp sử dụng</span><strong className="t-stat__value tabular-nums">{c.classes.length}</strong></div>
-                <div className="t-stat"><span className="t-stat__label">Cập nhật</span><strong className="t-stat__value tabular-nums" style={{ fontSize: 18 }}>{fmtDate(c.updated_at)}</strong></div>
-              </div>
-              <Card title="Thông tin chung">
-                {c.thumbnail_url && (
-                  <div className="t-img-preview" style={{ marginBottom: 16 }}>
-                    <SmartImage src={c.thumbnail_url} alt={c.title} />
-                  </div>
-                )}
-                <dl className="t-dl">
-                  <dt>Đội ngũ giảng viên biên soạn</dt>
-                  <dd>
-                    {authorInstructors.length > 0 ? (
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                        {authorInstructors.map((u, idx) => (
-                          <Tone key={u.id || u.full_name} tone={idx === 0 ? 'info' : 'neutral'}>
-                            {u.full_name}{idx === 0 && authorInstructors.length > 1 ? ' (Chính)' : ''}
-                          </Tone>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="t-sub">Chưa cập nhật</span>
-                    )}
-                  </dd>
-                  {Array.isArray(c.teaching_instructors) && c.teaching_instructors.length > 0 && (
-                    <>
-                      <dt>Giảng viên đứng lớp (theo Lớp môn học)</dt>
-                      <dd>
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                          {c.teaching_instructors.map((u) => (
-                            <Tone key={u.id || u.full_name} tone="muted">{u.full_name}</Tone>
-                          ))}
-                        </div>
-                      </dd>
-                    </>
-                  )}
-                  {[
-                    ['Mô tả / Mục tiêu học tập', c.description],
-                    ['Đối tượng học', c.target_audience],
-                  ].map(([k, v]) => (
-                    <React.Fragment key={k}>
-                      <dt>{k}</dt>
-                      <dd style={{ whiteSpace: 'pre-line' }}>{v || <span className="t-sub">Chưa cập nhật</span>}</dd>
-                    </React.Fragment>
-                  ))}
-                </dl>
-              </Card>
-              <CourseOwnershipPanel courseId={c.id} onChanged={reload} />
-              {canManage && (
-                <Card title="Trạng thái môn học">
-                  <div className="t-actions">
-                    {(['PUBLISHED', 'DRAFT', 'INACTIVE', 'ARCHIVED'] as CourseStatus[])
-                      .filter((s) => s !== c.status)
-                      .map((s) => (
-                        <Btn key={s} variant={s === 'PUBLISHED' ? 'primary' : s === 'ARCHIVED' ? 'danger' : 'secondary'} onClick={() => setStatusConfirm(s)}>
-                          {s === 'PUBLISHED' ? 'Xuất bản' : s === 'DRAFT' ? 'Chuyển về bản nháp' : s === 'INACTIVE' ? 'Ngừng hoạt động' : 'Lưu trữ'}
-                        </Btn>
-                      ))}
-                  </div>
-                </Card>
-              )}
-            </>
-          )}
-
-          {section === 'framework' && (
             <CourseTrainingProfileSection
-              courseId={c.id}
+              course={c}
+              generalInfoNode={generalInfoCard}
+              ownershipNode={<CourseOwnershipPanel courseId={c.id} onChanged={reload} />}
+              activeSubTab={infoSubTab}
+              onSubTabChange={(next) => setParams({ section: 'info', sub: next })}
               onChanged={reload}
             />
           )}

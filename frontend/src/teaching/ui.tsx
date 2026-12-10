@@ -654,7 +654,6 @@ export const Pagination: React.FC<{
   pageSize,
   total,
   onChange,
-  itemLabel = 'mục',
   pageSizeOptions = [12, 24, 50, 100],
   onPageSizeChange,
   alwaysShow = false,
@@ -662,8 +661,6 @@ export const Pagination: React.FC<{
   const pages = Math.max(1, Math.ceil(total / pageSize));
   if (total === 0 || (!alwaysShow && !onPageSizeChange && total <= pageSize)) return null;
 
-  const start = Math.min(total, (page - 1) * pageSize + 1);
-  const end = Math.min(total, page * pageSize);
   const pageItems = buildPaginationItems(page, pages);
   const normalizedSizes = Array.from(new Set([...pageSizeOptions, pageSize])).sort((a, b) => a - b);
   const sizeOpts = normalizedSizes.map((n) => ({ value: String(n), label: `${n} / trang` }));
@@ -671,13 +668,8 @@ export const Pagination: React.FC<{
   return (
     <nav className="t-pagination" aria-label="Phân trang">
       <div className="t-pagination__left">
-        <span className="t-pagination__summary">
-          Hiển thị <strong className="tabular-nums">{start}–{end}</strong> trong tổng số{' '}
-          <strong className="tabular-nums">{total.toLocaleString('vi-VN')}</strong> {itemLabel}
-        </span>
         {onPageSizeChange && (
           <>
-            <span className="t-pagination__dot" aria-hidden="true">•</span>
             <span className="t-pagination__size-label">Số dòng:</span>
             <div className="t-pagination__size-select">
               <SearchableSelect
@@ -868,7 +860,7 @@ export const ConfirmDialog: React.FC<{
       width={480}
       footer={
         <>
-          <Btn variant="ghost" onClick={onCancel} disabled={busy}>
+          <Btn variant="secondary" onClick={onCancel} disabled={busy}>
             Hủy
           </Btn>
           <Btn variant={danger ? 'danger' : 'primary'} onClick={submit} loading={busy}>

@@ -54,14 +54,26 @@ const parseVndInput = (raw: string): number => {
   return digits ? Number(digits) : 0;
 };
 
+export type CourseInfoSubTab = 'general' | 'schedule_fee' | 'ownership' | 'prereq' | 'clo' | 'assessment';
+
 export const CourseTrainingProfileSection: React.FC<{
-  courseId: string;
+  course: CourseDetail;
+  generalInfoNode?: React.ReactNode;
+  ownershipNode?: React.ReactNode;
+  activeSubTab?: CourseInfoSubTab;
+  onSubTabChange?: (tab: CourseInfoSubTab) => void;
   onChanged?: () => void;
-}> = ({ courseId, onChanged }) => {
+}> = ({ course, generalInfoNode, ownershipNode, activeSubTab, onSubTabChange, onChanged }) => {
+  const courseId = course.id;
   const toast = useToast();
   const req = useAsync(() => masterApi.getCourseTrainingProfile(courseId), [courseId]);
   const courseOutcomesReq = useAsync(() => masterApi.listCourseOutcomes(courseId, { include_inactive: false }), [courseId]);
-  const [activeTab, setActiveTab] = useState<'info' | 'clo' | 'prereq' | 'assessment'>('info');
+  const [internalTab, setInternalTab] = useState<CourseInfoSubTab>('general');
+  const activeTab = activeSubTab ?? internalTab;
+  const setActiveTab = (next: CourseInfoSubTab) => {
+    setInternalTab(next);
+    onSubTabChange?.(next);
+  };
 
   const [openingVersion, setOpeningVersion] = useState(false);
   const [tuitionFee, setTuitionFee] = useState(0);
@@ -215,8 +227,10 @@ export const CourseTrainingProfileSection: React.FC<{
     }
   };
 
+  const topicsCount = Array.isArray(course.topics) ? course.topics.length : 0;
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       {canManage && lifecycleStatus !== 'DRAFT' && (
         <div
           className="t-notice"
@@ -237,45 +251,68 @@ export const CourseTrainingProfileSection: React.FC<{
         </div>
       )}
 
-      <div className="t-stats">
-        <div className="t-stat">
-          <span className="t-stat__label">Phiên bản & Trạng thái</span>
-          <strong className="t-stat__value tabular-nums" style={{ fontSize: 18 }}>{req.data.course.version_code}</strong>
-          <span className="t-stat__hint"><Badge kind="lifecycleStatus" value={req.data.course.lifecycle_status} /></span>
+      <div className="t-stats t-course-stats">
+        <div className="t-stat t-course-stat">
+          <span className="t-stat__label">Đề cương môn học</span>
+          <div className="t-stat__triple tabular-nums">
+            <span className="t-stat__triple-item">
+              <strong>{topicsCount}</strong>
+              <span>chủ đề</span>
+            </span>
+            <span className="t-stat__triple-sep" aria-hidden="true">·</span>
+            <span className="t-stat__triple-item">
+              <strong>{course.chapters_count}</strong>
+              <span>chương</span>
+            </span>
+            <span className="t-stat__triple-sep" aria-hidden="true">·</span>
+            <span className="t-stat__triple-item">
+              <strong>{course.lessons_count}</strong>
+              <span>bài học</span>
+            </span>
+          </div>
+          <span className="t-stat__hint tabular-nums">{course.classes.length} lớp học đang sử dụng</span>
         </div>
-        <div className="t-stat">
-          <span className="t-stat__label">Thời lượng lên lớp</span>
+
+        <div className="t-stat t-course-stat">
+          <span className="t-stat__label">Trạng thái &amp; Phiên bản</span>
+          <strong className="t-stat__value">{label('course', course.status)}</strong>
+          <span className="t-stat__hint tabular-nums">
+            {label('lifecycleStatus', req.data.course.lifecycle_status || lifecycleStatus)} ({req.data.course.version_code || course.version_code || 'v2026.1'})
+          </span>
+        </div>
+
+        <div className="t-stat t-course-stat">
+          <span className="t-stat__label">Số tiết môn học</span>
           <strong className="t-stat__value tabular-nums">{totalClassPeriods} tiết</strong>
           <span className="t-stat__hint tabular-nums">{totalHours} giờ ({theoryPeriods} LT · {practicePeriods} TH) + {selfStudyPeriods} tự học</span>
         </div>
-        <div className="t-stat">
-          <span className="t-stat__label">Phòng học chuẩn</span>
-          <strong className="t-stat__value" style={{ fontSize: 16 }}>
-            {(roomTypes.length > 0 ? roomTypes : (['THEORY_ROOM'] as RoomType[])).map((rt) => label('roomType', rt)).join(', ')}
-          </strong>
-          <span className="t-stat__hint">Áp dụng khi xếp TKB</span>
-        </div>
-        <div className="t-stat">
+
+        <div className="t-stat t-course-stat">
           <span className="t-stat__label">Học phí tham khảo</span>
-          <strong className="t-stat__value tabular-nums" style={{ fontSize: 18 }}>{fmtMoney(tuitionFee)}</strong>
+          <strong className="t-stat__value tabular-nums">{fmtMoney(tuitionFee)}</strong>
           <span className="t-stat__hint">Cộng tự động vào Khung CT</span>
         </div>
       </div>
 
       <Tabs
         active={activeTab}
-        onChange={(v) => setActiveTab(v as typeof activeTab)}
+        onChange={(v) => setActiveTab(v as CourseInfoSubTab)}
         tabs={[
-          { id: 'info', label: 'Thông tin' },
-          { id: 'prereq', label: 'Môn tiên quyết', badge: prereqIds.length },
+          { id: 'general', label: 'Thông tin' },
+          { id: 'schedule_fee', label: 'Thời lượng, phòng học, học phí' },
+          { id: 'ownership', label: 'Đơn vị chủ quản & Phân quyền liên đơn vị' },
+          { id: 'prereq', label: 'Môn tiên quyết' },
           { id: 'clo', label: 'Chuẩn đầu ra' },
-          { id: 'assessment', label: 'Đánh giá & Điều kiện đạt', badge: components.length },
+          { id: 'assessment', label: 'Đánh giá & Điều kiện' },
         ]}
       />
 
-      {/* 1.1.1 & 1.1.2: Thông tin thời lượng, loại phòng học & điều kiện đạt môn */}
-      {activeTab === 'info' && (
-      <Card 
+      {/* Tab 1: Thông tin chung */}
+      {activeTab === 'general' && generalInfoNode}
+
+      {/* Tab 2: Thời lượng, phòng học, học phí */}
+      {activeTab === 'schedule_fee' && (
+      <Card
         title="Thông tin thời lượng, loại phòng học"
         actions={isDraftEditable && <Btn small variant="primary" loading={savingProfile} onClick={saveProfile}>Lưu thông tin</Btn>}>
         <form onSubmit={saveProfile} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
@@ -318,6 +355,9 @@ export const CourseTrainingProfileSection: React.FC<{
         </form>
       </Card>
       )}
+
+      {/* Tab 3: Đơn vị chủ quản & Phân quyền liên đơn vị */}
+      {activeTab === 'ownership' && ownershipNode}
 
       {/* 1.1.1: Môn tiên quyết (Chống vòng lặp DAG) */}
       {activeTab === 'prereq' && (

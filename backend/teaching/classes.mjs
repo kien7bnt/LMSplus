@@ -446,6 +446,11 @@ export function registerClassRoutes(route) {
       where.push('sc.course_id = ?');
       params.push(courseId);
     }
+    const cohortId = url.searchParams.get('cohort_id');
+    if (cohortId) {
+      where.push('sc.cohort_id = ?');
+      params.push(cohortId);
+    }
     const classOrigin = url.searchParams.get('class_origin');
     if (classOrigin && CLASS_ORIGINS.includes(classOrigin)) {
       where.push("COALESCE(sc.class_origin, CASE WHEN sc.cohort_id IS NOT NULL THEN 'COHORT_LINKED' ELSE 'STANDALONE' END) = ?");
