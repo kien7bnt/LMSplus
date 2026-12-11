@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseYouTubeUrl } from '../../shared/youtube.mjs';
-import { BLOCK_SCHEMA_VERSION, normalizeSnapshot, validateBlocks, validateDirectVideoUrl } from './blocks.mjs';
+import { BLOCK_SCHEMA_VERSION, normalizeSnapshot, resolveSharedBlocks, validateBlocks, validateDirectVideoUrl } from './blocks.mjs';
 import { verifyMediaStreamTokenSafe, sanitizeThumbnailUrl } from '../common/security.mjs';
 import { createStorageAdapter } from '../storage/adapter.mjs';
 import { draftBlocks, getCourse, latestPublishedBlocks, lessonContext, outline } from './courses.mjs';
@@ -45,9 +45,18 @@ const VIDEO_EXT_MIME = {
   mov: 'video/quicktime',
 };
 
+const AUDIO_EXT_MIME = {
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  m4a: 'audio/mp4',
+  webm: 'audio/webm',
+};
+
 const MAX_VIDEO_BYTES = 250 * 1024 * 1024; // 250 MB
 const MAX_VIDEO_CHUNK_BYTES = 5 * 1024 * 1024; // 5 MB mỗi mảnh nhị phân
 const MAX_PDF_BYTES = 12 * 1024 * 1024; // 12 MB
+const MAX_AUDIO_BYTES = 20 * 1024 * 1024; // 20 MB
 const RANGE_CHUNK_BYTES = 2 * 1024 * 1024; // 2 MB mỗi phản hồi 206 mở
 
 // ------------------------------------------------------------------ Media Stream Token (HMAC)
@@ -206,7 +215,7 @@ export async function getPublishedClassCustom(db, classId, lessonId) {
       return {
         instructor_note: snap.instructor_note || '',
         custom_objectives: snap.custom_objectives || '',
-        blocks: Array.isArray(snap.blocks) ? snap.blocks : [],
+        blocks: await resolveSharedBlocks(db, Array.isArray(snap.blocks) ? snap.blocks : []),
         markers: Array.isArray(snap.markers)
           ? snap.markers.map((r) => (r.question !== undefined ? r : mapMarkerRow(r)))
           : [],
@@ -214,20 +223,23 @@ export async function getPublishedClassCustom(db, classId, lessonId) {
     }
   }
   if (meta.publish_status === 'PUBLISHED') {
-    const blocks = (await db
-      .prepare(
-        'SELECT * FROM class_lesson_blocks WHERE subject_class_id = ? AND lesson_id = ? AND is_published = 1 ORDER BY sort_order'
-      )
-      .all(classId, lessonId))
-      .map((b) => ({
-        id: b.id,
-        block_type: b.block_type,
-        sort_order: b.sort_order,
-        anchor_block_id: b.anchor_block_id || null,
-        origin: 'CLASS_CUSTOM',
-        content: safeJson(b.content_json, {}),
-      }))
-      .filter((b) => !b.content?.display?.hidden);
+    const blocks = await resolveSharedBlocks(
+      db,
+      (await db
+        .prepare(
+          'SELECT * FROM class_lesson_blocks WHERE subject_class_id = ? AND lesson_id = ? AND is_published = 1 ORDER BY sort_order'
+        )
+        .all(classId, lessonId))
+        .map((b) => ({
+          id: b.id,
+          block_type: b.block_type,
+          sort_order: b.sort_order,
+          anchor_block_id: b.anchor_block_id || null,
+          origin: 'CLASS_CUSTOM',
+          content: safeJson(b.content_json, {}),
+        }))
+        .filter((b) => !b.content?.display?.hidden && b.content?.display?.visibility !== 'HIDDEN')
+    );
     return {
       instructor_note: meta.instructor_note || '',
       custom_objectives: meta.custom_objectives || '',
@@ -1692,6 +1704,173 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
 
     const row = await db.prepare('SELECT * FROM learning_resources WHERE id = ?').get(resId);
     return [201, resourceDto(row, jwtSecret, user.id)];
+  });
+
+  // Tải lên tệp âm thanh (hỗ trợ phát trực tiếp qua HTTP Range Streaming)
+  route('POST', '/media/audio', async ({ db, user, body }) => {
+    const courseId = text(body, 'course_id', { required: true, max: 64, label: 'mã khóa học' });
+    const classId = body.class_id ? text(body, 'class_id', { max: 64, label: 'mã lớp học' }) : null;
+    const course = await getCourse(db, courseId);
+    if (!course) fail(404, 'COURSE_NOT_FOUND', 'Không tìm thấy khóa học.');
+    if (classId) {
+      const cls = await db.prepare('SELECT * FROM subject_classes WHERE id = ? AND course_id = ?').get(classId, course.id);
+      if (!cls || !await canEditClassContent(db, user, cls)) fail(403, 'UPLOAD_FORBIDDEN', 'Bạn không có quyền tải âm thanh lên lớp này.');
+    } else if (!await canEditCourseDraft(db, user, course)) {
+      fail(403, 'UPLOAD_FORBIDDEN', 'Bạn không có quyền tải âm thanh lên khóa học này.');
+    }
+
+    const title = text(body, 'title', { required: true, max: 200, label: 'tiêu đề âm thanh' });
+    const fileName = text(body, 'file_name', { required: true, max: 200, label: 'tên tệp' });
+    const ext = fileName.split('.').pop()?.toLowerCase() || '';
+    const mime = AUDIO_EXT_MIME[ext];
+    if (!mime) {
+      fail(422, 'FILE_TYPE_NOT_ALLOWED', 'Chỉ hỗ trợ tệp âm thanh định dạng .mp3, .wav, .ogg, .m4a hoặc .webm.');
+    }
+    if (typeof body.data_base64 !== 'string' || !body.data_base64) {
+      fail(422, 'VALIDATION_ERROR', 'Thiếu dữ liệu tệp âm thanh.');
+    }
+    const buf = Buffer.from(body.data_base64, 'base64');
+    if (buf.length === 0) fail(422, 'VALIDATION_ERROR', 'Tệp âm thanh rỗng.');
+    if (buf.length > MAX_AUDIO_BYTES) fail(413, 'FILE_TOO_LARGE', 'Tệp âm thanh vượt quá giới hạn 20 MB.');
+
+    const resId = `res_${crypto.randomBytes(6).toString('hex')}`;
+    const relKey = store.buildKey('audio', course.id, `${resId}.${ext}`);
+    const stored = await store.putBuffer(relKey, buf, mime);
+
+    const now = nowIso();
+    await db.prepare(
+      `INSERT INTO learning_resources (
+         id, course_id, class_id, title, description, visibility, resource_type, storage_provider,
+         storage_key, file_name, mime_type, file_size_bytes, checksum_sha256, status, processing_status,
+         created_by, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, 'ENROLLED', 'FILE', ?, ?, ?, ?, ?, ?, 'READY', 'READY', ?, ?, ?)`
+    ).run(
+      resId,
+      course.id,
+      classId,
+      title,
+      text(body, 'description', { max: 1000, label: 'mô tả' }),
+      stored.storageProvider,
+      stored.storageKey,
+      safeFilename(fileName),
+      mime,
+      stored.sizeBytes,
+      stored.checksumSha256,
+      user.id,
+      now,
+      now
+    );
+
+    const row = await db.prepare('SELECT * FROM learning_resources WHERE id = ?').get(resId);
+    return [201, resourceDto(row, jwtSecret, user.id)];
+  });
+
+  // ==================== 5B. BLOCK DÙNG CHUNG (SHARED CONTENT BLOCKS) ====================
+  const sharedBlockDto = async (db, row) => {
+    let usageLessons = 0;
+    try {
+      const r1 = await db
+        .prepare(
+          `SELECT COUNT(DISTINCT lb.lesson_id) AS n
+           FROM lesson_blocks lb
+           JOIN lessons l ON l.id = lb.lesson_id
+           JOIN chapters ch ON ch.id = l.chapter_id
+           WHERE ch.course_id = ? AND lb.block_type = 'shared_block' AND lb.content_json LIKE ?`
+        )
+        .get(row.course_id, `%"shared_block_id":"${row.id}"%`);
+      usageLessons = Number(r1?.n || 0);
+    } catch { /* ignore */ }
+    return {
+      id: row.id,
+      course_id: row.course_id,
+      title: row.title,
+      summary: row.summary || '',
+      body: row.body || '',
+      content_format: row.content_format || 'TEXT',
+      callout_variant: row.callout_variant || 'note',
+      code_language: row.code_language || 'text',
+      version: Number(row.version || 1),
+      usage_count: usageLessons,
+      created_by: row.created_by || null,
+      updated_by: row.updated_by || null,
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+    };
+  };
+
+  route('GET', '/courses/:courseId/shared-blocks', async ({ db, user, params }) => {
+    const course = await getCourse(db, params.courseId);
+    if (!course) fail(404, 'COURSE_NOT_FOUND', 'Không tìm thấy khóa học.');
+    if (!await canViewCourse(db, user, course)) {
+      fail(403, 'COURSE_ACCESS_DENIED', 'Bạn không có quyền xem block dùng chung của khóa học này.');
+    }
+    const rows = await db
+      .prepare('SELECT * FROM shared_content_blocks WHERE course_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC')
+      .all(course.id);
+    const items = await mapAsync(rows, (r) => sharedBlockDto(db, r));
+    return { items, can_edit: await canEditCourseDraft(db, user, course) };
+  });
+
+  route('POST', '/courses/:courseId/shared-blocks', async ({ db, user, body, params }) => {
+    const course = await getCourse(db, params.courseId);
+    if (!course) fail(404, 'COURSE_NOT_FOUND', 'Không tìm thấy khóa học.');
+    if (!await canEditCourseDraft(db, user, course)) {
+      fail(403, 'CONTENT_EDIT_FORBIDDEN', 'Bạn không có quyền tạo block dùng chung cho khóa học này.');
+    }
+    const title = text(body, 'title', { required: true, max: 200, label: 'tiêu đề block dùng chung' });
+    const summary = text(body, 'summary', { max: 400, label: 'tóm tắt' });
+    const blockBody = text(body, 'body', { max: 15000, label: 'nội dung' });
+    const contentFormat = oneOf(body, 'content_format', ['TEXT', 'CALLOUT', 'CODE'], { fallback: 'TEXT', label: 'định dạng' });
+    const calloutVariant = text(body, 'callout_variant', { max: 40, label: 'kiểu ghi chú' }) || 'note';
+    const codeLanguage = text(body, 'code_language', { max: 30, label: 'ngôn ngữ mã' }) || 'text';
+    const id = `shb_${crypto.randomBytes(5).toString('hex')}`;
+    const now = nowIso();
+    await db.prepare(
+      `INSERT INTO shared_content_blocks (
+         id, course_id, title, summary, body, content_format, callout_variant, code_language,
+         version, created_by, updated_by, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`
+    ).run(id, course.id, title, summary, blockBody, contentFormat, calloutVariant, codeLanguage, user.id, user.id, now, now);
+    const created = await db.prepare('SELECT * FROM shared_content_blocks WHERE id = ?').get(id);
+    return [201, await sharedBlockDto(db, created)];
+  });
+
+  route('PATCH', '/shared-blocks/:id', async ({ db, user, body, params }) => {
+    const row = await db.prepare('SELECT * FROM shared_content_blocks WHERE id = ? AND deleted_at IS NULL').get(params.id);
+    if (!row) fail(404, 'SHARED_BLOCK_NOT_FOUND', 'Không tìm thấy block dùng chung.');
+    const course = await getCourse(db, row.course_id);
+    if (!course || !await canEditCourseDraft(db, user, course)) {
+      fail(403, 'CONTENT_EDIT_FORBIDDEN', 'Bạn không có quyền chỉnh sửa block dùng chung này.');
+    }
+    const title = 'title' in body ? text(body, 'title', { required: true, max: 200, label: 'tiêu đề' }) : row.title;
+    const summary = 'summary' in body ? text(body, 'summary', { max: 400, label: 'tóm tắt' }) : row.summary;
+    const blockBody = 'body' in body ? text(body, 'body', { max: 15000, label: 'nội dung' }) : row.body;
+    const contentFormat = 'content_format' in body
+      ? oneOf(body, 'content_format', ['TEXT', 'CALLOUT', 'CODE'], { fallback: row.content_format, label: 'định dạng' })
+      : row.content_format;
+    const calloutVariant = 'callout_variant' in body ? text(body, 'callout_variant', { max: 40 }) || 'note' : row.callout_variant;
+    const codeLanguage = 'code_language' in body ? text(body, 'code_language', { max: 30 }) || 'text' : row.code_language;
+    const now = nowIso();
+    await db.prepare(
+      `UPDATE shared_content_blocks
+       SET title = ?, summary = ?, body = ?, content_format = ?, callout_variant = ?, code_language = ?,
+           version = version + 1, updated_by = ?, updated_at = ?
+       WHERE id = ?`
+    ).run(title, summary, blockBody, contentFormat, calloutVariant, codeLanguage, user.id, now, row.id);
+    const updated = await db.prepare('SELECT * FROM shared_content_blocks WHERE id = ?').get(row.id);
+    return await sharedBlockDto(db, updated);
+  });
+
+  route('DELETE', '/shared-blocks/:id', async ({ db, user, params }) => {
+    const row = await db.prepare('SELECT * FROM shared_content_blocks WHERE id = ? AND deleted_at IS NULL').get(params.id);
+    if (!row) fail(404, 'SHARED_BLOCK_NOT_FOUND', 'Không tìm thấy block dùng chung.');
+    const course = await getCourse(db, row.course_id);
+    if (!course || !await canEditCourseDraft(db, user, course)) {
+      fail(403, 'CONTENT_EDIT_FORBIDDEN', 'Bạn không có quyền xóa block dùng chung này.');
+    }
+    await db.prepare('UPDATE shared_content_blocks SET deleted_at = ?, updated_by = ?, updated_at = ? WHERE id = ?')
+      .run(nowIso(), user.id, nowIso(), row.id);
+    return { deleted_id: row.id };
   });
 
   // Kiểm tra link video (YouTube hoặc nguồn HTTPS trực tiếp được hệ thống phê duyệt)

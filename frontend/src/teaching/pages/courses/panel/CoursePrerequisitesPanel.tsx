@@ -40,7 +40,7 @@ export const CoursePrerequisitesPanel: React.FC<{
         )
       }
     >
-      <p className="t-sub" style={{ marginTop: 0 }}>
+      <p className="t-sub" style={{ marginTop: 0}}>
         Chọn các môn học viên bắt buộc phải hoàn thành trước khi học môn này. Khi xếp vào Khung chương trình, hệ thống sẽ tự động cảnh báo nếu môn tiên quyết thiếu hoặc xếp sau môn này.
       </p>
       {profile.candidate_courses.length === 0 ? (

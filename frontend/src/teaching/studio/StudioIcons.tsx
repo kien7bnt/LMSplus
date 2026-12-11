@@ -374,6 +374,53 @@ export const BlockTypeIcon: React.FC<{ type: string; size?: number }> = ({ type,
           <path d="M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 0 0 7.07 7.07l1.4-1.4" />
         </svg>
       );
+    case 'divider':
+      return (
+        <svg {...base(size)}>
+          <line x1="3" y1="12" x2="21" y2="12" />
+          <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
+        </svg>
+      );
+    case 'tabs':
+      return (
+        <svg {...base(size)}>
+          <rect x="3" y="5" width="18" height="14" rx="2" />
+          <path d="M3 10h18" />
+          <path d="M9 5v5" />
+          <path d="M15 5v5" />
+        </svg>
+      );
+    case 'audio':
+      return (
+        <svg {...base(size)}>
+          <path d="M9 18V5l12-2v13" />
+          <circle cx="6" cy="18" r="3" />
+          <circle cx="18" cy="16" r="3" />
+        </svg>
+      );
+    case 'worked_example':
+      return (
+        <svg {...base(size)}>
+          <path d="M9 18h6" />
+          <path d="M10 22h4" />
+          <path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.2 1 2v.3h6v-.3c0-.8.4-1.5 1-2A7 7 0 0 0 12 2Z" />
+        </svg>
+      );
+    case 'shared_block':
+      return (
+        <svg {...base(size)}>
+          <path d="M10 13a5 5 0 0 0 7.54.54l2-2a5 5 0 0 0-7.07-7.07l-1.5 1.5" />
+          <path d="M14 11a5 5 0 0 0-7.54-.54l-2 2a5 5 0 0 0 7.07 7.07l1.5-1.5" />
+        </svg>
+      );
+    case 'collapsible':
+      return (
+        <svg {...base(size)}>
+          <rect x="3" y="4" width="18" height="16" rx="2" />
+          <path d="M3 10h18" />
+          <path d="m10 14 2 2 2-2" />
+        </svg>
+      );
     case 'embed':
       return (
         <svg {...base(size)}>

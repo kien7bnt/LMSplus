@@ -171,17 +171,59 @@ export type BlockType =
   | 'quiz'
   | 'assignment'
   | 'embed'
+  | 'divider'
+  | 'tabs'
+  | 'audio'
+  | 'worked_example'
+  | 'shared_block'
+  | 'collapsible'
   | 'review_question'
   | 'assignment_link'
   | 'inline_mcq'
   | 'step_by_step_solution'
   | 'code_block';
 
+export type BlockVisibility = 'ALL' | 'INSTRUCTOR_ONLY' | 'STUDENT_ONLY' | 'HIDDEN';
+export type BlockWidth = 'FULL' | 'WIDE' | 'MEDIUM' | 'NARROW';
+export type BlockAlign = 'LEFT' | 'CENTER' | 'RIGHT';
+export type BlockSpacing = 'NORMAL' | 'COMPACT' | 'RELAXED';
+export type BlockBorderStyle = 'NONE' | 'SUBTLE' | 'CARD' | 'HIGHLIGHT';
+
 export interface BlockDisplayConfig {
+  visibility?: BlockVisibility;
+  width?: BlockWidth;
+  align?: BlockAlign;
+  spacing?: BlockSpacing;
+  border?: BlockBorderStyle;
   collapsible?: boolean;
   default_collapsed?: boolean;
   highlight?: boolean;
   hidden?: boolean;
+}
+
+export interface TabBlockItem {
+  id: string;
+  label: string;
+  content_type?: 'text' | 'code';
+  language?: string;
+  content: string;
+}
+
+export interface SharedContentBlockItem {
+  id: string;
+  course_id: string;
+  title: string;
+  summary: string;
+  body: string;
+  content_format: 'TEXT' | 'CALLOUT' | 'CODE';
+  callout_variant: string;
+  code_language: string;
+  version: number;
+  usage_count: number;
+  created_by?: string | null;
+  updated_by?: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface LessonBlockContent {
@@ -230,6 +272,27 @@ export interface LessonBlockContent {
   submission_type?: 'TEXT' | 'FILE' | 'LINK' | 'MIXED' | 'BOTH' | string;
   problem?: string;
   steps?: Array<{ title?: string; explanation?: string }>;
+  style?: 'solid' | 'dashed' | 'dotted' | string;
+  tabs?: TabBlockItem[];
+  transcript?: string;
+  button_label?: string;
+  hide_label?: string;
+  final_answer?: string;
+  shared_block_id?: string;
+  resolved?: {
+    id: string;
+    title: string;
+    summary: string;
+    body: string;
+    content_format: 'TEXT' | 'CALLOUT' | 'CODE';
+    callout_variant: string;
+    code_language: string;
+    version: number;
+    updated_at: string | null;
+    missing?: boolean;
+  };
+  body?: string;
+  default_open?: boolean;
   lessons?: Array<{ lesson_id?: string; id?: string; title?: string; note?: string; description?: string }>;
   display?: BlockDisplayConfig;
   [key: string]: unknown;

@@ -10,6 +10,7 @@ import {
   QuizSubmitResult,
   Resource,
   StudentVideoMarker,
+  TabBlockItem,
   VideoQuizMarker,
   VideoWatchProgress,
   WikiPageItem,
@@ -24,7 +25,7 @@ import {
   isStudentResponseFilled,
   toStudentRenderQuestion,
 } from './components/StudentQuestionInputs';
-import { IconClipboard, IconFile, IconLink, IconPuzzle } from './components/Icons';
+import { IconAudio, IconChevronDown, IconClipboard, IconFile, IconLink, IconPuzzle } from './components/Icons';
 
 /**
  * Trình phát YouTube an toàn (dành cho khối youtube tĩnh không gắn mốc câu hỏi tương tác).
@@ -144,6 +145,7 @@ export interface RenderCtx {
   answers?: Record<string, string>;
   onAnswer?: (blockId: string, optionId: string) => void;
   previewMode?: boolean;
+  viewerRole?: 'STUDENT' | 'INSTRUCTOR';
   videoMarkers?: Array<StudentVideoMarker | VideoQuizMarker>;
   videoProgress?: Record<string, VideoWatchProgress>;
   quizStates?: Record<string, QuizBlockState>;
@@ -439,6 +441,103 @@ const StandaloneQuizBlockView: React.FC<{ block: LessonBlock; ctx: RenderCtx }> 
         )}
       </div>
     </form>
+  );
+};
+
+const TabsBlockView: React.FC<{
+  title?: string;
+  tabs: TabBlockItem[];
+  ctx: RenderCtx;
+}> = ({ title, tabs, ctx }) => {
+  const [activeIdx, setActiveIdx] = useState(0);
+  if (!Array.isArray(tabs) || tabs.length === 0) return null;
+  const safeIdx = Math.min(activeIdx, tabs.length - 1);
+  const current = tabs[safeIdx];
+  return (
+    <div className="ls-tabs-block">
+      {title && <strong className="ls-tabs-block__title">{title}</strong>}
+      <div className="t-tabs" role="tablist" aria-label={title || 'Các phiên bản nội dung'}>
+        {tabs.map((t, i) => (
+          <button
+            key={t.id || i}
+            type="button"
+            role="tab"
+            className="t-tab"
+            aria-selected={safeIdx === i}
+            onClick={() => setActiveIdx(i)}
+          >
+            {t.label || `Tab ${i + 1}`}
+          </button>
+        ))}
+      </div>
+      <div className="ls-tabs-block__panel" role="tabpanel">
+        {current.content_type === 'code' ? (
+          <pre className="t-code" style={{ margin: 0 }}>
+            {current.language && (
+              <span className="t-sub" style={{ display: 'block', marginBottom: 6, fontFamily: 'var(--font-mono)' }}>
+                {current.language}
+              </span>
+            )}
+            <code>{current.content}</code>
+          </pre>
+        ) : (
+          <div style={{ whiteSpace: 'pre-wrap' }}>
+            <WikiAnnotatedText text={current.content} wikiPages={ctx.wikiPages} onOpenWiki={ctx.onOpenWikiPage} />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const WorkedExampleBlockView: React.FC<{
+  title?: string;
+  problem?: string;
+  buttonLabel?: string;
+  hideLabel?: string;
+  finalAnswer?: string;
+  steps: Array<{ title?: string; explanation?: string }>;
+  ctx: RenderCtx;
+}> = ({ title, problem, buttonLabel, hideLabel, finalAnswer, steps, ctx }) => {
+  const [revealed, setRevealed] = useState(false);
+  return (
+    <div className="ls-worked-example">
+      <div className="ls-worked-example__head">
+        <Tone tone="info">{title || 'Ví dụ có lời giải'}</Tone>
+      </div>
+      <div className="ls-worked-example__problem">
+        <WikiAnnotatedText text={problem} wikiPages={ctx.wikiPages} onOpenWiki={ctx.onOpenWikiPage} />
+      </div>
+      <div className="ls-worked-example__actions">
+        <Btn small variant={revealed ? 'secondary' : 'primary'} onClick={() => setRevealed((v) => !v)}>
+          {revealed ? hideLabel || 'Ẩn lời giải' : buttonLabel || 'Xem lời giải'}
+        </Btn>
+      </div>
+      {revealed && (
+        <div className="ls-worked-example__solution">
+          {steps.length > 0 && (
+            <ol className="ls-worked-example__steps">
+              {steps.map((s, i) => (
+                <li key={i}>
+                  <strong><MathText text={s.title || `Bước ${i + 1}`} /></strong>
+                  {s.explanation && (
+                    <div style={{ marginTop: 4, whiteSpace: 'pre-wrap' }}>
+                      <WikiAnnotatedText text={s.explanation} wikiPages={ctx.wikiPages} onOpenWiki={ctx.onOpenWikiPage} />
+                    </div>
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
+          {finalAnswer && (
+            <div className="ls-worked-example__answer">
+              <strong>Kết luận / Đáp án: </strong>
+              <WikiAnnotatedText text={finalAnswer} wikiPages={ctx.wikiPages} onOpenWiki={ctx.onOpenWikiPage} />
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 };
 
@@ -746,6 +845,111 @@ const renderCoreBlock = (block: LessonBlock, ctx: RenderCtx): React.ReactNode =>
           {c.caption && <figcaption style={{ padding: '8px 16px' }}>{c.caption}</figcaption>}
         </figure>
       );
+    case 'divider': {
+      const style = c.style === 'dashed' || c.style === 'dotted' ? c.style : 'solid';
+      return (
+        <div className={`ls-divider-block ls-divider-block--${style}`} role="separator">
+          {c.label && <span>{c.label}</span>}
+        </div>
+      );
+    }
+    case 'tabs':
+      return <TabsBlockView title={c.title} tabs={Array.isArray(c.tabs) ? c.tabs : []} ctx={ctx} />;
+    case 'audio': {
+      const res = c.resource_id ? ctx.resources?.[c.resource_id] : undefined;
+      const src = c.source_type === 'URL' ? c.url || '' : c.stream_url || res?.stream_url || '';
+      return (
+        <figure className="ls-audio-card">
+          <div className="ls-audio-card__head">
+            <span className="ls-audio-card__icon" aria-hidden="true">
+              <IconAudio size={16} />
+            </span>
+            <strong>{c.title || res?.title || 'Đoạn âm thanh'}</strong>
+          </div>
+          {src ? (
+            <audio controls preload="metadata" src={src} style={{ width: '100%' }}>
+              Trình duyệt không hỗ trợ phát âm thanh.
+            </audio>
+          ) : (
+            <div className="t-sub" style={{ margin: 0 }}>Chưa gắn nguồn âm thanh khả dụng.</div>
+          )}
+          {c.caption && <figcaption className="t-sub" style={{ margin: 0 }}>{c.caption}</figcaption>}
+          {c.transcript && (
+            <details className="ls-audio-card__transcript">
+              <summary>Xem bản ghi lời (Transcript)</summary>
+              <div style={{ whiteSpace: 'pre-wrap', marginTop: 8 }}>
+                <WikiAnnotatedText text={c.transcript} wikiPages={ctx.wikiPages} onOpenWiki={ctx.onOpenWikiPage} />
+              </div>
+            </details>
+          )}
+        </figure>
+      );
+    }
+    case 'worked_example':
+      return (
+        <WorkedExampleBlockView
+          title={c.title}
+          problem={c.problem}
+          buttonLabel={c.button_label}
+          hideLabel={c.hide_label}
+          finalAnswer={c.final_answer}
+          steps={Array.isArray(c.steps) ? c.steps : []}
+          ctx={ctx}
+        />
+      );
+    case 'shared_block': {
+      const master = c.resolved;
+      if (!master || master.missing) {
+        return (
+          <div className="t-notice">
+            {master?.title || c.title || 'Block dùng chung chưa được cấu hình hoặc đã bị xóa.'}
+          </div>
+        );
+      }
+      return (
+        <div className="ls-shared-block-view">
+          {ctx.previewMode && (
+            <div className="ls-shared-block-view__meta">
+              <Tone tone="info">Block dùng chung · v{master.version}</Tone>
+              <strong>{master.title}</strong>
+            </div>
+          )}
+          {master.content_format === 'CODE' ? (
+            <pre className="t-code" style={{ margin: 0 }}>
+              {master.code_language && (
+                <span className="t-sub" style={{ display: 'block', marginBottom: 6, fontFamily: 'var(--font-mono)' }}>
+                  {master.code_language}
+                </span>
+              )}
+              <code>{master.body}</code>
+            </pre>
+          ) : master.content_format === 'CALLOUT' ? (
+            <div className="t-callout">
+              <strong>{master.title}</strong>
+              <div style={{ marginTop: 6, whiteSpace: 'pre-wrap' }}>
+                <WikiAnnotatedText text={master.body} wikiPages={ctx.wikiPages} onOpenWiki={ctx.onOpenWikiPage} />
+              </div>
+            </div>
+          ) : (
+            <div style={{ whiteSpace: 'pre-wrap' }}>
+              <WikiAnnotatedText text={master.body} wikiPages={ctx.wikiPages} onOpenWiki={ctx.onOpenWikiPage} />
+            </div>
+          )}
+        </div>
+      );
+    }
+    case 'collapsible':
+      return (
+        <details className="ls-readmore-block" open={Boolean(c.default_open)}>
+          <summary className="ls-readmore-block__summary">
+            <IconChevronDown size={16} className="ls-readmore-block__chev" />
+            <span>{c.title || 'Đọc thêm'}</span>
+          </summary>
+          <div className="ls-readmore-block__body">
+            <WikiAnnotatedText text={c.body} wikiPages={ctx.wikiPages} onOpenWiki={ctx.onOpenWikiPage} />
+          </div>
+        </details>
+      );
     case 'step_by_step_solution':
       return (
         <div className="t-callout">
@@ -772,43 +976,65 @@ export const BlockView: React.FC<{ block: LessonBlock; ctx?: RenderCtx }> = ({ b
   const displayCfg: BlockDisplayConfig | undefined =
     typeof c.display === 'object' && c.display !== null ? (c.display as BlockDisplayConfig) : undefined;
 
-  if (displayCfg?.hidden) return null;
+  const visibility = displayCfg?.visibility || (displayCfg?.hidden ? 'HIDDEN' : 'ALL');
+  if (visibility === 'HIDDEN') return null;
+  const effectiveViewer = ctx.viewerRole || (ctx.previewMode ? 'INSTRUCTOR' : 'STUDENT');
+  if (visibility === 'INSTRUCTOR_ONLY' && effectiveViewer === 'STUDENT') return null;
+  if (visibility === 'STUDENT_ONLY' && effectiveViewer === 'INSTRUCTOR' && !ctx.previewMode) return null;
 
   const core = renderCoreBlock(block, ctx);
   if (!core) return null;
 
-  const classCustomBadge =
-    block.origin === 'CLASS_CUSTOM' ? (
-      <div style={{ marginBottom: 8 }}>
-        <Tone tone="info">Nội dung bổ sung riêng cho lớp</Tone>
-      </div>
-    ) : null;
+  const width = displayCfg?.width || 'FULL';
+  const align = displayCfg?.align || 'LEFT';
+  const spacing = displayCfg?.spacing || 'NORMAL';
+  const border = displayCfg?.border || (displayCfg?.highlight ? 'HIGHLIGHT' : 'NONE');
+  const isCollapsible = Boolean(displayCfg?.default_collapsed || displayCfg?.collapsible);
 
-  if (displayCfg?.collapsible) {
+  const wrapClasses = [
+    'ls-display-wrap',
+    `ls-display-width--${width.toLowerCase()}`,
+    `ls-display-align--${align.toLowerCase()}`,
+    `ls-display-spacing--${spacing.toLowerCase()}`,
+    `ls-display-border--${border.toLowerCase()}`,
+  ].join(' ');
+
+  const badges = (
+    <>
+      {block.origin === 'CLASS_CUSTOM' && <Tone tone="info">Nội dung bổ sung riêng cho lớp</Tone>}
+      {ctx.previewMode && visibility === 'INSTRUCTOR_ONLY' && <Tone tone="warning">Chỉ giảng viên</Tone>}
+      {ctx.previewMode && visibility === 'STUDENT_ONLY' && <Tone tone="info">Chỉ học viên</Tone>}
+    </>
+  );
+  const hasTopBadges =
+    block.origin === 'CLASS_CUSTOM' ||
+    (ctx.previewMode && (visibility === 'INSTRUCTOR_ONLY' || visibility === 'STUDENT_ONLY'));
+
+  if (isCollapsible) {
     return (
-      <details
-        className={`ls-collapsible-block ${displayCfg.highlight ? 'is-highlight' : ''}`}
-        open={!displayCfg.default_collapsed}
-      >
-        <summary className="ls-collapsible-block__summary">
-          <span>{c.title || c.text?.slice(0, 60) || 'Nhấn để mở rộng nội dung'}</span>
-          {block.origin === 'CLASS_CUSTOM' && <Tone tone="info">Riêng cho lớp</Tone>}
-        </summary>
-        <div className="ls-collapsible-block__body">{core}</div>
-      </details>
+      <div className={wrapClasses}>
+        <details
+          className={`ls-collapsible-block ${border === 'HIGHLIGHT' ? 'is-highlight' : ''}`}
+          open={!displayCfg?.default_collapsed}
+        >
+          <summary className="ls-collapsible-block__summary">
+            <span>{c.title || c.label || c.text?.slice(0, 60) || 'Nhấn để mở rộng nội dung'}</span>
+            {hasTopBadges && <span style={{ display: 'inline-flex', gap: 6 }}>{badges}</span>}
+          </summary>
+          <div className="ls-collapsible-block__body">{core}</div>
+        </details>
+      </div>
     );
   }
 
-  if (displayCfg?.highlight || block.origin === 'CLASS_CUSTOM') {
-    return (
-      <div className={`ls-block-surface ${displayCfg?.highlight ? 'is-highlight' : ''}`}>
-        {classCustomBadge}
-        {core}
-      </div>
-    );
-  }
-
-  return <>{core}</>;
+  return (
+    <div className={wrapClasses}>
+      {hasTopBadges && (
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>{badges}</div>
+      )}
+      {core}
+    </div>
+  );
 };
 
 export const BlockList: React.FC<{ blocks: LessonBlock[]; ctx?: RenderCtx }> = ({ blocks, ctx }) => (

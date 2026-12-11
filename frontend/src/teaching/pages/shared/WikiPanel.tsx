@@ -50,7 +50,7 @@ export const CourseWikiPanel: React.FC<{ courseId: string; lessonIdFilter?: stri
         ) : undefined
       }
     >
-      <div className="t-toolbar" style={{ marginBottom: 16 }}>
+      <div className="t-toolbar">
         <SearchInput value={q} onChange={setQ} placeholder="Tìm theo từ khóa, nội dung Wiki…" />
       </div>
 

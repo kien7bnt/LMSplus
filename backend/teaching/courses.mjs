@@ -14,7 +14,7 @@ import {
   getEffectiveCourseLifecycle,
 } from './curriculumLifecycleService.mjs';
 import { assertCourseAssetsOfficialForPublish, loadLessonLinkedBundle } from './resourceCoreService.mjs';
-import { validateBlocks, normalizeSnapshot, BLOCK_SCHEMA_VERSION } from './blocks.mjs';
+import { validateBlocks, normalizeSnapshot, resolveSharedBlocks, BLOCK_SCHEMA_VERSION } from './blocks.mjs';
 import { validateUploadMagicBytes } from '../common/security.mjs';
 import { createStorageAdapter } from '../storage/adapter.mjs';
 import {
@@ -376,7 +376,7 @@ async function lessonContext(db, lessonId) {
 }
 
 async function draftBlocks(db, lessonId) {
-  return (await db
+  const mapped = (await db
     .prepare('SELECT * FROM lesson_blocks WHERE lesson_id = ? ORDER BY sort_order')
     .all(lessonId))
     .map((b) => {
@@ -388,13 +388,14 @@ async function draftBlocks(db, lessonId) {
       }
       return { id: b.id, block_type: b.block_type, sort_order: b.sort_order, content };
     });
+  return await resolveSharedBlocks(db, mapped);
 }
 
 export async function latestPublishedBlocks(db, lessonId) {
   const v = await db
     .prepare('SELECT blocks_snapshot_json FROM lesson_versions WHERE lesson_id = ? ORDER BY version_number DESC LIMIT 1')
     .get(lessonId);
-  return v ? normalizeSnapshot(v.blocks_snapshot_json) : [];
+  return v ? await resolveSharedBlocks(db, normalizeSnapshot(v.blocks_snapshot_json)) : [];
 }
 
 async function touchCourse(db, courseId) {

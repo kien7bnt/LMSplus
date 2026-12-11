@@ -42,9 +42,17 @@ export const CALLOUT_VARIANTS = [
 export const ALLOWED_BLOCK_TYPES = [
   'heading', 'paragraph', 'image', 'video', 'youtube', 'pdf', 'file', 'table', 'math',
   'code', 'quote', 'callout', 'link', 'quiz', 'review_question', 'assignment', 'assignment_link', 'embed',
+  // 6 khối mở rộng của Lesson Studio:
+  'divider', 'tabs', 'audio', 'worked_example', 'shared_block', 'collapsible',
   // Kiểu khối cũ vẫn được chấp nhận để không phá dữ liệu hiện hữu:
   'inline_mcq', 'step_by_step_solution', 'code_block',
 ];
+
+const DISPLAY_VISIBILITIES = ['ALL', 'INSTRUCTOR_ONLY', 'STUDENT_ONLY', 'HIDDEN'];
+const DISPLAY_WIDTHS = ['FULL', 'WIDE', 'MEDIUM', 'NARROW'];
+const DISPLAY_ALIGNS = ['LEFT', 'CENTER', 'RIGHT'];
+const DISPLAY_SPACINGS = ['NORMAL', 'COMPACT', 'RELAXED'];
+const DISPLAY_BORDERS = ['NONE', 'SUBTLE', 'CARD', 'HIGHLIGHT'];
 
 class BlockError extends Error {
   constructor(index, message) {
@@ -87,10 +95,35 @@ const httpUrl = (v, field, idx, { httpsOnly = false, required = true } = {}) => 
 function normalizeDisplayConfig(rawDisplay) {
   if (!rawDisplay || typeof rawDisplay !== 'object') return undefined;
   const out = {};
-  if (typeof rawDisplay.hidden === 'boolean') out.hidden = rawDisplay.hidden;
-  if (typeof rawDisplay.collapsible === 'boolean') out.collapsible = rawDisplay.collapsible;
-  if (typeof rawDisplay.default_collapsed === 'boolean') out.default_collapsed = rawDisplay.default_collapsed;
-  if (typeof rawDisplay.highlight === 'boolean') out.highlight = rawDisplay.highlight;
+  if (typeof rawDisplay.visibility === 'string' && DISPLAY_VISIBILITIES.includes(rawDisplay.visibility)) {
+    out.visibility = rawDisplay.visibility;
+    out.hidden = rawDisplay.visibility === 'HIDDEN';
+  } else if (typeof rawDisplay.hidden === 'boolean') {
+    out.hidden = rawDisplay.hidden;
+    if (rawDisplay.hidden) out.visibility = 'HIDDEN';
+  }
+  if (typeof rawDisplay.width === 'string' && DISPLAY_WIDTHS.includes(rawDisplay.width)) {
+    out.width = rawDisplay.width;
+  }
+  if (typeof rawDisplay.align === 'string' && DISPLAY_ALIGNS.includes(rawDisplay.align)) {
+    out.align = rawDisplay.align;
+  }
+  if (typeof rawDisplay.spacing === 'string' && DISPLAY_SPACINGS.includes(rawDisplay.spacing)) {
+    out.spacing = rawDisplay.spacing;
+  }
+  if (typeof rawDisplay.border === 'string' && DISPLAY_BORDERS.includes(rawDisplay.border)) {
+    out.border = rawDisplay.border;
+    out.highlight = rawDisplay.border === 'HIGHLIGHT';
+  } else if (typeof rawDisplay.highlight === 'boolean') {
+    out.highlight = rawDisplay.highlight;
+    if (rawDisplay.highlight) out.border = 'HIGHLIGHT';
+  }
+  if (typeof rawDisplay.default_collapsed === 'boolean') {
+    out.default_collapsed = rawDisplay.default_collapsed;
+    out.collapsible = rawDisplay.default_collapsed ? true : Boolean(rawDisplay.collapsible);
+  } else if (typeof rawDisplay.collapsible === 'boolean') {
+    out.collapsible = rawDisplay.collapsible;
+  }
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
@@ -390,6 +423,92 @@ async function normalizeContent(type, c, idx, ctx) {
         height: Number.isFinite(heightNum) ? Math.max(240, Math.min(800, Math.round(heightNum))) : 420,
       };
     }
+    case 'divider': {
+      const style = ['solid', 'dashed', 'dotted'].includes(c.style) ? c.style : 'solid';
+      return {
+        style,
+        label: str(c.label, 120, 'label', idx),
+      };
+    }
+    case 'tabs': {
+      if (!Array.isArray(c.tabs) || c.tabs.length === 0 || c.tabs.length > 10) {
+        throw new BlockError(idx, 'khối Tab cần từ 1 đến 10 tab nội dung.');
+      }
+      const tabs = c.tabs.map((t, ti) => {
+        if (!t || typeof t !== 'object') throw new BlockError(idx, `tab #${ti + 1} không hợp lệ.`);
+        const contentType = t.content_type === 'code' ? 'code' : 'text';
+        return {
+          id: str(t.id, 40, 'tab.id', idx) || `tab_${ti + 1}`,
+          label: str(t.label, 80, `tên tab #${ti + 1}`, idx, { required: true }),
+          content_type: contentType,
+          language: contentType === 'code' ? str(t.language, 30, 'language', idx) || 'text' : '',
+          content: str(t.content, 15000, `nội dung tab #${ti + 1}`, idx),
+        };
+      });
+      return {
+        title: str(c.title, 200, 'title', idx),
+        tabs,
+      };
+    }
+    case 'audio': {
+      const sourceType = String(c.source_type || (c.resource_id ? 'UPLOAD' : 'URL')).toUpperCase() === 'UPLOAD' ? 'UPLOAD' : 'URL';
+      const base = {
+        source_type: sourceType,
+        title: str(c.title, 200, 'title', idx),
+        caption: str(c.caption, 500, 'caption', idx),
+        transcript: str(c.transcript, 10000, 'transcript', idx),
+      };
+      if (sourceType === 'UPLOAD') {
+        const resId = str(c.resource_id, 64, 'resource_id', idx, { required: true });
+        const res = await findResourceInScope(ctx, resId, idx, ['FILE']);
+        return {
+          ...base,
+          resource_id: res.id,
+          title: base.title || res.title,
+        };
+      }
+      return {
+        ...base,
+        url: httpUrl(c.url, 'url', idx, { required: true }),
+      };
+    }
+    case 'worked_example': {
+      const problem = str(c.problem, 4000, 'đề bài', idx, { required: true });
+      const rawSteps = Array.isArray(c.steps) ? c.steps : [];
+      if (rawSteps.length > 20) throw new BlockError(idx, 'ví dụ có lời giải tối đa 20 bước.');
+      const steps = rawSteps.map((s, si) => ({
+        title: str(s?.title, 200, `bước ${si + 1}`, idx) || `Bước ${si + 1}`,
+        explanation: str(s?.explanation, 4000, `giải thích bước ${si + 1}`, idx),
+      }));
+      return {
+        title: str(c.title, 200, 'title', idx) || 'Ví dụ minh họa',
+        problem,
+        button_label: str(c.button_label, 80, 'button_label', idx) || 'Xem lời giải',
+        hide_label: str(c.hide_label, 80, 'hide_label', idx) || 'Ẩn lời giải',
+        final_answer: str(c.final_answer, 1000, 'final_answer', idx),
+        steps,
+      };
+    }
+    case 'shared_block': {
+      const sharedId = str(c.shared_block_id, 64, 'shared_block_id', idx, { required: true });
+      const row = await ctx.db
+        .prepare('SELECT id, title FROM shared_content_blocks WHERE id = ? AND course_id = ? AND deleted_at IS NULL')
+        .get(sharedId, ctx.courseId);
+      if (!row) {
+        throw new BlockError(idx, 'block dùng chung không tồn tại hoặc không thuộc khóa học này.');
+      }
+      return {
+        shared_block_id: row.id,
+        title: row.title,
+      };
+    }
+    case 'collapsible': {
+      return {
+        title: str(c.title, 200, 'tiêu đề mục thu gọn', idx, { required: true }),
+        body: str(c.body, 15000, 'nội dung đọc thêm', idx),
+        default_open: Boolean(c.default_open),
+      };
+    }
     case 'step_by_step_solution':
       return c; // kiểu cũ: giữ nguyên, chỉ giới hạn kích thước
     default:
@@ -465,6 +584,66 @@ export function normalizeSnapshot(snapshotJson) {
         status: b.status || 'ACTIVE',
       };
     })
-    .filter((b) => b.status !== 'HIDDEN' && !b.content?.display?.hidden)
+    .filter((b) => b.status !== 'HIDDEN' && !b.content?.display?.hidden && b.content?.display?.visibility !== 'HIDDEN')
     .sort((a, b) => a.sort_order - b.sort_order);
+}
+
+/** Đồng bộ nội dung thực tế từ bảng shared_content_blocks cho mọi block_type === 'shared_block'. */
+export async function resolveSharedBlocks(db, blocks) {
+  if (!Array.isArray(blocks) || blocks.length === 0) return blocks || [];
+  const ids = [
+    ...new Set(
+      blocks
+        .filter((b) => b && b.block_type === 'shared_block' && b.content?.shared_block_id)
+        .map((b) => String(b.content.shared_block_id))
+    ),
+  ];
+  if (ids.length === 0) return blocks;
+  let rows = [];
+  try {
+    const ph = ids.map(() => '?').join(',');
+    rows = await db
+      .prepare(`SELECT * FROM shared_content_blocks WHERE id IN (${ph}) AND deleted_at IS NULL`)
+      .all(...ids);
+  } catch {
+    return blocks;
+  }
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return blocks.map((b) => {
+    if (!b || b.block_type !== 'shared_block') return b;
+    const sid = b.content?.shared_block_id;
+    const master = sid ? byId.get(String(sid)) : null;
+    return {
+      ...b,
+      content: {
+        ...(b.content || {}),
+        title: master ? master.title : b.content?.title || 'Block dùng chung',
+        resolved: master
+          ? {
+              id: master.id,
+              title: master.title,
+              summary: master.summary || '',
+              body: master.body || '',
+              content_format: master.content_format || 'TEXT',
+              callout_variant: master.callout_variant || 'note',
+              code_language: master.code_language || 'text',
+              version: Number(master.version || 1),
+              updated_at: master.updated_at,
+              missing: false,
+            }
+          : {
+              id: sid || '',
+              title: b.content?.title || 'Block dùng chung đã bị xóa',
+              summary: '',
+              body: '',
+              content_format: 'TEXT',
+              callout_variant: 'note',
+              code_language: 'text',
+              version: 0,
+              updated_at: null,
+              missing: true,
+            },
+      },
+    };
+  });
 }

@@ -2,8 +2,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiHttpError } from '../../api/elearningClient';
 import {
+  BlockAlign,
+  BlockBorderStyle,
   BlockDisplayConfig,
+  BlockSpacing,
   BlockType,
+  BlockVisibility,
+  BlockWidth,
   CompletionRule,
   LessonBlock,
   LessonEditorData,
@@ -12,6 +17,7 @@ import {
   QuestionSpec,
   QuizKind,
   Resource,
+  SharedContentBlockItem,
   StudioClassData,
   StudioClassLessonData,
   StudioCourseData,
@@ -49,6 +55,7 @@ import { Badge,
   useToast,
   useUnsavedWarning, UiSelect } from '../ui';
 import { QuestionBankModal, QuestionForm, createDefaultQuestionSpec } from './QuestionEditorFields';
+import { ExtendedBlockEditor } from './ExtendedBlockEditors';
 import {
   BlockTypeIcon,
   IconAlertTriangle,
@@ -155,6 +162,8 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
   // UI Panes & Modals
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null);
   const [leftPaneOpen, setLeftPaneOpen] = useState<boolean>(true);
+  const [leftPaneTab, setLeftPaneTab] = useState<'outline' | 'blocks'>('outline');
+  const [paletteSearch, setPaletteSearch] = useState<string>('');
   const [inspectorOpen, setInspectorOpen] = useState<boolean>(true);
   const [inspectorTab, setInspectorTab] = useState<'block' | 'lesson'>('lesson');
   const [mobilePane, setMobilePane] = useState<'tree' | 'canvas' | 'inspector'>('canvas');
@@ -168,9 +177,6 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
   const [inserterAt, setInserterAt] = useState<number | null>(null);
   const [inserterQuery, setInserterQuery] = useState<string>('');
   const [blockOutlineOpen, setBlockOutlineOpen] = useState<boolean>(true);
-  const [ribbonCollapsed, setRibbonCollapsed] = useState<boolean>(false);
-  const ribbonWrapRef = useRef<HTMLDivElement | null>(null);
-  const [ribbonHeight, setRibbonHeight] = useState<number>(0);
   const [dragBlockIdx, setDragBlockIdx] = useState<number | null>(null);
   const [dragOverIdx, setDragOverIdx] = useState<number | null>(null);
 
@@ -260,6 +266,35 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
   );
 
   const [fallbackWikiPages, setFallbackWikiPages] = useState<WikiPageItem[]>([]);
+  const [sharedBlocks, setSharedBlocks] = useState<SharedContentBlockItem[]>([]);
+
+  const reloadSharedBlocks = useCallback(() => {
+    if (!resolvedCourseId) {
+      setSharedBlocks([]);
+      return;
+    }
+    teachingApi
+      .listSharedBlocks(resolvedCourseId)
+      .then((res) => setSharedBlocks(res.items || []))
+      .catch(() => {
+        // ignore optional shared blocks load error
+      });
+  }, [resolvedCourseId]);
+
+  useEffect(() => {
+    reloadSharedBlocks();
+  }, [reloadSharedBlocks]);
+
+  const appendUploadedResource = useCallback(
+    (created: Resource) => {
+      if (studioMode === 'COURSE') {
+        setCourseShell((prev) => (prev ? { ...prev, resources: [created, ...(prev.resources || []).filter((r) => r.id !== created.id)] } : prev));
+      } else {
+        setClassShell((prev) => (prev ? { ...prev, resources: [created, ...(prev.resources || []).filter((r) => r.id !== created.id)] } : prev));
+      }
+    },
+    [studioMode]
+  );
 
   useEffect(() => {
     const shellPages = studioMode === 'COURSE' ? courseShell?.wiki_pages : classShell?.wiki_pages;
@@ -306,19 +341,21 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
 
   const canManageTree = studioMode === 'COURSE' && Boolean(courseShell?.capabilities.can_manage);
 
-  useEffect(() => {
-    const el = ribbonWrapRef.current;
-    if (!el) {
-      setRibbonHeight(0);
-      return;
-    }
-    const measure = () => setRibbonHeight(Math.ceil(el.getBoundingClientRect().height));
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [activeLessonId, lessonLoading, canEdit]);
+  const normalizedPaletteSearch = paletteSearch.trim().toLowerCase();
+  const leftPaletteGroups = useMemo(
+    () =>
+      BLOCK_PALETTE_GROUPS.map((grp) => ({
+        ...grp,
+        items: grp.items.filter(
+          (it) =>
+            !normalizedPaletteSearch ||
+            it.label.toLowerCase().includes(normalizedPaletteSearch) ||
+            (BLOCK_TYPE_NAMES[it.type] || '').toLowerCase().includes(normalizedPaletteSearch) ||
+            it.type.toLowerCase().includes(normalizedPaletteSearch)
+        ),
+      })).filter((grp) => grp.items.length > 0),
+    [normalizedPaletteSearch]
+  );
 
   // Push snapshot to Undo/Redo stack
   const recordHistory = useCallback((nextBlocks: LessonBlock[], nextMarkers: VideoQuizMarker[]) => {
@@ -1413,8 +1450,8 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
               });
             }}
             aria-pressed={leftPaneOpen}
-            title={leftPaneOpen ? 'Thu gọn cây chương bài' : 'Mở cây chương bài'}
-            aria-label={leftPaneOpen ? 'Thu gọn cây chương bài' : 'Mở cây chương bài'}
+            title={leftPaneOpen ? 'Thu gọn cây đề cương & khối nội dung' : 'Mở cây đề cương & khối nội dung'}
+            aria-label={leftPaneOpen ? 'Thu gọn cây đề cương & khối nội dung' : 'Mở cây đề cương & khối nội dung'}
           >
             <IconSidebarLeft size={16} />
           </button>
@@ -1609,7 +1646,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
             setMobilePane('tree');
           }}
         >
-          Chương & Bài (<span className="tabular-nums">{totalLessonsCount}</span>)
+          Đề cương &amp; Khối (<span className="tabular-nums">{totalLessonsCount}</span>)
         </button>
         <button
           type="button"
@@ -1641,26 +1678,47 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
         }`}
         data-mobile-pane={mobilePane}
       >
-        {/* ----------------- LEFT PANE: CURRICULUM TREE ----------------- */}
+        {/* ----------------- LEFT PANE: CURRICULUM TREE & BLOCK PALETTE ----------------- */}
         {leftPaneOpen && (
-          <aside className="ls-left-pane" aria-label="Cấu trúc chương và bài học">
-            <div className="ls-pane-head">
-              <strong>Cấu trúc chương bài</strong>
-              <span className="t-sub tabular-nums">
-                {outline.length} chương · {totalLessonsCount} bài
-              </span>
+          <aside className="ls-left-pane" aria-label="Cấu trúc chương bài và khối nội dung">
+            <div className="ls-left-tabs" role="tablist" aria-label="Chuyển đổi cây đề cương và khối nội dung">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={leftPaneTab === 'outline'}
+                onClick={() => setLeftPaneTab('outline')}
+              >
+                Đề cương
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={leftPaneTab === 'blocks'}
+                onClick={() => setLeftPaneTab('blocks')}
+              >
+                Khối nội dung
+              </button>
             </div>
 
-            {totalLessonsCount >= 3 && (
-              <div style={{ padding: '0 12px 10px' }}>
-                <SearchInput
-                  value={treeSearch}
-                  onChange={setTreeSearch}
-                  placeholder="Tìm chương hoặc bài học…"
-                  label="Tìm chương hoặc bài học"
-                />
-              </div>
-            )}
+            {leftPaneTab === 'outline' ? (
+              <>
+                <div className="ls-pane-head">
+                  <strong>Cấu trúc chương bài</strong>
+                  <span className="t-sub tabular-nums">
+                    {outline.length} chương · {totalLessonsCount} bài
+                  </span>
+                </div>
+
+                {totalLessonsCount >= 3 && (
+                  <div style={{ padding: '0 12px 10px' }}>
+                    <SearchInput
+                      value={treeSearch}
+                      onChange={setTreeSearch}
+                      placeholder="Tìm chương hoặc bài học…"
+                      label="Tìm chương hoặc bài học"
+                    />
+                  </div>
+                )}
 
             {studioMode === 'COURSE' && classesUsing.length > 1 && (
               <div className="ls-tree-notice">
@@ -2027,6 +2085,71 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                 </Btn>
               </form>
             )}
+              </>
+            ) : (
+              <>
+                <div className="ls-pane-head">
+                  <strong>Khối nội dung</strong>
+                  <span className="t-sub tabular-nums">{ALL_RIBBON_ITEMS.length} loại khối</span>
+                </div>
+
+                <div style={{ padding: '10px 12px 6px' }}>
+                  <SearchInput
+                    value={paletteSearch}
+                    onChange={setPaletteSearch}
+                    placeholder="Tìm loại khối nội dung…"
+                    label="Tìm loại khối nội dung"
+                  />
+                </div>
+
+                {!activeLessonId ? (
+                  <div className="ls-tree-notice">
+                    Chọn một bài học trong tab <strong>Cây đề cương</strong> để chèn khối nội dung.
+                  </div>
+                ) : !canEdit ? (
+                  <div className="ls-tree-notice">
+                    Bài học đang ở chế độ chỉ xem — không thể chèn thêm khối mới.
+                  </div>
+                ) : null}
+
+                <div className="ls-palette-scroll">
+                  {leftPaletteGroups.length === 0 ? (
+                    <p className="t-sub" style={{ padding: '12px 8px', margin: 0 }}>
+                      Không tìm thấy khối nào khớp “{paletteSearch}”.
+                    </p>
+                  ) : (
+                    leftPaletteGroups.map((grp) => (
+                      <div key={grp.group} className="ls-palette-group">
+                        <div className="ls-palette-group__title">{grp.group}</div>
+                        <div className="ls-palette-grid">
+                          {grp.items.map((it) => (
+                            <button
+                              key={it.type}
+                              type="button"
+                              className="ls-palette-btn"
+                              disabled={!canEdit || !activeLessonId}
+                              title={`Chèn khối: ${it.label}`}
+                              onClick={() => {
+                                insertBlock(it.type);
+                                setMobilePane('canvas');
+                              }}
+                            >
+                              <span className="ls-palette-btn__icon" aria-hidden="true">
+                                <BlockTypeIcon type={it.type} size={15} />
+                              </span>
+                              <span className="ls-palette-btn__label">{it.label}</span>
+                              <span className="ls-palette-btn__plus" aria-hidden="true">
+                                <IconPlus size={14} />
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </>
+            )}
           </aside>
         )}
 
@@ -2048,137 +2171,8 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
               <ErrorState error={lessonError} onRetry={() => loadActiveLesson(activeLessonId)} />
             </div>
           ) : (
-            <div
-              className="ls-center-flow"
-              style={{ ['--ls-ribbon-h' as string]: `${ribbonHeight}px` }}
-            >
-              {/* Sticky Word-style Full-Width Block Ribbon */}
-              {canEdit && (
-                <div ref={ribbonWrapRef} className="ls-word-ribbon-wrap">
-                  <div
-                    className={`ls-word-ribbon ${ribbonCollapsed ? 'is-collapsed' : ''}`}
-                    role="toolbar"
-                    aria-label="Thanh chèn khối nội dung"
-                  >
-                    {ribbonCollapsed ? (
-                      <button
-                        type="button"
-                        className="ls-word-ribbon__collapsed-trigger"
-                        onClick={() => setRibbonCollapsed(false)}
-                        title="Mở rộng thanh chèn khối nội dung"
-                      >
-                        <IconPlus size={15} />
-                        <span>Thanh chèn khối nội dung ({ALL_RIBBON_ITEMS.length} loại khối)</span>
-                      </button>
-                    ) : (
-                      <div className="ls-word-ribbon__row">
-                        {ALL_RIBBON_ITEMS.map((it) => (
-                          <button
-                            key={it.type}
-                            type="button"
-                            className="ls-word-ribbon__btn"
-                            title={`Chèn khối: ${it.label}`}
-                            onClick={() => insertBlock(it.type)}
-                          >
-                            <BlockTypeIcon type={it.type} size={15} />
-                            <span>{it.label}</span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      className="ls-word-ribbon__toggle"
-                      onClick={() => setRibbonCollapsed((v) => !v)}
-                      aria-expanded={!ribbonCollapsed}
-                      aria-label={ribbonCollapsed ? 'Mở rộng thanh chèn khối' : 'Thu gọn thanh chèn khối'}
-                      title={ribbonCollapsed ? 'Mở rộng thanh chèn khối' : 'Thu gọn thanh chèn khối'}
-                    >
-                      <span className={`ls-word-ribbon__toggle-icon ${ribbonCollapsed ? '' : 'is-open'}`}>
-                        <IconChevronDown size={16} />
-                      </span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <div className={`ls-editor-split ${blocks.length > 0 ? 'has-outline' : ''}`}>
-                {/* Vertical Left Block Order Navigator (Mục lục thứ tự các khối) */}
-                {blocks.length > 0 && (
-                  <aside className="ls-block-outline" aria-label="Mục lục thứ tự các khối nội dung">
-                    <div className="ls-block-outline__head">
-                      <button
-                        type="button"
-                        className="ls-block-outline__toggle"
-                        aria-expanded={blockOutlineOpen}
-                        onClick={() => setBlockOutlineOpen((v) => !v)}
-                      >
-                        {blockOutlineOpen ? <IconChevronDown size={15} /> : <IconChevronRight size={15} />}
-                        <span>Thứ tự khối ({blocks.length})</span>
-                      </button>
-                      <span className="t-sub" style={{ margin: 0, fontSize: 11 }}>
-                        Chọn khối để nhảy tới sửa
-                      </span>
-                    </div>
-                    {blockOutlineOpen && (
-                      <div className="ls-block-outline__list">
-                        {blocks.map((b, bi) => {
-                          const isActive = b.id === selectedBlockId;
-                          const mCount = markers.filter((m) => m.block_id === b.id).length;
-                          const typeLabel = BLOCK_TYPE_NAMES[b.block_type] || b.block_type;
-                          const summary = getBlockSummary(b, mCount);
-                          return (
-                            <div
-                              key={b.id}
-                              className={`ls-block-outline__item ${isActive ? 'is-active' : ''}`}
-                            >
-                              <button
-                                type="button"
-                                className="ls-block-outline__jump"
-                                onClick={() => jumpToBlock(b.id)}
-                                title={`Đi tới khối ${bi + 1}: ${typeLabel} — ${summary}`}
-                              >
-                                <span className="ls-block-outline__num tabular-nums">
-                                  {String(bi + 1).padStart(2, '0')}
-                                </span>
-                                <BlockTypeIcon type={b.block_type} size={14} />
-                                <span className="ls-block-outline__text">
-                                  <span className="ls-block-outline__type">{typeLabel}</span>
-                                  <span className="ls-block-outline__summary">{summary}</span>
-                                </span>
-                              </button>
-                              {canEdit && blocks.length > 1 && (
-                                <div className="ls-block-outline__moves">
-                                  <button
-                                    type="button"
-                                    className="ls-table-del-btn"
-                                    disabled={bi === 0}
-                                    onClick={() => moveBlock(bi, -1)}
-                                    aria-label={`Đưa khối ${bi + 1} lên trên`}
-                                    title="Đưa lên trên"
-                                  >
-                                    <IconArrowUp size={13} />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="ls-table-del-btn"
-                                    disabled={bi === blocks.length - 1}
-                                    onClick={() => moveBlock(bi, 1)}
-                                    aria-label={`Đưa khối ${bi + 1} xuống dưới`}
-                                    title="Đưa xuống dưới"
-                                  >
-                                    <IconArrowDown size={13} />
-                                  </button>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </aside>
-                )}
-
+            <div className="ls-center-flow">
+              <div className="ls-editor-split">
                 <div className="ls-canvas-inner">
                   {/* Lesson Header Card — Clean Editorial Surface */}
               <div className="ls-lesson-hero">
@@ -3693,6 +3687,26 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                               </div>
                             </div>
                           )}
+
+                          {/* 16. EXTENDED BLOCKS: divider, tabs, audio, worked_example, shared_block, collapsible */}
+                          {(b.block_type === 'divider' ||
+                            b.block_type === 'tabs' ||
+                            b.block_type === 'audio' ||
+                            b.block_type === 'worked_example' ||
+                            b.block_type === 'shared_block' ||
+                            b.block_type === 'collapsible') && (
+                            <ExtendedBlockEditor
+                              block={b}
+                              canEdit={canEdit}
+                              courseId={resolvedCourseId}
+                              classId={studioMode === 'CLASS' ? routeClassId : null}
+                              resources={resources}
+                              onResourceCreated={appendUploadedResource}
+                              sharedBlocks={sharedBlocks}
+                              onSharedBlocksChanged={reloadSharedBlocks}
+                              onUpdate={(patch) => updateBlockContent(b.id, patch)}
+                            />
+                          )}
                               </div>
                             )}
                           </article>
@@ -3895,18 +3909,100 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
 
             <div className="ls-inspector-body">
               {inspectorTab === 'block' ? (
-                !selectedBlock ? (
-                  <p className="t-sub">
-                    Nhấp vào một khối nội dung ở khung giữa để thiết lập hiển thị, điều kiện làm bài hoặc vị trí chèn.
-                  </p>
-                ) : (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                    <div>
-                      <span className="t-sub">Đang chọn</span>
-                      <strong style={{ display: 'block', fontSize: 15 }}>
-                        {BLOCK_TYPE_NAMES[selectedBlock.block_type] || selectedBlock.block_type}
-                      </strong>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                  {activeLessonId && (
+                    <div className="ls-block-outline ls-block-outline--inspector" aria-label="Mục lục thứ tự các khối nội dung">
+                      <div className="ls-block-outline__head">
+                        <button
+                          type="button"
+                          className="ls-block-outline__toggle"
+                          aria-expanded={blockOutlineOpen}
+                          onClick={() => setBlockOutlineOpen((v) => !v)}
+                        >
+                          {blockOutlineOpen ? <IconChevronDown size={15} /> : <IconChevronRight size={15} />}
+                          <span className="tabular-nums">Thứ tự khối ({blocks.length})</span>
+                        </button>
+                        <span className="t-sub" style={{ margin: 0, fontSize: 11 }}>
+                          Chọn khối để nhảy tới sửa hoặc đổi thứ tự
+                        </span>
+                      </div>
+                      {blockOutlineOpen && (
+                        blocks.length === 0 ? (
+                          <p className="t-sub" style={{ margin: 0, fontSize: 12 }}>
+                            Chưa có khối nội dung nào. Mở tab <strong>Khối nội dung</strong> bên trái để thêm.
+                          </p>
+                        ) : (
+                          <div className="ls-block-outline__list">
+                            {blocks.map((b, bi) => {
+                              const isActive = b.id === selectedBlockId;
+                              const mCount = markers.filter((m) => m.block_id === b.id).length;
+                              const typeLabel = BLOCK_TYPE_NAMES[b.block_type] || b.block_type;
+                              const summary = getBlockSummary(b, mCount);
+                              return (
+                                <div
+                                  key={b.id}
+                                  className={`ls-block-outline__item ${isActive ? 'is-active' : ''}`}
+                                >
+                                  <button
+                                    type="button"
+                                    className="ls-block-outline__jump"
+                                    onClick={() => jumpToBlock(b.id)}
+                                    title={`Đi tới khối ${bi + 1}: ${typeLabel} — ${summary}`}
+                                  >
+                                    <span className="ls-block-outline__num tabular-nums">
+                                      {String(bi + 1).padStart(2, '0')}
+                                    </span>
+                                    <BlockTypeIcon type={b.block_type} size={14} />
+                                    <span className="ls-block-outline__text">
+                                      <span className="ls-block-outline__type">{typeLabel}</span>
+                                      <span className="ls-block-outline__summary">{summary}</span>
+                                    </span>
+                                  </button>
+                                  {canEdit && blocks.length > 1 && (
+                                    <div className="ls-block-outline__moves">
+                                      <button
+                                        type="button"
+                                        className="ls-table-del-btn"
+                                        disabled={bi === 0}
+                                        onClick={() => moveBlock(bi, -1)}
+                                        aria-label={`Đưa khối ${bi + 1} lên trên`}
+                                        title="Đưa lên trên"
+                                      >
+                                        <IconArrowUp size={13} />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="ls-table-del-btn"
+                                        disabled={bi === blocks.length - 1}
+                                        onClick={() => moveBlock(bi, 1)}
+                                        aria-label={`Đưa khối ${bi + 1} xuống dưới`}
+                                        title="Đưa xuống dưới"
+                                      >
+                                        <IconArrowDown size={13} />
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )
+                      )}
                     </div>
+                  )}
+
+                  {!selectedBlock ? (
+                    <p className="t-sub" style={{ margin: 0 }}>
+                      Nhấp vào một khối nội dung ở danh sách trên hoặc khung giữa để thiết lập hiển thị, điều kiện làm bài hoặc vị trí chèn.
+                    </p>
+                  ) : (
+                    <div className="ls-inspector-selected-props">
+                      <div>
+                        <span className="t-sub">Đang chọn</span>
+                        <strong style={{ display: 'block', fontSize: 15 }}>
+                          {BLOCK_TYPE_NAMES[selectedBlock.block_type] || selectedBlock.block_type}
+                        </strong>
+                      </div>
 
                     {/* Mode B Anchor Position */}
                     {studioMode === 'CLASS' && (
@@ -4074,50 +4170,104 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                       </div>
                     )}
 
-                    {/* Universal Display Options (Section VII.2) */}
-                    {selectedBlock.block_type !== 'math' && (
-                      <div className="ls-inspector-group">
-                        <strong>Tùy chọn hiển thị khối</strong>
-                        <label className="ls-check-row">
-                          <input
-                            type="checkbox"
+                    {/* Universal Display Options (2x3 Select Grid matching design spec) */}
+                    <div className="ls-inspector-group">
+                      <strong>Tùy chọn hiển thị</strong>
+                      <div className="ls-display-grid">
+                        <Field label="Hiển thị với">
+                          <UiSelect
+                            className="t-input"
                             disabled={!canEdit}
-                            checked={Boolean(selectedDisplayCfg.highlight)}
-                            onChange={(e) => setSelectedDisplayPatch({ highlight: e.target.checked })}
-                          />
-                          <span>Làm nổi bật khối quan trọng</span>
-                        </label>
-                        <label className="ls-check-row">
-                          <input
-                            type="checkbox"
+                            value={selectedDisplayCfg.visibility || (selectedDisplayCfg.hidden ? 'HIDDEN' : 'ALL')}
+                            onChange={(e) => {
+                              const vis = e.target.value as BlockVisibility;
+                              setSelectedDisplayPatch({
+                                visibility: vis,
+                                hidden: vis === 'HIDDEN',
+                              });
+                            }}
+                          >
+                            <option value="ALL">Mọi người</option>
+                            <option value="INSTRUCTOR_ONLY">Chỉ giảng viên</option>
+                            <option value="STUDENT_ONLY">Chỉ học viên</option>
+                            <option value="HIDDEN">Ẩn khối</option>
+                          </UiSelect>
+                        </Field>
+                        <Field label="Độ rộng">
+                          <UiSelect
+                            className="t-input"
                             disabled={!canEdit}
-                            checked={Boolean(selectedDisplayCfg.collapsible)}
-                            onChange={(e) => setSelectedDisplayPatch({ collapsible: e.target.checked })}
-                          />
-                          <span>Cho phép học viên thu gọn / mở rộng</span>
-                        </label>
-                        {selectedDisplayCfg.collapsible && (
-                          <label className="ls-check-row">
-                            <input
-                              type="checkbox"
-                              disabled={!canEdit}
-                              checked={Boolean(selectedDisplayCfg.default_collapsed)}
-                              onChange={(e) => setSelectedDisplayPatch({ default_collapsed: e.target.checked })}
-                            />
-                            <span>Mặc định thu gọn khi mới mở bài</span>
-                          </label>
-                        )}
-                        <label className="ls-check-row">
-                          <input
-                            type="checkbox"
+                            value={selectedDisplayCfg.width || 'FULL'}
+                            onChange={(e) => setSelectedDisplayPatch({ width: e.target.value as BlockWidth })}
+                          >
+                            <option value="FULL">Toàn khổ</option>
+                            <option value="WIDE">Rộng (85%)</option>
+                            <option value="MEDIUM">Vừa (70%)</option>
+                            <option value="NARROW">Gọn (55%)</option>
+                          </UiSelect>
+                        </Field>
+                        <Field label="Căn khối">
+                          <UiSelect
+                            className="t-input"
                             disabled={!canEdit}
-                            checked={Boolean(selectedDisplayCfg.hidden)}
-                            onChange={(e) => setSelectedDisplayPatch({ hidden: e.target.checked })}
-                          />
-                          <span>Ẩn tạm thời khỏi giao diện học viên</span>
-                        </label>
+                            value={selectedDisplayCfg.align || 'LEFT'}
+                            onChange={(e) => setSelectedDisplayPatch({ align: e.target.value as BlockAlign })}
+                          >
+                            <option value="LEFT">Trái</option>
+                            <option value="CENTER">Giữa</option>
+                            <option value="RIGHT">Phải</option>
+                          </UiSelect>
+                        </Field>
+                        <Field label="Khoảng cách">
+                          <UiSelect
+                            className="t-input"
+                            disabled={!canEdit}
+                            value={selectedDisplayCfg.spacing || 'NORMAL'}
+                            onChange={(e) => setSelectedDisplayPatch({ spacing: e.target.value as BlockSpacing })}
+                          >
+                            <option value="NORMAL">Thường</option>
+                            <option value="COMPACT">Gọn</option>
+                            <option value="RELAXED">Rộng</option>
+                          </UiSelect>
+                        </Field>
+                        <Field label="Khung viền">
+                          <UiSelect
+                            className="t-input"
+                            disabled={!canEdit}
+                            value={selectedDisplayCfg.border || (selectedDisplayCfg.highlight ? 'HIGHLIGHT' : 'NONE')}
+                            onChange={(e) => {
+                              const bStyle = e.target.value as BlockBorderStyle;
+                              setSelectedDisplayPatch({
+                                border: bStyle,
+                                highlight: bStyle === 'HIGHLIGHT',
+                              });
+                            }}
+                          >
+                            <option value="NONE">Không</option>
+                            <option value="SUBTLE">Viền mảnh</option>
+                            <option value="CARD">Thẻ nổi</option>
+                            <option value="HIGHLIGHT">Nhấn nổi bật</option>
+                          </UiSelect>
+                        </Field>
+                        <Field label="Thu gọn mặc định">
+                          <UiSelect
+                            className="t-input"
+                            disabled={!canEdit}
+                            value={selectedDisplayCfg.default_collapsed ? 'YES' : 'NO'}
+                            onChange={(e) => {
+                              const collapsed = e.target.value === 'YES';
+                              setSelectedDisplayPatch({
+                                default_collapsed: collapsed,
+                                collapsible: collapsed,
+                              });
+                            }}
+                          >
+                            <option value="NO">Không</option>
+                            <option value="YES">Có</option>
+                          </UiSelect>
+                        </Field>
                       </div>
-                    )}
+                    </div>
 
                     {canEdit && (
                       <div className="ls-inspector-footer">
@@ -4159,8 +4309,9 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                         </Btn>
                       </div>
                     )}
-                  </div>
-                )
+                    </div>
+                  )}
+                </div>
               ) : studioMode === 'COURSE' ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                   <Field label="Thời lượng dự kiến (phút)">

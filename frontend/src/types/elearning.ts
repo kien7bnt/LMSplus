@@ -93,6 +93,9 @@ export type BlockType =
   | 'image'
   | 'video'
   | 'audio'
+  | 'worked_example'
+  | 'shared_block'
+  | 'collapsible'
   | 'diagram_mermaid'
   | 'attachment'
   | 'code_block';

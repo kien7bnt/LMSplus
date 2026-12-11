@@ -458,6 +458,24 @@ export async function ensureTeachingSchema(db) {
     );
     CREATE INDEX IF NOT EXISTS idx_question_bank_course ON question_bank_items(course_id, deleted_at);
 
+    CREATE TABLE IF NOT EXISTS shared_content_blocks (
+      id TEXT PRIMARY KEY,
+      course_id TEXT NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      summary TEXT NOT NULL DEFAULT '',
+      body TEXT NOT NULL DEFAULT '',
+      content_format TEXT NOT NULL DEFAULT 'TEXT' CHECK (content_format IN ('TEXT','CALLOUT','CODE')),
+      callout_variant TEXT NOT NULL DEFAULT 'note',
+      code_language TEXT NOT NULL DEFAULT 'text',
+      version INTEGER NOT NULL DEFAULT 1,
+      created_by TEXT NULL,
+      updated_by TEXT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      deleted_at TEXT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_shared_content_blocks_course ON shared_content_blocks(course_id, deleted_at);
+
     CREATE TABLE IF NOT EXISTS video_quiz_markers (
       id TEXT PRIMARY KEY,
       lesson_id TEXT NOT NULL REFERENCES lessons(id) ON DELETE CASCADE,

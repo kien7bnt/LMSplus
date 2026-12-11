@@ -36,12 +36,12 @@ type Section = 'info' | 'content' | 'banks' | 'exam-bank' | 'versions' | 'wiki' 
 
 const SECTIONS: Array<{ id: Section; label: string }> = [
   { id: 'info', label: 'Thông tin môn học' },
+  { id: 'classes', label: 'Lớp môn học sử dụng' },
+  { id: 'versions', label: 'Phiên bản & Ban hành' },
   { id: 'content', label: 'Đề cương' },
   { id: 'banks', label: 'Ngân hàng học liệu' },
   { id: 'exam-bank', label: 'Kho Đề thi' },
   { id: 'wiki', label: 'Wiki thuật ngữ' },
-  { id: 'classes', label: 'Lớp môn học sử dụng' },
-  { id: 'versions', label: 'Phiên bản & Ban hành' },
 ];
 
 function resolveSection(raw: string | null, scope?: string | null): Section {
@@ -306,6 +306,7 @@ export const CourseDetailPage: React.FC = () => {
         </nav>
       </div>
 
+      {section !== 'banks' && section !== 'exam-bank' && section !== 'wiki' && section !== 'content' && (
       <div className="t-stats t-course-stats">
         <div className="t-stat t-course-stat">
           <span className="t-stat__label">Đề cương môn học</span>
@@ -350,30 +351,29 @@ export const CourseDetailPage: React.FC = () => {
           <span className="t-stat__hint">Cộng tự động vào Khung CT</span>
         </div>
       </div>
+      )}
 
-      <div className="t-split">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 24, minWidth: 0 }}>
-          {section === 'info' && (
-            <CourseInfoTab
-              course={c}
-              activeSubTab={infoSubTab}
-              onSubTabChange={(next) => setParams({ section: 'info', sub: next })}
-              onChanged={reloadAll}
-            />
-          )}
-          {section === 'content' && (
-            <CourseOutlineTab
-              course={c}
-              onChanged={reloadAll}
-              setOutline={(o) => setData({ ...c, outline: o })}
-            />
-          )}
-          {section === 'banks' && <BanksPage key={`course-banks-${c.id}`} embeddedCourseId={c.id} lockedScope="TEACHING_BANK" />}
-          {section === 'exam-bank' && <BanksPage key={`course-exam-bank-${c.id}`} embeddedCourseId={c.id} lockedScope="EXAM_BANK" />}
-          {section === 'wiki' && <CourseWikiPanel courseId={c.id} />}
-          {section === 'classes' && <CourseClassesTab course={c} />}
-          {section === 'versions' && <CourseVersionsTab course={c} onCourseChanged={reloadAll} />}
-        </div>
+      <div className="t-split"> 
+        {section === 'info' && (
+          <CourseInfoTab
+            course={c}
+            activeSubTab={infoSubTab}
+            onSubTabChange={(next) => setParams({ section: 'info', sub: next })}
+            onChanged={reloadAll}
+          />
+        )}
+        {section === 'content' && (
+          <CourseOutlineTab
+            course={c}
+            onChanged={reloadAll}
+            setOutline={(o) => setData({ ...c, outline: o })}
+          />
+        )}
+        {section === 'banks' && <BanksPage key={`course-banks-${c.id}`} embeddedCourseId={c.id} lockedScope="TEACHING_BANK" />}
+        {section === 'exam-bank' && <BanksPage key={`course-exam-bank-${c.id}`} embeddedCourseId={c.id} lockedScope="EXAM_BANK" />}
+        {section === 'wiki' && <CourseWikiPanel courseId={c.id} />}
+        {section === 'classes' && <CourseClassesTab course={c} />}
+        {section === 'versions' && <CourseVersionsTab course={c} onCourseChanged={reloadAll} />}
       </div>
 
       {editOpen && me.data && (

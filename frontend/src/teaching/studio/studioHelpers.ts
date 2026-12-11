@@ -32,6 +32,12 @@ export const BLOCK_TYPE_NAMES: Record<string, string> = {
   assignment: 'Bài tập thực hành',
   assignment_link: 'Liên kết bài tập',
   step_by_step_solution: 'Lời giải từng bước',
+  worked_example: 'Ví dụ có lời giải',
+  divider: 'Đường phân cách',
+  tabs: 'Tab nội dung',
+  audio: 'Âm thanh',
+  shared_block: 'Block dùng chung',
+  collapsible: 'Thu gọn / mở rộng',
   embed: 'Học liệu nhúng an toàn',
 };
 
@@ -44,18 +50,24 @@ export const BLOCK_PALETTE_GROUPS: Array<{
     items: [
       { type: 'paragraph', label: 'Đoạn văn bản', quick: true },
       { type: 'heading', label: 'Tiêu đề mục' },
+      { type: 'divider', label: 'Đường phân cách' },
+      { type: 'tabs', label: 'Tab nội dung' },
+      { type: 'collapsible', label: 'Thu gọn / mở rộng' },
       { type: 'callout', label: 'Hộp ghi chú' },
       { type: 'quote', label: 'Trích dẫn' },
+      { type: 'worked_example', label: 'Ví dụ có lời giải' },
       { type: 'step_by_step_solution', label: 'Lời giải từng bước' },
       { type: 'table', label: 'Bảng dữ liệu' },
       { type: 'math', label: 'Công thức Toán' },
       { type: 'code', label: 'Khối mã nguồn' },
+      { type: 'shared_block', label: 'Block dùng chung' },
     ],
   },
   {
     group: 'Video & Học liệu số',
     items: [
       { type: 'video', label: 'Video & Quiz', quick: true },
+      { type: 'audio', label: 'Âm thanh' },
       { type: 'image', label: 'Hình ảnh', quick: true },
       { type: 'pdf', label: 'Tài liệu PDF', quick: true },
       { type: 'file', label: 'Tệp đính kèm' },
@@ -129,6 +141,23 @@ export function getBlockSummary(block: LessonBlock, markerCount: number): string
       const steps = Array.isArray(c.steps) ? c.steps.length : 0;
       return `${String(c.problem || 'Bài toán mẫu').slice(0, 48)} · ${steps} bước`;
     }
+    case 'divider':
+      return String(c.label || '').trim() || (c.style === 'dashed' ? 'Đường nét đứt' : c.style === 'dotted' ? 'Đường nét chấm' : 'Đường nét liền');
+    case 'tabs': {
+      const tabs = Array.isArray(c.tabs) ? c.tabs : [];
+      const names = tabs.map((t) => t?.label).filter(Boolean).slice(0, 3).join(' / ');
+      return names ? `${tabs.length} tab: ${names}` : `${tabs.length} tab nội dung`;
+    }
+    case 'audio':
+      return String(c.title || c.caption || (c.resource_id ? 'Đã tải tệp âm thanh' : c.url ? 'Liên kết âm thanh' : 'Chưa gắn âm thanh')).slice(0, 72);
+    case 'worked_example': {
+      const steps = Array.isArray(c.steps) ? c.steps.length : 0;
+      return `${String(c.title || c.problem || 'Ví dụ có lời giải').slice(0, 48)} · ${steps} bước`;
+    }
+    case 'shared_block':
+      return String(c.resolved?.title || c.title || 'Chưa chọn block dùng chung').slice(0, 72);
+    case 'collapsible':
+      return String(c.title || 'Nội dung đọc thêm').slice(0, 72);
     default:
       return String(c.title || c.prompt || '').slice(0, 72);
   }
@@ -266,6 +295,72 @@ export function makeNewBlock(type: BlockType, resources: Resource[]): LessonBloc
             { title: 'Bước 1: Phân tích đề bài', explanation: 'Xác định dữ kiện đầu vào và điều kiện bài toán.' },
             { title: 'Bước 2: Thực hiện biến đổi & Kết luận', explanation: 'Trình bày kết quả cuối cùng.' },
           ],
+        },
+      };
+    case 'divider':
+      return {
+        id,
+        block_type: 'divider',
+        content: { style: 'solid', label: '' },
+      };
+    case 'tabs':
+      return {
+        id,
+        block_type: 'tabs',
+        content: {
+          title: 'So sánh phiên bản minh họa',
+          tabs: [
+            { id: 'tab_1', label: 'Python', content_type: 'code', language: 'python', content: 'print("Xin chào LMSPLUS")' },
+            { id: 'tab_2', label: 'Java', content_type: 'code', language: 'java', content: 'System.out.println("Xin chào LMSPLUS");' },
+          ],
+        },
+      };
+    case 'audio':
+      return {
+        id,
+        block_type: 'audio',
+        content: {
+          source_type: 'UPLOAD',
+          resource_id: '',
+          url: '',
+          title: 'Đoạn âm thanh minh họa',
+          caption: '',
+          transcript: '',
+        },
+      };
+    case 'worked_example':
+      return {
+        id,
+        block_type: 'worked_example',
+        content: {
+          title: 'Ví dụ minh họa',
+          problem: 'Đề bài: Giải thích hoặc tính toán yêu cầu của ví dụ mẫu tại đây.',
+          button_label: 'Xem lời giải',
+          hide_label: 'Ẩn lời giải',
+          final_answer: '',
+          steps: [
+            { title: 'Bước 1: Phân tích dữ kiện', explanation: 'Xác định các đại lượng và điều kiện đầu vào.' },
+            { title: 'Bước 2: Triển khai lời giải', explanation: 'Thực hiện các phép biến đổi chi tiết.' },
+          ],
+        },
+      };
+    case 'shared_block':
+      return {
+        id,
+        block_type: 'shared_block',
+        content: {
+          shared_block_id: '',
+          title: '',
+        },
+      };
+    case 'collapsible':
+      return {
+        id,
+        block_type: 'collapsible',
+        content: {
+          title: 'Đọc thêm: Kiến thức mở rộng',
+          body: 'Nhập nội dung đọc thêm hoặc phần giải thích nâng cao (ẩn mặc định khi học viên mở bài).',
+          default_open: false,
         },
       };
     default:

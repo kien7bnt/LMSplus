@@ -389,6 +389,36 @@ export const teachingApi = {
       data_base64: arrayBufferToBase64(buf),
     });
   },
+  uploadAudioFile: async (opts: { file: File; courseId: string; classId?: string | null; title?: string }): Promise<Resource> => {
+    const buf = await opts.file.arrayBuffer();
+    return send<Resource>('POST', '/media/audio', {
+      course_id: opts.courseId,
+      class_id: opts.classId || undefined,
+      title: (opts.title || opts.file.name.replace(/\.[^.]+$/, '')).slice(0, 200),
+      file_name: opts.file.name,
+      data_base64: arrayBufferToBase64(buf),
+    });
+  },
+  listSharedBlocks: (courseId: string) =>
+    get<{ items: import('./apiTypes').SharedContentBlockItem[]; can_edit: boolean }>(`/courses/${courseId}/shared-blocks`),
+  createSharedBlock: (courseId: string, body: {
+    title: string;
+    summary?: string;
+    body?: string;
+    content_format?: 'TEXT' | 'CALLOUT' | 'CODE';
+    callout_variant?: string;
+    code_language?: string;
+  }) => send<import('./apiTypes').SharedContentBlockItem>('POST', `/courses/${courseId}/shared-blocks`, body),
+  updateSharedBlock: (id: string, body: {
+    title?: string;
+    summary?: string;
+    body?: string;
+    content_format?: 'TEXT' | 'CALLOUT' | 'CODE';
+    callout_variant?: string;
+    code_language?: string;
+  }) => send<import('./apiTypes').SharedContentBlockItem>('PATCH', `/shared-blocks/${id}`, body),
+  deleteSharedBlock: (id: string) =>
+    send<{ deleted_id: string }>('DELETE', `/shared-blocks/${id}`),
   classLessonQuizAnalytics: (classId: string, lessonId: string) =>
     get<ClassQuizAnalytics>(`/classes/${classId}/lessons/${lessonId}/quiz-analytics`),
 
