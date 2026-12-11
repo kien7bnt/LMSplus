@@ -14,7 +14,7 @@ import {
 } from './http.mjs';
 import {
   isAdmin, isStaff, isHeadOfDepartment, isInstructor, isStudent,
-  assertDepartmentScope, sameDept, safeJson, userDepartmentIds,
+  assertDepartmentScope, requireRbacPermission, sameDept, safeJson, userDepartmentIds,
 } from './scope.mjs';
 import { getAttendancePolicy, rateFromCounts } from './attendance.mjs';
 import { buildPloCloCoverageReport } from './outcomesService.mjs';
@@ -30,9 +30,17 @@ import {
 
 const CURR_CODE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{1,39}$/;
 
-function requireAdminOrStaff(user, deptId = null) {
+function requireAdminOrStaff(user, deptId = null, permKey = null) {
+  if (permKey) {
+    requireRbacPermission(user, permKey, isAdmin(user) || isStaff(user), {
+      code: 'PROGRAM_MANAGE_FORBIDDEN',
+      message: permKey === 'cohorts.manage'
+        ? 'Tài khoản của bạn chưa được cấp quyền quản lý Lớp khóa học.'
+        : 'Tài khoản của bạn chưa được cấp quyền quản lý Khung chương trình.',
+    });
+  }
   if (isAdmin(user)) return;
-  if (isStaff(user)) {
+  if (isStaff(user) || permKey) {
     assertDepartmentScope(user, deptId, 'Bạn không có quyền thao tác ngoài đơn vị phụ trách.');
     return;
   }
@@ -343,7 +351,7 @@ export function registerCurriculaAndCohortRoutes(route) {
 
   route('POST', '/curricula', async ({ db, user, body }) => {
     const deptId = body.department_id || user.department_id || 'khoi_5';
-    requireAdminOrStaff(user, deptId);
+    requireAdminOrStaff(user, deptId, 'curricula.manage');
     const code = text(body, 'code', { required: true, max: 40, label: 'mã khung chương trình' }).toUpperCase();
     if (!CURR_CODE_RE.test(code)) fail(422, 'VALIDATION_ERROR', 'Mã khung chương trình chỉ gồm chữ, số, dấu chấm, gạch ngang.');
     if (await db.prepare('SELECT 1 FROM curricula WHERE UPPER(code) = ?').get(code)) {
@@ -459,7 +467,7 @@ export function registerCurriculaAndCohortRoutes(route) {
   route('PATCH', '/curricula/:id', async ({ db, user, body, params }) => {
     const curr = await db.prepare('SELECT * FROM curricula WHERE id = ?').get(params.id);
     if (!curr) fail(404, 'CURRICULUM_NOT_FOUND', 'Không tìm thấy khung chương trình.');
-    requireAdminOrStaff(user, curr.department_id);
+    requireAdminOrStaff(user, curr.department_id, 'curricula.manage');
     assertCurriculumEditable(curr, 'chỉnh sửa thông tin khung chương trình');
 
     if ('status' in body && body.status !== curr.status) {
@@ -485,7 +493,7 @@ export function registerCurriculaAndCohortRoutes(route) {
   route('DELETE', '/curricula/:id', async ({ db, user, params }) => {
     const curr = await db.prepare('SELECT * FROM curricula WHERE id = ?').get(params.id);
     if (!curr) fail(404, 'CURRICULUM_NOT_FOUND', 'Không tìm thấy khung chương trình.');
-    requireAdminOrStaff(user, curr.department_id);
+    requireAdminOrStaff(user, curr.department_id, 'curricula.manage');
     assertCurriculumEditable(curr, 'xóa khung chương trình');
     const cohortsUsing = (await db.prepare('SELECT COUNT(*) n FROM program_cohorts WHERE curriculum_id = ?').get(curr.id)).n;
     if (cohortsUsing > 0) {
@@ -504,7 +512,7 @@ export function registerCurriculaAndCohortRoutes(route) {
   route('POST', '/curricula/:id/subjects', async ({ db, user, body, params }) => {
     const curr = await db.prepare('SELECT * FROM curricula WHERE id = ?').get(params.id);
     if (!curr) fail(404, 'CURRICULUM_NOT_FOUND', 'Không tìm thấy khung chương trình.');
-    requireAdminOrStaff(user, curr.department_id);
+    requireAdminOrStaff(user, curr.department_id, 'curricula.manage');
     assertCurriculumEditable(curr, 'thêm môn học vào khung chương trình');
     const courseId = text(body, 'course_id', { required: true, max: 64, label: 'môn học' });
     const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(courseId);
@@ -542,7 +550,7 @@ export function registerCurriculaAndCohortRoutes(route) {
   route('PATCH', '/curricula/:id/subjects/:itemId', async ({ db, user, body, params }) => {
     const curr = await db.prepare('SELECT * FROM curricula WHERE id = ?').get(params.id);
     if (!curr) fail(404, 'CURRICULUM_NOT_FOUND', 'Không tìm thấy khung chương trình.');
-    requireAdminOrStaff(user, curr.department_id);
+    requireAdminOrStaff(user, curr.department_id, 'curricula.manage');
     assertCurriculumEditable(curr, 'cập nhật môn học trong khung chương trình');
     const item = await db.prepare('SELECT * FROM curriculum_subjects WHERE id = ? AND curriculum_id = ?').get(params.itemId, curr.id);
     if (!item) fail(404, 'CURRICULUM_SUBJECT_NOT_FOUND', 'Không tìm thấy môn học trong khung chương trình.');
@@ -575,7 +583,7 @@ export function registerCurriculaAndCohortRoutes(route) {
   route('DELETE', '/curricula/:id/subjects/:itemId', async ({ db, user, params }) => {
     const curr = await db.prepare('SELECT * FROM curricula WHERE id = ?').get(params.id);
     if (!curr) fail(404, 'CURRICULUM_NOT_FOUND', 'Không tìm thấy khung chương trình.');
-    requireAdminOrStaff(user, curr.department_id);
+    requireAdminOrStaff(user, curr.department_id, 'curricula.manage');
     assertCurriculumEditable(curr, 'gỡ môn học khỏi khung chương trình');
     const item = await db.prepare('SELECT * FROM curriculum_subjects WHERE id = ? AND curriculum_id = ?').get(params.itemId, curr.id);
     if (!item) fail(404, 'CURRICULUM_SUBJECT_NOT_FOUND', 'Không tìm thấy môn học trong khung chương trình.');
@@ -657,7 +665,7 @@ export function registerCurriculaAndCohortRoutes(route) {
     const curr = await db.prepare('SELECT * FROM curricula WHERE id = ?').get(curriculumId);
     if (!curr) fail(404, 'CURRICULUM_NOT_FOUND', 'Khung chương trình không tồn tại.');
     const deptId = body.department_id || curr.department_id || user.department_id || 'khoi_5';
-    requireAdminOrStaff(user, deptId);
+    requireAdminOrStaff(user, deptId, 'cohorts.manage');
     const requestedVerId = text(body, 'curriculum_version_id', { max: 64, label: 'phiên bản khung' }) || null;
     const initMode = (body?.quick_schedule || body?.generate_sessions)
       ? 'CREATE_AND_INITIALIZE'
@@ -1024,7 +1032,7 @@ export function registerCurriculaAndCohortRoutes(route) {
   route('PATCH', '/cohorts/:id', async ({ db, user, body, params }) => {
     const cohort = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(params.id);
     if (!cohort) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy lớp khóa học.');
-    requireAdminOrStaff(user, cohort.department_id);
+    requireAdminOrStaff(user, cohort.department_id, 'cohorts.manage');
     const f = {};
     if ('title' in body) f.title = text(body, 'title', { required: true, min: 3, max: 200, label: 'tên lớp khóa học' });
     if ('academic_year' in body) f.academic_year = text(body, 'academic_year', { max: 64, label: 'niên khóa' });
@@ -1081,7 +1089,7 @@ export function registerCurriculaAndCohortRoutes(route) {
   route('DELETE', '/cohorts/:id', async ({ db, user, params }) => {
     const cohort = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(params.id);
     if (!cohort) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy lớp khóa học.');
-    requireAdminOrStaff(user, cohort.department_id);
+    requireAdminOrStaff(user, cohort.department_id, 'cohorts.manage');
     const deletability = await inspectCohortDeletability(db, cohort.id);
     if (!deletability.canDelete) {
       fail(409, 'COHORT_IN_USE', deletability.reason);
@@ -1152,7 +1160,7 @@ export function registerCurriculaAndCohortRoutes(route) {
   route('POST', '/cohorts/:id/students', async ({ db, user, body, params }) => {
     const cohort = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(params.id);
     if (!cohort) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy lớp khóa học.');
-    requireAdminOrStaff(user, cohort.department_id);
+    requireAdminOrStaff(user, cohort.department_id, 'cohorts.manage');
     const ids = Array.isArray(body.students) ? body.students : [];
     return await enrollStudentsInCohort(db, user, cohort, ids);
   });
@@ -1160,7 +1168,7 @@ export function registerCurriculaAndCohortRoutes(route) {
   route('POST', '/cohorts/:id/students/import', async ({ db, user, body, params }) => {
     const cohort = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(params.id);
     if (!cohort) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy lớp khóa học.');
-    requireAdminOrStaff(user, cohort.department_id);
+    requireAdminOrStaff(user, cohort.department_id, 'cohorts.manage');
     const raw = typeof body.text === 'string' ? body.text : '';
     const identifiers = raw
       .split(/[\r\n,;\t]+/)
@@ -1204,7 +1212,7 @@ export function registerCurriculaAndCohortRoutes(route) {
   route('POST', '/cohorts/:id/students/:studentId/withdraw', async ({ db, user, body, params }) => {
     const cohort = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(params.id);
     if (!cohort) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy lớp khóa học.');
-    requireAdminOrStaff(user, cohort.department_id);
+    requireAdminOrStaff(user, cohort.department_id, 'cohorts.manage');
     const enr = await db.prepare(`SELECT * FROM cohort_enrollments WHERE cohort_id = ? AND student_id = ? AND status = 'ACTIVE'`).get(cohort.id, params.studentId);
     if (!enr) fail(404, 'ENROLLMENT_NOT_FOUND', 'Học viên không có trong danh sách đang học của lớp khóa học.');
     const rawNote = body?.note ?? body?.reason;
@@ -1223,12 +1231,12 @@ export function registerCurriculaAndCohortRoutes(route) {
   route('POST', '/cohorts/:id/students/:studentId/transfer', async ({ db, user, body, params }) => {
     const srcCohort = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(params.id);
     if (!srcCohort) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy lớp khóa học nguồn.');
-    requireAdminOrStaff(user, srcCohort.department_id);
+    requireAdminOrStaff(user, srcCohort.department_id, 'cohorts.manage');
     const targetCohortId = text(body, 'target_cohort_id', { required: true, max: 64, label: 'lớp khóa học đích' });
     if (targetCohortId === srcCohort.id) fail(422, 'VALIDATION_ERROR', 'Lớp khóa học đích phải khác lớp nguồn.');
     const dstCohort = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(targetCohortId);
     if (!dstCohort) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy lớp khóa học đích.');
-    requireAdminOrStaff(user, dstCohort.department_id);
+    requireAdminOrStaff(user, dstCohort.department_id, 'cohorts.manage');
     const enr = await db.prepare(`SELECT * FROM cohort_enrollments WHERE cohort_id = ? AND student_id = ? AND status = 'ACTIVE'`).get(srcCohort.id, params.studentId);
     if (!enr) fail(404, 'ENROLLMENT_NOT_FOUND', 'Học viên không thuộc lớp khóa học nguồn.');
     const rawTransferNote = body?.note ?? body?.reason;
@@ -1265,7 +1273,7 @@ export function registerCurriculaAndCohortRoutes(route) {
   route('POST', '/cohorts/:id/sync-roster', async ({ db, user, body, params }) => {
     const cohort = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(params.id);
     if (!cohort) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy lớp khóa học.');
-    requireAdminOrStaff(user, cohort.department_id);
+    requireAdminOrStaff(user, cohort.department_id, 'cohorts.manage');
     const classIds = Array.isArray(body?.class_ids) ? body.class_ids : null;
     let res;
     await tx(db, async () => {
@@ -1279,7 +1287,7 @@ export function registerCurriculaAndCohortRoutes(route) {
   route('POST', '/cohorts/:id/generate-classes', async ({ db, user, body, params }) => {
     const cohort = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(params.id);
     if (!cohort) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy lớp khóa học.');
-    requireAdminOrStaff(user, cohort.department_id);
+    requireAdminOrStaff(user, cohort.department_id, 'cohorts.manage');
     const requestedVerId = text(body || {}, 'curriculum_version_id', { max: 64, label: 'phiên bản khung' }) || null;
     const res = await initializeOrGenerateCohortClasses(db, user, {
       mode: 'GENERATE_MISSING_CLASSES',

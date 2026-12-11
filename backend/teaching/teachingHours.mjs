@@ -8,7 +8,7 @@
 import crypto from 'node:crypto';
 import { fail, nowIso, nowVn, oneOf, text, tx , mapAsync} from './http.mjs';
 import { vnDate } from './schema.mjs';
-import { isAdmin, isInstructor, isStaff, isHeadOfDepartment, canApproveDepartmentAcademic, assertDepartmentScope, sameDept, userDepartmentIds } from './scope.mjs';
+import { hasRbacPermission, isAdmin, isInstructor, isStaff, isHeadOfDepartment, canApproveDepartmentAcademic, assertDepartmentScope, sameDept, userDepartmentIds } from './scope.mjs';
 
 function appendDeptScopeFilter(clauses, params, column, user) {
   const depts = userDepartmentIds(user);
@@ -249,8 +249,8 @@ export function registerTeachingHoursRoutes(route) {
   });
 
   route('PUT', '/teaching-hours/quotas', async ({ db, user, body }) => {
-    if (!isAdmin(user) && !isStaff(user) && !isHeadOfDepartment(user)) {
-      fail(403, 'FORBIDDEN', 'Chỉ Trưởng bộ môn, Giáo vụ hoặc Quản trị viên mới được thiết lập định mức giờ giảng.');
+    if (!hasRbacPermission(user, 'teaching.hours.approve', isAdmin(user) || isStaff(user) || isHeadOfDepartment(user))) {
+      fail(403, 'FORBIDDEN', 'Tài khoản của bạn chưa được cấp quyền thiết lập định mức giờ giảng.');
     }
     const instructorId = text(body, 'instructor_id', { required: true, max: 64, label: 'giảng viên' });
     const targetInstr = await db.prepare('SELECT id, department_id FROM users WHERE id = ?').get(instructorId);
@@ -552,8 +552,8 @@ export function registerTeachingHoursRoutes(route) {
   });
 
   route('GET', '/teaching-hours/timesheets/export-finance', async ({ db, user, url, raw }) => {
-    if (!isAdmin(user) && !isStaff(user)) {
-      fail(403, 'FORBIDDEN', 'Chỉ Giáo vụ hoặc Quản trị viên mới được xuất gói dữ liệu chuyển Tài chính.');
+    if (!hasRbacPermission(user, 'teaching.hours.lock_finance', isAdmin(user) || isStaff(user))) {
+      fail(403, 'FORBIDDEN', 'Tài khoản của bạn chưa được cấp quyền xuất gói dữ liệu chuyển Tài chính.');
     }
     const periodMonth = url.searchParams.get('period_month') || vnDate().slice(0, 7);
     const format = (url.searchParams.get('format') || 'json').toLowerCase();
@@ -915,8 +915,8 @@ export function registerTeachingHoursRoutes(route) {
 
   // Bước 3: Trưởng bộ môn / Giáo vụ duyệt bảng giờ giảng thuộc bộ môn mình phụ trách
   route('POST', '/teaching-hours/timesheets/:id/approve', async ({ db, user, body, params }) => {
-    if (!isAdmin(user) && !isStaff(user) && !isHeadOfDepartment(user)) {
-      fail(403, 'FORBIDDEN', 'Chỉ Trưởng bộ môn, Giáo vụ hoặc Quản trị viên mới được duyệt bảng giờ giảng.');
+    if (!hasRbacPermission(user, 'teaching.hours.approve', isAdmin(user) || isStaff(user) || isHeadOfDepartment(user))) {
+      fail(403, 'FORBIDDEN', 'Tài khoản của bạn chưa được cấp quyền duyệt bảng giờ giảng.');
     }
     const sheet = await db.prepare('SELECT * FROM teaching_timesheets WHERE id = ?').get(params.id);
     if (!sheet) fail(404, 'TIMESHEET_NOT_FOUND', 'Không tìm thấy bảng giờ giảng.');
@@ -944,8 +944,8 @@ export function registerTeachingHoursRoutes(route) {
 
   // Bước 4: Khóa bảng đã duyệt & gắn mã lô chuyển sang Tài chính tính thù lao (chỉ ADMIN / ACADEMIC_STAFF trong đơn vị)
   route('POST', '/teaching-hours/timesheets/:id/lock', async ({ db, user, body, params }) => {
-    if (!isAdmin(user) && !isStaff(user)) {
-      fail(403, 'FORBIDDEN', 'Chỉ Giáo vụ hoặc Quản trị viên mới được khóa sổ chuyển Tài chính.');
+    if (!hasRbacPermission(user, 'teaching.hours.lock_finance', isAdmin(user) || isStaff(user))) {
+      fail(403, 'FORBIDDEN', 'Tài khoản của bạn chưa được cấp quyền khóa sổ chuyển Tài chính.');
     }
     const sheet = await db.prepare('SELECT * FROM teaching_timesheets WHERE id = ?').get(params.id);
     if (!sheet) fail(404, 'TIMESHEET_NOT_FOUND', 'Không tìm thấy bảng giờ giảng.');

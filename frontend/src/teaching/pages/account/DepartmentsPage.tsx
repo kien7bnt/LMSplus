@@ -558,7 +558,7 @@ export const DepartmentsPage: React.FC = () => {
                               <td>
                                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                                   {(m.roles || []).map((r) => (
-                                    <Tone key={r} tone="neutral">{ROLE_LABELS[r] || dataReq.data?.roleLabels?.[r] || 'Thành viên'}</Tone>
+                                    <Tone key={r} tone="neutral">{dataReq.data?.roleLabels?.[r] || ROLE_LABELS[r] || 'Thành viên'}</Tone>
                                   ))}
                                 </div>
                               </td>
@@ -629,7 +629,7 @@ export const DepartmentsPage: React.FC = () => {
               <UiSelect className="t-input" value={assignUserId} onChange={(e) => setAssignUserId(e.target.value)} required>
                 {staffCandidates.map((u) => (
                   <option key={u.id} value={u.id}>
-                    {u.full_name} ({u.code} - {u.roles.map((r) => ROLE_LABELS[r] || dataReq.data?.roleLabels?.[r] || 'Thành viên').join(', ')})
+                    {u.full_name} ({u.code} - {u.roles.map((r) => dataReq.data?.roleLabels?.[r] || ROLE_LABELS[r] || 'Thành viên').join(', ')})
                   </option>
                 ))}
               </UiSelect>

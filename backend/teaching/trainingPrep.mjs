@@ -10,7 +10,7 @@ import {
   fail, nowIso, text, intField, oneOf, dateField, isoDateTimeField, tx, mapAsync,
 } from './http.mjs';
 import {
-  canManageCourse, canViewCourse, canApproveDepartmentAcademic, isAdmin, isStaff, isHeadOfDepartment, isInstructor, sameDept, safeJson,
+  canManageCourse, canViewCourse, canApproveDepartmentAcademic, hasRbacPermission, isAdmin, isStaff, isHeadOfDepartment, isInstructor, sameDept, safeJson,
 } from './scope.mjs';
 import { buildCourseSnapshotPayload } from './masterSchema.mjs';
 import { syncCohortRosterToClasses } from './curriculaAndCohorts.mjs';
@@ -886,6 +886,9 @@ export function registerTrainingPrepRoutes(route) {
   route('PUT', '/curricula/:id/blueprint', async ({ db, user, body, params }) => {
     const curr = await requireCurriculumRow(db, params.id);
     requireApprovePermission(user, curr.department_id);
+    if ((isAdmin(user) || isStaff(user)) && !hasRbacPermission(user, 'curricula.manage', true)) {
+      fail(403, 'FORBIDDEN', 'Tài khoản của bạn chưa được cấp quyền quản lý Khung chương trình.');
+    }
     assertCurriculumEditable(curr, 'cập nhật thông số khung chương trình');
 
     const programType = oneOf(body, 'program_type', ['INSTRUCTOR_LED', 'SELF_PACED'], { fallback: curr.program_type || 'INSTRUCTOR_LED', label: 'loại khung' });
@@ -980,6 +983,9 @@ export function registerTrainingPrepRoutes(route) {
   route('PUT', '/curricula/:id/stages', async ({ db, user, body, params }) => {
     const curr = await requireCurriculumRow(db, params.id);
     requireApprovePermission(user, curr.department_id);
+    if ((isAdmin(user) || isStaff(user)) && !hasRbacPermission(user, 'curricula.manage', true)) {
+      fail(403, 'FORBIDDEN', 'Tài khoản của bạn chưa được cấp quyền quản lý Khung chương trình.');
+    }
     assertCurriculumEditable(curr, 'cập nhật giai đoạn đào tạo');
     const items = Array.isArray(body.items) ? body.items : [];
     const now = nowIso();
@@ -1018,6 +1024,9 @@ export function registerTrainingPrepRoutes(route) {
   route('PUT', '/curricula/:id/structure', async ({ db, user, body, params }) => {
     const curr = await requireCurriculumRow(db, params.id);
     requireApprovePermission(user, curr.department_id);
+    if ((isAdmin(user) || isStaff(user)) && !hasRbacPermission(user, 'curricula.manage', true)) {
+      fail(403, 'FORBIDDEN', 'Tài khoản của bạn chưa được cấp quyền quản lý Khung chương trình.');
+    }
     assertCurriculumEditable(curr, 'cập nhật cấu trúc môn học');
     const items = Array.isArray(body.items) ? body.items : [];
 
@@ -1065,6 +1074,9 @@ export function registerTrainingPrepRoutes(route) {
   route('PUT', '/curricula/:id/service-fees', async ({ db, user, body, params }) => {
     const curr = await requireCurriculumRow(db, params.id);
     requireApprovePermission(user, curr.department_id);
+    if ((isAdmin(user) || isStaff(user)) && !hasRbacPermission(user, 'curricula.manage', true)) {
+      fail(403, 'FORBIDDEN', 'Tài khoản của bạn chưa được cấp quyền quản lý Khung chương trình.');
+    }
     assertCurriculumEditable(curr, 'cập nhật phí dịch vụ khung chương trình');
     const items = Array.isArray(body.items) ? body.items : [];
     const now = nowIso();
@@ -1099,6 +1111,9 @@ export function registerTrainingPrepRoutes(route) {
   route('POST', '/curricula/:id/session-plans/:courseId/auto-generate', async ({ db, user, params }) => {
     const curr = await requireCurriculumRow(db, params.id);
     requireApprovePermission(user, curr.department_id);
+    if ((isAdmin(user) || isStaff(user)) && !hasRbacPermission(user, 'curricula.manage', true)) {
+      fail(403, 'FORBIDDEN', 'Tài khoản của bạn chưa được cấp quyền quản lý Khung chương trình.');
+    }
     assertCurriculumEditable(curr, 'tạo kế hoạch chia buổi');
     return { items: await generateDefaultSessionPlansForCourse(db, params.courseId, curr.id) };
   });
@@ -1106,6 +1121,9 @@ export function registerTrainingPrepRoutes(route) {
   route('PUT', '/curricula/:id/session-plans/:courseId', async ({ db, user, body, params }) => {
     const curr = await requireCurriculumRow(db, params.id);
     requireApprovePermission(user, curr.department_id);
+    if ((isAdmin(user) || isStaff(user)) && !hasRbacPermission(user, 'curricula.manage', true)) {
+      fail(403, 'FORBIDDEN', 'Tài khoản của bạn chưa được cấp quyền quản lý Khung chương trình.');
+    }
     assertCurriculumEditable(curr, 'lưu kế hoạch chia buổi');
     const course = await requireCourseRow(db, params.courseId);
     const rawItems = Array.isArray(body.items) ? body.items : [];
@@ -1148,6 +1166,9 @@ export function registerTrainingPrepRoutes(route) {
   route('POST', '/curricula/:id/lifecycle', async ({ db, user, body, params }) => {
     const curr = await requireCurriculumRow(db, params.id);
     requireApprovePermission(user, curr.department_id);
+    if ((isAdmin(user) || isStaff(user)) && !hasRbacPermission(user, 'curricula.manage', true)) {
+      fail(403, 'FORBIDDEN', 'Tài khoản của bạn chưa được cấp quyền quản lý Khung chương trình.');
+    }
     const action = oneOf(body, 'action', ['SUBMIT_REVIEW', 'APPROVE_PUBLISH', 'RETURN_DRAFT', 'DEPRECATE', 'START_NEW_VERSION'], {
       required: true,
       label: 'thao tác trạng thái khung',
@@ -1248,6 +1269,9 @@ export function registerTrainingPrepRoutes(route) {
     const curriculumId = text(body, 'curriculum_id', { required: true, max: 64, label: 'khung chương trình' });
     const curr = await requireCurriculumRow(db, curriculumId);
     requireApprovePermission(user, curr.department_id);
+    if ((isAdmin(user) || isStaff(user)) && !hasRbacPermission(user, 'cohorts.manage', true)) {
+      fail(403, 'FORBIDDEN', 'Tài khoản của bạn chưa được cấp quyền quản lý Lớp khóa học.');
+    }
     const requestedVerId = text(body, 'curriculum_version_id', { max: 64, label: 'phiên bản khung chương trình' }) || null;
     const res = await initializeOrGenerateCohortClasses(db, user, {
       mode: 'CREATE_AND_INITIALIZE',

@@ -10,7 +10,7 @@
 import crypto from 'node:crypto';
 import { fail, nowIso, nowVn, text, oneOf, tx, mapAsync, filterAsync } from './http.mjs';
 import { sanitizeExternalHttpUrl } from '../common/security.mjs';
-import { isAdmin, isStaff, isStudent, classRole, classCapabilities, classScopeSql, canManageCourse, canViewCourse, safeJson } from './scope.mjs';
+import { isAdmin, isStaff, isStudent, classRole, classCapabilities, classScopeSql, canManageCourse, canViewCourse, hasRbacPermission, safeJson } from './scope.mjs';
 import { getClass, requireClassAccess } from './classes.mjs';
 import { getClassContentVersionKey } from './masterSchema.mjs';
 import { getAttendancePolicy, rateFromCounts } from './attendance.mjs';
@@ -73,7 +73,7 @@ async function assertCourseForumAccess(db, user, courseId) {
   const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(courseId);
   if (!course) fail(404, 'COURSE_NOT_FOUND', 'Không tìm thấy môn học.');
   if (await canViewCourse(db, user, course) || isAdmin(user) || (isStaff(user) && user.department_id === course.department_id)) {
-    return { course, can_moderate: canManageCourse(db, user, course) };
+    return { course, can_moderate: canManageCourse(db, user, course) && hasRbacPermission(user, 'classes.leave_forum.moderate', true) };
   }
   const studentEnrolledInCourse = await db
     .prepare(
@@ -96,7 +96,7 @@ async function assertClassForumAccess(db, user, classId) {
     fail(403, 'FORUM_ACCESS_DENIED', 'Diễn đàn lớp là không gian riêng tư. Bạn không thuộc lớp môn học này.');
   }
   const caps = await classCapabilities(db, user, cls);
-  return { cls, role, can_moderate: caps.can_manage_class };
+  return { cls, role, can_moderate: caps.can_manage_class && hasRbacPermission(user, 'classes.leave_forum.moderate', true) };
 }
 
 async function assertForumAccessByForum(db, user, forum) {
@@ -405,8 +405,8 @@ export function registerLeaveAndForumRoutes(route) {
     if (!req) fail(404, 'LEAVE_REQUEST_NOT_FOUND', 'Không tìm thấy đơn xin nghỉ.');
 
     const { caps } = await requireClassAccess(db, user, req.subject_class_id);
-    if (!caps.can_manage_class && !caps.can_take_attendance) {
-      fail(403, 'LEAVE_REVIEW_FORBIDDEN', 'Bạn không có quyền duyệt đơn xin nghỉ của lớp môn học này.');
+    if ((!caps.can_manage_class && !caps.can_take_attendance) || !hasRbacPermission(user, 'classes.leave_forum.moderate', true)) {
+      fail(403, 'LEAVE_REVIEW_FORBIDDEN', 'Tài khoản của bạn chưa được cấp quyền duyệt đơn xin nghỉ cho lớp môn học này.');
     }
     if (req.status !== 'PENDING') {
       fail(409, 'LEAVE_ALREADY_REVIEWED', 'Đơn xin nghỉ này đã được xử lý trước đó.');
