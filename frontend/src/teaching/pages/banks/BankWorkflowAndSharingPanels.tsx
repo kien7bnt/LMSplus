@@ -980,6 +980,11 @@ export const WorkflowConfigModal: React.FC<{
         enforce_official_for_exam: Boolean(d.enforce_official_for_exam),
         allow_self_approve: Boolean(d.allow_self_approve),
       });
+      setDrafts((prev) => {
+        const next = { ...prev };
+        delete next[cfg.id];
+        return next;
+      });
       toast({ tone: 'success', title: `Đã lưu cấu hình "${cfg.name}"` });
       req.reload();
       onSaved();

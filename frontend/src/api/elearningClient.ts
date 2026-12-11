@@ -101,6 +101,16 @@ export function getSavedAuthUser(): AuthenticatedUser | null {
   return currentAuthUser;
 }
 
+export function syncSavedAuthUser(patch: Partial<AuthenticatedUser>): AuthenticatedUser | null {
+  if (!currentAuthUser || !currentJwtToken) return currentAuthUser;
+  const nextUser: AuthenticatedUser = {
+    ...currentAuthUser,
+    ...patch,
+  };
+  saveAuthSession(currentJwtToken, nextUser, currentRefreshToken);
+  return nextUser;
+}
+
 export function apiLogout(): void {
   const tokenToRevoke = currentJwtToken;
   const refreshToRevoke = currentRefreshToken;

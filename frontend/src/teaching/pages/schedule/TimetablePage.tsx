@@ -298,6 +298,7 @@ export const TimetablePage: React.FC = () => {
       });
       if (res.audit) setAuditReport(res.audit);
       gridReq.reload();
+      facilitiesReq.reload();
     } catch (ex) {
       if (ex instanceof ApiHttpError && ex.detail?.audit) {
         setAuditReport(ex.detail.audit as TimetableAuditReport);
@@ -333,6 +334,7 @@ export const TimetablePage: React.FC = () => {
         });
       }
       gridReq.reload();
+      facilitiesReq.reload();
     } catch (ex) {
       toast({ tone: 'error', title: 'Không thể làm mới khay chờ xếp', detail: errMsg(ex) });
     } finally {
@@ -708,7 +710,10 @@ export const TimetablePage: React.FC = () => {
         <TimetableFacilitiesPanel
           section={tab}
           data={facilitiesReq.data}
-          onChanged={facilitiesReq.reload}
+          onChanged={() => {
+            facilitiesReq.reload();
+            gridReq.reload();
+          }}
         />
       )}
 
@@ -720,6 +725,7 @@ export const TimetablePage: React.FC = () => {
           onDone={() => {
             setRecurrenceOpen(false);
             gridReq.reload();
+            facilitiesReq.reload();
           }}
         />
       )}
@@ -733,6 +739,7 @@ export const TimetablePage: React.FC = () => {
           onDone={() => {
             setAutoSchedOpen(false);
             gridReq.reload();
+            facilitiesReq.reload();
           }}
         />
       )}
@@ -745,6 +752,7 @@ export const TimetablePage: React.FC = () => {
           onDone={() => {
             setCopyOpen(false);
             gridReq.reload();
+            facilitiesReq.reload();
           }}
         />
       )}
@@ -757,6 +765,7 @@ export const TimetablePage: React.FC = () => {
           onDone={() => {
             setAdjustTarget(null);
             gridReq.reload();
+            facilitiesReq.reload();
           }}
         />
       )}

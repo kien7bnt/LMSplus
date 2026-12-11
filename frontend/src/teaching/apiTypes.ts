@@ -40,9 +40,13 @@ export interface AttendancePolicy {
 export interface TeachingMe {
   user: {
     id: string;
+    code?: string;
     full_name: string;
     email: string;
     roles: string[];
+    effective_roles?: string[];
+    role_labels?: Record<string, string>;
+    permissions?: string[];
     department_id: string | null;
     department_ids?: string[];
     memberships?: DepartmentMembershipItem[];

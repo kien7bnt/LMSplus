@@ -27,6 +27,23 @@ import {
 } from './http.mjs';
 
 const CODE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{1,39}$/;
+
+async function pruneLessonIdsFromSessionPlans(db, courseId, removedIds) {
+  const dropSet = new Set((removedIds || []).filter(Boolean));
+  if (!courseId || dropSet.size === 0) return;
+  const rows = await db.prepare('SELECT id, lesson_ids_json FROM session_plan_items WHERE course_id = ?').all(courseId);
+  const now = nowIso();
+  for (const row of rows) {
+    const cur = safeJson(row.lesson_ids_json, []);
+    if (!Array.isArray(cur) || cur.length === 0) continue;
+    const filtered = cur.filter((id) => !dropSet.has(id));
+    if (filtered.length !== cur.length) {
+      await db
+        .prepare('UPDATE session_plan_items SET lesson_ids_json = ?, updated_at = ? WHERE id = ?')
+        .run(JSON.stringify(filtered), now, row.id);
+    }
+  }
+}
 const VI_TITLE_COLLATOR = new Intl.Collator('vi', { sensitivity: 'base', numeric: true });
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const ALLOWED_EXT = {
@@ -750,6 +767,7 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
     }
     await tx(db, async () => {
       await db.prepare('UPDATE subject_classes SET course_id = NULL WHERE course_id = ?').run(course.id);
+      await db.prepare('DELETE FROM session_plan_items WHERE course_id = ?').run(course.id);
       await db.prepare('DELETE FROM enrollment_requests WHERE course_id = ?').run(course.id);
       await db.prepare('DELETE FROM chapters WHERE course_id = ?').run(course.id);
       await db.prepare('DELETE FROM courses WHERE id = ?').run(course.id);
@@ -996,6 +1014,7 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
       fail(409, 'CONTENT_IN_USE', 'Chương có bài học đã xuất bản hoặc đã có học viên học. Hãy chọn "Lưu trữ" để ẩn thay vì xóa.');
     }
     await db.prepare('DELETE FROM chapters WHERE id = ?').run(chapter.id);
+    await pruneLessonIdsFromSessionPlans(db, course.id, lessons.map((l) => l.id));
     await touchCourse(db, course.id);
     return { deleted_id: chapter.id };
   });
@@ -1238,6 +1257,7 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
       fail(409, 'CONTENT_IN_USE', 'Bài học đã từng xuất bản hoặc đã có học viên học. Hãy chọn "Lưu trữ" để ẩn thay vì xóa.');
     }
     await db.prepare('DELETE FROM lessons WHERE id = ?').run(lesson.id);
+    await pruneLessonIdsFromSessionPlans(db, course.id, [lesson.id]);
     await touchCourse(db, course.id);
     return { deleted_id: lesson.id };
   });

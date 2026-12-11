@@ -1,4 +1,5 @@
 import http from 'node:http';
+import path from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -89,6 +90,32 @@ function lmsplusSqlApiPlugin() {
     name: 'lmsplus-sql-api-middleware',
     configureServer(server: any) {
       server.middlewares.use(middleware);
+      const rootDir = path.resolve(server.config.root, '..');
+      const watchTargets = [
+        path.join(rootDir, '.env'),
+        path.join(rootDir, '.env.local'),
+        path.join(rootDir, 'theme'),
+        path.join(rootDir, 'backend'),
+      ];
+      server.watcher.add(watchTargets);
+      const handleWatchedChange = (filePath: string) => {
+        const norm = path.resolve(filePath);
+        if (norm.startsWith(path.join(rootDir, 'theme'))) {
+          server.ws.send({ type: 'full-reload', path: '*' });
+          return;
+        }
+        if (
+          norm === path.join(rootDir, '.env') ||
+          norm === path.join(rootDir, '.env.local') ||
+          norm.startsWith(path.join(rootDir, 'backend'))
+        ) {
+          apiHandlerPromise = null;
+          server.ws.send({ type: 'full-reload', path: '*' });
+        }
+      };
+      server.watcher.on('change', handleWatchedChange);
+      server.watcher.on('add', handleWatchedChange);
+      server.watcher.on('unlink', handleWatchedChange);
     },
     configurePreviewServer(server: any) {
       server.middlewares.use(middleware);

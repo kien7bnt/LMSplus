@@ -78,7 +78,10 @@ if not exist "%BASE_DIR%node_modules" (
 )
 echo [3/5] Khoi dong Backend (PostgreSQL 18 / SQLite Fallback + JWT API)...
 echo ================= BACKEND START %DATE% %TIME% ================= >> "%LOG_DIR%\backend.log"
-start "LMSPLUS Backend (Port 8000)" /D "%BASE_DIR%" cmd /k "chcp 65001 >nul && title LMSPLUS Backend (Port 8000) && node backend\server_fallback.mjs"
+set "BE_WATCH=--watch-path=backend\common --watch-path=backend\db --watch-path=backend\organization --watch-path=backend\storage --watch-path=backend\teaching --watch-path=backend\users --watch-path=backend\server_fallback.mjs"
+if exist "%BASE_DIR%\.env" set "BE_WATCH=%BE_WATCH% --watch-path=.env"
+if exist "%BASE_DIR%\.env.local" set "BE_WATCH=%BE_WATCH% --watch-path=.env.local"
+start "LMSPLUS Backend (Port 8000)" /D "%BASE_DIR%" cmd /k "chcp 65001 >nul && title LMSPLUS Backend (Port 8000) && node %BE_WATCH% backend\server_fallback.mjs"
 
 echo       Dang khoi dong Backend va cho /health phan hoi...
 powershell -NoProfile -Command "$ok=$false; for($i=1;$i -le 15;$i++){ try { $r=Invoke-WebRequest -Uri 'http://127.0.0.1:8000/health' -UseBasicParsing -TimeoutSec 2; if($r.StatusCode -lt 500){ $ok=$true; Write-Host '      Backend :8000 da SAN SANG (HTTP 200).' -ForegroundColor Green; break } } catch {}; Start-Sleep -Seconds 1 }; if(-not $ok){ Write-Host '[CANH BAO] Backend :8000 chua phan hoi sau 15s. Kiem tra cua so LMSPLUS Backend va logs\backend.log' -ForegroundColor Yellow }"
