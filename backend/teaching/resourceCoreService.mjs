@@ -16,6 +16,7 @@ import {
   canManageCourse,
   canViewCourse,
   courseScopeSql,
+  hasRbacPermission,
   isAdmin,
   isHeadOfDepartment,
   isStaff,
@@ -1128,8 +1129,8 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
   });
 
   route('PUT', '/workflow/configs/:id', async ({ db, user, body, params }) => {
-    if (!isAdmin(user) && !isStaff(user)) {
-      fail(403, 'FORBIDDEN', 'Chỉ Quản trị viên hoặc Phòng Đào tạo mới được cấu hình quy trình duyệt học liệu.');
+    if (!hasRbacPermission(user, 'banks.workflow.config', isAdmin(user) || isStaff(user))) {
+      fail(403, 'FORBIDDEN', 'Tài khoản của bạn chưa được cấp quyền cấu hình quy trình duyệt học liệu.');
     }
     const cfg = await db.prepare('SELECT * FROM workflow_configs WHERE id = ?').get(params.id);
     if (!cfg) fail(404, 'WORKFLOW_CONFIG_NOT_FOUND', 'Không tìm thấy cấu hình quy trình duyệt.');

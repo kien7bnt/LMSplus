@@ -6,7 +6,7 @@
 import crypto from 'node:crypto';
 import { resolveJwtSecret } from '../common/security.mjs';
 import { vnIso } from './schema.mjs';
-import { isAdmin, isStaff, isInstructor, isStudent, safeJson } from './scope.mjs';
+import { hasRbacPermission, isAdmin, isStaff, isInstructor, isStudent, safeJson } from './scope.mjs';
 import { fail, nowIso, nowVn, text, intField, oneOf, tx, compareVietnameseName } from './http.mjs';
 import { requireClassAccess, requireSession } from './classes.mjs';
 import { sessionRoster } from './attendance.mjs';
@@ -1235,8 +1235,8 @@ function csvSafeCell(v) {
 export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSecret() } = {}) {
   // 1. Danh sách cấu hình nhà cung cấp (Chỉ Quản trị viên hệ thống)
   route('GET', '/virtual-providers', async ({ db, user }) => {
-    if (!isAdmin(user)) {
-      fail(403, 'VIRTUAL_PROVIDER_ADMIN_ONLY', 'Chỉ Quản trị viên hệ thống mới được xem cấu hình tích hợp phòng học trực tuyến.');
+    if (!isAdmin(user) || !hasRbacPermission(user, 'system.integrations.manage', true)) {
+      fail(403, 'VIRTUAL_PROVIDER_ADMIN_ONLY', 'Chỉ Quản trị viên được cấp quyền tích hợp nền tảng mới được xem cấu hình phòng học trực tuyến.');
     }
     const rows = await db
       .prepare(
@@ -1272,8 +1272,8 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
 
   // 2. Cập nhật thông tin xác thực OAuth / Webhook cho Provider (Chỉ Quản trị viên hệ thống)
   route('PUT', '/virtual-providers/:provider', async ({ db, user, params, body, log }) => {
-    if (!isAdmin(user)) {
-      fail(403, 'VIRTUAL_PROVIDER_ADMIN_ONLY', 'Chỉ Quản trị viên hệ thống được cấu hình kết nối và khóa bí mật nền tảng.');
+    if (!isAdmin(user) || !hasRbacPermission(user, 'system.integrations.manage', true)) {
+      fail(403, 'VIRTUAL_PROVIDER_ADMIN_ONLY', 'Chỉ Quản trị viên được cấp quyền tích hợp nền tảng mới được cấu hình kết nối và khóa bí mật.');
     }
     const provider = normalizeVirtualProvider(params.provider, '');
     if (!VIRTUAL_PROVIDERS.includes(provider)) {
@@ -1336,8 +1336,8 @@ export function registerVirtualClassroomRoutes(route, { jwtSecret = resolveJwtSe
 
   // 3. Kiểm tra kết nối Provider (Chỉ Quản trị viên hệ thống)
   route('POST', '/virtual-providers/:provider/validate', async ({ db, user, params, log }) => {
-    if (!isAdmin(user)) {
-      fail(403, 'VIRTUAL_PROVIDER_ADMIN_ONLY', 'Chỉ Quản trị viên hệ thống mới được kiểm tra kết nối nền tảng.');
+    if (!isAdmin(user) || !hasRbacPermission(user, 'system.integrations.manage', true)) {
+      fail(403, 'VIRTUAL_PROVIDER_ADMIN_ONLY', 'Chỉ Quản trị viên được cấp quyền tích hợp nền tảng mới được kiểm tra kết nối.');
     }
     const provider = normalizeVirtualProvider(params.provider, '');
     const adapter = createProviderAdapter(provider, { db, jwtSecret, log });

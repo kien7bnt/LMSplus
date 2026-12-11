@@ -34,31 +34,52 @@ export const isTA = (user) => has(user, 'TEACHING_ASSISTANT');
 export const isStudent = (user) => has(user, 'STUDENT');
 
 /** Kiểm tra quyền chức năng thống nhất từ RBAC (`user.permissions`), giữ fallback tương thích ngược nếu mock unit test không nạp permissions. */
-export function hasOutcomePermission(user, permKey) {
+export function hasRbacPermission(user, permKey, fallbackAllowed = false) {
   if (!user) return false;
   if (isSuperAdmin(user)) return true;
   if (Array.isArray(user.permissions)) {
     return user.permissions.includes(permKey);
   }
-  if (isAdmin(user)) return true;
+  return Boolean(fallbackAllowed);
+}
+
+export function requireRbacPermission(
+  user,
+  permKey,
+  fallbackAllowed = false,
+  { code = 'PERMISSION_DENIED', message = 'Tài khoản của bạn chưa được cấp quyền thực hiện thao tác này.' } = {}
+) {
+  if (!hasRbacPermission(user, permKey, fallbackAllowed)) {
+    fail(403, code, message);
+  }
+  return true;
+}
+
+export function hasOutcomePermission(user, permKey) {
+  if (!user) return false;
+  let fallback = false;
   switch (permKey) {
     case 'outcomes.view':
-      return isStaff(user) || isHeadOfDepartment(user) || isInstructor(user) || isTA(user) || isStudent(user);
+      fallback = isAdmin(user) || isStaff(user) || isHeadOfDepartment(user) || isInstructor(user) || isTA(user) || isStudent(user);
+      break;
     case 'outcomes.manage':
     case 'outcomes.finalize':
-      return isStaff(user) || isHeadOfDepartment(user);
+      fallback = isAdmin(user) || isStaff(user) || isHeadOfDepartment(user);
+      break;
     case 'outcomes.evaluate':
-      return isStaff(user) || isHeadOfDepartment(user) || isInstructor(user);
+      fallback = isAdmin(user) || isStaff(user) || isHeadOfDepartment(user) || isInstructor(user);
+      break;
     default:
-      return false;
+      fallback = false;
   }
+  return hasRbacPermission(user, permKey, fallback);
 }
 
 export function requireOutcomePermission(user, permKey, message = 'Tài khoản của bạn chưa được cấp quyền thực hiện thao tác chuẩn đầu ra này.') {
-  if (!hasOutcomePermission(user, permKey)) {
-    fail(403, 'OUTCOME_PERMISSION_DENIED', message);
-  }
-  return true;
+  return requireRbacPermission(user, permKey, hasOutcomePermission(user, permKey), {
+    code: 'OUTCOME_PERMISSION_DENIED',
+    message,
+  });
 }
 
 /** Danh sách vai trò thuộc nhóm Cán bộ & Giáo viên (loại trừ Học viên / Khách). */

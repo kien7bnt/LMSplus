@@ -19,7 +19,7 @@ import {
 } from './http.mjs';
 import {
   isAdmin, isStaff, isHeadOfDepartment, isInstructor, isStudent,
-  classScopeSql, assertDepartmentScope, sameDept, userDepartmentIds, safeJson, isCourseAuthor,
+  classScopeSql, assertDepartmentScope, requireRbacPermission, sameDept, userDepartmentIds, safeJson, isCourseAuthor,
 } from './scope.mjs';
 import { insertClassSession, vnDate, vnDateTime } from './schema.mjs';
 import { resolveRelativeAssignmentDueDates, getEffectiveSessionPlan } from './trainingPrep.mjs';
@@ -31,16 +31,18 @@ const ROOM_TYPE_LABELS = {
 };
 
 function requireSchedulerAccess(user, deptId = null) {
+  requireRbacPermission(user, 'timetable.coordinate', isAdmin(user) || isStaff(user), {
+    code: 'TIMETABLE_FORBIDDEN',
+    message: 'Tài khoản của bạn chưa được cấp quyền điều phối Thời khóa biểu.',
+  });
   if (isAdmin(user)) return;
-  if (isStaff(user)) {
-    if (deptId) {
-      assertDepartmentScope(user, deptId, 'Bạn không có quyền điều phối thời khóa biểu ngoài đơn vị phụ trách.');
-    } else if (!userDepartmentIds(user).length) {
-      fail(403, 'DEPARTMENT_SCOPE_REQUIRED', 'Tài khoản Giáo vụ chưa được gán đơn vị phụ trách.');
-    }
+  if (deptId) {
+    assertDepartmentScope(user, deptId, 'Bạn không có quyền điều phối thời khóa biểu ngoài đơn vị phụ trách.');
     return;
   }
-  fail(403, 'TIMETABLE_FORBIDDEN', 'Chỉ Giáo vụ hoặc Quản trị viên mới có quyền điều phối Thời khóa biểu.');
+  if (!userDepartmentIds(user).length) {
+    fail(403, 'DEPARTMENT_SCOPE_REQUIRED', 'Tài khoản Giáo vụ chưa được gán đơn vị phụ trách.');
+  }
 }
 
 async function resolveDefaultCampusId(db, candidateCampusId) {
