@@ -3,7 +3,7 @@
  * và Quy trình Chuyển giao Chủ quản Môn học (Phase 2 §4.10).
  */
 import React, { useMemo, useState } from 'react';
-import { masterApi, teachingApi } from '../../api';
+import { masterApi, teachingApi } from '../../../api';
 import { Btn,
   Card,
   EmptyState,
@@ -15,8 +15,8 @@ import { Btn,
   errMsg,
   fmtDate,
   useAsync,
-  useToast, UiSelect } from '../../ui';
-import { IconPlus } from '../../components/Icons';
+  useToast, UiSelect } from '../../../ui';
+import { IconPlus } from '../../../components/Icons';
 
 const RELATION_LABEL: Record<'OWNER' | 'CO_TEACHING' | 'CONSUMER', string> = {
   OWNER: 'Chủ quản môn học',
