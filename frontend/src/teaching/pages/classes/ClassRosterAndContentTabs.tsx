@@ -9,7 +9,7 @@ import { Badge, Btn, Card, ConfirmDialog, EmptyState, ErrorState, Field, Loading
   displayClassTitle, errMsg, fmtDate, fmtDateTime, fmtPct, fmtTime, fmtWeekday, label, todayVn, useAsync, useToast, UiSelect } from '../../ui';
 import { ClassLeaveRequestsPanel } from '../schedule/LeaveRequestsPage';
 import { BankQuestionAttachment, BankQuestionPicker, extractBankQuestionAttachments, mergeInstructionsWithQuestions } from '../../components/BankQuestionPicker';
-import { IconChart, IconVideo, IconPlus } from '../../components/Icons';
+import { IconBan, IconChart, IconEdit, IconPlus, IconTrash, IconVideo } from '../../components/Icons';
 
 // ------------------------------------------------------------------ Tab 2: Học viên & Đội ngũ giảng dạy
 
@@ -177,7 +177,7 @@ export const StudentsTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
                     <th className="num">Có mặt / Vắng</th>
                     <th className="num">Chuyên cần</th>
                     <th>Tiến độ bài học</th>
-                    {cls.capabilities.can_manage_roster && <th className="actions">Thao tác</th>}
+                    {cls.capabilities.can_manage_roster && <th className="t-actions-col">Thao tác</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -215,12 +215,20 @@ export const StudentsTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
                         )}
                       </td>
                       {cls.capabilities.can_manage_roster && (
-                        <td className="actions">
-                          {st.status === 'ACTIVE' && (
-                            <Btn small variant="danger" onClick={() => setDropTarget({ id: st.id, name: st.full_name, source: st.enrollment_source })}>
-                              Rút khỏi lớp
-                            </Btn>
-                          )}
+                        <td className="t-actions-col">
+                          <div className="t-course-row-actions">
+                            {st.status === 'ACTIVE' && (
+                              <button
+                                type="button"
+                                className="t-icon-action t-icon-action--danger"
+                                onClick={() => setDropTarget({ id: st.id, name: st.full_name, source: st.enrollment_source })}
+                                aria-label={`Rút ${st.full_name} khỏi lớp`}
+                                title="Rút học viên khỏi lớp"
+                              >
+                                <IconBan size={15} />
+                              </button>
+                            )}
+                          </div>
                         </td>
                       )}
                     </tr>
@@ -250,7 +258,7 @@ export const StudentsTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
                 <th>Email</th>
                 <th>Vai trò trong lớp</th>
                 <th>Quyền được cấp</th>
-                {cls.capabilities.can_manage_staff && <th className="actions">Thao tác</th>}
+                {cls.capabilities.can_manage_staff && <th className="t-actions-col">Thao tác</th>}
               </tr>
             </thead>
             <tbody>
@@ -275,24 +283,30 @@ export const StudentsTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
                     </span>
                   </td>
                   {cls.capabilities.can_manage_staff && (
-                    <td className="actions">
-                      {m.staff_role !== 'PRIMARY_INSTRUCTOR' && (
-                        <Btn
-                          small
-                          variant="quiet"
-                          onClick={async () => {
-                            try {
-                              await teachingApi.removeStaff(cls.id, m.assignment_id);
-                              toast({ tone: 'success', title: `Đã gỡ phân công ${m.full_name}` });
-                              onChanged();
-                            } catch (e) {
-                              toast({ tone: 'error', title: 'Không gỡ được phân công', detail: errMsg(e) });
-                            }
-                          }}
-                        >
-                          Gỡ
-                        </Btn>
-                      )}
+                    <td className="t-actions-col">
+                      <div className="t-course-row-actions">
+                        {m.staff_role !== 'PRIMARY_INSTRUCTOR' ? (
+                          <button
+                            type="button"
+                            className="t-icon-action t-icon-action--danger"
+                            onClick={async () => {
+                              try {
+                                await teachingApi.removeStaff(cls.id, m.assignment_id);
+                                toast({ tone: 'success', title: `Đã gỡ phân công ${m.full_name}` });
+                                onChanged();
+                              } catch (e) {
+                                toast({ tone: 'error', title: 'Không gỡ được phân công', detail: errMsg(e) });
+                              }
+                            }}
+                            aria-label={`Gỡ phân công ${m.full_name}`}
+                            title="Gỡ phân công khỏi lớp"
+                          >
+                            <IconTrash size={15} />
+                          </button>
+                        ) : (
+                          <span className="t-sub">—</span>
+                        )}
+                      </div>
                     </td>
                   )}
                 </tr>
@@ -735,7 +749,7 @@ export const CourseContentSection: React.FC<{ cls: ClassDetail; onOpenEditClass:
                     <th>Chương</th>
                     <th>Yêu cầu hoàn thành</th>
                     <th className="center">Trạng thái</th>
-                    <th className="actions">Thao tác</th>
+                    <th className="t-actions-col">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -755,13 +769,24 @@ export const CourseContentSection: React.FC<{ cls: ClassDetail; onOpenEditClass:
                         )}
                       </td>
                       <td className="center"><Badge kind="lesson" value={l.publish_status} /></td>
-                      <td className="actions">
-                        <div className="t-actions">
-                          <Btn small variant="quiet" onClick={() => openLessonAnalytics(l.id, l.title)}>
-                            <IconChart size={14} /> Kết quả lớp
-                          </Btn>
-                          <Link className="t-btn t-btn--small" to={`/teaching/classes/${cls.id}/studio?lesson=${l.id}`}>
-                            Tùy biến lớp
+                      <td className="t-actions-col">
+                        <div className="t-course-row-actions">
+                          <button
+                            type="button"
+                            className="t-icon-action"
+                            onClick={() => openLessonAnalytics(l.id, l.title)}
+                            aria-label={`Xem kết quả lớp bài ${l.title}`}
+                            title="Kết quả làm bài của lớp"
+                          >
+                            <IconChart size={15} />
+                          </button>
+                          <Link
+                            className="t-icon-action t-icon-action--primary"
+                            to={`/teaching/classes/${cls.id}/studio?lesson=${l.id}`}
+                            aria-label={`Tùy biến bài ${l.title} cho lớp`}
+                            title="Tùy biến nội dung cho lớp"
+                          >
+                            <IconEdit size={15} />
                           </Link>
                         </div>
                       </td>

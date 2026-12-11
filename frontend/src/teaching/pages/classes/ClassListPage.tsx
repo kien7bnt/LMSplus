@@ -189,7 +189,7 @@ export const ClassListPage: React.FC = () => {
                           <td>
                             {cls.course ? (
                               <Link className="t-course-table__link" to={`/teaching/courses/${cls.course.id}`}>
-                                <span style={{color: 'black'}}>{cls.course.title}</span> - {cls.course.code}
+                                <span style={{ color: 'var(--text-primary)' }}>{cls.course.title}</span> - {cls.course.code}
                               </Link>
                             ) : (
                               <span className="t-muted t-small">Chưa gắn môn học</span>
@@ -198,7 +198,7 @@ export const ClassListPage: React.FC = () => {
                           <td>
                             {cls.cohort ? (
                               <Link className="t-course-table__link" to={`/teaching/cohorts/${cls.cohort.id}`}>
-                                <span style={{color:'black'}}>{cls.cohort.title}</span> - {cls.cohort.code}
+                                <span style={{ color: 'var(--text-primary)' }}>{cls.cohort.title}</span> - {cls.cohort.code}
                               </Link>
                             ) : (
                               <span className="t-muted t-small">—</span>

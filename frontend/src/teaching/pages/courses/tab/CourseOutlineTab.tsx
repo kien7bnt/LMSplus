@@ -225,7 +225,7 @@ export const CourseOutlineTab: React.FC<{
             </form>
           ) : (
             <span className="t-tree-label t-tree-label--chapter">
-              Chương {ci + 1}: {ch.title}
+              Chương {ci + 1}: {ch.title.replace(/^Chương\s+\d+\s*[:.-]\s*/i, '')}
             </span>
           )}
 
@@ -401,7 +401,7 @@ export const CourseOutlineTab: React.FC<{
                       onClick={(e) => e.stopPropagation()}
                       title={course.capabilities.can_edit_draft ? 'Nhấn để soạn nội dung bài học' : 'Xem nội dung bài học'}
                     >
-                      Bài {ci + 1}.{li + 1}: {l.title}
+                      Bài {ci + 1}.{li + 1}: {l.title.replace(/^Bài\s+\d+(?:\.\d+)?\s*[:.-]\s*/i, '')}
                     </Link>
                   )}
 

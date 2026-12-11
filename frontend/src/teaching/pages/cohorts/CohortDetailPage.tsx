@@ -31,7 +31,7 @@ import {
   useAsync,
   useToast,
 } from '../../ui';
-import { IconCheck, IconEdit, IconPlus, IconRocket } from '../../components/Icons';
+import { IconArrowRight, IconBan, IconCheck, IconEdit, IconPlus, IconRocket } from '../../components/Icons';
 import { CohortOutcomesTab } from './CohortOutcomesTab';
 import { getCohortTransitionState } from './cohortHelpers';
 import {
@@ -239,13 +239,25 @@ export const CohortDetailPage: React.FC = () => {
                           <td className="tabular-nums t-nowrap">{fmtDate(s.enrolled_at)}</td>
                           <td className="t-actions-col">
                             {c.capabilities.can_manage && s.status === 'ACTIVE' && (
-                              <div className="t-actions">
-                                <Btn small onClick={() => { setTransferTarget(s); setTargetCohortId(otherCohorts[0]?.id || ''); }}>
-                                  Chuyển khóa
-                                </Btn>
-                                <Btn small variant="ghost" onClick={() => setWithdrawTarget(s)} title="Rút khỏi khóa">
-                                  Rút khỏi khóa
-                                </Btn>
+                              <div className="t-course-row-actions">
+                                <button
+                                  type="button"
+                                  className="t-icon-action t-icon-action--primary"
+                                  onClick={() => { setTransferTarget(s); setTargetCohortId(otherCohorts[0]?.id || ''); }}
+                                  aria-label={`Chuyển khóa học cho ${s.full_name}`}
+                                  title="Chuyển khóa học"
+                                >
+                                  <IconArrowRight size={15} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="t-icon-action t-icon-action--danger"
+                                  onClick={() => setWithdrawTarget(s)}
+                                  aria-label={`Rút ${s.full_name} khỏi khóa`}
+                                  title="Rút học viên khỏi khóa"
+                                >
+                                  <IconBan size={15} />
+                                </button>
                               </div>
                             )}
                           </td>
@@ -363,15 +375,15 @@ export const CohortDetailPage: React.FC = () => {
                 />
               ) : (
                 <div className="t-table-wrap">
-                  <table className="t-table">
+                  <table className="t-table t-table--outcomes t-sub-compact">
                     <thead>
                       <tr>
-                        <th>Mã lớp</th>
-                        <th>Môn học &amp; Lớp môn</th>
-                        <th>Phiên bản gắn (Snapshot)</th>
-                        <th className="t-nowrap">Ngày bắt đầu</th>
-                        <th className="t-nowrap">Ngày kết thúc</th>
-                        <th>Trạng thái</th>
+                        <th style={{ width: 128 }}>Mã lớp</th>
+                        <th style={{ minWidth: 170 }}>Môn học &amp; Lớp môn</th>
+                        <th style={{ width: 92 }}>Phiên bản</th>
+                        <th style={{ width: 92 }}>Bắt đầu</th>
+                        <th style={{ width: 92 }}>Kết thúc</th>
+                        <th style={{ width: 96 }}>Trạng thái</th>
                         {c.capabilities.can_manage && <th className="t-actions-col">Thao tác</th>}
                       </tr>
                     </thead>
@@ -394,25 +406,25 @@ export const CohortDetailPage: React.FC = () => {
                             <td><Badge kind="class" value={sc.status} /></td>
                             {c.capabilities.can_manage && (
                               <td className="t-actions-col">
-                                <div className="t-actions" style={{ justifyContent: 'flex-end' }}>
+                                <div className="t-course-row-actions">
                                   <button
                                     type="button"
-                                    className="t-icon-btn"
+                                    className="t-icon-action"
                                     title="Sửa lớp môn học"
                                     aria-label={`Sửa lớp ${sc.code}`}
                                     onClick={() => setEditingClass(sc)}
                                   >
-                                    <IconEdit size={16} />
+                                    <IconEdit size={15} />
                                   </button>
                                   {isDraft && (
                                     <button
                                       type="button"
-                                      className="t-icon-btn"
+                                      className="t-icon-action t-icon-action--primary"
                                       title="Mở lớp (chuyển sang Đang học)"
                                       aria-label={`Mở lớp ${sc.code}`}
                                       onClick={() => setOpeningClass(sc)}
                                     >
-                                      <IconRocket size={16} />
+                                      <IconRocket size={15} />
                                     </button>
                                   )}
                                 </div>

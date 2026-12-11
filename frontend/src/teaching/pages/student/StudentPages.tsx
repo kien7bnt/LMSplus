@@ -140,7 +140,10 @@ export const StudentHomePage: React.FC = () => {
               className={`bento-seg-btn ${view === 'classes' ? 'is-active' : ''}`}
               onClick={() => setView('classes')}
             >
-              Môn học ({classesReq.data?.items.length ?? ov?.total_classes ?? 0})
+              Môn học
+              {(classesReq.data?.items.length ?? ov?.total_classes) !== undefined
+                ? ` (${classesReq.data?.items.length ?? ov?.total_classes})`
+                : ''}
             </button>
           </div>
 
@@ -161,6 +164,9 @@ export const StudentHomePage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {overviewReq.loading && !ov && <Loading rows={5} />}
+      {overviewReq.error && !ov && <ErrorState error={overviewReq.error} onRetry={overviewReq.reload} />}
 
       {ov && view === 'overview' && (
         <>
@@ -810,14 +816,14 @@ export const StudentClassPage: React.FC = () => {
             {d.chapters.map((ch, ci) => (
               <div key={ch.id} className="t-chapter">
                 <div className="t-chapter__head">
-                  <h3>Chương {ci + 1}. {ch.title}</h3>
+                  <h3>Chương {ci + 1}. {ch.title.replace(/^Chương\s*\d+\s*[:.\-–]?\s*/i, '').trim() || ch.title}</h3>
                   <span className="t-sub tabular-nums">{ch.lessons.length} bài học</span>
                 </div>
                 {ch.lessons.map((l, li) => (
                   <div key={l.id} className="t-lesson-row">
                     <div className="t-lesson-row__title">
                       <Link to={`/learn/classes/${classId}/lessons/${l.id}`}>
-                        Bài {ci + 1}.{li + 1}. {l.title}
+                        Bài {ci + 1}.{li + 1}. {l.title.replace(/^Bài\s*\d+(?:\.\d+)?\s*[:.\-–]?\s*/i, '').trim() || l.title}
                       </Link>
                       <span className="t-sub tabular-nums">{l.duration_minutes} phút</span>
                     </div>
@@ -1097,8 +1103,16 @@ export const StudentLessonPage: React.FC = () => {
     }
   };
 
+  const isCinemaActive = cinemaFocus && lesson.blocks.some((b) => b.block_type === 'video' || b.block_type === 'youtube');
+  const visibleLinkedAssets = (lesson.linked_assets || []).filter(
+    (a) => !a.question_id && !a.paper_set_id && a.legacy_table !== 'question_bank_items' && a.legacy_table !== 'exam_paper_sets' && a.legacy_table !== 'assignment_bank_items'
+  );
+
   return (
-    <div className="t-page">
+    <div
+      className={`t-page${isCinemaActive ? ' m-cinema-workspace' : ''}`}
+      data-theme={isCinemaActive ? 'cinema-dark' : undefined}
+    >
       <PageHeader
         title={lesson.title}
         subtitle={
@@ -1149,7 +1163,7 @@ export const StudentLessonPage: React.FC = () => {
                 {(outlineReq.data?.chapters || []).map((ch, ci) => (
                   <div key={ch.id} style={{ marginBottom: 12 }}>
                     <strong style={{ display: 'block', fontSize: 13, color: 'var(--text-secondary)', padding: '4px 12px' }}>
-                      Chương {ci + 1}. {ch.title}
+                      Chương {ci + 1}. {ch.title.replace(/^Chương\s*\d+\s*[:.\-–]?\s*/i, '').trim() || ch.title}
                     </strong>
                     {ch.lessons.map((l, li) => (
                       <Link
@@ -1157,7 +1171,7 @@ export const StudentLessonPage: React.FC = () => {
                         to={`/learn/classes/${classId}/lessons/${l.id}`}
                         aria-current={l.id === lesson.id ? 'page' : undefined}
                       >
-                        <span>{ci + 1}.{li + 1}. {l.title}</span>
+                        <span>{ci + 1}.{li + 1}. {l.title.replace(/^Bài\s*\d+(?:\.\d+)?\s*[:.\-–]?\s*/i, '').trim() || l.title}</span>
                         <span aria-label={l.progress_status === 'COMPLETED' ? 'Đã hoàn thành' : undefined} style={{ display: 'inline-flex', alignItems: 'center' }}>
                           {l.progress_status === 'COMPLETED' ? <IconCheck size={14} /> : null}
                         </span>
@@ -1170,7 +1184,7 @@ export const StudentLessonPage: React.FC = () => {
           </aside>
         )}
 
-        <div className="m-player-center m-cinema-player-stage" data-theme={cinemaFocus && lesson.blocks.some((b) => b.block_type === 'video' || b.block_type === 'youtube') ? 'cinema-dark' : undefined}>
+        <div className="m-player-center m-cinema-player-stage">
           <Card>
             <WikiReaderProvider wikiPages={effectiveWikiPages}>
               {lesson.class_custom_note?.instructor_note && (
@@ -1296,16 +1310,16 @@ export const StudentLessonPage: React.FC = () => {
               </div>
             )}
 
-          {((lesson.linked_assets?.length || 0) > 0 ||
+          {(visibleLinkedAssets.length > 0 ||
             (lesson.lesson_assignments?.length || 0) > 0 ||
             (lesson.lesson_exams?.length || 0) > 0) && (
             <div style={{ marginTop: 24 }}>
             <Card title="Tài liệu bổ trợ, Bài tập & Kiểm tra của bài học">
               <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                {(lesson.linked_assets || []).length > 0 && (
+                {visibleLinkedAssets.length > 0 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                     <div className="t-small" style={{ fontWeight: 600 }}>Tài liệu bổ trợ gắn bài học</div>
-                    {(lesson.linked_assets || []).map((a) => (
+                    {visibleLinkedAssets.map((a) => (
                       <div
                         key={a.link_id}
                         style={{

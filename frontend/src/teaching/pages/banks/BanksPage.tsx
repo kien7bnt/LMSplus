@@ -67,7 +67,14 @@ import { Badge,
   useAsync,
   useDebounced,
   useToast, UiSelect } from '../../ui';
-import { IconPlus } from '../../components/Icons';
+import {
+  IconDownload,
+  IconEdit,
+  IconHistory,
+  IconLink,
+  IconPlus,
+  IconTrash,
+} from '../../components/Icons';
 
 type LeafLessonOption = {
   courseId: string;
@@ -528,6 +535,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
           <BankFolderTreeSidebar
             className="em-tree-desktop"
             bankScope="TEACHING_BANK"
+            activeTab={bankTab}
             courses={treeRes.data?.courses || []}
             loading={treeRes.loading}
             error={treeRes.error}
@@ -545,14 +553,14 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
               active={bankTab}
               onChange={(t) => { setBankTab(t as typeof bankTab); setPage(1); }}
               tabs={[
-                { id: 'questions', label: 'Ngân hàng câu hỏi', badge: questionsRes.data?.total },
-                { id: 'assignments', label: 'Ngân hàng bài tập', badge: assignmentsRes.data?.total },
+                { id: 'questions', label: 'Ngân hàng câu hỏi', badge: questionsRes.data?.total ?? (treeRes.data ? teachingVaultStats.questions : undefined) },
+                { id: 'assignments', label: 'Ngân hàng bài tập', badge: assignmentsRes.data?.total ?? (treeRes.data ? teachingVaultStats.assignments : undefined) },
                 {
                   id: 'exam_templates',
                   label: 'Ngân hàng bài kiểm tra',
-                  badge: bankTab === 'exam_templates' ? (teachingExamCount ?? scopedTeachingExamCount) : undefined,
+                  badge: bankTab === 'exam_templates' ? (teachingExamCount ?? scopedTeachingExamCount) : (treeRes.data ? teachingVaultStats.examTemplates : undefined),
                 },
-                { id: 'resources', label: 'Ngân hàng tài liệu', badge: resourcesRes.data?.total },
+                { id: 'resources', label: 'Ngân hàng tài liệu', badge: resourcesRes.data?.total ?? (treeRes.data ? teachingVaultStats.resources : undefined) },
                 { id: 'assets', label: 'Kho dùng chung & Độc lập', badge: assetsRes.data?.total },
               ]}
             />
@@ -612,7 +620,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                   setCreateQuestionOpen(true);
                 }}
                 onOpenImport={() => setImportQuestionOpen(true)}
-                canCreate={canCreateAny}
+                canCreate={treeRes.loading && !treeRes.data ? true : canCreateAny}
               />
             ) : bankTab === 'exam_templates' ? (
               <Card>
@@ -722,30 +730,44 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                                   {fmtDateTime(a.updated_at)}
                                 </div>
                               </td>
-                              <td className="actions">
-                                <div className="t-actions">
+                              <td className="t-actions-col">
+                                <div className="t-course-row-actions">
                                   {a.asset_id && (
                                     <>
-                                      <Btn small variant="secondary" onClick={() => setWorkflowAssetId(a.asset_id!)}>
-                                        Quy trình
-                                      </Btn>
-                                      <Btn small variant="ghost" onClick={() => setShareAssetId(a.asset_id!)}>
-                                        Liên kết
-                                      </Btn>
+                                      <button
+                                        type="button"
+                                        className="t-icon-action"
+                                        onClick={() => setWorkflowAssetId(a.asset_id!)}
+                                        aria-label={`Quy trình & phiên bản: ${a.title}`}
+                                        title="Quy trình duyệt & phiên bản"
+                                      >
+                                        <IconHistory size={15} />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="t-icon-action"
+                                        onClick={() => setShareAssetId(a.asset_id!)}
+                                        aria-label={`Liên kết & chia sẻ: ${a.title}`}
+                                        title="Liên kết bài học & chia sẻ"
+                                      >
+                                        <IconLink size={15} />
+                                      </button>
                                     </>
                                   )}
                                   {editableCourseIds.has(a.course_id) && (
                                     <>
-                                      <Btn
-                                        small
-                                        variant="ghost"
+                                      <button
+                                        type="button"
+                                        className="t-icon-action"
                                         onClick={() => setEditingAssignment(a)}
+                                        aria-label={`Chỉnh sửa bài tập ${a.title}`}
+                                        title="Chỉnh sửa bài tập mẫu"
                                       >
-                                        Sửa
-                                      </Btn>
-                                      <Btn
-                                        small
-                                        variant="ghost"
+                                        <IconEdit size={15} />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="t-icon-action t-icon-action--danger"
                                         onClick={() =>
                                           setConfirmDelete({
                                             title: `Xóa bài tập mẫu "${a.title}"?`,
@@ -762,9 +784,11 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                                             },
                                           })
                                         }
+                                        aria-label={`Xóa bài tập ${a.title}`}
+                                        title="Xóa bài tập mẫu"
                                       >
-                                        Xóa
-                                      </Btn>
+                                        <IconTrash size={15} />
+                                      </button>
                                     </>
                                   )}
                                 </div>
@@ -840,42 +864,57 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                                   {r.url ? (
                                     <a href={r.url} target="_blank" rel="noopener noreferrer" className="t-row-link t-nowrap">Mở liên kết</a>
                                   ) : (
-                                    <Btn
-                                      small
-                                      variant="ghost"
+                                    <button
+                                      type="button"
+                                      className="t-link-inline"
                                       title={r.file_name || r.title}
-                                      style={{ maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis' }}
+                                      style={{ maxWidth: 190, overflow: 'hidden', textOverflow: 'ellipsis' }}
                                       onClick={() => handleDownloadBankResource(r.id, r.file_name || r.title)}
                                     >
-                                      Tải về{r.file_size_bytes ? ` (${fmtBytes(r.file_size_bytes)})` : ''}
-                                    </Btn>
+                                      <IconDownload size={14} />
+                                      <span>Tải về{r.file_size_bytes ? ` (${fmtBytes(r.file_size_bytes)})` : ''}</span>
+                                    </button>
                                   )}
                                 </div>
                               </td>
-                              <td className="actions">
-                                <div className="t-actions">
+                              <td className="t-actions-col">
+                                <div className="t-course-row-actions">
                                   {r.asset_id && (
                                     <>
-                                      <Btn small variant="secondary" onClick={() => setWorkflowAssetId(r.asset_id!)}>
-                                        Quy trình
-                                      </Btn>
-                                      <Btn small variant="ghost" onClick={() => setShareAssetId(r.asset_id!)}>
-                                        Liên kết
-                                      </Btn>
+                                      <button
+                                        type="button"
+                                        className="t-icon-action"
+                                        onClick={() => setWorkflowAssetId(r.asset_id!)}
+                                        aria-label={`Quy trình & phiên bản: ${r.title}`}
+                                        title="Quy trình duyệt & phiên bản"
+                                      >
+                                        <IconHistory size={15} />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="t-icon-action"
+                                        onClick={() => setShareAssetId(r.asset_id!)}
+                                        aria-label={`Liên kết & chia sẻ: ${r.title}`}
+                                        title="Liên kết bài học & chia sẻ"
+                                      >
+                                        <IconLink size={15} />
+                                      </button>
                                     </>
                                   )}
                                   {editableCourseIds.has(r.course_id) && (
                                     <>
-                                      <Btn
-                                        small
-                                        variant="ghost"
+                                      <button
+                                        type="button"
+                                        className="t-icon-action"
                                         onClick={() => setEditingResource(r)}
+                                        aria-label={`Chỉnh sửa tài liệu ${r.title}`}
+                                        title="Chỉnh sửa tài liệu"
                                       >
-                                        Sửa
-                                      </Btn>
-                                      <Btn
-                                        small
-                                        variant="ghost"
+                                        <IconEdit size={15} />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="t-icon-action t-icon-action--danger"
                                         onClick={() =>
                                           setConfirmDelete({
                                             title: `Xóa tài liệu "${r.title}"?`,
@@ -892,9 +931,11 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                                             },
                                           })
                                         }
+                                        aria-label={`Xóa tài liệu ${r.title}`}
+                                        title="Xóa tài liệu"
                                       >
-                                        Xóa
-                                      </Btn>
+                                        <IconTrash size={15} />
+                                      </button>
                                     </>
                                   )}
                                 </div>
@@ -972,18 +1013,30 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                                   </span>
                                 </div>
                               </td>
-                              <td className="actions">
-                                <div className="t-actions">
-                                  <Btn small variant="primary" onClick={() => setWorkflowAssetId(ast.id)}>
-                                    Quy trình
-                                  </Btn>
-                                  <Btn small variant="secondary" onClick={() => setShareAssetId(ast.id)}>
-                                    Liên kết
-                                  </Btn>
+                              <td className="t-actions-col">
+                                <div className="t-course-row-actions">
+                                  <button
+                                    type="button"
+                                    className="t-icon-action t-icon-action--primary"
+                                    onClick={() => setWorkflowAssetId(ast.id)}
+                                    aria-label={`Quy trình & phiên bản: ${ast.title}`}
+                                    title="Quy trình duyệt & phiên bản"
+                                  >
+                                    <IconHistory size={15} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="t-icon-action"
+                                    onClick={() => setShareAssetId(ast.id)}
+                                    aria-label={`Liên kết & chia sẻ: ${ast.title}`}
+                                    title="Liên kết bài học & chia sẻ"
+                                  >
+                                    <IconLink size={15} />
+                                  </button>
                                   {ast.capabilities.can_delete && (
-                                    <Btn
-                                      small
-                                      variant="ghost"
+                                    <button
+                                      type="button"
+                                      className="t-icon-action t-icon-action--danger"
                                       onClick={() =>
                                         setConfirmDelete({
                                           title: `Xóa học liệu "${ast.title}"?`,
@@ -1000,9 +1053,11 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                                           },
                                         })
                                       }
+                                      aria-label={`Xóa học liệu ${ast.title}`}
+                                      title="Xóa học liệu khỏi kho"
                                     >
-                                      Xóa
-                                    </Btn>
+                                      <IconTrash size={15} />
+                                    </button>
                                   )}
                                 </div>
                               </td>

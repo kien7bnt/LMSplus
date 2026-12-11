@@ -257,7 +257,21 @@ export const ClassOutcomesTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
     else setSelectedStudents(new Set());
   };
 
-  if (req.loading && !data) return <Loading label="Đang tải bảng đánh giá chuẩn đầu ra…" rows={5} />;
+  if (req.loading && !data) {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }} aria-busy="true">
+        <div className="t-stats">
+          <div className="t-stat"><Loading rows={2} /></div>
+          <div className="t-stat"><Loading rows={2} /></div>
+          <div className="t-stat"><Loading rows={2} /></div>
+          <div className="t-stat"><Loading rows={2} /></div>
+        </div>
+        <Card title="Bảng đánh giá chuẩn đầu ra học viên">
+          <Loading label="Đang tải bảng đánh giá chuẩn đầu ra…" rows={4} />
+        </Card>
+      </div>
+    );
+  }
   if (req.error || !data) return <ErrorState error={req.error} onRetry={req.reload} />;
 
   if (!data.has_outcomes) {
@@ -442,7 +456,7 @@ export const ClassOutcomesTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                         {row.full_name}
                       </strong>
                       {row.multi_class_conflict && (
-                        <div className="t-sub" style={{ color: 'var(--status-danger-fg, #c13515)', margin: '2px 0 0' }}>
+                        <div className="t-sub" style={{ color: 'var(--status-danger)', margin: '2px 0 0' }}>
                           Trùng đa lớp: {row.multi_class_conflict.map((c) => c.class_code).join(', ')}
                         </div>
                       )}
@@ -497,7 +511,7 @@ export const ClassOutcomesTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                                 drift={cell?.has_source_drift}
                               />
                               {cell?.config_warning && (
-                                <div className="t-sub" style={{ margin: '3px 0 0', fontSize: 11, color: 'var(--status-warning-fg, #b45309)' }}>
+                                <div className="t-sub" style={{ margin: '3px 0 0', fontSize: 12, color: 'var(--status-warning)' }}>
                                   Có cảnh báo cấu hình
                                 </div>
                               )}
@@ -568,7 +582,7 @@ export const ClassOutcomesTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                 <span>Ghi đè lên kết quả đã đánh giá trước đó</span>
               </label>
               {bulkOverwrite && (
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13, color: 'var(--status-danger-fg, #c13515)' }}>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 13, color: 'var(--status-danger)' }}>
                   <input
                     type="checkbox"
                     checked={bulkOverwriteConfirmed}

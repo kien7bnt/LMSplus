@@ -545,6 +545,7 @@ export async function loadLessonLinkedBundle(db, { courseId, lessonId, classId =
          LEFT JOIN exam_paper_sets ps ON ra.legacy_table = 'exam_paper_sets' AND ps.id = ra.legacy_id AND ps.deleted_at IS NULL
          WHERE lrl.lesson_id = ? AND lrl.is_active = 1 AND ra.deleted_at IS NULL
            ${onlyOfficial ? "AND ra.workflow_status = 'OFFICIAL'" : ''}
+           ${forLearner ? "AND COALESCE(ra.legacy_table, '') NOT IN ('question_bank_items', 'assignment_bank_items', 'exam_paper_sets')" : ''}
          ORDER BY lrl.sort_order ASC, lrl.linked_at ASC`
       )
       .all(lessonId);
@@ -930,7 +931,7 @@ async function computeAssetCapabilities(db, user, asset, wfConfig) {
     (!isConcurrentTeachingOnly && (canApproveDepartmentAcademic(user, deptId) || inHierarchyAcademic));
   const blockedSelfApprove = !wfConfig?.allow_self_approve && asset.created_by === user.id && !admin;
 
-  const canApproveStep = status === 'REVIEW' && curLevel < reqLevels && inApproveScope && matchesLevelRole && !blockedSelfApprove;
+  const canApproveStep = status === 'REVIEW' && inApproveScope && (curLevel >= reqLevels || matchesLevelRole) && !blockedSelfApprove;
   const canReturnRevision = ['REVIEW', 'APPROVED'].includes(status) && (admin || explicitRoles.has('APPROVER') || (!isConcurrentTeachingOnly && (canApproveDepartmentAcademic(user, deptId) || inHierarchyAcademic)));
   const canPublishOfficial =
     status === 'APPROVED' &&
@@ -1085,6 +1086,8 @@ async function hydrateAssetDetail(db, user, asset) {
 
   return {
     ...asset,
+    workflow_config_id: wf.id,
+    required_approval_levels: Number(wf.required_levels || asset.required_approval_levels || 1),
     tags: safeJson(asset.tags_json, []),
     tags_json: undefined,
     course: course || null,
@@ -1149,12 +1152,112 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
       .run(name, requiredLevels, levelRoles, requireOfficial, enforceOfficialForExam, allowSelfApprove, user.id, now, cfg.id);
 
     const updated = await db.prepare('SELECT * FROM workflow_configs WHERE id = ?').get(cfg.id);
+
+    // Đồng bộ ngay cấu hình quy trình mới sang các học liệu hiện hành chưa lưu trữ (không hạ cấp học liệu đã Chính thức).
+    let syncedCount = 0;
+    const candidateWhere = [
+      'deleted_at IS NULL',
+      "workflow_status IN ('DRAFT', 'REJECTED', 'REVIEW', 'APPROVED')",
+      'bank_scope = ?',
+    ];
+    const candidateParams = [updated.bank_scope];
+    if (updated.asset_kind && updated.asset_kind !== 'ALL') {
+      candidateWhere.push('asset_kind = ?');
+      candidateParams.push(updated.asset_kind);
+    }
+    const candidates = await db
+      .prepare(`SELECT * FROM resource_assets WHERE ${candidateWhere.join(' AND ')}`)
+      .all(...candidateParams);
+
+    const requireOfficialBool = Number(updated.require_official_release ?? 1) === 1;
+    await tx(db, async () => {
+      for (const asset of candidates) {
+        const effectiveWf = await resolveWorkflowConfig(db, {
+          bankScope: asset.bank_scope,
+          assetKind: asset.asset_kind,
+          departmentId: asset.department_id,
+        });
+        if (effectiveWf.id !== updated.id) continue;
+
+        const fromStatus = asset.workflow_status || 'DRAFT';
+        const curLevel = Number(asset.current_approval_level || 0);
+        let toStatus = fromStatus;
+        let nextLevel = curLevel;
+        if (fromStatus === 'REVIEW' && curLevel >= requiredLevels) {
+          toStatus = requireOfficialBool ? 'APPROVED' : 'OFFICIAL';
+          nextLevel = requiredLevels;
+        } else if (fromStatus === 'APPROVED' && !requireOfficialBool) {
+          toStatus = 'OFFICIAL';
+          nextLevel = requiredLevels;
+        }
+
+        const statusChanged = toStatus !== fromStatus;
+        const metaChanged =
+          asset.workflow_config_id !== updated.id ||
+          Number(asset.required_approval_levels || 1) !== requiredLevels;
+        if (!statusChanged && !metaChanged) continue;
+
+        await db
+          .prepare(
+            `UPDATE resource_assets
+             SET workflow_status = ?, workflow_config_id = ?, current_approval_level = ?, required_approval_levels = ?,
+                 approved_by = CASE WHEN ? = 'APPROVED' THEN COALESCE(approved_by, ?) ELSE approved_by END,
+                 approved_at = CASE WHEN ? = 'APPROVED' THEN COALESCE(approved_at, ?) ELSE approved_at END,
+                 official_published_by = CASE WHEN ? = 'OFFICIAL' THEN COALESCE(official_published_by, ?) ELSE official_published_by END,
+                 official_published_at = CASE WHEN ? = 'OFFICIAL' THEN COALESCE(official_published_at, ?) ELSE official_published_at END,
+                 official_version_id = CASE WHEN ? = 'OFFICIAL' THEN COALESCE(official_version_id, latest_version_id) ELSE official_version_id END,
+                 updated_at = ?
+             WHERE id = ?`
+          )
+          .run(
+            toStatus, updated.id, nextLevel, requiredLevels,
+            toStatus, user.id,
+            toStatus, now,
+            toStatus, user.id,
+            toStatus, now,
+            toStatus,
+            now, asset.id
+          );
+
+        if (statusChanged) {
+          if (asset.latest_version_id) {
+            await db.prepare('UPDATE resource_asset_versions SET workflow_status = ? WHERE id = ?').run(toStatus, asset.latest_version_id);
+          }
+          await db
+            .prepare(
+              `INSERT INTO resource_workflow_logs (
+                 id, asset_id, asset_version_number, from_status, to_status, action, approval_level,
+                 comment, actor_id, actor_name, actor_roles_json, created_at
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            )
+            .run(
+              `rwl_${crypto.randomBytes(5).toString('hex')}`,
+              asset.id,
+              Number(asset.current_version_number || 1),
+              fromStatus,
+              toStatus,
+              'CONFIG_SYNC',
+              nextLevel,
+              `Tự động đồng bộ theo cấu hình quy trình "${updated.name}".`,
+              user.id,
+              user.full_name || '',
+              JSON.stringify(user.roles || []),
+              now
+            );
+          const updatedAsset = await db.prepare('SELECT * FROM resource_assets WHERE id = ?').get(asset.id);
+          await syncAssetToLegacyRecord(db, updatedAsset, now);
+        }
+        syncedCount += 1;
+      }
+    });
+
     return {
       ...updated,
       level_roles: safeJson(updated.level_roles_json, []),
-      require_official_release: Number(updated.require_official_release ?? 1) === 1,
+      require_official_release: requireOfficialBool,
       enforce_official_for_exam: Number(updated.enforce_official_for_exam ?? 1) === 1,
       allow_self_approve: Number(updated.allow_self_approve ?? 0) === 1,
+      synced_assets_count: syncedCount,
     };
   });
 
@@ -1283,9 +1386,10 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
         current_version_number: Number(r.current_version_number || 1),
         latest_version_id: r.latest_version_id,
         official_version_id: r.official_version_id,
+        workflow_config_id: wf.id,
         workflow_status: r.workflow_status,
         current_approval_level: Number(r.current_approval_level || 0),
-        required_approval_levels: Number(r.required_approval_levels || 1),
+        required_approval_levels: Number(wf.required_levels || r.required_approval_levels || 1),
         links_count: Number(r.links_count || 0),
         capabilities: caps,
         updated_at: r.updated_at,

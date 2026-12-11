@@ -26,7 +26,7 @@ import { Badge,
   safeHref,
   useAsync,
   useToast, UiSelect } from '../../ui';
-import { IconPlus } from '../../components/Icons';
+import { IconCheck, IconPlus, IconX } from '../../components/Icons';
 
 export const StaffLeaveRequestsPage: React.FC = () => (
   <div className="t-page">
@@ -113,7 +113,7 @@ export const ClassLeaveRequestsPanel: React.FC<{ classId?: string }> = ({ classI
                   <th>Lý do nghỉ</th>
                   <th>Trạng thái</th>
                   <th>Xử lý</th>
-                  <th className="actions">Thao tác</th>
+                  <th className="t-actions-col">Thao tác</th>
                 </tr>
               </thead>
               <tbody>
@@ -155,25 +155,33 @@ export const ClassLeaveRequestsPanel: React.FC<{ classId?: string }> = ({ classI
                         <span className="t-nowrap t-muted">{item.reviewed_at ? fmtDateTime(item.reviewed_at) : 'Đã xử lý'}</span>
                       )}
                     </td>
-                    <td className="actions">
-                      {item.status === 'PENDING' && (
-                        <div className="t-actions">
-                          <Btn
-                            small
-                            variant="primary"
-                            onClick={() => { setReviewing({ item, decision: 'APPROVED' }); setReviewNote(''); setErr(null); }}
-                          >
-                            Duyệt
-                          </Btn>
-                          <Btn
-                            small
-                            variant="danger"
-                            onClick={() => { setReviewing({ item, decision: 'REJECTED' }); setReviewNote(''); setErr(null); }}
-                          >
-                            Từ chối
-                          </Btn>
-                        </div>
-                      )}
+                    <td className="t-actions-col">
+                      <div className="t-course-row-actions">
+                        {item.status === 'PENDING' ? (
+                          <>
+                            <button
+                              type="button"
+                              className="t-icon-action t-icon-action--success"
+                              onClick={() => { setReviewing({ item, decision: 'APPROVED' }); setReviewNote(''); setErr(null); }}
+                              aria-label={`Duyệt đơn nghỉ phép của ${item.student_name}`}
+                              title="Duyệt đơn xin nghỉ"
+                            >
+                              <IconCheck size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              className="t-icon-action t-icon-action--danger"
+                              onClick={() => { setReviewing({ item, decision: 'REJECTED' }); setReviewNote(''); setErr(null); }}
+                              aria-label={`Từ chối đơn nghỉ phép của ${item.student_name}`}
+                              title="Từ chối đơn xin nghỉ"
+                            >
+                              <IconX size={15} />
+                            </button>
+                          </>
+                        ) : (
+                          <span className="t-sub">—</span>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -289,9 +297,11 @@ export const StudentLeaveRequestsPage: React.FC<{ fixedClassId?: string }> = ({ 
     <Card
       title="Đơn xin nghỉ phép của tôi"
       actions={
-        <Btn small variant="primary" onClick={() => setCreating(true)} icon={<IconPlus size={14} />}>
-          Gửi đơn xin nghỉ
-        </Btn>
+        visibleItems.length > 0 ? (
+          <Btn small variant="primary" onClick={() => setCreating(true)} icon={<IconPlus size={14} />}>
+            Gửi đơn xin nghỉ
+          </Btn>
+        ) : undefined
       }
     >
       {list.loading && <Loading rows={3} />}

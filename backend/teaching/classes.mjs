@@ -3,6 +3,7 @@
  */
 
 import crypto from 'node:crypto';
+import { appCache } from '../common/cache.mjs';
 import { CLASS_STATUSES, DELIVERY_MODES, insertClassSession, vnIso, vnDate, vnDateTime } from './schema.mjs';
 import {
   canCreateClass, classCapabilities, classScopeSql, canViewCourse, courseScopeSql,
@@ -353,9 +354,13 @@ export function registerClassRoutes(route) {
   route('GET', '/me', async ({ db, user }) => ({
     user: {
       id: user.id,
+      code: user.code || '',
       full_name: user.full_name,
       email: user.email,
       roles: user.roles,
+      effective_roles: user.effective_roles || user.roles || [],
+      role_labels: user.role_labels || {},
+      permissions: user.permissions || [],
       department_id: user.department_id,
       department_ids: user.department_ids || (user.department_id ? [user.department_id] : []),
       memberships: user.memberships || [],
@@ -653,6 +658,7 @@ export function registerClassRoutes(route) {
       await db.prepare('DELETE FROM class_lesson_blocks WHERE subject_class_id = ?').run(cls.id);
       await db.prepare('DELETE FROM subject_classes WHERE id = ?').run(cls.id);
     });
+    appCache.invalidatePrefix(db, 'facilities');
     log('INFO', `[teaching] class ${cls.code} (${cls.id}) deleted by ${user.id}`);
     return { deleted_id: cls.id };
   });
@@ -903,6 +909,7 @@ export function registerClassRoutes(route) {
 
     // Nếu không có cấu hình phòng trực tuyến đi kèm, trả về đồng bộ ngay lập tức
     if (!created.length || !['ONLINE', 'HYBRID'].includes(deliveryMode) || !body.virtual_room_config || typeof body.virtual_room_config !== 'object') {
+      appCache.invalidatePrefix(db, 'facilities');
       log('INFO', `[teaching] ${created.length} session(s) created for ${cls.code} by ${user.id}`);
       return [201, { created_count: created.length, skipped_dates: skipped, created_ids: created, virtual_room_id: null }];
     }
@@ -1054,6 +1061,7 @@ export function registerClassRoutes(route) {
         }
       }
 
+      appCache.invalidatePrefix(db, 'facilities');
       log('INFO', `[teaching] ${created.length} session(s) created for ${cls.code} with virtual room ${attachedRoomId} by ${user.id}`);
       return [201, { created_count: created.length, skipped_dates: skipped, created_ids: created, virtual_room_id: attachedRoomId }];
     })();
@@ -1081,7 +1089,10 @@ export function registerClassRoutes(route) {
     }
     // Chú ý: Không tự động tạo lại hay xóa virtual_room_id khi giảng viên chỉ chỉnh sửa tên/nội dung buổi học.
     const keys = Object.keys(f);
-    if (keys.length) await db.prepare(`UPDATE sessions SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE session_id = ?`).run(...keys.map((k) => f[k]), session.session_id);
+    if (keys.length) {
+      await db.prepare(`UPDATE sessions SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE session_id = ?`).run(...keys.map((k) => f[k]), session.session_id);
+      appCache.invalidatePrefix(db, 'facilities');
+    }
     return await sessionDto(db, await db.prepare('SELECT * FROM sessions WHERE session_id = ?').get(session.session_id));
   });
 
@@ -1097,6 +1108,7 @@ export function registerClassRoutes(route) {
          VALUES (?, ?, ?, ?, 'CANCELLED', ?, ?, ?)`
       ).run(`hist_${crypto.randomBytes(4).toString('hex')}`, session.session_id, session.subject_class_code, session.session_status, user.full_name || user.id, nowIso(), `Hủy buổi học: ${reason}`);
     });
+    appCache.invalidatePrefix(db, 'facilities');
     log('INFO', `[teaching] session ${session.session_id} cancelled by ${user.id}`);
     return await sessionDto(db, await db.prepare('SELECT * FROM sessions WHERE session_id = ?').get(session.session_id));
   });
@@ -1106,6 +1118,7 @@ export function registerClassRoutes(route) {
     if (session.session_status !== 'CANCELLED') fail(409, 'SESSION_NOT_CANCELLED', 'Buổi học chưa bị hủy.');
     const status = session.scheduled_end_at < nowVn() ? 'COMPLETED' : 'SCHEDULED';
     await db.prepare('UPDATE sessions SET session_status = ?, cancel_reason = NULL WHERE session_id = ?').run(status, session.session_id);
+    appCache.invalidatePrefix(db, 'facilities');
     return await sessionDto(db, await db.prepare('SELECT * FROM sessions WHERE session_id = ?').get(session.session_id));
   });
 

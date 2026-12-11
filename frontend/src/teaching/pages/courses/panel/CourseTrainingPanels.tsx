@@ -26,7 +26,7 @@ import { Badge,
   label,
   useAsync,
   useToast, UiSelect } from '../../../ui';
-import { IconBolt, IconCheck, IconPlus } from '../../../components/Icons';
+import { IconBolt, IconCheck, IconPlus, IconRocket, IconTrash } from '../../../components/Icons';
 import { LatexInputControl } from '../../../components/LatexSupport';
 import { formatOutcomeCode, formatOutcomeLabel } from '../../../components/OutcomeHelpers';
 import { MultiSearchSelect, SearchableSelect } from '../../../components/SearchableSelect';
@@ -466,7 +466,7 @@ export const CourseTrainingProfileSection: React.FC<{
                 <th>Nguồn lấy điểm</th>
                 <th>Bắt buộc</th>
                 {(courseOutcomesReq.data?.items || []).length > 0 && <th>Chuẩn đầu ra đánh giá</th>}
-                {isDraftEditable && <th className="actions">Thao tác</th>}
+                {isDraftEditable && <th className="t-actions-col">Thao tác</th>}
               </tr>
             </thead>
             <tbody>
@@ -485,7 +485,7 @@ export const CourseTrainingProfileSection: React.FC<{
                       }}
                     />
                   </td>
-                  <td>
+                  <td style={{ minWidth: 235 }}>
                     <input
                       className="t-input"
                       aria-label={`Tên đầu điểm ${idx + 1}`}
@@ -586,15 +586,29 @@ export const CourseTrainingProfileSection: React.FC<{
                               </label>
                             );
                           })}
+                          {(courseOutcomesReq.data?.items || []).some((o) => o.eval_method !== 'SCORE') && (
+                            <span className="t-sub" style={{ margin: 0, width: '100%' }}>
+                              Chỉ gắn CĐR đánh giá theo điểm (CĐR giảng viên đánh giá thực hiện trực tiếp tại lớp)
+                            </span>
+                          )}
                         </div>
                       )}
                     </td>
                   )}
                   {isDraftEditable && (
-                    <td className="actions">
-                      <Btn small variant="ghost" disabled={components.length <= 1} onClick={() => setComponents(components.filter((_, i) => i !== idx))}>
-                        Xóa
-                      </Btn>
+                    <td className="t-actions-col">
+                      <div className="t-course-row-actions">
+                        <button
+                          type="button"
+                          className="t-icon-action t-icon-action--danger"
+                          disabled={components.length <= 1}
+                          onClick={() => setComponents(components.filter((_, i) => i !== idx))}
+                          aria-label={`Xóa đầu điểm ${comp.title || idx + 1}`}
+                          title={components.length <= 1 ? 'Cần giữ ít nhất 1 đầu điểm' : 'Xóa đầu điểm'}
+                        >
+                          <IconTrash size={15} />
+                        </button>
+                      </div>
                     </td>
                   )}
                 </tr>
@@ -1050,7 +1064,7 @@ export const CourseSyllabusAndSessionPlanSection: React.FC<{ courseId: string; c
                   <th className="num">Số tiết</th>
                   <th className="num">Phút</th>
                   <th>Bài học gắn trong buổi (có thể chọn nhiều bài)</th>
-                  {canManage && <th className="actions">Thao tác</th>}
+                  {canManage && <th className="t-actions-col">Thao tác</th>}
                 </tr>
               </thead>
               <tbody>
@@ -1127,10 +1141,18 @@ export const CourseSyllabusAndSessionPlanSection: React.FC<{ courseId: string; c
                       </div>
                     </td>
                     {canManage && (
-                      <td className="actions">
-                        <Btn small variant="ghost" onClick={() => setPlans(plans.filter((_, i) => i !== idx))}>
-                          Xóa
-                        </Btn>
+                      <td className="t-actions-col">
+                        <div className="t-course-row-actions">
+                          <button
+                            type="button"
+                            className="t-icon-action t-icon-action--danger"
+                            onClick={() => setPlans(plans.filter((_, i) => i !== idx))}
+                            aria-label={`Xóa buổi học ${sp.title || idx + 1}`}
+                            title="Xóa buổi học"
+                          >
+                            <IconTrash size={15} />
+                          </button>
+                        </div>
                       </td>
                     )}
                   </tr>
@@ -1421,7 +1443,7 @@ export const CourseLifecycleAndDiffPanel: React.FC<{ course: CourseDetail; onCha
                   <th>Lớp môn học</th>
                   <th>Trạng thái</th>
                   <th className="num">Học viên</th>
-                  <th className="actions">Thao tác</th>
+                  <th className="t-actions-col">Thao tác</th>
                 </tr>
               </thead>
               <tbody>
@@ -1433,16 +1455,21 @@ export const CourseLifecycleAndDiffPanel: React.FC<{ course: CourseDetail; onCha
                     </td>
                     <td><Badge kind="class" value={cls.status} /></td>
                     <td className="num tabular-nums">{cls.student_count}</td>
-                    <td className="actions">
-                      <Btn
-                        small
-                        onClick={() => {
-                          setTargetVerId(versions[0]?.id || '');
-                          setPushModalClass({ id: cls.id, code: cls.code, title: cls.title });
-                        }}
-                      >
-                        Đẩy phiên bản mới sang lớp
-                      </Btn>
+                    <td className="t-actions-col">
+                      <div className="t-course-row-actions">
+                        <button
+                          type="button"
+                          className="t-icon-action t-icon-action--primary"
+                          onClick={() => {
+                            setTargetVerId(versions[0]?.id || '');
+                            setPushModalClass({ id: cls.id, code: cls.code, title: cls.title });
+                          }}
+                          aria-label={`Đẩy phiên bản mới sang lớp ${cls.code}`}
+                          title="Đẩy phiên bản mới sang lớp"
+                        >
+                          <IconRocket size={15} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

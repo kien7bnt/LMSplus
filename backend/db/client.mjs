@@ -25,29 +25,36 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_DIR = path.resolve(__dirname, '..', '..');
 
 function loadEnvFileIfPresent() {
-  const envPath = path.join(ROOT_DIR, '.env');
-  if (!fs.existsSync(envPath)) return;
-  try {
-    const raw = fs.readFileSync(envPath, 'utf8');
-    for (const line of raw.split(/\r?\n/)) {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('#')) continue;
-      const eq = trimmed.indexOf('=');
-      if (eq <= 0) continue;
-      const key = trimmed.slice(0, eq).trim();
-      let val = trimmed.slice(eq + 1).trim();
-      if (
-        (val.startsWith('"') && val.endsWith('"')) ||
-        (val.startsWith("'") && val.endsWith("'"))
-      ) {
-        val = val.slice(1, -1);
+  const preExistingKeys = new Set(Object.keys(process.env));
+  const candidates = [
+    path.join(ROOT_DIR, '.env'),
+    path.join(ROOT_DIR, '.env.local'),
+  ];
+  for (const envPath of candidates) {
+    if (!fs.existsSync(envPath)) continue;
+    try {
+      const raw = fs.readFileSync(envPath, 'utf8');
+      for (const line of raw.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#')) continue;
+        const eq = trimmed.indexOf('=');
+        if (eq <= 0) continue;
+        const key = trimmed.slice(0, eq).trim();
+        let val = trimmed.slice(eq + 1).trim();
+        if (
+          (val.startsWith('"') && val.endsWith('"')) ||
+          (val.startsWith("'") && val.endsWith("'"))
+        ) {
+          val = val.slice(1, -1);
+        }
+        // Giữ nguyên biến môi trường đã đặt từ shell, cho phép .env.local ghi đè .env
+        if (!preExistingKeys.has(key)) {
+          process.env[key] = val;
+        }
       }
-      if (process.env[key] === undefined) {
-        process.env[key] = val;
-      }
+    } catch {
+      // Bỏ qua nếu không đọc được file .env
     }
-  } catch {
-    // Bỏ qua nếu không đọc được file .env
   }
 }
 

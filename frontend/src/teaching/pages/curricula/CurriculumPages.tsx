@@ -139,7 +139,7 @@ export const CurriculumListPage: React.FC = () => {
                   <th className="t-num-col">Số môn học</th>
                   <th className="t-num-col">Số khóa học</th>
                   <th className="t-num-col">Học phí &amp; dịch vụ</th>
-                  <th className="t-actions-col t-padding-actions">Thao tác</th>
+                  <th className="t-actions-col">Thao tác</th>
                 </tr>
               </thead>
               <tbody>
@@ -158,7 +158,9 @@ export const CurriculumListPage: React.FC = () => {
                       <td><Link to={`/teaching/curricula/${c.id}`} className="t-course-table__link">{c.title}</Link></td>
                       <td>
                         <div className="t-inline-pills">
-                          <span className="t-version-pill tabular-nums">{c.version || '—'}</span>
+                          <span className="t-version-pill tabular-nums">
+                            {c.version ? (/^v/i.test(c.version) ? c.version : `v${c.version}`) : '—'}
+                          </span>
                           <Badge kind="curriculumLifecycleStatus" value={effLifecycle} />
                         </div>
                       </td>

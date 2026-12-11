@@ -62,6 +62,7 @@ export const YouTubeEmbed: React.FC<{
               src={`https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`}
               alt=""
               loading="lazy"
+              decoding="async"
               referrerPolicy="no-referrer"
               style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
             />

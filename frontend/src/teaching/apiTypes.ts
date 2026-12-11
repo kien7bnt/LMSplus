@@ -40,9 +40,13 @@ export interface AttendancePolicy {
 export interface TeachingMe {
   user: {
     id: string;
+    code?: string;
     full_name: string;
     email: string;
     roles: string[];
+    effective_roles?: string[];
+    role_labels?: Record<string, string>;
+    permissions?: string[];
     department_id: string | null;
     department_ids?: string[];
     memberships?: DepartmentMembershipItem[];
@@ -476,6 +480,7 @@ export interface LessonLinkedAssetItem {
   points?: number | null;
   paper_set_id?: string | null;
   paper_set_code?: string | null;
+  legacy_table?: string | null;
   total_questions?: number | null;
   total_points?: number | null;
   duration_minutes?: number | null;
@@ -1675,6 +1680,7 @@ export interface ClassExamItem {
   source_template_id?: string | null;
   paper_set_id?: string | null;
   paper_set_code?: string | null;
+  legacy_table?: string | null;
   paper_set_title?: string | null;
   blueprint_id?: string | null;
   scope_type: ExamScopeType;
@@ -3615,6 +3621,7 @@ export interface CohortOutcomesReportData {
       status: OutcomeResultStatus;
       warning: string | null;
       evidence_items: Array<{
+        class_id?: string;
         subject_class_id?: string;
         class_code?: string;
         course_id: string;

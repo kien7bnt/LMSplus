@@ -40,7 +40,7 @@ import {
   AdjustAttendanceModal, ConfigureVirtualRoomModal, fmtDurationSec, fmtElapsedSec,
   MapUnknownParticipantModal, ParticipantSlicesModal, RulesAndProvidersPanel, SimulateWebhookModal,
 } from './VirtualSessionPanels';
-import { IconPlus } from '../../components/Icons';
+import { IconEdit, IconEye, IconPlus } from '../../components/Icons';
 
 const LiveElapsedDuration: React.FC<{
   liveStatus: string;
@@ -637,7 +637,7 @@ export const VirtualSessionPage: React.FC = () => {
                       <th>Giờ vào</th>
                       <th>Giờ rời</th>
                       <th className="num">Thời lượng</th>
-                      <th className="actions">Thao tác</th>
+                      <th className="t-actions-col">Thao tác</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -651,12 +651,22 @@ export const VirtualSessionPage: React.FC = () => {
                         <td className="tabular-nums">{fmtTime(u.join_at)}</td>
                         <td className="tabular-nums">{u.leave_at ? fmtTime(u.leave_at) : <Tone tone="success">Đang trong phòng</Tone>}</td>
                         <td className="num tabular-nums">{fmtDurationSec(u.duration_sec)}</td>
-                        <td className="actions">
-                          {canManage && (
-                            <Btn small variant="primary" onClick={() => setMapUnknownTarget(u)}>
-                              Gán học viên
-                            </Btn>
-                          )}
+                        <td className="t-actions-col">
+                          <div className="t-course-row-actions">
+                            {canManage ? (
+                              <button
+                                type="button"
+                                className="t-icon-action t-icon-action--primary"
+                                onClick={() => setMapUnknownTarget(u)}
+                                aria-label={`Gán học viên cho ${u.display_name}`}
+                                title="Gán học viên"
+                              >
+                                <IconPlus size={15} />
+                              </button>
+                            ) : (
+                              <span className="t-sub">—</span>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -891,7 +901,7 @@ export const VirtualSessionPage: React.FC = () => {
                       <th className="num">Tổng thời gian</th>
                       <th className="num">Tỷ lệ</th>
                       <th>Trạng thái</th>
-                      <th className="actions">Thao tác</th>
+                      <th className="t-actions-col">Thao tác</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -923,15 +933,27 @@ export const VirtualSessionPage: React.FC = () => {
                             <span className="t-sub">Tự động: {row.calculated_status}</span>
                           )}
                         </td>
-                        <td className="actions">
-                          <div className="t-actions">
-                            <Btn small variant="quiet" onClick={() => setSliceDetailTarget(row)}>
-                              Chi tiết ({row.raw_sessions_count})
-                            </Btn>
+                        <td className="t-actions-col">
+                          <div className="t-course-row-actions">
+                            <button
+                              type="button"
+                              className="t-icon-action"
+                              onClick={() => setSliceDetailTarget(row)}
+                              aria-label={`Xem chi tiết ${row.full_name}`}
+                              title={`Xem chi tiết (${row.raw_sessions_count} lượt vào/ra)`}
+                            >
+                              <IconEye size={15} />
+                            </button>
                             {canManage && data.rules.allow_instructor_adjustment && (
-                              <Btn small variant="secondary" onClick={() => setAdjustTarget(row)}>
-                                Điều chỉnh
-                              </Btn>
+                              <button
+                                type="button"
+                                className="t-icon-action t-icon-action--primary"
+                                onClick={() => setAdjustTarget(row)}
+                                aria-label={`Điều chỉnh điểm danh ${row.full_name}`}
+                                title="Điều chỉnh trạng thái điểm danh"
+                              >
+                                <IconEdit size={15} />
+                              </button>
                             )}
                           </div>
                         </td>

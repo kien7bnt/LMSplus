@@ -329,6 +329,20 @@ export const LatexFormula: React.FC<{
   );
 };
 
+const renderPlainWithInlineCode = (segment: string, keyPrefix: string): React.ReactNode => {
+  if (!segment.includes('`')) return segment;
+  const parts = segment.split(/(`[^`\n]+`)/g);
+  return parts.map((p, idx) =>
+    p.length >= 3 && p.startsWith('`') && p.endsWith('`') ? (
+      <code key={`${keyPrefix}-${idx}`} className="t-inline-code">
+        {p.slice(1, -1)}
+      </code>
+    ) : (
+      <React.Fragment key={`${keyPrefix}-${idx}`}>{p}</React.Fragment>
+    )
+  );
+};
+
 export const MathText: React.FC<{
   text?: string | null;
   className?: string;
@@ -347,14 +361,15 @@ export const MathText: React.FC<{
         </span>
       );
     }
-    return className ? <span className={className}>{raw}</span> : <>{raw}</>;
+    const rendered = renderPlainWithInlineCode(raw, 'plain');
+    return className ? <span className={className}>{rendered}</span> : <>{rendered}</>;
   }
 
   const content = segments.map((seg, idx) =>
     seg.kind === 'math' ? (
       <LatexFormula key={idx} latex={seg.value} displayMode={seg.display} />
     ) : (
-      <React.Fragment key={idx}>{seg.value}</React.Fragment>
+      <React.Fragment key={idx}>{renderPlainWithInlineCode(seg.value, `seg-${idx}`)}</React.Fragment>
     )
   );
 

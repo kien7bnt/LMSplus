@@ -2,7 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { AuthenticatedUser } from '../api/elearningClient';
 import { NotificationItem } from '../teaching/api';
-import { IconHelpCircle, IconMenu } from '../teaching/components/Icons';
+import { IconHelpCircle, IconMenu, IconMessageSquare } from '../teaching/components/Icons';
 import { ThemeMode, UserRole } from '../types/elearning';
 import { NotificationDropdown } from './NotificationDropdown';
 import { TopNavBar } from './TopNavBar';
@@ -18,6 +18,9 @@ interface TopHeaderProps {
   mobileDrawerOpen: boolean;
   onToggleDrawer: () => void;
   onOpenHelp: () => void;
+  showAiTrigger?: boolean;
+  aiOpen?: boolean;
+  onToggleAi?: () => void;
   notifications: NotificationItem[];
   unreadCount: number;
   onRefreshNotifications: () => void;
@@ -37,6 +40,9 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   mobileDrawerOpen,
   onToggleDrawer,
   onOpenHelp,
+  showAiTrigger = false,
+  aiOpen = false,
+  onToggleAi,
   notifications,
   unreadCount,
   onRefreshNotifications,
@@ -71,6 +77,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
               alt="LMSPLUS"
               width={36}
               height={36}
+              decoding="async"
               className="app-header__brand-logo"
             />
           </Link>
@@ -81,6 +88,19 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
         </div>
 
         <div className="saas-header__right">
+          {showAiTrigger && onToggleAi && (
+            <button
+              type="button"
+              className={`saas-icon-btn${aiOpen ? ' is-active' : ''}`}
+              aria-label={aiOpen ? 'Đóng trợ lý AI' : 'Mở trợ lý AI'}
+              aria-expanded={aiOpen}
+              title={aiOpen ? 'Đóng trợ lý AI' : 'Trợ lý AI'}
+              onClick={onToggleAi}
+            >
+              <IconMessageSquare size={18} />
+            </button>
+          )}
+
           <button
             type="button"
             className="saas-icon-btn"

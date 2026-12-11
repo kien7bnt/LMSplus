@@ -44,9 +44,37 @@ function requireSchedulerAccess(user, deptId = null) {
 }
 
 async function resolveDefaultCampusId(db, candidateCampusId) {
-  if (candidateCampusId) return candidateCampusId;
+  if (candidateCampusId) {
+    const exists = await db.prepare('SELECT id FROM campuses WHERE id = ?').get(candidateCampusId);
+    if (exists) return exists.id;
+  }
   const row = await db.prepare('SELECT id FROM campuses WHERE is_active = 1 ORDER BY code, id LIMIT 1').get();
   return row?.id || null;
+}
+
+/** Chỉ liên kết các bài học thực sự còn tồn tại trong bảng lessons để tránh lỗi khóa ngoại 23503. */
+async function linkValidSessionLessons(db, sessionId, items) {
+  const normalized = (items || [])
+    .map((it, idx) =>
+      typeof it === 'string'
+        ? { lessonId: it.trim(), sortOrder: (idx + 1) * 10 }
+        : {
+            lessonId: String(it?.lesson_id || it?.lessonId || '').trim(),
+            sortOrder: Number(it?.sort_order ?? (idx + 1) * 10),
+          }
+    )
+    .filter((x) => x.lessonId);
+  if (normalized.length === 0) return;
+  const uniqueIds = [...new Set(normalized.map((x) => x.lessonId))];
+  const ph = uniqueIds.map(() => '?').join(',');
+  const existingRows = await db.prepare(`SELECT id FROM lessons WHERE id IN (${ph})`).all(...uniqueIds);
+  const validIds = new Set(existingRows.map((r) => r.id));
+  for (const item of normalized) {
+    if (!validIds.has(item.lessonId)) continue;
+    await db
+      .prepare('INSERT INTO session_lessons (session_id, lesson_id, sort_order) VALUES (?, ?, ?) ON CONFLICT DO NOTHING')
+      .run(sessionId, item.lessonId, item.sortOrder);
+  }
 }
 
 /**
@@ -155,17 +183,13 @@ export async function seedUnscheduledSessionsForClass(db, cls, { user = null, ca
       )
       .run(
         resolvedCampusId,
-        primaryStaff?.id || null,
+        primaryStaff?.id || '',
         primaryStaff?.full_name || cls.instructor_name || '',
         Number(plan.periods_count || 2),
         sesId
       );
 
-    for (let li = 0; li < plan.lesson_ids.length; li++) {
-      await db
-        .prepare('INSERT INTO session_lessons (session_id, lesson_id, sort_order) VALUES (?, ?, ?) ON CONFLICT DO NOTHING')
-        .run(sesId, plan.lesson_ids[li], (li + 1) * 10);
-    }
+    await linkValidSessionLessons(db, sesId, plan.lesson_ids);
     created += 1;
   }
 
@@ -654,9 +678,19 @@ export function registerTimetableRoutes(route) {
       ? (intField(body, 'capacity', { min: 1, max: 2000, label: 'sức chứa' }) || existing.capacity)
       : existing.capacity;
     const note = 'equipment_note' in body ? (text(body, 'equipment_note', { max: 300, label: 'thiết bị' }) || '') : (existing.equipment_note || '');
-    await db.prepare(
-      `UPDATE classrooms SET campus_id = ?, code = ?, name = ?, floor = ?, room_type = ?, capacity = ?, equipment_note = ? WHERE id = ?`
-    ).run(campusId, code, name, floor, roomType, capacity, note, params.id);
+    await tx(db, async () => {
+      await db.prepare(
+        `UPDATE classrooms SET campus_id = ?, code = ?, name = ?, floor = ?, room_type = ?, capacity = ?, equipment_note = ? WHERE id = ?`
+      ).run(campusId, code, name, floor, roomType, capacity, note, params.id);
+      if (name !== existing.name) {
+        await db.prepare(
+          `UPDATE sessions SET room_or_link = ? WHERE classroom_id = ? AND COALESCE(delivery_mode, 'OFFLINE') <> 'ONLINE'`
+        ).run(name, params.id);
+      }
+      if (campusId !== existing.campus_id) {
+        await db.prepare('UPDATE sessions SET campus_id = ? WHERE classroom_id = ?').run(campusId, params.id);
+      }
+    });
     appCache.invalidatePrefix(db, 'facilities');
     return await db.prepare('SELECT * FROM classrooms WHERE id = ?').get(params.id);
   });
@@ -744,9 +778,14 @@ export function registerTimetableRoutes(route) {
     const sortOrder = 'sort_order' in body && body.sort_order !== '' && body.sort_order !== null
       ? intField(body, 'sort_order', { min: 0, max: 9999, label: 'thứ tự' })
       : Number(existing.sort_order ?? 10);
-    await db.prepare(
-      `UPDATE shift_presets SET code = ?, title = ?, start_time = ?, end_time = ?, periods_count = ?, sort_order = ? WHERE id = ?`
-    ).run(code, title, startTime, endTime, periodsRaw, sortOrder, params.id);
+    await tx(db, async () => {
+      await db.prepare(
+        `UPDATE shift_presets SET code = ?, title = ?, start_time = ?, end_time = ?, periods_count = ?, sort_order = ? WHERE id = ?`
+      ).run(code, title, startTime, endTime, periodsRaw, sortOrder, params.id);
+      if (code !== existing.code) {
+        await db.prepare('UPDATE sessions SET shift_code = ? WHERE shift_code = ?').run(code, existing.code);
+      }
+    });
     appCache.invalidatePrefix(db, 'facilities');
     return await db.prepare('SELECT * FROM shift_presets WHERE id = ?').get(params.id);
   });
@@ -872,7 +911,7 @@ export function registerTimetableRoutes(route) {
   // 2. XEM LỊCH ĐA CHIỀU (2.1.3) & KHAY BUỔI HỌC CHỜ XẾP
   // =========================================================================
 
-  route('GET', '/timetable/grid', async ({ db, user, url }) => {
+  route('GET', '/timetable/grid', async ({ db, user, url, log }) => {
     const from = url.searchParams.get('from') || vnDate();
     const to = url.searchParams.get('to') || vnDate(new Date(Date.now() + 6 * 86400000));
     const cohortId = url.searchParams.get('cohort_id') || '';
@@ -909,11 +948,15 @@ export function registerTimetableRoutes(route) {
         .all(...seedParams);
       if (unseededClasses.length > 0) {
         const defaultCampusId = await resolveDefaultCampusId(db, campusId || null);
-        await tx(db, async () => {
-          for (const cls of unseededClasses) {
-            await seedUnscheduledSessionsForClass(db, cls, { user, campusId: defaultCampusId });
+        for (const cls of unseededClasses) {
+          try {
+            await tx(db, async () => {
+              await seedUnscheduledSessionsForClass(db, cls, { user, campusId: defaultCampusId });
+            });
+          } catch (seedErr) {
+            log?.('WARN', `[timetable/grid] auto-seed skipped class=${cls.id}: ${seedErr?.message || seedErr}`);
           }
-        });
+        }
       }
     }
 
@@ -1153,6 +1196,7 @@ export function registerTimetableRoutes(route) {
       await resolveRelativeAssignmentDueDates(db, ses.subject_class_id);
     }
 
+    appCache.invalidatePrefix(db, 'facilities');
     return { session_id: ses.session_id, date, start_time: startTime, end_time: endTime, schedule_state: nextState, conflicts };
   });
 
@@ -1208,7 +1252,7 @@ export function registerTimetableRoutes(route) {
       }
     });
 
-    appCache.invalidatePrefix('timetable:');
+    appCache.invalidatePrefix(db, 'facilities');
     return {
       created_count: createdCount,
       classes_seeded: classesSeeded,
@@ -1357,15 +1401,14 @@ export function registerTimetableRoutes(route) {
             body.merged_group_code || null,
             sesId
           );
-          for (const [idx, lid] of ((plan?.lesson_ids || [])).entries()) {
-            await db.prepare("INSERT INTO session_lessons (session_id, lesson_id, sort_order) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(sesId, lid, (idx + 1) * 10);
-          }
+          await linkValidSessionLessons(db, sesId, plan?.lesson_ids || []);
           createdOrScheduled.push(sesId);
         }
         placed++;
       }
     });
 
+    appCache.invalidatePrefix(db, 'facilities');
     return [201, {
       scheduled_count: createdOrScheduled.length,
       session_ids: createdOrScheduled,
@@ -1508,9 +1551,7 @@ export function registerTimetableRoutes(route) {
                          planned_periods = ?, actual_instructor_id = ?, actual_instructor_name = ?
                        WHERE session_id = ?`
                     ).run(campusId, rm.id, sh.code, task.periods, primaryStaff?.id || null, primaryStaff?.full_name || '', sesId);
-                    for (const [idx, lid] of (task.lesson_ids).entries()) {
-                      await db.prepare("INSERT INTO session_lessons (session_id, lesson_id, sort_order) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(sesId, lid, (idx + 1) * 10);
-                    }
+                    await linkValidSessionLessons(db, sesId, task.lesson_ids);
                     placedSessions.push({ session_id: sesId, class_code: cls.code, date: dStr, shift: sh.code, room: rm.code });
                   }
                   cursorMs = t + 86400000;
@@ -1528,6 +1569,7 @@ export function registerTimetableRoutes(route) {
       }
     });
 
+    appCache.invalidatePrefix(db, 'facilities');
     return {
       draft_placed_count: placedSessions.length,
       placed_sessions: placedSessions,
@@ -1610,6 +1652,7 @@ export function registerTimetableRoutes(route) {
           }
         }
       });
+      appCache.invalidatePrefix(db, 'facilities');
       return { copied_count: copied.length, skipped };
     }
 
@@ -1679,6 +1722,7 @@ export function registerTimetableRoutes(route) {
       }
     });
 
+    appCache.invalidatePrefix(db, 'facilities');
     return { copied_count: copied.length, skipped };
   });
 
@@ -1788,6 +1832,7 @@ export function registerTimetableRoutes(route) {
       }
     });
 
+    appCache.invalidatePrefix(db, 'facilities');
     return {
       published_sessions: publishedSessions,
       assignments_due_resolved: resolvedAssignments,
@@ -1850,6 +1895,7 @@ export function registerTimetableRoutes(route) {
          WHERE session_id = ?`
       ).run(nextCampusId, nextRoomId, rm?.name || null, gv?.id || null, gv?.full_name || '', isSub ? 1 : 0, isSub ? reason : null, ses.session_id);
 
+      appCache.invalidatePrefix(db, 'facilities');
       return { updated_session_id: ses.session_id, is_substitute: isSub };
     }
 
@@ -1882,6 +1928,7 @@ export function registerTimetableRoutes(route) {
          WHERE session_id = ?`
       ).run(vnDateTime(newDate, newStart), vnDateTime(newDate, newEnd), nextCampusId, nextRoomId, rm?.name || null, ses.session_id);
       await resolveRelativeAssignmentDueDates(db, ses.subject_class_id);
+      appCache.invalidatePrefix(db, 'facilities');
       return { updated_session_id: ses.session_id, new_date: newDate };
     }
 
@@ -1955,13 +2002,12 @@ export function registerTimetableRoutes(route) {
         );
 
         const linkedLessons = await db.prepare('SELECT * FROM session_lessons WHERE session_id = ?').all(ses.session_id);
-        for (const ll of linkedLessons) {
-          await db.prepare("INSERT INTO session_lessons (session_id, lesson_id, sort_order) VALUES (?, ?, ?) ON CONFLICT DO NOTHING").run(makeupId, ll.lesson_id, ll.sort_order);
-        }
+        await linkValidSessionLessons(db, makeupId, linkedLessons);
         await resolveRelativeAssignmentDueDates(db, ses.subject_class_id);
       }
     });
 
+    appCache.invalidatePrefix(db, 'facilities');
     return { cancelled_session_id: ses.session_id, makeup_session_id: makeupId, created_at: now };
   });
 }

@@ -1150,6 +1150,7 @@ export async function computeCohortOutcomesSummaryAndMatrix(db, cohort, { target
             : null;
           subStatuses.push(effStatus);
           evidenceItems.push({
+            class_id: singleCls.class_id,
             subject_class_id: singleCls.class_id,
             class_code: singleCls.class_code,
             course_id: subOut.course_id,

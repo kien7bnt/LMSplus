@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { CourseDetail, masterApi } from '../../../api';
+import { IconRestore } from '../../../components/Icons';
 import { Btn, Card, ConfirmDialog, EmptyState, ErrorState, Field, Loading, errMsg, fmtDateTime, useAsync, useToast } from '../../../ui';
 import { CourseLifecycleAndDiffPanel } from '../panel/CourseTrainingPanels';
 
@@ -101,10 +102,18 @@ export const CourseVersionsTab: React.FC<{ course: CourseDetail; onCourseChanged
                     <td>{v.published_by_name || '—'}</td>
                     <td className="num tabular-nums">{v.classes_using?.length ?? 0}</td>
                     {canManage && (
-                      <td className="actions">
-                        <Btn small variant="ghost" onClick={() => setCloneTarget({ id: v.id, label: v.version_label })}>
-                          Khôi phục về bản nháp
-                        </Btn>
+                      <td className="t-actions-col">
+                        <div className="t-course-row-actions">
+                          <button
+                            type="button"
+                            className="t-icon-action"
+                            onClick={() => setCloneTarget({ id: v.id, label: v.version_label })}
+                            aria-label={`Khôi phục phiên bản ${v.version_label} về bản nháp`}
+                            title="Khôi phục về bản nháp"
+                          >
+                            <IconRestore size={15} />
+                          </button>
+                        </div>
                       </td>
                     )}
                   </tr>

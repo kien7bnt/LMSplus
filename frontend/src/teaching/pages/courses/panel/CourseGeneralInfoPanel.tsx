@@ -1,6 +1,6 @@
 import React from 'react';
 import { CourseDetail } from '../../../api';
-import { Card } from '../../../ui';
+import { Card, SmartImage } from '../../../ui';
 
 export const CourseGeneralInfoPanel: React.FC<{ course: CourseDetail }> = ({ course: c }) => {
   const authorInstructors =
@@ -16,6 +16,17 @@ export const CourseGeneralInfoPanel: React.FC<{ course: CourseDetail }> = ({ cou
 
   return (
     <Card title="Thông tin chung">
+      {c.thumbnail_url && (
+        <div className="t-img-preview t-course-cover-preview" style={{ marginBottom: 16 }}>
+          <SmartImage src={c.thumbnail_url} alt={c.title} />
+          {c.thumbnail_url.startsWith('data:image/') && (
+            <div className="t-course-cover-scrim">
+              <span className="t-course-cover-scrim__code tabular-nums">{c.code}</span>
+              <strong>{c.title}</strong>
+            </div>
+          )}
+        </div>
+      )}
       <dl className="t-dl t-dl--course-info">
         <dt>Mã môn học</dt>
         <dd className="tabular-nums">{c.code}</dd>

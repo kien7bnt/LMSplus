@@ -220,6 +220,7 @@ export function registerUsersRoutes(route) {
     });
 
     appCache.invalidatePrefix(db, 'departments');
+    appCache.invalidatePrefix(db, 'facilities');
     log('INFO', `[users] created account ${code} (${roles.join(',')}) by ${user.id}`);
     const created = await db.prepare('SELECT id, code, email, full_name, roles_json, department_id, is_active, token_version FROM users WHERE id = ?').get(id);
     return [201, formatUserDto(created)];
@@ -333,6 +334,7 @@ export function registerUsersRoutes(route) {
         }
       });
       appCache.invalidatePrefix(db, 'departments');
+      appCache.invalidatePrefix(db, 'facilities');
       log('INFO', `[users] updated ${target.id} (revoked=${mustRevokeSession}) by ${user.id}`);
     }
 
@@ -367,6 +369,7 @@ export function registerUsersRoutes(route) {
       await db.prepare('UPDATE auth_refresh_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE user_id = ?').run(now, target.id);
     });
     appCache.invalidatePrefix(db, 'departments');
+    appCache.invalidatePrefix(db, 'facilities');
     log('INFO', `[users] deactivated ${target.id} by ${user.id}`);
     return { deactivated_id: target.id, is_active: false };
   });

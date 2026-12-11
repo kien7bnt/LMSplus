@@ -20,7 +20,7 @@ import { Badge,
   errMsg,
   useAsync,
   useToast, UiSelect } from '../../ui';
-import { IconEdit, IconEye, IconLock, IconUnlock, IconPlus } from '../../components/Icons';
+import { IconEdit, IconEye, IconLock, IconUnlock, IconPlus, IconTrash } from '../../components/Icons';
 import { SearchableSelect, SelectOption } from '../../components/SearchableSelect';
 import { DepartmentFormModal, DepartmentOrgType, ORG_TYPE_OPTIONS } from './DepartmentFormModal';
 
@@ -297,7 +297,7 @@ export const DepartmentsPage: React.FC = () => {
                 <th className="t-num-col">Môn học</th>
                 <th className="t-num-col">Cán bộ &amp; GV</th>
                 <th className='center'>Trạng thái</th>
-                <th className='actions t-padding-actions'>Thao tác</th>
+                <th className="t-actions-col">Thao tác</th>
               </tr>
             </thead>
             <tbody>
@@ -563,18 +563,22 @@ export const DepartmentsPage: React.FC = () => {
                                 </div>
                               </td>
                               {canManage && (
-                                <td className="actions">
-                                  {m.membership_id && !isPrimary ? (
-                                    <Btn
-                                      small
-                                      variant="danger"
-                                      onClick={() => setRevokeMember({ membershipId: m.membership_id!, fullName: m.full_name })}
-                                    >
-                                      Thu hồi
-                                    </Btn>
-                                  ) : (
-                                    <span className="t-sub">{isPrimary ? 'Cơ hữu' : 'Mặc định'}</span>
-                                  )}
+                                <td className="t-actions-col">
+                                  <div className="t-course-row-actions">
+                                    {m.membership_id && !isPrimary ? (
+                                      <button
+                                        type="button"
+                                        className="t-icon-action t-icon-action--danger"
+                                        onClick={() => setRevokeMember({ membershipId: m.membership_id!, fullName: m.full_name })}
+                                        aria-label={`Thu hồi phân công kiêm nhiệm của ${m.full_name}`}
+                                        title="Thu hồi phân công kiêm nhiệm"
+                                      >
+                                        <IconTrash size={15} />
+                                      </button>
+                                    ) : (
+                                      <span className="t-sub">{isPrimary ? 'Cơ hữu' : 'Mặc định'}</span>
+                                    )}
+                                  </div>
                                 </td>
                               )}
                             </tr>

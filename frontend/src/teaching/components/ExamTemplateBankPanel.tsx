@@ -27,7 +27,7 @@ import { Btn,
   useToast, UiSelect } from '../ui';
 import { BankTreeSelectedNode } from './BankFolderTreeSidebar';
 import { MathText } from './LatexSupport';
-import { IconPlus } from './Icons';
+import { IconEdit, IconPlus, IconTrash } from './Icons';
 import { OutcomeMultiSelectField } from './OutcomeHelpers';
 
 const SCOPE_LABELS: Record<ExamScopeType, string> = {
@@ -296,16 +296,28 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
                           {fmtDateTime(tpl.updated_at)}
                         </div>
                       </td>
-                      <td className="actions">
-                        <div className="t-actions">
+                      <td className="t-actions-col">
+                        <div className="t-course-row-actions">
                           {tpl.can_edit ? (
                             <>
-                              <Btn small variant="secondary" onClick={() => setEditingItem(tpl)}>
-                                Sửa
-                              </Btn>
-                              <Btn small variant="danger" onClick={() => setDeleteTarget(tpl)}>
-                                Xóa
-                              </Btn>
+                              <button
+                                type="button"
+                                className="t-icon-action"
+                                onClick={() => setEditingItem(tpl)}
+                                aria-label={`Chỉnh sửa mẫu bài kiểm tra ${tpl.title}`}
+                                title="Chỉnh sửa mẫu bài kiểm tra"
+                              >
+                                <IconEdit size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                className="t-icon-action t-icon-action--danger"
+                                onClick={() => setDeleteTarget(tpl)}
+                                aria-label={`Xóa mẫu bài kiểm tra ${tpl.title}`}
+                                title="Xóa mẫu bài kiểm tra"
+                              >
+                                <IconTrash size={15} />
+                              </button>
                             </>
                           ) : (
                             <span className="t-small t-muted">Chỉ xem</span>

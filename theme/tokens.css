@@ -53,9 +53,11 @@
   --color-zinc-500:   #71717A;  /* Xám trung tính — chữ mờ trên nền tối */
 
   /* --------------------------------------------------------------------------
-   * FONT CHỮ (TYPOGRAPHY) — Toàn bộ dự án chỉ sử dụng duy nhất font Inter
+   * FONT CHỮ (TYPOGRAPHY) — Hệ thống 3 font theo MASTER.md
    * -------------------------------------------------------------------------- */
   --font-sans:  'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-serif: 'Source Serif 4', Georgia, serif;
+  --font-mono:  'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Thang cỡ chữ linh hoạt (Fluid Type Scale) */
   --text-display:    clamp(2rem, 3.5vw, 3rem);

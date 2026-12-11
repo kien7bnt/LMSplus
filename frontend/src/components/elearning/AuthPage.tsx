@@ -240,18 +240,37 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess }) => {
                 />
               </Field>
               <Field label="Mật khẩu">
-                <div style={{ display: 'flex', gap: '8px' }}>
+                <div style={{ position: 'relative', width: '100%' }}>
                   <input
                     type={showPassword ? 'text' : 'password'}
                     autoComplete="current-password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Nhập mật khẩu"
-                    style={{ ...inputStyle, flex: 1, minWidth: 0 }}
+                    style={{ ...inputStyle, paddingRight: '68px' }}
                   />
-                  <Btn variant="ghost" onClick={() => setShowPassword((v) => !v)} style={{ minHeight: '48px', flexShrink: 0 }}>
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                    style={{
+                      position: 'absolute',
+                      right: '8px',
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      minHeight: '32px',
+                      padding: '0 10px',
+                      borderRadius: 'var(--radius-xs)',
+                      border: 'none',
+                      background: 'transparent',
+                      color: 'var(--brand-ink)',
+                      fontSize: '13px',
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
                     {showPassword ? 'Ẩn' : 'Hiện'}
-                  </Btn>
+                  </button>
                 </div>
               </Field>
               <Btn type="submit" variant="primary" loading={submitting} style={{ width: '100%', minHeight: '48px' }}>

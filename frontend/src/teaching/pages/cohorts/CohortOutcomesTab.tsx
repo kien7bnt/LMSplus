@@ -7,6 +7,7 @@ import {
   masterApi,
 } from '../../api';
 import { OutcomeStatusPill, formatOutcomeCode, formatOutcomeLabel } from '../../components/OutcomeHelpers';
+import { IconEye } from '../../components/Icons';
 import {
   Btn,
   Card,
@@ -192,17 +193,17 @@ export const CohortOutcomesTab: React.FC<{
               </div>
             ) : (
               <div className="t-table-wrap">
-                <table className="t-table t-sub-compact">
+                <table className="t-table t-table--outcomes t-sub-compact">
                   <thead>
                     <tr>
-                      <th style={{ width: 84 }}>Mã</th>
-                      <th>Chuẩn đầu ra chương trình</th>
-                      <th style={{ width: 140 }}>Quy tắc</th>
-                      <th className="num">Đạt / Tổng HV</th>
-                      <th className="num">Chưa đạt</th>
-                      <th className="num">Chưa đủ / Chưa chấm</th>
-                      <th className="num">Tỷ lệ đạt (Tổng HV)</th>
-                      <th className="num">Tỷ lệ đạt (Đã đánh giá đủ)</th>
+                      <th style={{ width: 68 }}>Mã</th>
+                      <th style={{ minWidth: 165 }}>Chuẩn đầu ra chương trình</th>
+                      <th style={{ width: 92 }}>Quy tắc</th>
+                      <th className="num" style={{ width: 78 }}>Đạt / Tổng</th>
+                      <th className="num" style={{ width: 64 }}>Chưa đạt</th>
+                      <th className="num" style={{ width: 82 }}>Chưa đủ / Chấm</th>
+                      <th className="num" style={{ width: 76 }}>Tỷ lệ (Tổng)</th>
+                      <th className="num" style={{ width: 108 }}>Tỷ lệ (Đã đánh giá)</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -241,14 +242,14 @@ export const CohortOutcomesTab: React.FC<{
           {data.course_stats.length > 0 && (
             <Card title="Tỷ lệ đạt chuẩn đầu ra theo từng môn học" padded={false}>
               <div className="t-table-wrap">
-                <table className="t-table t-sub-compact">
+                <table className="t-table t-table--outcomes t-sub-compact">
                   <thead>
                     <tr>
                       <th>Môn học</th>
-                      <th className="num">Số chuẩn đầu ra</th>
-                      <th className="num">Lượt đạt / Tổng lượt</th>
-                      <th className="num">Tỷ lệ đạt (Tổng)</th>
-                      <th className="num">Tỷ lệ đạt (Đã đánh giá đủ)</th>
+                      <th className="num" style={{ width: 88 }}>Số chuẩn đầu ra</th>
+                      <th className="num" style={{ width: 104 }}>Lượt đạt / Tổng</th>
+                      <th className="num" style={{ width: 96 }}>Tỷ lệ (Tổng)</th>
+                      <th className="num" style={{ width: 120 }}>Tỷ lệ (Đánh giá đủ)</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -307,18 +308,18 @@ export const CohortOutcomesTab: React.FC<{
                     {programOutcomes.map((po) => (
                       <th
                         key={po.id}
-                        style={{ minWidth: 118 }}
+                        style={{ minWidth: 84, maxWidth: 106 }}
                         title={`${formatOutcomeCode(po.code)}: ${formatOutcomeLabel(po.name)}`}
                       >
                         <span className="tabular-nums">{formatOutcomeCode(po.code)}{po.is_required ? ' *' : ''}</span>
-                        <div style={{ fontWeight: 400, fontSize: 11, textTransform: 'none', color: 'var(--text-secondary)', maxWidth: 126, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        <div style={{ fontWeight: 400, fontSize: 11, textTransform: 'none', color: 'var(--text-secondary)', maxWidth: 98, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {formatOutcomeLabel(po.name)}
                         </div>
                       </th>
                     ))}
-                    <th className="num" style={{ minWidth: 80 }}>Số chuẩn đạt</th>
-                    <th style={{ minWidth: 126 }}>Kết quả bắt buộc</th>
-                    <th className="t-actions-col" style={{ minWidth: 84 }}>Truy xuất</th>
+                    <th className="num" style={{ width: 54 }}>Đạt</th>
+                    <th style={{ width: 92 }}>Bắt buộc</th>
+                    <th className="t-actions-col">Truy xuất</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -355,7 +356,17 @@ export const CohortOutcomesTab: React.FC<{
                         <OutcomeStatusPill status={st.mandatory_status} />
                       </td>
                       <td className="t-actions-col">
-                        <Btn small onClick={() => setTraceStudentId(st.student_id)}>Chi tiết</Btn>
+                        <div className="t-course-row-actions">
+                          <button
+                            type="button"
+                            className="t-icon-action"
+                            onClick={() => setTraceStudentId(st.student_id)}
+                            aria-label={`Truy xuất chuẩn đầu ra của ${st.full_name}`}
+                            title="Truy xuất căn cứ đánh giá"
+                          >
+                            <IconEye size={15} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -416,7 +427,7 @@ export const CohortOutcomesTab: React.FC<{
                   </div>
 
                   {cell?.warning && (
-                    <div className="t-sub" style={{ margin: '6px 0 0', color: 'var(--status-warning-fg, #b45309)' }}>
+                    <div className="t-sub" style={{ margin: '6px 0 0', color: 'var(--status-warning)' }}>
                       {cell.warning}
                     </div>
                   )}
@@ -440,8 +451,8 @@ export const CohortOutcomesTab: React.FC<{
                           <div>
                             <div style={{ fontSize: 13 }}>
                               <strong>{ev.course_code}.{formatOutcomeCode(ev.subject_outcome_code)}</strong> — {formatOutcomeLabel(ev.subject_outcome_name)}
-                              {ev.class_code && (
-                                <Link to={`/teaching/classes/${ev.subject_class_id}?tab=outcomes`} className="t-row-link" style={{ marginLeft: 8, fontSize: 12 }}>
+                              {ev.class_code && ev.class_id && (
+                                <Link to={`/teaching/classes/${ev.class_id}?tab=outcomes`} className="t-row-link" style={{ marginLeft: 8, fontSize: 12 }}>
                                   Lớp {ev.class_code}
                                 </Link>
                               )}
@@ -450,7 +461,7 @@ export const CohortOutcomesTab: React.FC<{
                               <div className="t-sub" style={{ margin: '2px 0 0' }}>Nhận xét: {ev.instructor_comment}</div>
                             )}
                             {ev.warning && (
-                              <div className="t-sub" style={{ margin: '2px 0 0', color: 'var(--status-warning-fg, #b45309)' }}>{ev.warning}</div>
+                              <div className="t-sub" style={{ margin: '2px 0 0', color: 'var(--status-warning)' }}>{ev.warning}</div>
                             )}
                           </div>
                           <OutcomeStatusPill status={ev.status} pct={ev.eval_method === 'SCORE' ? ev.computed_pct : null} />

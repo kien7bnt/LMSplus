@@ -142,6 +142,7 @@ export const RbacRolesPage: React.FC = () => {
           : prev
       );
       setDraftPerms(new Set(res.role.permissions));
+      window.dispatchEvent(new CustomEvent('lmsplus:auth-refresh'));
       toast({
         tone: 'success',
         title: `Đã lưu phân quyền cho vai trò ${res.role.name}`,

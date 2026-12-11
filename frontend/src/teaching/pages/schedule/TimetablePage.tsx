@@ -298,6 +298,7 @@ export const TimetablePage: React.FC = () => {
       });
       if (res.audit) setAuditReport(res.audit);
       gridReq.reload();
+      facilitiesReq.reload();
     } catch (ex) {
       if (ex instanceof ApiHttpError && ex.detail?.audit) {
         setAuditReport(ex.detail.audit as TimetableAuditReport);
@@ -333,6 +334,7 @@ export const TimetablePage: React.FC = () => {
         });
       }
       gridReq.reload();
+      facilitiesReq.reload();
     } catch (ex) {
       toast({ tone: 'error', title: 'Không thể làm mới khay chờ xếp', detail: errMsg(ex) });
     } finally {
@@ -552,7 +554,9 @@ export const TimetablePage: React.FC = () => {
                         style={{ backgroundColor: 'var(--bg-surface-subtle)', borderColor: 'var(--border-strong)' }}
                       >
                         <strong className="t-nowrap" style={{ display: 'block', fontSize: 13 }}>{u.class_code}</strong>
-                        <span style={{ display: 'block', fontSize: 13 }}>{u.title}</span>
+                        <span style={{ display: 'block', fontSize: 13 }}>
+                          {u.title.replace(/^(Buổi\s*\d+\s*[:.]\s*)Bài\s*\d+(?:\.\d+)?\s*[:.\-–]?\s*/i, '$1')}
+                        </span>
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
                           <Badge kind="roomType" value={u.required_room_type} />
                           <span className="t-sub tabular-nums" style={{ margin: 0 }}>{u.planned_periods} tiết</span>
@@ -706,7 +710,10 @@ export const TimetablePage: React.FC = () => {
         <TimetableFacilitiesPanel
           section={tab}
           data={facilitiesReq.data}
-          onChanged={facilitiesReq.reload}
+          onChanged={() => {
+            facilitiesReq.reload();
+            gridReq.reload();
+          }}
         />
       )}
 
@@ -718,6 +725,7 @@ export const TimetablePage: React.FC = () => {
           onDone={() => {
             setRecurrenceOpen(false);
             gridReq.reload();
+            facilitiesReq.reload();
           }}
         />
       )}
@@ -731,6 +739,7 @@ export const TimetablePage: React.FC = () => {
           onDone={() => {
             setAutoSchedOpen(false);
             gridReq.reload();
+            facilitiesReq.reload();
           }}
         />
       )}
@@ -743,6 +752,7 @@ export const TimetablePage: React.FC = () => {
           onDone={() => {
             setCopyOpen(false);
             gridReq.reload();
+            facilitiesReq.reload();
           }}
         />
       )}
@@ -755,6 +765,7 @@ export const TimetablePage: React.FC = () => {
           onDone={() => {
             setAdjustTarget(null);
             gridReq.reload();
+            facilitiesReq.reload();
           }}
         />
       )}

@@ -10,7 +10,7 @@ import { Badge, Btn, Card, ConfirmDialog, EmptyState, ErrorState, Field, Loading
 import { ClassLeaveRequestsPanel } from '../schedule/LeaveRequestsPage';
 import { BankQuestionAttachment, BankQuestionPicker, extractBankQuestionAttachments, mergeInstructionsWithQuestions } from '../../components/BankQuestionPicker';
 import { extractMeetingCodeFromUrl } from '../schedule/VirtualSessionPanels';
-import { IconPlus } from '../../components/Icons';
+import { IconCheck, IconPlus } from '../../components/Icons';
 
 export const WEEKDAYS: Array<{ day: number; label: string }> = [
   { day: 1, label: 'Thứ 2' },
@@ -704,19 +704,16 @@ export const AttendanceAndResultsTab: React.FC<{ cls: ClassDetail; mode: 'attend
               showClass={false}
               showDate
               actions={
-                <>
-                  <Badge kind="attendanceState" value={s.attendance_state} />
-                  {s.session_status !== 'CANCELLED' && (
-                    <>
-                      <Link className="t-btn t-btn--small" to={virtualSessionLink(s)}>
-                        Phòng trực tuyến
-                      </Link>
-                      <Link className={`t-btn t-btn--small ${s.attendance_state === 'NEEDS_ATTENDANCE' ? 't-btn--primary' : ''}`} to={attendanceLink(s)}>
-                        {s.attendance_state === 'NEEDS_ATTENDANCE' ? 'Điểm danh ngay' : 'Mở bảng điểm danh'}
-                      </Link>
-                    </>
-                  )}
-                </>
+                s.session_status !== 'CANCELLED' ? (
+                  <>
+                    <Link className="t-btn t-btn--small" to={virtualSessionLink(s)}>
+                      Phòng trực tuyến
+                    </Link>
+                    <Link className={`t-btn t-btn--small ${s.attendance_state === 'NEEDS_ATTENDANCE' ? 't-btn--primary' : ''}`} to={attendanceLink(s)}>
+                      {s.attendance_state === 'NEEDS_ATTENDANCE' ? 'Điểm danh ngay' : 'Mở bảng điểm danh'}
+                    </Link>
+                  </>
+                ) : null
               }
             />
           ))
@@ -755,7 +752,7 @@ export const TeachingLogTab: React.FC<{ cls: ClassDetail; onChanged: () => void 
                   <th>Thời gian</th>
                   <th>Điểm danh</th>
                   <th>Trạng thái nhật ký</th>
-                  {cls.capabilities.can_confirm_teaching_log && <th className="actions">Thao tác</th>}
+                  {cls.capabilities.can_confirm_teaching_log && <th className="t-actions-col">Thao tác</th>}
                 </tr>
               </thead>
               <tbody>
@@ -771,18 +768,22 @@ export const TeachingLogTab: React.FC<{ cls: ClassDetail; onChanged: () => void 
                         <Badge kind="log" value={unconfirmed && overdue ? 'OVERDUE_UNCONFIRMED' : s.confirmation_status} />
                       </td>
                       {cls.capabilities.can_confirm_teaching_log && (
-                        <td className="actions">
-                          {unconfirmed ? (
-                            <Btn
-                              small
-                              variant="primary"
-                              onClick={() => setConfirming(s)}
-                            >
-                              Xác nhận buổi dạy
-                            </Btn>
-                          ) : (
-                            <span className="t-sub tabular-nums">{fmtDateTime(s.confirmed_at)}</span>
-                          )}
+                        <td className="t-actions-col">
+                          <div className="t-course-row-actions">
+                            {unconfirmed ? (
+                              <button
+                                type="button"
+                                className="t-icon-action t-icon-action--primary"
+                                onClick={() => setConfirming(s)}
+                                aria-label={`Xác nhận buổi dạy ${s.title}`}
+                                title="Xác nhận nhật ký buổi dạy"
+                              >
+                                <IconCheck size={15} />
+                              </button>
+                            ) : (
+                              <span className="t-sub tabular-nums">{fmtDateTime(s.confirmed_at)}</span>
+                            )}
+                          </div>
                         </td>
                       )}
                     </tr>

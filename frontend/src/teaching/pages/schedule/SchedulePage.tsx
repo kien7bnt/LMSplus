@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { SessionSummary, TimetableSessionItem, masterApi, teachingApi } from '../../api';
 import { SessionRow, attendanceLink, virtualSessionLink } from '../../components/SessionRow';
-import { IconCalendar } from '../../components/Icons';
+import { IconCalendar, IconCheckSquare } from '../../components/Icons';
 import { Badge,
   Btn,
   Card,
@@ -396,7 +396,7 @@ export const SchedulePage: React.FC<{ studentMode?: boolean }> = ({ studentMode 
                   <th>Giảng viên</th>
                   <th>Phòng / Cơ sở</th>
                   <th>Trạng thái</th>
-                  <th className="actions">Thao tác</th>
+                  <th className="t-actions-col">Thao tác</th>
                 </tr>
               </thead>
               <tbody>
@@ -424,10 +424,17 @@ export const SchedulePage: React.FC<{ studentMode?: boolean }> = ({ studentMode 
                         <Badge kind="sessionStatus" value={s.session_status} />
                       </div>
                     </td>
-                    <td className="actions">
-                      <Link className="t-btn t-btn--small" to={`/teaching/classes/${s.class_id}/attendance?session=${s.id}`}>
-                        Điểm danh
-                      </Link>
+                    <td className="t-actions-col">
+                      <div className="t-course-row-actions">
+                        <Link
+                          className="t-icon-action t-icon-action--primary"
+                          to={`/teaching/classes/${s.class_id}/attendance?session=${s.id}`}
+                          aria-label={`Điểm danh buổi ${s.title}`}
+                          title="Điểm danh buổi học"
+                        >
+                          <IconCheckSquare size={15} />
+                        </Link>
+                      </div>
                     </td>
                   </tr>
                 ))}

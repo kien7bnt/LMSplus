@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { AuthenticatedUser, apiLogout, getSavedAuthUser } from './api/elearningClient';
+import { AuthenticatedUser, apiLogout, getSavedAuthUser, syncSavedAuthUser } from './api/elearningClient';
 import { AuthPage } from './components/elearning/AuthPage';
 import { AppLayout } from './layout/AppLayout';
 import { masterApi, NotificationItem, teachingApi } from './teaching/api';
@@ -88,32 +88,50 @@ export const App: React.FC = () => {
   }, [toast]);
 
   useEffect(() => {
-    if (!currentUser) return;
+    const userId = currentUser?.id;
+    if (!userId) return;
     let cancelled = false;
-    teachingApi
-      .me()
-      .then((res) => {
-        if (cancelled) return;
-        setCurrentUser((prev) =>
-          prev
-            ? {
-                ...prev,
-                id: res.user.id,
-                full_name: res.user.full_name,
-                email: res.user.email,
-                roles: res.user.roles as UserRole[],
-                department_id: res.user.department_id,
-              }
-            : prev
-        );
-      })
-      .catch(() => {
-        if (!cancelled && !getSavedAuthUser()) setCurrentUser(null);
-      });
+    let lastSyncedAt = 0;
+
+    const syncMe = () => {
+      lastSyncedAt = Date.now();
+      teachingApi
+        .me()
+        .then((res) => {
+          if (cancelled) return;
+          const patch: Partial<AuthenticatedUser> = {
+            id: res.user.id,
+            ...(res.user.code ? { code: res.user.code } : {}),
+            full_name: res.user.full_name,
+            email: res.user.email,
+            roles: res.user.roles as UserRole[],
+            effective_roles: res.user.effective_roles,
+            role_labels: res.user.role_labels,
+            permissions: res.user.permissions,
+            department_id: res.user.department_id,
+          };
+          syncSavedAuthUser(patch);
+          setCurrentUser((prev) => (prev ? { ...prev, ...patch } : prev));
+        })
+        .catch(() => {
+          if (!cancelled && !getSavedAuthUser()) setCurrentUser(null);
+        });
+    };
+
+    const onForcedRefresh = () => syncMe();
+    const onWindowFocus = () => {
+      if (Date.now() - lastSyncedAt > 15_000) syncMe();
+    };
+
+    syncMe();
+    window.addEventListener('lmsplus:auth-refresh', onForcedRefresh);
+    window.addEventListener('focus', onWindowFocus);
     return () => {
       cancelled = true;
+      window.removeEventListener('lmsplus:auth-refresh', onForcedRefresh);
+      window.removeEventListener('focus', onWindowFocus);
     };
-  }, [currentUser?.id]);
+  }, [currentUser?.id, location.pathname]);
 
   const refreshNotifications = () => {
     if (!currentUser) return;

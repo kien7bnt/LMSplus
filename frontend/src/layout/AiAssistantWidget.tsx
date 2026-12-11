@@ -10,6 +10,9 @@ export interface AiAssistantMessage {
 }
 
 export interface AiAssistantWidgetProps {
+  /** Điều khiển trạng thái đóng mở từ TopHeader để không che nút hành động góc dưới. */
+  open?: boolean;
+  onOpenChange?: (next: boolean) => void;
   /** Điểm mở rộng để kết nối khả năng xử lý AI thật ở các bước sau. */
   onSendMessage?: (text: string) => Promise<string | null>;
 }
@@ -20,9 +23,19 @@ const fmtNowTime = () =>
     minute: '2-digit',
   });
 
-export const AiAssistantWidget: React.FC<AiAssistantWidgetProps> = ({ onSendMessage }) => {
+export const AiAssistantWidget: React.FC<AiAssistantWidgetProps> = ({
+  open: controlledOpen,
+  onOpenChange,
+  onSendMessage,
+}) => {
   const popupId = useId();
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen !== undefined ? controlledOpen : internalOpen;
+  const setOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === 'function' ? next(open) : next;
+    if (controlledOpen === undefined) setInternalOpen(resolved);
+    onOpenChange?.(resolved);
+  };
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [messages, setMessages] = useState<AiAssistantMessage[]>([]);
@@ -95,15 +108,16 @@ export const AiAssistantWidget: React.FC<AiAssistantWidgetProps> = ({ onSendMess
     }
   };
 
+  if (!open) return null;
+
   return (
-    <div className="ai-assistant-root">
-      {open && (
-        <section
-          id={popupId}
-          role="dialog"
-          aria-label="Cửa sổ Trợ lý AI"
-          className="ai-assistant-popup"
-        >
+    <div className="ai-assistant-root ai-assistant-root--docked">
+      <section
+        id={popupId}
+        role="dialog"
+        aria-label="Cửa sổ Trợ lý AI"
+        className="ai-assistant-popup"
+      >
           <header className="ai-assistant-popup__head">
             <div className="ai-assistant-popup__title-wrap">
               <span className="ai-assistant-popup__avatar" aria-hidden="true">
@@ -195,20 +209,7 @@ export const AiAssistantWidget: React.FC<AiAssistantWidgetProps> = ({ onSendMess
               <IconSend size={16} />
             </button>
           </form>
-        </section>
-      )}
-
-      <button
-        type="button"
-        className={`ai-assistant-fab${open ? ' is-open' : ''}`}
-        aria-label={open ? 'Đóng trợ lý AI' : 'Mở trợ lý AI'}
-        aria-expanded={open}
-        aria-controls={open ? popupId : undefined}
-        title={open ? 'Đóng trợ lý AI' : 'Trợ lý AI'}
-        onClick={() => setOpen((prev) => !prev)}
-      >
-        {open ? <IconX size={20} /> : <IconMessageSquare size={20} />}
-      </button>
+      </section>
     </div>
   );
 };

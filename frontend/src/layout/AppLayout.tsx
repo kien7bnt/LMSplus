@@ -40,6 +40,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
 
   const roles = ((user.effective_roles && user.effective_roles.length > 0 ? user.effective_roles : user.roles) || []) as UserRole[];
   const displayRoles = (user.roles || []) as UserRole[];
@@ -108,6 +109,9 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
           mobileDrawerOpen={mobileOpen}
           onToggleDrawer={() => setMobileOpen((v) => !v)}
           onOpenHelp={() => setHelpOpen(true)}
+          showAiTrigger={!isExamTakeMode}
+          aiOpen={aiOpen}
+          onToggleAi={() => setAiOpen((v) => !v)}
           notifications={notifications}
           unreadCount={unreadCount}
           onRefreshNotifications={onRefreshNotifications}
@@ -137,7 +141,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
 
         <GlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} roles={roles} />
         <HelpCenterModal open={helpOpen} onClose={() => setHelpOpen(false)} roles={roles} />
-        {!isExamTakeMode && <AiAssistantWidget />}
+        {!isExamTakeMode && <AiAssistantWidget open={aiOpen} onOpenChange={setAiOpen} />}
       </div>
     </BreadcrumbProvider>
   );

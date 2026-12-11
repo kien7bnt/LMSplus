@@ -340,7 +340,9 @@ export const CurriculumBlueprintWorkspace: React.FC<{
           <div className="t-stat">
             <span className="t-stat__label">Loại khung & Hình thức</span>
             <strong className="t-stat__value" style={{ fontSize: 17 }}>{label('programType', programType)}</strong>
-            <span className="t-stat__hint">{label('delivery', deliveryMode)} · {durationText}</span>
+            <span className="t-stat__hint">
+              {label('delivery', deliveryMode)} · {durationText.replace(/\s*\(\s*\d+\s*tiết\s*\)/i, '').trim() || `${durationMonths} tháng`}
+            </span>
           </div>
           <div className="t-stat">
             <span className="t-stat__label">Tổng thời lượng toàn khung</span>
@@ -349,12 +351,15 @@ export const CurriculumBlueprintWorkspace: React.FC<{
           </div>
           <div className="t-stat">
             <span className="t-stat__label">Học phí tự động cộng</span>
-            <strong className="t-stat__value tabular-nums" style={{ fontSize: 18 }}>{fmtMoney(data.totals.auto_tuition_fee)}</strong>
-            <span className="t-stat__hint tabular-nums">Môn: {fmtMoney(data.totals.subjects_tuition)} + Dịch vụ: {fmtMoney(data.totals.services_tuition)}</span>
+            <strong className="t-stat__value tabular-nums" style={{ fontSize: 18, whiteSpace: 'nowrap' }}>{fmtMoney(data.totals.auto_tuition_fee)}</strong>
+            <span className="t-stat__hint tabular-nums">
+              Môn: <span style={{ whiteSpace: 'nowrap' }}>{fmtMoney(data.totals.subjects_tuition)}</span> + Dịch vụ:{' '}
+              <span style={{ whiteSpace: 'nowrap' }}>{fmtMoney(data.totals.services_tuition)}</span>
+            </span>
           </div>
           <div className="t-stat">
             <span className="t-stat__label">Học phí áp dụng tuyển sinh</span>
-            <strong className="t-stat__value tabular-nums" style={{ fontSize: 18 }}>{fmtMoney(isOverridden ? manualTuition : data.totals.auto_tuition_fee)}</strong>
+            <strong className="t-stat__value tabular-nums" style={{ fontSize: 18, whiteSpace: 'nowrap' }}>{fmtMoney(isOverridden ? manualTuition : data.totals.auto_tuition_fee)}</strong>
             <span className="t-stat__hint"><Badge kind="curriculumLifecycleStatus" value={data.curriculum.lifecycle_status} /></span>
           </div>
         </div>
@@ -510,7 +515,7 @@ export const CurriculumBlueprintWorkspace: React.FC<{
                       <th>Tên dịch vụ / khoản phí kèm theo</th>
                       <th className="num">Mức phí (VNĐ)</th>
                       <th>Tính vào học phí chuẩn</th>
-                      {canManage && <th className="actions">Thao tác</th>}
+                      {canManage && <th className="t-actions-col">Thao tác</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -575,8 +580,18 @@ export const CurriculumBlueprintWorkspace: React.FC<{
                           </label>
                         </td>
                         {canManage && (
-                          <td className="actions">
-                            <Btn small variant="ghost" onClick={() => setFees(fees.filter((_, i) => i !== idx))}>Xóa</Btn>
+                          <td className="t-actions-col">
+                            <div className="t-course-row-actions">
+                              <button
+                                type="button"
+                                className="t-icon-action t-icon-action--danger"
+                                onClick={() => setFees(fees.filter((_, i) => i !== idx))}
+                                aria-label={`Xóa khoản phí ${f.title || idx + 1}`}
+                                title="Xóa khoản phí"
+                              >
+                                <IconTrash size={15} />
+                              </button>
+                            </div>
                           </td>
                         )}
                       </tr>
@@ -1392,7 +1407,7 @@ export const CurriculumBlueprintWorkspace: React.FC<{
                       <th className="num" style={{ width: 110 }}>Số tiết</th>
                       <th className="num" style={{ width: 140 }}>Thời lượng (phút)</th>
                       <th>Bài học liên kết</th>
-                      {canManage && <th className="actions">Thao tác</th>}
+                      {canManage && <th className="t-actions-col">Thao tác</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -1415,22 +1430,26 @@ export const CurriculumBlueprintWorkspace: React.FC<{
                           )}
                         </td>
                         {canManage && (
-                          <td className="actions">
-                            <div className="t-actions">
-                              <Btn
-                                small
-                                variant="ghost"
+                          <td className="t-actions-col">
+                            <div className="t-course-row-actions">
+                              <button
+                                type="button"
+                                className="t-icon-action"
                                 onClick={() => openEditSessionModal(sp, idx)}
+                                aria-label={`Sửa buổi ${idx + 1}: ${sp.title}`}
+                                title="Chỉnh sửa buổi học"
                               >
-                                <IconEdit size={14} /> Sửa
-                              </Btn>
-                              <Btn
-                                small
-                                variant="ghost"
+                                <IconEdit size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                className="t-icon-action t-icon-action--danger"
                                 onClick={() => setCoursePlans(coursePlans.filter((_, i) => i !== idx))}
+                                aria-label={`Xóa buổi ${idx + 1}: ${sp.title}`}
+                                title="Xóa buổi học"
                               >
-                                <IconTrash size={14} /> Xóa
-                              </Btn>
+                                <IconTrash size={15} />
+                              </button>
                             </div>
                           </td>
                         )}

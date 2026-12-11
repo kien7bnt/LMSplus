@@ -271,7 +271,7 @@ export const AdminAccountsPage: React.FC = () => {
                     <th>Vai trò</th>
                     <th>Đơn vị</th>
                     <th className="center">Trạng thái</th>
-                    <th className="actions t-padding-actions">Thao tác</th>
+                    <th className="t-actions-col">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -362,6 +362,7 @@ export const AdminAccountsPage: React.FC = () => {
           onSaved={() => {
             setModalUser(null);
             dataReq.reload();
+            window.dispatchEvent(new CustomEvent('lmsplus:auth-refresh'));
           }}
         />
       )}
@@ -392,6 +393,7 @@ export const AdminAccountsPage: React.FC = () => {
               }
               setDeactivateTarget(null);
               dataReq.reload();
+              window.dispatchEvent(new CustomEvent('lmsplus:auth-refresh'));
             } catch (err) {
               toast({ tone: 'error', title: 'Không thể cập nhật trạng thái tài khoản', detail: errMsg(err) });
             }

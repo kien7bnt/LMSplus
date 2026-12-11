@@ -283,7 +283,7 @@ export const CourseListPage: React.FC = () => {
                           )}
                         </span>
                       </td>
-                      <td title={primaryDept || 'Chưa phân đơn vị'}>{primaryDept || ''}</td>
+                      <td title={primaryDept || 'Chưa phân đơn vị'}>{primaryDept || '—'}</td>
                       <td><Badge kind="course" value={c.status} /></td>
                       <td>
                         <Badge kind="lifecycleStatus" value={lifecycle}>
