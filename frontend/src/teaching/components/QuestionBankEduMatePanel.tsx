@@ -716,16 +716,6 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                   />
                   {item.media_url && <QuestionMediaPreview url={item.media_url} mediaType={item.media_type} compact />}
                 </div>
-
-                <div className="em-qcard-foot">
-                  <span className="em-qcard-path">
-                    <strong>{item.course_code}</strong>
-                    {item.topic_title ? ` › ${item.topic_title}` : ''}
-                    {item.chapter_title ? ` › ${item.chapter_title}` : ' › Nội dung chung môn học'}
-                    {item.lesson_title ? ` › ${item.lesson_title}` : ''}
-                    {item.asset_code ? ` · ${item.asset_code}` : ''}
-                  </span>
-                </div>
               </article>
             );
           })}
