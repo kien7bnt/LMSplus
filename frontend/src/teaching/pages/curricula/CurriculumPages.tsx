@@ -79,7 +79,7 @@ export const CurriculumListPage: React.FC = () => {
     <div className="t-page">
       <PageHeader
         title="Khung chương trình đào tạo"
-        subtitle="Quản lý danh mục môn học, định mức tiết học và các khóa đào tạo sử dụng khung chương trình."
+        subtitle={list.data ? `Tổng ${list.data.total.toLocaleString('vi-VN')} khung chương trình` : undefined}
         actions={
           <Btn variant="primary" onClick={() => setCreating(true)} icon={<IconPlus size={16} />}>
             Tạo khung chương trình
@@ -166,18 +166,7 @@ export const CurriculumListPage: React.FC = () => {
                       </td>
                       <td className="t-num-col tabular-nums">{c.subjects_count}</td>
                       <td className="t-num-col tabular-nums">{c.cohorts_count}</td>
-                      <td className="t-num-col tabular-nums">
-                        {tuition > 0 ? (
-                          <span>{fmtMoney(tuition)}</span>
-                        ) : (
-                          <span className="t-muted">—</span>
-                        )}
-                        {feeCount > 0 && (
-                          <div className="t-muted t-small tabular-nums">
-                            {feeCount} dịch vụ{feeTotal > 0 ? ` · ${fmtMoney(feeTotal)}` : ''}
-                          </div>
-                        )}
-                      </td>
+                      <td className="t-num-col tabular-nums">{fmtMoney(tuition) || 'Không có'}</td>
                       <td className="t-actions-col">
                         <div className="t-course-row-actions">
                           <button

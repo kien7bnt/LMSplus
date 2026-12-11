@@ -1,11 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ClassStatus, ClassSummary, teachingApi } from '../../api';
+import { ClassStatus, ClassSummary, masterApi, teachingApi } from '../../api';
 import { IconEdit, IconEye, IconPlus, IconTrash } from '../../components/Icons';
 import { SearchableSelect, SelectOption } from '../../components/SearchableSelect';
 import {
   Badge, ConfirmDialog, EmptyState, ErrorState, Loading, PageHeader, Pagination, SearchInput,
-  displayClassTitle, errMsg, fmtDate, label, useAsync, useDebounced, useToast,
+  errMsg, fmtDate, label, useAsync, useDebounced, useToast,
 } from '../../ui';
 import { EditClassModal } from './ClassFormModal';
 
@@ -23,6 +23,7 @@ export const ClassListPage: React.FC = () => {
   const dq = useDebounced(q);
   const status = sp.get('status') || '';
   const courseId = sp.get('course_id') || '';
+  const cohortId = sp.get('cohort_id') || '';
   const focusAssessment = sp.get('focus') === 'assessment';
   const page = Math.max(1, Number(sp.get('page')) || 1);
   const [editing, setEditing] = useState<ClassSummary | null>(null);
@@ -31,16 +32,18 @@ export const ClassListPage: React.FC = () => {
 
   const meReq = useAsync(() => teachingApi.me(), []);
   const coursesReq = useAsync(() => teachingApi.courses({ page_size: 100 }), []);
+  const cohortsReq = useAsync(() => masterApi.listCohorts({ status: 'ALL', page_size: 100 }), []);
   const listReq = useAsync(
     () =>
       teachingApi.classes({
         q: dq || undefined,
         status: status || undefined,
         course_id: courseId || undefined,
+        cohort_id: cohortId || undefined,
         page,
         page_size: pageSize,
       }),
-    [dq, status, courseId, page, pageSize]
+    [dq, status, courseId, cohortId, page, pageSize]
   );
 
   const updateParam = (key: string, val: string) => {
@@ -50,6 +53,14 @@ export const ClassListPage: React.FC = () => {
     if (key !== 'page') next.delete('page');
     setSp(next, { replace: true });
   };
+
+  const cohortFilterOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: '', label: 'Tất cả khóa học' },
+      ...(cohortsReq.data?.items || []).map((ch) => ({ value: ch.id, code: ch.code, label: ch.title })),
+    ],
+    [cohortsReq.data?.items]
+  );
 
   const courseFilterOptions = useMemo<SelectOption[]>(
     () => [
@@ -71,13 +82,13 @@ export const ClassListPage: React.FC = () => {
     }
   };
 
-  const hasFilters = Boolean(q || status || courseId);
+  const hasFilters = Boolean(q || status || courseId || cohortId);
 
   return (
     <div className="t-page">
       <PageHeader
         title={focusAssessment ? 'Kiểm tra, Bài tập & Bảng điểm' : 'Quản lý lớp môn học'}
-        subtitle="Lớp môn học được đóng gói và sinh tự động 1-1 theo từng môn trong Khung chương trình khi tạo Khóa học."
+        subtitle={listReq.data ? `Tổng ${listReq.data.total.toLocaleString('vi-VN')} lớp môn học` : undefined}
       />
 
       <div className="t-cohort-toolbar">
@@ -89,6 +100,14 @@ export const ClassListPage: React.FC = () => {
           }}
           placeholder="Tìm theo mã lớp, tên lớp, môn học…"
           label="Tìm kiếm theo mã lớp, tên lớp hoặc môn học"
+        />
+        <SearchableSelect
+          value={cohortId}
+          onChange={(val) => updateParam('cohort_id', val)}
+          options={cohortFilterOptions}
+          placeholder="Khóa học"
+          searchPlaceholder="Tìm khóa học theo mã hoặc tên..."
+          ariaLabel="Lọc theo khóa học"
         />
         <SearchableSelect
           value={courseId}
@@ -130,14 +149,17 @@ export const ClassListPage: React.FC = () => {
             />
           ) : (
             <>
-              <div className="t-card t-card--flush t-table-wrap" aria-busy={listReq.loading}>
-                <table className="t-table t-course-table t-sub-compact">
+              <div className="t-card t-card--flush" aria-busy={listReq.loading}>
+                <div className="t-table-wrap t-class-list-wrap">
+                  <table className="t-table t-course-table t-sub-compact t-class-list-table">
                   <thead>
                     <tr>
-                      <th>Tên lớp môn học</th>
+                      <th>Mã lớp</th>
+                      <th>Tên lớp</th>
                       <th>Môn học liên kết</th>
+                      <th>Khóa học</th>
                       <th>Giảng viên giảng dạy</th>
-                      <th>Phân loại</th>
+                      <th>Ngày bắt đầu - Ngày kết thúc</th>
                       <th className="t-num-col">Học viên</th>
                       <th className="t-num-col">Buổi đã học</th>
                       <th className='center'>Trạng thái</th>
@@ -147,46 +169,48 @@ export const ClassListPage: React.FC = () => {
                   <tbody>
                     {listReq.data.items.map((cls) => {
                       const primary = cls.staff.find((s) => s.staff_role === 'PRIMARY_INSTRUCTOR');
-                      const fullTitle = displayClassTitle(cls);
                       const canManage = cls.capabilities ? cls.capabilities.can_manage_class : Boolean(meReq.data?.can_create_class);
                       const isUnused = cls.status === 'DRAFT' || (cls.student_count === 0 && cls.sessions_total === 0);
                       const isCohortLinked = Boolean(cls.cohort_id || cls.cohort?.id);
                       const canDelete = canManage && isUnused && !isCohortLinked;
                       const dateRange = [cls.start_date ? fmtDate(cls.start_date) : '', cls.end_date ? fmtDate(cls.end_date) : '']
                         .filter(Boolean)
-                        .join(' – ');
+                        .join(' - ');
                       return (
                         <tr key={cls.id}>
-                          <td style={{maxWidth: 350}}>
-                            <div style={{ display: 'flex', gap: 4, flexDirection: 'column', alignItems: 'flex-start' }}>
-                              <span className="t-code-plain tabular-nums">{cls.code}</span>
-                              <Link to={`/teaching/classes/${cls.id}`} className="t-course-table__link">
-                                {fullTitle
-                                  .replace(new RegExp(`^Lớp\\s+${cls.code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*[·—-]\\s*`, 'i'), '')
-                                  .replace(new RegExp(`\\s*[–-]\\s*${cls.cohort?.code || ''}$`, 'i'), '')}
-                              </Link>
-                            </div>
-                            {dateRange && <div className="t-sub t-nowrap tabular-nums">{dateRange}</div>}
+                          <td>
+                            <span className="t-code-plain tabular-nums">{cls.code}</span>
                           </td>
-                          <td style={{maxWidth: 220}}>
+                          <td>
+                            <Link to={`/teaching/classes/${cls.id}`} className="t-course-table__link">
+                              {cls.title}
+                            </Link>
+                          </td>
+                          <td>
                             {cls.course ? (
-                              <div style={{ display: 'flex',gap: 6, flexWrap: 'wrap', flexDirection: 'column' }}>
-                                <span className="t-code-plain tabular-nums">{cls.course.code}</span>
-                                <Link className="t-course-table__link" to={`/teaching/courses/${cls.course.id}`}>
-                                  {cls.course.title}
-                                </Link>
-                              </div>
+                              <Link className="t-course-table__link" to={`/teaching/courses/${cls.course.id}`}>
+                                <span style={{ color: 'var(--text-primary)' }}>{cls.course.title}</span> - {cls.course.code}
+                              </Link>
                             ) : (
                               <span className="t-muted t-small">Chưa gắn môn học</span>
                             )}
                           </td>
+                          <td>
+                            {cls.cohort ? (
+                              <Link className="t-course-table__link" to={`/teaching/cohorts/${cls.cohort.id}`}>
+                                <span style={{ color: 'var(--text-primary)' }}>{cls.cohort.title}</span> - {cls.cohort.code}
+                              </Link>
+                            ) : (
+                              <span className="t-muted t-small">—</span>
+                            )}
+                          </td>
                           <td>{primary?.full_name || '—'}</td>
-                          <td className="t-nowrap">{label('classOrigin', cls.class_origin || (cls.cohort_id ? 'COHORT_LINKED' : 'STANDALONE'))}</td>
+                          <td className="tabular-nums t-nowrap">{dateRange || '—'}</td>
                           <td className="t-num-col tabular-nums">
                             {cls.student_count}
                             {cls.max_students ? `/${cls.max_students}` : ''}
                           </td>
-                          <td className="t-num-col tabular-nums">{cls.sessions_done}/{cls.sessions_total}  </td>
+                          <td className="t-num-col tabular-nums">{cls.sessions_done}/{cls.sessions_total}</td>
                           <td className='center'><Badge kind="class" value={cls.status} /></td>
                           <td className="t-actions-col">
                             <div className="t-course-row-actions">
@@ -249,6 +273,7 @@ export const ClassListPage: React.FC = () => {
                     })}
                   </tbody>
                 </table>
+                </div>
                 <Pagination
                   page={listReq.data.page}
                   pageSize={listReq.data.page_size}

@@ -20,7 +20,6 @@ import {
   useDebounced,
   useToast,
 } from '../../ui';
-import { CohortInitializeWizardModal } from '../curricula/CurriculumBlueprintPanels';
 import { IconEdit, IconEye, IconPlus, IconTrash } from '../../components/Icons';
 import { SearchableSelect, SelectOption } from '../../components/SearchableSelect';
 import { COHORT_SORT_OPTIONS, COHORT_STATUS_OPTIONS } from './cohortHelpers';
@@ -38,7 +37,6 @@ export const CohortListPage: React.FC = () => {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(12);
   const [creating, setCreating] = useState(false);
-  const [wizardOpen, setWizardOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<CohortSummary | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<CohortSummary | null>(null);
 
@@ -76,13 +74,10 @@ export const CohortListPage: React.FC = () => {
     <div className="t-page">
       <PageHeader
         title="Khóa học"
-        subtitle="Quản lý danh sách khóa đào tạo theo khung chương trình, sĩ số học viên, lớp môn học và vòng đời đào tạo."
+        subtitle={list.data ? `Tổng ${list.data.total.toLocaleString('vi-VN')} khóa học` : undefined}
         actions={
           <div className="t-actions">
             <Btn variant="primary" onClick={() => setCreating(true)} icon={<IconPlus size={16} />}>Tạo khóa học</Btn>
-            {/* <Btn variant="primary" onClick={() => setWizardOpen(true)}>
-              Khởi tạo khóa học (5 bước)
-            </Btn> */}
           </div>
         }
       />
@@ -139,125 +134,108 @@ export const CohortListPage: React.FC = () => {
       )}
       {list.data && sortedItems.length > 0 && (
         <>
-          <div className="t-card t-card--flush t-table-wrap" aria-busy={list.loading}>
-            <table className="t-table t-course-table">
-              <thead>
-                <tr>
-                  <th>Tên khóa học</th>
-                  <th>Khung chương trình</th>
-                  <th>Niên khóa</th>
-                  <th className="t-num-col">Sĩ số học viên</th>
-                  <th className="t-num-col">Số lớp học</th>
-                  <th className='center'>Trạng thái</th>
-                  <th className="t-actions-col t-padding-actions">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {sortedItems.map((ch: CohortSummary) => {
-                  const canDelete = ch.can_delete ?? (ch.active_students_count === 0 && ch.subject_classes_count === 0);
-                  return (
-                    <tr key={ch.id}>
-                      <td style={{ minWidth: 180, maxWidth: 350 }}>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2 }}>
-                            <span className="t-code-plain tabular-nums">{ch.code}</span>
-                            <Link to={`/teaching/cohorts/${ch.id}`} className="t-course-table__link">
-                              {ch.title}
+          <div className="t-card t-card--flush" aria-busy={list.loading}>
+            <div className="t-table-wrap t-class-list-wrap">
+              <table className="t-table t-course-table t-sub-compact t-cohort-list-table">
+                <thead>
+                  <tr>
+                    <th>Mã khóa học</th>
+                    <th>Tên khóa học</th>
+                    <th>Khung chương trình</th>
+                    <th>Niên khóa</th>
+                    <th>Giai đoạn</th>
+                    <th>Ngày bắt đầu - Ngày kết thúc</th>
+                    <th className="t-num-col">Sĩ số học viên</th>
+                    <th className="t-num-col">Số lớp học</th>
+                    <th className='center'>Trạng thái</th>
+                    <th className="t-actions-col t-padding-actions">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sortedItems.map((ch: CohortSummary) => {
+                    const canDelete = ch.can_delete ?? (ch.active_students_count === 0 && ch.subject_classes_count === 0);
+                    const dateRange = [ch.start_date ? fmtDate(ch.start_date) : '', ch.end_date ? fmtDate(ch.end_date) : '']
+                      .filter(Boolean)
+                      .join(' - ');
+                    const verLabel = ch.curriculum_version_label || ch.curriculum?.version || '';
+                    return (
+                      <tr key={ch.id}>
+                        <td><span className="t-code-plain tabular-nums">{ch.code}</span></td>
+                        <td>
+                          <Link to={`/teaching/cohorts/${ch.id}`} className="t-course-table__link">
+                            {ch.title}
+                          </Link>
+                        </td>
+                        <td>
+                          {ch.curriculum ? (
+                            <Link to={`/teaching/curricula/${ch.curriculum.id}`} className="t-course-table__link">
+                              {ch.curriculum.code} - {ch.curriculum.title}{verLabel ? ` - ${verLabel}` : ''}
                             </Link>
+                          ) : '—'}
+                        </td>
+                        <td className="tabular-nums t-nowrap">{ch.academic_year || '—'}</td>
+                        <td className="t-nowrap">{ch.semester || '—'}</td>
+                        <td className="tabular-nums t-nowrap">{dateRange || '—'}</td>
+                        <td className="t-num-col tabular-nums t-nowrap">
+                          {ch.active_students_count}/{ch.max_students ?? '—'}
+                        </td>
+                        <td className="t-num-col tabular-nums t-nowrap">{ch.subject_classes_count}</td>
+                        <td className='center'><Badge kind="cohort" value={ch.status} /></td>
+                        <td className="t-actions-col">
+                          <div className="t-course-row-actions">
+                            <button
+                              type="button"
+                              className="t-icon-action"
+                              onClick={() => nav(`/teaching/cohorts/${ch.id}`)}
+                              aria-label={`Xem chi tiết ${ch.title}`}
+                              title="Xem chi tiết khóa học"
+                            >
+                              <IconEye size={16} />
+                            </button>
+                            <button
+                              type="button"
+                              className="t-icon-action"
+                              onClick={() => setEditTarget(ch)}
+                              aria-label={`Chỉnh sửa khóa học ${ch.title}`}
+                              title="Chỉnh sửa khóa học & trạng thái"
+                            >
+                              <IconEdit size={16} />
+                            </button>
+                            <button
+                              type="button"
+                              className="t-icon-action t-icon-action--danger"
+                              disabled={!canDelete}
+                              onClick={() => setDeleteTarget(ch)}
+                              aria-label={`Xóa khóa học ${ch.title}`}
+                              title={
+                                canDelete
+                                  ? 'Xóa khóa học chưa sử dụng'
+                                  : 'Không thể xóa khóa học đã có học viên hoặc lớp môn học'
+                              }
+                            >
+                              <IconTrash size={16} />
+                            </button>
                           </div>
-                          {(ch.start_date || ch.end_date) && (
-                            <div className="t-muted t-small tabular-nums">
-                              {fmtDate(ch.start_date)} – {fmtDate(ch.end_date)}
-                            </div>
-                          )}
-                        </div>
-                      </td>
-                      <td style={{ minWidth: 180, maxWidth: 250 }}>
-                        {ch.curriculum ? (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                              <span className="t-code-plain tabular-nums">{ch.curriculum.code}</span>
-                              <Link to={`/teaching/curricula/${ch.curriculum.id}`} className="t-course-table__link">
-                                {ch.curriculum.title.split(/(\d{4}[–-]\d{4})/).map((part, idx) =>
-                                  /^\d{4}[–-]\d{4}$/.test(part) ? (
-                                    <span key={idx} className="t-nowrap">{part}</span>
-                                  ) : (
-                                    <React.Fragment key={idx}>{part}</React.Fragment>
-                                  )
-                                )}
-                              </Link>
-                            </div>
-                            {(ch.curriculum_version_label || ch.curriculum.version) && (
-                              <div className="t-muted t-small tabular-nums">
-                                Phiên bản {ch.curriculum_version_label || ch.curriculum.version}
-                              </div>
-                            )}
-                          </div>
-                        ) : '—'}
-                      </td>
-                      <td style={{ minWidth: 120, maxWidth: 150 }}>
-                        <span className="t-nowrap">{ch.semester || '—'}</span>
-                        {ch.academic_year && <div className="t-muted t-small t-nowrap tabular-nums">{ch.academic_year}</div>}
-                      </td>
-                      <td className="t-num-col tabular-nums t-nowrap">
-                        {ch.active_students_count}/{ch.max_students ?? '—'}
-                      </td>
-                      <td className="t-num-col tabular-nums t-nowrap">{ch.subject_classes_count}</td>
-                      <td className='center'><Badge kind="cohort" value={ch.status} /></td>
-                      <td className="t-actions-col">
-                        <div className="t-course-row-actions">
-                          <button
-                            type="button"
-                            className="t-icon-action"
-                            onClick={() => nav(`/teaching/cohorts/${ch.id}`)}
-                            aria-label={`Xem chi tiết ${ch.title}`}
-                            title="Xem chi tiết khóa học"
-                          >
-                            <IconEye size={16} />
-                          </button>
-                          <button
-                            type="button"
-                            className="t-icon-action"
-                            onClick={() => setEditTarget(ch)}
-                            aria-label={`Chỉnh sửa khóa học ${ch.title}`}
-                            title="Chỉnh sửa khóa học & trạng thái"
-                          >
-                            <IconEdit size={16} />
-                          </button>
-                          <button
-                            type="button"
-                            className="t-icon-action t-icon-action--danger"
-                            disabled={!canDelete}
-                            onClick={() => setDeleteTarget(ch)}
-                            aria-label={`Xóa khóa học ${ch.title}`}
-                            title={
-                              canDelete
-                                ? 'Xóa khóa học chưa sử dụng'
-                                : 'Không thể xóa khóa học đã có học viên hoặc lớp môn học'
-                            }
-                          >
-                            <IconTrash size={16} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <Pagination
+              page={page}
+              pageSize={list.data.page_size}
+              total={list.data.total}
+              itemLabel="khóa học"
+              alwaysShow
+              onChange={setPage}
+              onPageSizeChange={(nextSize) => {
+                setPageSize(nextSize);
+                setPage(1);
+              }}
+            />
           </div>
-          <Pagination
-            page={page}
-            pageSize={list.data.page_size}
-            total={list.data.total}
-            itemLabel="khóa học"
-            alwaysShow
-            onChange={setPage}
-            onPageSizeChange={(nextSize) => {
-              setPageSize(nextSize);
-              setPage(1);
-            }}
-          />
         </>
       )}
 
@@ -299,16 +277,6 @@ export const CohortListPage: React.FC = () => {
             } catch (ex) {
               push('Không xóa được khóa học', errMsg(ex), 'error');
             }
-          }}
-        />
-      )}
-
-      {wizardOpen && (
-        <CohortInitializeWizardModal
-          onClose={() => setWizardOpen(false)}
-          onInitialized={(cohortId) => {
-            setWizardOpen(false);
-            nav(`/teaching/cohorts/${cohortId}`);
           }}
         />
       )}

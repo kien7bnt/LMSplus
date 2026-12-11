@@ -34,7 +34,7 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
   const toast = useToast();
   const sessReq = useAsync(() => teachingApi.sessions(cls.id), [cls.id]);
   const existingRoomsReq = useAsync(() => teachingApi.classVirtualRooms(cls.id), [cls.id]);
-  const [modalMode, setModalMode] = useState<null | 'single' | 'recurring' | SessionSummary>(null);
+  const [modalMode, setModalMode] = useState<SessionSummary | null>(null);
   const [cancelTarget, setCancelTarget] = useState<SessionSummary | null>(null);
 
   const [title, setTitle] = useState('');
@@ -51,36 +51,11 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
   const [externalPlatformName, setExternalPlatformName] = useState('Nền tảng bên ngoài');
 
   const [date, setDate] = useState(todayVn());
-  const [startDate, setStartDate] = useState(cls.start_date || todayVn());
-  const [endDate, setEndDate] = useState(cls.end_date || todayVn(28));
-  const [weekdays, setWeekdays] = useState<number[]>([1, 4]);
   const [startTime, setStartTime] = useState('08:00');
   const [endTime, setEndTime] = useState('09:30');
   const [room, setRoom] = useState(cls.room || '');
   const [busy, setBusy] = useState(false);
   const [formErr, setFormErr] = useState<string | null>(null);
-
-  const openCreate = (mode: 'single' | 'recurring') => {
-    setTitle('');
-    setTeachingContent('');
-    setDeliveryMode(cls.delivery_mode || 'OFFLINE');
-    setVirtualAction(cls.delivery_mode === 'ONLINE' || cls.delivery_mode === 'HYBRID' ? 'EXTERNAL_LINK' : 'NONE');
-    setProvider('ZOOM');
-    setRoomName(`${cls.code} — ${cls.title}`);
-    setExistingRoomId(existingRoomsReq.data?.items[0]?.id || '');
-    setExternalUrl('');
-    setExternalCode('');
-    lastAutoCodeRef.current = '';
-    setExternalPasscode('');
-    setDate(todayVn());
-    setStartDate(cls.start_date || todayVn());
-    setEndDate(cls.end_date || todayVn(28));
-    setStartTime('08:00');
-    setEndTime('09:30');
-    setRoom(cls.room || '');
-    setFormErr(null);
-    setModalMode(mode);
-  };
 
   const openEdit = (s: SessionSummary) => {
     setTitle(s.title);
@@ -170,35 +145,7 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
     setBusy(true);
     try {
       const virtualConfig = buildVirtualRoomConfig();
-      if (modalMode === 'single') {
-        await teachingApi.createSessions(cls.id, {
-          title: title.trim(),
-          teaching_content: teachingContent.trim() || undefined,
-          delivery_mode: deliveryMode,
-          date,
-          start_time: startTime,
-          end_time: endTime,
-          room_or_link: room.trim(),
-          virtual_room_config: virtualConfig,
-        });
-        toast({ tone: 'success', title: 'Đã tạo buổi học mới' });
-      } else if (modalMode === 'recurring') {
-        const res = await teachingApi.createSessions(cls.id, {
-          title: title.trim(),
-          teaching_content: teachingContent.trim() || undefined,
-          delivery_mode: deliveryMode,
-          start_time: startTime,
-          end_time: endTime,
-          room_or_link: room.trim(),
-          recurrence: { start_date: startDate, end_date: endDate, weekdays },
-          virtual_room_config: virtualConfig,
-        });
-        toast({
-          tone: 'success',
-          title: `Đã tạo ${res.created_count} buổi học theo lịch tuần`,
-          detail: res.skipped_dates.length ? `Bỏ qua ${res.skipped_dates.length} buổi trùng giờ.` : undefined,
-        });
-      } else if (modalMode) {
+      if (modalMode) {
         const payload: Record<string, unknown> = {
           title: title.trim(),
           teaching_content: teachingContent.trim(),
@@ -251,10 +198,9 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
       title="Lịch các buổi học & Phòng học trực tuyến"
       actions={
         cls.capabilities.can_manage_sessions && (
-          <>
-            <Btn small onClick={() => openCreate('recurring')} icon={<IconPlus size={14} />}>Tạo lịch lặp theo tuần</Btn>
-            <Btn small variant="primary" onClick={() => openCreate('single')} icon={<IconPlus size={14} />}>Tạo buổi học</Btn>
-          </>
+          <Link className="t-btn t-btn--small t-btn--secondary" to="/teaching/timetable">
+            Điều phối thời khóa biểu
+          </Link>
         )
       }
     >
@@ -263,8 +209,8 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
       {!sessReq.loading && !sessReq.error && (
         (sessReq.data?.items.length || 0) === 0 ? (
           <EmptyState
-            title="Lớp chưa có buổi học nào"
-            text="Tạo từng buổi lẻ hoặc sinh tự động lịch học hàng tuần để bắt đầu giảng dạy và điểm danh."
+            title="Lớp chưa có lịch học từ Thời khóa biểu"
+            text="Lịch học của lớp môn học được đồng bộ trực tiếp sau khi xếp trên màn Điều phối thời khóa biểu."
           />
         ) : (
           <div>
@@ -320,13 +266,7 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
 
       {modalMode && (
         <Modal
-          title={
-            modalMode === 'single'
-              ? 'Tạo buổi học'
-              : modalMode === 'recurring'
-              ? 'Tạo lịch buổi học lặp theo tuần'
-              : 'Chỉnh sửa buổi học'
-          }
+          title="Chỉnh sửa buổi học"
           onClose={() => setModalMode(null)}
           width={640}
           footer={
@@ -359,50 +299,20 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
                 placeholder="Tóm tắt mục tiêu, học liệu và hoạt động chính trong buổi học…"
               />
             </Field>
-            {modalMode === 'recurring' ? (
-              <>
-                <Field label="Từ ngày" required>
-                  <input className="t-input tabular-nums" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
-                </Field>
-                <Field label="Đến ngày" required>
-                  <input className="t-input tabular-nums" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
-                </Field>
-                <Field label="Các ngày học trong tuần" required wide>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                    {WEEKDAYS.map((w) => {
-                      const active = weekdays.includes(w.day);
-                      return (
-                        <Btn
-                          key={w.day}
-                          small
-                          variant={active ? 'primary' : 'quiet'}
-                          onClick={() =>
-                            setWeekdays((prev) => (prev.includes(w.day) ? prev.filter((d) => d !== w.day) : [...prev, w.day]))
-                          }
-                        >
-                          {w.label}
-                        </Btn>
-                      );
-                    })}
-                  </div>
-                </Field>
-              </>
-            ) : (
-              <Field
-                label="Ngày học"
-                required
-                wide
-                hint={typeof modalMode === 'object' && modalMode.attendance_saved_at ? 'Buổi học đã có điểm danh nên không đổi ngày/giờ.' : undefined}
-              >
-                <input
-                  className="t-input tabular-nums"
-                  type="date"
-                  value={date}
-                  disabled={typeof modalMode === 'object' && Boolean(modalMode.attendance_saved_at)}
-                  onChange={(e) => setDate(e.target.value)}
-                />
-              </Field>
-            )}
+            <Field
+              label="Ngày học"
+              required
+              wide
+              hint={modalMode.attendance_saved_at ? 'Buổi học đã có điểm danh nên không đổi ngày/giờ.' : undefined}
+            >
+              <input
+                className="t-input tabular-nums"
+                type="date"
+                value={date}
+                disabled={Boolean(modalMode.attendance_saved_at)}
+                onChange={(e) => setDate(e.target.value)}
+              />
+            </Field>
             <Field label="Giờ bắt đầu" required>
               <input
                 className="t-input tabular-nums"

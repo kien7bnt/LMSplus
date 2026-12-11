@@ -2300,6 +2300,7 @@ export interface CampusItem {
   open_time: string;
   close_time: string;
   travel_buffers: Record<string, number>;
+  classrooms_count?: number;
 }
 
 export interface ClassroomItem {
@@ -2309,9 +2310,11 @@ export interface ClassroomItem {
   campus_name?: string;
   code: string;
   name: string;
+  floor?: string;
   room_type: RoomType;
   capacity: number;
   equipment_note: string;
+  scheduled_sessions_count?: number;
 }
 
 export interface ShiftPresetItem {
@@ -2322,6 +2325,7 @@ export interface ShiftPresetItem {
   end_time: string;
   periods_count: number;
   sort_order?: number;
+  scheduled_sessions_count?: number;
 }
 
 export interface AcademicHolidayItem {
@@ -2369,6 +2373,7 @@ export interface TimetableSessionItem {
   start_at: string;
   end_at: string;
   date: string;
+  shift_code?: string | null;
   start_time: string;
   end_time: string;
   schedule_state: 'UNSCHEDULED' | 'DRAFT' | 'PUBLISHED';

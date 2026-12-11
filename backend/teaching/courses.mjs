@@ -27,6 +27,7 @@ import {
 } from './http.mjs';
 
 const CODE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{1,39}$/;
+const VI_TITLE_COLLATOR = new Intl.Collator('vi', { sensitivity: 'base', numeric: true });
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const ALLOWED_EXT = {
   pdf: 'application/pdf',
@@ -472,12 +473,37 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
       updated_asc: 'c.updated_at ASC',
       title_asc: 'LOWER(c.title) ASC, c.title ASC',
     };
-    const order = sortMap[url.searchParams.get('sort')] || sortMap.updated_desc;
+    const requestedSort = (url.searchParams.get('sort') || 'title_asc').trim();
+    const sortKey = Object.prototype.hasOwnProperty.call(sortMap, requestedSort) ? requestedSort : 'title_asc';
     const whereSql = where.join(' AND ');
-    const total = (await db.prepare(`SELECT COUNT(*) n FROM courses c WHERE ${whereSql}`).get(...params)).n;
-    const rows = await db
-      .prepare(`SELECT c.*, ${COURSE_AGG} FROM courses c WHERE ${whereSql} ORDER BY ${order} LIMIT ? OFFSET ?`)
-      .all(...params, size, offset);
+    let total = 0;
+    let rows = [];
+    if (sortKey === 'title_asc') {
+      const metaRows = await db
+        .prepare(`SELECT c.id, c.title, c.code FROM courses c WHERE ${whereSql}`)
+        .all(...params);
+      metaRows.sort(
+        (a, b) =>
+          VI_TITLE_COLLATOR.compare(String(a.title || ''), String(b.title || '')) ||
+          VI_TITLE_COLLATOR.compare(String(a.code || ''), String(b.code || ''))
+      );
+      total = metaRows.length;
+      const pageIds = metaRows.slice(offset, offset + size).map((r) => r.id);
+      if (pageIds.length > 0) {
+        const ph = pageIds.map(() => '?').join(',');
+        const fetched = await db
+          .prepare(`SELECT c.*, ${COURSE_AGG} FROM courses c WHERE c.id IN (${ph})`)
+          .all(...pageIds);
+        const byId = new Map(fetched.map((r) => [r.id, r]));
+        rows = pageIds.map((id) => byId.get(id)).filter(Boolean);
+      }
+    } else {
+      const order = sortMap[sortKey];
+      total = (await db.prepare(`SELECT COUNT(*) n FROM courses c WHERE ${whereSql}`).get(...params)).n;
+      rows = await db
+        .prepare(`SELECT c.*, ${COURSE_AGG} FROM courses c WHERE ${whereSql} ORDER BY ${order} LIMIT ? OFFSET ?`)
+        .all(...params, size, offset);
+    }
     const { relsByCourse, userById, teachingByCourse } = await loadCourseExtrasMap(db, rows);
     const items = rows.map((row) => {
       const authors = parseCourseAuthorIds(row).map((uid) => userById.get(uid)).filter(Boolean);
@@ -671,6 +697,7 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
       ? await normalizeSecondaryDeptIds(db, body.co_teaching_department_ids, nextDeptId)
       : null;
     if (f.status === 'ARCHIVED') f.archived_at = nowIso();
+    else if (f.status) f.archived_at = null;
     const keys = Object.keys(f);
     if (keys.length === 0 && coTeachingIds === null) return await loadCourseDto(db, course.id);
     const now = nowIso();

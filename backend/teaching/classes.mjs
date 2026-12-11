@@ -114,7 +114,7 @@ async function classCounters(db, cls) {
         `SELECT COUNT(*) total,
            SUM(CASE WHEN scheduled_end_at < ? THEN 1 ELSE 0 END) done,
            SUM(CASE WHEN scheduled_end_at < ? AND attendance_saved_at IS NULL THEN 1 ELSE 0 END) unmarked
-         FROM sessions WHERE subject_class_id = ? AND session_status <> 'CANCELLED'`
+         FROM sessions WHERE subject_class_id = ? AND session_status <> 'CANCELLED' AND COALESCE(schedule_state, 'PUBLISHED') <> 'UNSCHEDULED'`
       )
       .get(now, now, cls.id),
     db
@@ -133,7 +133,7 @@ async function classCounters(db, cls) {
         `SELECT session_id, session_title, scheduled_start_at, scheduled_end_at, room_or_link,
                 delivery_mode, virtual_room_id, live_status, attendance_sync_status
          FROM sessions
-         WHERE subject_class_id = ? AND session_status <> 'CANCELLED' AND scheduled_end_at >= ?
+         WHERE subject_class_id = ? AND session_status <> 'CANCELLED' AND COALESCE(schedule_state, 'PUBLISHED') <> 'UNSCHEDULED' AND scheduled_end_at >= ?
          ORDER BY scheduled_start_at LIMIT 1`
       )
       .get(cls.id, now),
@@ -445,6 +445,11 @@ export function registerClassRoutes(route) {
     if (courseId) {
       where.push('sc.course_id = ?');
       params.push(courseId);
+    }
+    const cohortId = url.searchParams.get('cohort_id');
+    if (cohortId) {
+      where.push('sc.cohort_id = ?');
+      params.push(cohortId);
     }
     const classOrigin = url.searchParams.get('class_origin');
     if (classOrigin && CLASS_ORIGINS.includes(classOrigin)) {
@@ -824,7 +829,7 @@ export function registerClassRoutes(route) {
     const { cls, caps } = await requireClassAccess(db, user, params.id, 'can_view_roster');
     const from = url.searchParams.get('from');
     const to = url.searchParams.get('to');
-    const where = ['subject_class_id = ?'];
+    const where = ['subject_class_id = ?', "COALESCE(schedule_state, 'PUBLISHED') <> 'UNSCHEDULED'"];
     const p = [cls.id];
     if (from) {
       where.push('scheduled_start_at >= ?');

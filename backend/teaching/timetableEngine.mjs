@@ -495,7 +495,7 @@ export function registerTimetableRoutes(route) {
       'facilities',
       'overview',
       async () => {
-        const [rawCampuses, classrooms, shifts, holidays, instructors, availabilities] = await Promise.all([
+        const [rawCampuses, rawClassrooms, rawShifts, holidays, instructors, availabilities, roomUsageRows, shiftUsageRows] = await Promise.all([
           db.prepare('SELECT * FROM campuses WHERE is_active = 1 ORDER BY code').all(),
           db
             .prepare(
@@ -516,11 +516,50 @@ export function registerTimetableRoutes(route) {
                ORDER BY u.full_name, ia.rule_type, ia.weekday, ia.specific_date`
             )
             .all(),
+          db
+            .prepare(
+              `SELECT classroom_id, COUNT(*) AS cnt
+               FROM sessions
+               WHERE classroom_id IS NOT NULL
+                 AND session_status <> 'CANCELLED'
+                 AND COALESCE(schedule_state, 'PUBLISHED') <> 'UNSCHEDULED'
+               GROUP BY classroom_id`
+            )
+            .all(),
+          db
+            .prepare(
+              `SELECT shift_code, substr(scheduled_start_at, 12, 5) AS st, substr(scheduled_end_at, 12, 5) AS et, COUNT(*) AS cnt
+               FROM sessions
+               WHERE session_status <> 'CANCELLED'
+                 AND COALESCE(schedule_state, 'PUBLISHED') <> 'UNSCHEDULED'
+               GROUP BY shift_code, substr(scheduled_start_at, 12, 5), substr(scheduled_end_at, 12, 5)`
+            )
+            .all(),
         ]);
+        const roomUsageMap = new Map(roomUsageRows.map((r) => [r.classroom_id, Number(r.cnt || 0)]));
+        const classroomsCountByCampus = new Map();
+        const classrooms = rawClassrooms.map((r) => {
+          classroomsCountByCampus.set(r.campus_id, (classroomsCountByCampus.get(r.campus_id) || 0) + 1);
+          return {
+            ...r,
+            floor: r.floor || '',
+            scheduled_sessions_count: roomUsageMap.get(r.id) || 0,
+          };
+        });
         const campuses = rawCampuses.map((c) => ({
           ...c,
           travel_buffers: safeJson(c.travel_buffers_json, {}),
+          classrooms_count: classroomsCountByCampus.get(c.id) || 0,
         }));
+        const shifts = rawShifts.map((sh) => {
+          let cnt = 0;
+          for (const row of shiftUsageRows) {
+            if (row.shift_code === sh.code || (!row.shift_code && row.st === sh.start_time && row.et === sh.end_time)) {
+              cnt += Number(row.cnt || 0);
+            }
+          }
+          return { ...sh, scheduled_sessions_count: cnt };
+        });
         return { campuses, classrooms, shifts, holidays, instructors, availabilities };
       },
       15_000
@@ -551,22 +590,95 @@ export function registerTimetableRoutes(route) {
     return [201, await db.prepare('SELECT * FROM campuses WHERE id = ?').get(id)];
   });
 
+  route('PATCH', '/facilities/campuses/:id', async ({ db, user, body, params }) => {
+    requireSchedulerAccess(user);
+    const existing = await db.prepare('SELECT * FROM campuses WHERE id = ?').get(params.id);
+    if (!existing) fail(404, 'CAMPUS_NOT_FOUND', 'Không tìm thấy cơ sở đào tạo.');
+    const code = 'code' in body ? text(body, 'code', { required: true, max: 32, label: 'mã cơ sở' }).toUpperCase() : existing.code;
+    const name = 'name' in body ? text(body, 'name', { required: true, max: 200, label: 'tên cơ sở' }) : existing.name;
+    const address = 'address' in body ? (text(body, 'address', { max: 300, label: 'địa chỉ' }) || '') : (existing.address || '');
+    const openTime = body.open_time ? timeField(body, 'open_time', { label: 'giờ mở cửa' }) : (existing.open_time || '07:00');
+    const closeTime = body.close_time ? timeField(body, 'close_time', { label: 'giờ đóng cửa' }) : (existing.close_time || '21:30');
+    await db.prepare(
+      `UPDATE campuses SET code = ?, name = ?, address = ?, open_time = ?, close_time = ? WHERE id = ?`
+    ).run(code, name, address, openTime, closeTime, params.id);
+    appCache.invalidatePrefix(db, 'facilities');
+    return await db.prepare('SELECT * FROM campuses WHERE id = ?').get(params.id);
+  });
+
+  route('DELETE', '/facilities/campuses/:id', async ({ db, user, params }) => {
+    requireSchedulerAccess(user);
+    const existing = await db.prepare('SELECT * FROM campuses WHERE id = ?').get(params.id);
+    if (!existing) fail(404, 'CAMPUS_NOT_FOUND', 'Không tìm thấy cơ sở đào tạo.');
+    const roomCnt = Number((await db.prepare('SELECT COUNT(*) AS n FROM classrooms WHERE campus_id = ?').get(params.id))?.n || 0);
+    if (roomCnt > 0) {
+      fail(409, 'CAMPUS_IN_USE', `Không thể xóa cơ sở "${existing.name}" vì đang có ${roomCnt} phòng học trực thuộc.`);
+    }
+    await db.prepare('DELETE FROM campuses WHERE id = ?').run(params.id);
+    appCache.invalidatePrefix(db, 'facilities');
+    return { deleted_id: params.id };
+  });
+
   route('POST', '/facilities/classrooms', async ({ db, user, body }) => {
     requireSchedulerAccess(user);
     const campusId = text(body, 'campus_id', { required: true, max: 64, label: 'cơ sở' });
     if (!await db.prepare('SELECT 1 FROM campuses WHERE id = ?').get(campusId)) fail(404, 'CAMPUS_NOT_FOUND', 'Không tìm thấy cơ sở.');
     const code = text(body, 'code', { required: true, max: 32, label: 'mã phòng' }).toUpperCase();
     const name = text(body, 'name', { required: true, max: 200, label: 'tên phòng' });
+    const floor = text(body, 'floor', { max: 40, label: 'tầng' }) || '';
     const roomType = oneOf(body, 'room_type', ['THEORY_ROOM', 'COMPUTER_LAB', 'ONLINE'], { fallback: 'THEORY_ROOM', label: 'loại phòng' });
     const capacity = intField(body, 'capacity', { min: 1, max: 2000, label: 'sức chứa' }) || 40;
     const note = text(body, 'equipment_note', { max: 300, label: 'thiết bị' }) || '';
     const id = `rm_${crypto.randomBytes(4).toString('hex')}`;
     await db.prepare(
-      `INSERT INTO classrooms (id, campus_id, code, name, room_type, capacity, equipment_note, is_active, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`
-    ).run(id, campusId, code, name, roomType, capacity, note, nowIso());
+      `INSERT INTO classrooms (id, campus_id, code, name, floor, room_type, capacity, equipment_note, is_active, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
+    ).run(id, campusId, code, name, floor, roomType, capacity, note, nowIso());
     appCache.invalidatePrefix(db, 'facilities');
     return [201, await db.prepare('SELECT * FROM classrooms WHERE id = ?').get(id)];
+  });
+
+  route('PATCH', '/facilities/classrooms/:id', async ({ db, user, body, params }) => {
+    requireSchedulerAccess(user);
+    const existing = await db.prepare('SELECT * FROM classrooms WHERE id = ?').get(params.id);
+    if (!existing) fail(404, 'CLASSROOM_NOT_FOUND', 'Không tìm thấy phòng học.');
+    const campusId = 'campus_id' in body ? text(body, 'campus_id', { required: true, max: 64, label: 'cơ sở' }) : existing.campus_id;
+    if (!await db.prepare('SELECT 1 FROM campuses WHERE id = ?').get(campusId)) fail(404, 'CAMPUS_NOT_FOUND', 'Không tìm thấy cơ sở.');
+    const code = 'code' in body ? text(body, 'code', { required: true, max: 32, label: 'mã phòng' }).toUpperCase() : existing.code;
+    const name = 'name' in body ? text(body, 'name', { required: true, max: 200, label: 'tên phòng' }) : existing.name;
+    const floor = 'floor' in body ? (text(body, 'floor', { max: 40, label: 'tầng' }) || '') : (existing.floor || '');
+    const roomType = 'room_type' in body
+      ? oneOf(body, 'room_type', ['THEORY_ROOM', 'COMPUTER_LAB', 'ONLINE'], { fallback: existing.room_type, label: 'loại phòng' })
+      : existing.room_type;
+    const capacity = 'capacity' in body
+      ? (intField(body, 'capacity', { min: 1, max: 2000, label: 'sức chứa' }) || existing.capacity)
+      : existing.capacity;
+    const note = 'equipment_note' in body ? (text(body, 'equipment_note', { max: 300, label: 'thiết bị' }) || '') : (existing.equipment_note || '');
+    await db.prepare(
+      `UPDATE classrooms SET campus_id = ?, code = ?, name = ?, floor = ?, room_type = ?, capacity = ?, equipment_note = ? WHERE id = ?`
+    ).run(campusId, code, name, floor, roomType, capacity, note, params.id);
+    appCache.invalidatePrefix(db, 'facilities');
+    return await db.prepare('SELECT * FROM classrooms WHERE id = ?').get(params.id);
+  });
+
+  route('DELETE', '/facilities/classrooms/:id', async ({ db, user, params }) => {
+    requireSchedulerAccess(user);
+    const existing = await db.prepare('SELECT * FROM classrooms WHERE id = ?').get(params.id);
+    if (!existing) fail(404, 'CLASSROOM_NOT_FOUND', 'Không tìm thấy phòng học.');
+    const usedCnt = Number(
+      (await db.prepare(
+        `SELECT COUNT(*) AS n FROM sessions
+         WHERE classroom_id = ?
+           AND session_status <> 'CANCELLED'
+           AND COALESCE(schedule_state, 'PUBLISHED') <> 'UNSCHEDULED'`
+      ).get(params.id))?.n || 0
+    );
+    if (usedCnt > 0) {
+      fail(409, 'CLASSROOM_IN_USE', `Không thể xóa phòng "${existing.code}" vì đang có ${usedCnt} buổi học được xếp vào phòng này.`);
+    }
+    await db.prepare('DELETE FROM classrooms WHERE id = ?').run(params.id);
+    appCache.invalidatePrefix(db, 'facilities');
+    return { deleted_id: params.id };
   });
 
   route('POST', '/facilities/holidays', async ({ db, user, body }) => {
@@ -612,11 +724,67 @@ export function registerTimetableRoutes(route) {
     return [201, await db.prepare('SELECT * FROM shift_presets WHERE id = ?').get(id)];
   });
 
+  route('PATCH', '/facilities/shifts/:id', async ({ db, user, body, params }) => {
+    requireSchedulerAccess(user);
+    const existing = await db.prepare('SELECT * FROM shift_presets WHERE id = ?').get(params.id);
+    if (!existing) fail(404, 'SHIFT_NOT_FOUND', 'Không tìm thấy ca học.');
+    const code = 'code' in body ? text(body, 'code', { required: true, max: 32, label: 'mã ca học' }).toUpperCase() : existing.code;
+    const title = 'title' in body ? text(body, 'title', { required: true, max: 200, label: 'tên ca học' }) : existing.title;
+    const startTime = 'start_time' in body ? timeField(body, 'start_time', { required: true, label: 'giờ bắt đầu' }) : existing.start_time;
+    const endTime = 'end_time' in body ? timeField(body, 'end_time', { required: true, label: 'giờ kết thúc' }) : existing.end_time;
+    if (endTime <= startTime) fail(422, 'VALIDATION_ERROR', 'Giờ kết thúc phải sau giờ bắt đầu.');
+    const periodsRaw = 'periods_count' in body ? Number(body.periods_count) : Number(existing.periods_count || 2);
+    if (!Number.isFinite(periodsRaw) || periodsRaw <= 0 || periodsRaw > 20) {
+      fail(422, 'VALIDATION_ERROR', 'Số tiết của ca học phải lớn hơn 0 và không quá 20.');
+    }
+    if (code !== existing.code) {
+      const dup = await db.prepare('SELECT 1 FROM shift_presets WHERE UPPER(code) = ? AND id <> ?').get(code, params.id);
+      if (dup) fail(409, 'SHIFT_CODE_EXISTS', `Mã ca học "${code}" đã tồn tại.`);
+    }
+    const sortOrder = 'sort_order' in body && body.sort_order !== '' && body.sort_order !== null
+      ? intField(body, 'sort_order', { min: 0, max: 9999, label: 'thứ tự' })
+      : Number(existing.sort_order ?? 10);
+    await db.prepare(
+      `UPDATE shift_presets SET code = ?, title = ?, start_time = ?, end_time = ?, periods_count = ?, sort_order = ? WHERE id = ?`
+    ).run(code, title, startTime, endTime, periodsRaw, sortOrder, params.id);
+    appCache.invalidatePrefix(db, 'facilities');
+    return await db.prepare('SELECT * FROM shift_presets WHERE id = ?').get(params.id);
+  });
+
   route('DELETE', '/facilities/shifts/:id', async ({ db, user, params }) => {
     requireSchedulerAccess(user);
+    const existing = await db.prepare('SELECT * FROM shift_presets WHERE id = ?').get(params.id);
+    if (!existing) fail(404, 'SHIFT_NOT_FOUND', 'Không tìm thấy ca học.');
+    const usedCnt = Number(
+      (await db.prepare(
+        `SELECT COUNT(*) AS n FROM sessions
+         WHERE (shift_code = ? OR (shift_code IS NULL AND substr(scheduled_start_at, 12, 5) = ? AND substr(scheduled_end_at, 12, 5) = ?))
+           AND session_status <> 'CANCELLED'
+           AND COALESCE(schedule_state, 'PUBLISHED') <> 'UNSCHEDULED'`
+      ).get(existing.code, existing.start_time, existing.end_time))?.n || 0
+    );
+    if (usedCnt > 0) {
+      fail(409, 'SHIFT_IN_USE', `Không thể xóa ca học "${existing.code}" vì đang có ${usedCnt} buổi học được xếp vào ca này.`);
+    }
     await db.prepare('DELETE FROM shift_presets WHERE id = ?').run(params.id);
     appCache.invalidatePrefix(db, 'facilities');
     return { deleted_id: params.id };
+  });
+
+  route('PATCH', '/facilities/holidays/:id', async ({ db, user, body, params }) => {
+    requireSchedulerAccess(user);
+    const existing = await db.prepare('SELECT * FROM academic_holidays WHERE id = ?').get(params.id);
+    if (!existing) fail(404, 'HOLIDAY_NOT_FOUND', 'Không tìm thấy lịch nghỉ.');
+    const title = 'title' in body ? text(body, 'title', { required: true, max: 200, label: 'tên kỳ nghỉ' }) : existing.title;
+    const startDate = 'start_date' in body ? dateField(body, 'start_date', { required: true, label: 'ngày bắt đầu nghỉ' }) : existing.start_date;
+    const endDate = 'end_date' in body ? dateField(body, 'end_date', { required: true, label: 'ngày kết thúc nghỉ' }) : existing.end_date;
+    if (endDate < startDate) fail(422, 'VALIDATION_ERROR', 'Ngày kết thúc phải sau hoặc bằng ngày bắt đầu.');
+    const note = 'note' in body ? (text(body, 'note', { max: 300, label: 'ghi chú' }) || '') : (existing.note || '');
+    await db.prepare(
+      `UPDATE academic_holidays SET title = ?, start_date = ?, end_date = ?, note = ? WHERE id = ?`
+    ).run(title, startDate, endDate, note, params.id);
+    appCache.invalidatePrefix(db, 'facilities');
+    return await db.prepare('SELECT * FROM academic_holidays WHERE id = ?').get(params.id);
   });
 
   route('DELETE', '/facilities/holidays/:id', async ({ db, user, params }) => {
@@ -651,6 +819,40 @@ export function registerTimetableRoutes(route) {
     return [201, await db.prepare('SELECT * FROM instructor_availabilities WHERE id = ?').get(id)];
   });
 
+  route('PATCH', '/facilities/instructor-availabilities/:id', async ({ db, user, body, params }) => {
+    const row = await db.prepare('SELECT * FROM instructor_availabilities WHERE id = ?').get(params.id);
+    if (!row) fail(404, 'NOT_FOUND', 'Không tìm thấy mục lịch bận/rảnh.');
+    if (!isAdmin(user) && !isStaff(user) && row.instructor_id !== user.id) {
+      fail(403, 'FORBIDDEN', 'Không có quyền sửa lịch của giảng viên khác.');
+    }
+    const targetInstrId = (isAdmin(user) || isStaff(user)) && body.instructor_id ? body.instructor_id : row.instructor_id;
+    if (!isAdmin(user) && isStaff(user) && targetInstrId !== user.id) {
+      const targetUser = await db.prepare('SELECT id, department_id FROM users WHERE id = ?').get(targetInstrId);
+      if (targetUser) assertDepartmentScope(user, targetUser.department_id, 'Không thể sửa lịch giảng viên ngoài đơn vị.');
+    }
+    const ruleType = 'rule_type' in body
+      ? oneOf(body, 'rule_type', ['WEEKLY', 'DATE'], { fallback: row.rule_type, label: 'loại lịch' })
+      : row.rule_type;
+    const weekday = ruleType === 'WEEKLY'
+      ? ('weekday' in body ? intField(body, 'weekday', { min: 0, max: 6, required: true, label: 'thứ trong tuần' }) : row.weekday)
+      : null;
+    const specificDate = ruleType === 'DATE'
+      ? ('specific_date' in body ? dateField(body, 'specific_date', { required: true, label: 'ngày cụ thể' }) : row.specific_date)
+      : null;
+    const startTime = 'start_time' in body ? timeField(body, 'start_time', { required: true, label: 'giờ bắt đầu' }) : row.start_time;
+    const endTime = 'end_time' in body ? timeField(body, 'end_time', { required: true, label: 'giờ kết thúc' }) : row.end_time;
+    if (endTime <= startTime) fail(422, 'VALIDATION_ERROR', 'Giờ kết thúc phải sau giờ bắt đầu.');
+    const status = 'status' in body ? oneOf(body, 'status', ['BUSY', 'AVAILABLE'], { fallback: row.status, label: 'trạng thái' }) : row.status;
+    const note = 'note' in body ? (text(body, 'note', { max: 300, label: 'lý do' }) || '') : (row.note || '');
+    await db.prepare(
+      `UPDATE instructor_availabilities
+       SET instructor_id = ?, rule_type = ?, weekday = ?, specific_date = ?, start_time = ?, end_time = ?, status = ?, note = ?
+       WHERE id = ?`
+    ).run(targetInstrId, ruleType, weekday, specificDate, startTime, endTime, status, note, row.id);
+    appCache.invalidatePrefix(db, 'facilities');
+    return await db.prepare('SELECT * FROM instructor_availabilities WHERE id = ?').get(row.id);
+  });
+
   route('DELETE', '/facilities/instructor-availabilities/:id', async ({ db, user, params }) => {
     const row = await db.prepare('SELECT * FROM instructor_availabilities WHERE id = ?').get(params.id);
     if (!row) fail(404, 'NOT_FOUND', 'Không tìm thấy mục lịch bận/rảnh.');
@@ -681,6 +883,39 @@ export function registerTimetableRoutes(route) {
     const campusId = url.searchParams.get('campus_id') || '';
     const shiftCode = url.searchParams.get('shift_code') || '';
     const stateFilter = url.searchParams.get('schedule_state') || '';
+
+    // Tự động nạp buổi chờ xếp vào Khay chờ xếp nếu lớp môn học đã có cấu hình chia buổi học trong Khung CT
+    if (isAdmin(user) || isStaff(user)) {
+      const seedWhere = ["status IN ('DRAFT', 'UPCOMING', 'ACTIVE')", 'course_id IS NOT NULL'];
+      const seedParams = [];
+      if (classId) { seedWhere.push('id = ?'); seedParams.push(classId); }
+      if (cohortId) { seedWhere.push('cohort_id = ?'); seedParams.push(cohortId); }
+      if (courseId) { seedWhere.push('course_id = ?'); seedParams.push(courseId); }
+      if (!isAdmin(user)) {
+        const depts = userDepartmentIds(user);
+        if (depts.length) {
+          seedWhere.push(`department_id IN (${depts.map(() => '?').join(',')})`);
+          seedParams.push(...depts);
+        }
+      }
+      const unseededClasses = await db
+        .prepare(
+          `SELECT sc.* FROM subject_classes sc
+           WHERE ${seedWhere.join(' AND ')}
+             AND NOT EXISTS (
+               SELECT 1 FROM sessions s WHERE s.subject_class_id = sc.id AND s.session_status <> 'CANCELLED'
+             )`
+        )
+        .all(...seedParams);
+      if (unseededClasses.length > 0) {
+        const defaultCampusId = await resolveDefaultCampusId(db, campusId || null);
+        await tx(db, async () => {
+          for (const cls of unseededClasses) {
+            await seedUnscheduledSessionsForClass(db, cls, { user, campusId: defaultCampusId });
+          }
+        });
+      }
+    }
 
     const where = ['1 = 1'];
     const params = [];

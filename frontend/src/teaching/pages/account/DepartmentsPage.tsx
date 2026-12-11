@@ -223,7 +223,8 @@ export const DepartmentsPage: React.FC = () => {
   return (
     <div className="t-page">
       <PageHeader
-        title="Đơn vị"
+        title="Danh sách đơn vị"
+        subtitle={`Tổng ${filtered.length.toLocaleString('vi-VN')} đơn vị`}
         actions={
           canManage ? (
             <Btn variant="primary" onClick={openCreate} icon={<IconPlus size={16} />}>

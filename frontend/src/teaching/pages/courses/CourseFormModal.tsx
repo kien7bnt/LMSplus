@@ -29,16 +29,23 @@ const fromCourse = (c?: Partial<Course>): FormState => {
     department_id: c?.owner_department_id || c?.department_id || '',
     co_teaching_department_ids: Array.isArray(c?.co_teaching_department_ids) ? c.co_teaching_department_ids : [],
     author_instructor_ids: initialAuthors,
-    status: (c?.status === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT') as CourseStatus,
+    status: (c?.status || 'DRAFT') as CourseStatus,
     description: c?.description || '',
     objectives: c?.objectives || '',
     target_audience: c?.target_audience || '',
   };
 };
 
-const STATUS_OPTIONS: SelectOption[] = [
-  { value: 'DRAFT', label: 'Bản nháp'},
-  { value: 'PUBLISHED', label: 'Xuất bản', sublabel: 'Sẵn sàng đưa vào lớp học' },
+const CREATE_STATUS_OPTIONS: SelectOption[] = [
+  { value: 'DRAFT', label: 'Bản nháp', sublabel: 'Chưa công bố cho học viên' },
+  { value: 'PUBLISHED', label: 'Đã xuất bản', sublabel: 'Sẵn sàng đưa vào lớp học' },
+];
+
+const EDIT_STATUS_OPTIONS: SelectOption[] = [
+  { value: 'DRAFT', label: 'Bản nháp', sublabel: 'Chưa công bố cho học viên' },
+  { value: 'PUBLISHED', label: 'Đã xuất bản', sublabel: 'Sẵn sàng đưa vào lớp học' },
+  { value: 'INACTIVE', label: 'Ngừng hoạt động', sublabel: 'Học viên không truy cập được và không liên kết lớp mới' },
+  { value: 'ARCHIVED', label: 'Đã lưu trữ', sublabel: 'Ẩn khỏi danh sách mặc định, giữ nguyên dữ liệu' },
 ];
 
 /** Biểu mẫu tạo / chỉnh sửa môn học gọn 1 bước, hỗ trợ chọn nhiều khoa phối hợp và nhiều giảng viên biên soạn. */
@@ -134,9 +141,7 @@ export const CourseFormModal: React.FC<{
         payload.instructor_id = f.author_instructor_ids[0];
         payload.author_instructor_ids = f.author_instructor_ids;
       }
-      if (!editing || course?.status === 'DRAFT' || course?.status === 'PUBLISHED') {
-        payload.status = f.status;
-      }
+      payload.status = f.status;
 
       const saved = editing
         ? await teachingApi.updateCourse(course!.id, payload)
@@ -232,7 +237,7 @@ export const CourseFormModal: React.FC<{
           <SearchableSelect
             value={f.status}
             onChange={(val) => setF((p) => ({ ...p, status: val as CourseStatus }))}
-            options={STATUS_OPTIONS}
+            options={editing ? EDIT_STATUS_OPTIONS : CREATE_STATUS_OPTIONS}
             searchable={false}
             placeholder="Chọn trạng thái"
             ariaLabel="Trạng thái môn học"
