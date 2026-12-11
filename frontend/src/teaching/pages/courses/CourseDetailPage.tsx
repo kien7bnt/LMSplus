@@ -20,6 +20,8 @@ import {
   IconChevronDown,
   IconChevronRight,
   IconCopy,
+  IconDownload,
+  IconExternalLink,
   IconFolderTree,
   IconLayers,
   IconPencil,
@@ -933,10 +935,11 @@ const ResourcesSection: React.FC<{ courseId: string }> = ({ courseId }) => {
                   </td>
                   <td><span className="t-nowrap">{r.created_by_name || '—'}</span></td>
                   <td className="tabular-nums t-nowrap">{fmtDate(r.created_at)}</td>
-                  <td className="actions">
-                    <div className="t-actions">
-                      <Btn
-                        small
+                  <td className="t-actions-col">
+                    <div className="t-course-row-actions">
+                      <button
+                        type="button"
+                        className="t-icon-action"
                         onClick={async () => {
                           try {
                             saveBlob(await teachingApi.downloadResource(r.id));
@@ -944,11 +947,19 @@ const ResourcesSection: React.FC<{ courseId: string }> = ({ courseId }) => {
                             toast({ tone: 'error', title: 'Không tải được tài liệu', detail: errMsg(e) });
                           }
                         }}
+                        aria-label={r.resource_type === 'LINK' ? `Mở liên kết ${r.title}` : `Tải xuống ${r.title}`}
+                        title={r.resource_type === 'LINK' ? 'Mở liên kết' : 'Tải xuống tài liệu'}
                       >
-                        {r.resource_type === 'LINK' ? 'Mở' : 'Tải xuống'}
-                      </Btn>
+                        {r.resource_type === 'LINK' ? <IconExternalLink size={15} /> : <IconDownload size={15} />}
+                      </button>
                       {data.can_edit && (
-                        <button type="button" className="t-icon-btn" aria-label={`Gỡ ${r.title}`} onClick={() => setToDelete(r.id)}>
+                        <button
+                          type="button"
+                          className="t-icon-action t-icon-action--danger"
+                          aria-label={`Gỡ ${r.title}`}
+                          title="Gỡ tài liệu"
+                          onClick={() => setToDelete(r.id)}
+                        >
                           <IconTrash size={15} />
                         </button>
                       )}
@@ -1115,10 +1126,18 @@ const VersionsSection: React.FC<{ course: CourseDetail; onCourseChanged: () => v
                     <td>{v.published_by_name || '—'}</td>
                     <td className="num tabular-nums">{v.classes_using?.length ?? 0}</td>
                     {canManage && (
-                      <td className="actions">
-                        <Btn small variant="ghost" onClick={() => setCloneTarget({ id: v.id, label: v.version_label })}>
-                          Khôi phục về bản nháp
-                        </Btn>
+                      <td className="t-actions-col">
+                        <div className="t-course-row-actions">
+                          <button
+                            type="button"
+                            className="t-icon-action"
+                            onClick={() => setCloneTarget({ id: v.id, label: v.version_label })}
+                            aria-label={`Khôi phục phiên bản ${v.version_label} về bản nháp`}
+                            title="Khôi phục về bản nháp"
+                          >
+                            <IconRestore size={15} />
+                          </button>
+                        </div>
                       </td>
                     )}
                   </tr>
@@ -1283,24 +1302,30 @@ const CourseExamTemplatesCard: React.FC<{ course: CourseDetail; canManage: boole
                   <td className="num tabular-nums t-nowrap">
                     {tpl.time_limit_minutes} phút · {tpl.max_attempts} lượt · Đạt ≥ {tpl.pass_score_pct}%
                   </td>
-                  <td className="actions">
-                    {canManage && (
-                      <Btn
-                        small
-                        variant="ghost"
-                        onClick={async () => {
-                          try {
-                            await masterApi.deleteCourseExamTemplate(course.id, tpl.id);
-                            toast({ tone: 'info', title: 'Đã xóa mẫu bài kiểm tra' });
-                            tplReq.reload();
-                          } catch (ex) {
-                            toast({ tone: 'error', title: 'Không xóa được mẫu', detail: errMsg(ex) });
-                          }
-                        }}
-                      >
-                        Xóa
-                      </Btn>
-                    )}
+                  <td className="t-actions-col">
+                    <div className="t-course-row-actions">
+                      {canManage ? (
+                        <button
+                          type="button"
+                          className="t-icon-action t-icon-action--danger"
+                          onClick={async () => {
+                            try {
+                              await masterApi.deleteCourseExamTemplate(course.id, tpl.id);
+                              toast({ tone: 'info', title: 'Đã xóa mẫu bài kiểm tra' });
+                              tplReq.reload();
+                            } catch (ex) {
+                              toast({ tone: 'error', title: 'Không xóa được mẫu', detail: errMsg(ex) });
+                            }
+                          }}
+                          aria-label={`Xóa mẫu bài kiểm tra ${tpl.title}`}
+                          title="Xóa mẫu bài kiểm tra"
+                        >
+                          <IconTrash size={15} />
+                        </button>
+                      ) : (
+                        <span className="t-sub">—</span>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

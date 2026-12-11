@@ -26,7 +26,7 @@ import { Badge,
   todayVn,
   useAsync,
   useToast, UiSelect } from '../../ui';
-import { IconBolt, IconCheck, IconDownload, IconLock } from '../../components/Icons';
+import { IconBolt, IconCheck, IconCheckSquare, IconDownload, IconEdit, IconEye, IconHelpCircle, IconLock } from '../../components/Icons';
 
 export const TeachingHoursPage: React.FC = () => {
   const [sp, setSp] = useSearchParams();
@@ -387,7 +387,7 @@ export const TeachingHoursPage: React.FC = () => {
                           <th>Loại giờ</th>
                           <th className="num">Tiết / Giờ</th>
                           <th>Nhật ký</th>
-                          <th className="actions">Thao tác</th>
+                          <th className="t-actions-col">Thao tác</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -419,12 +419,22 @@ export const TeachingHoursPage: React.FC = () => {
                                 <Badge kind="log" value={s.confirmation_status} />
                               )}
                             </td>
-                            <td className="actions">
-                              {!s.timesheet_locked_id && s.session_status !== 'CANCELLED' && (
-                                <Btn small onClick={() => setRecordTarget(s)}>
-                                  Cập nhật thực tế
-                                </Btn>
-                              )}
+                            <td className="t-actions-col">
+                              <div className="t-course-row-actions">
+                                {!s.timesheet_locked_id && s.session_status !== 'CANCELLED' ? (
+                                  <button
+                                    type="button"
+                                    className="t-icon-action t-icon-action--primary"
+                                    onClick={() => setRecordTarget(s)}
+                                    aria-label={`Cập nhật giờ dạy ${s.session_title}`}
+                                    title="Cập nhật thực tế giảng dạy"
+                                  >
+                                    <IconEdit size={15} />
+                                  </button>
+                                ) : (
+                                  <span className="t-sub">—</span>
+                                )}
+                              </div>
                             </td>
                           </tr>
                         ))}
@@ -463,7 +473,7 @@ export const TeachingHoursPage: React.FC = () => {
                     <th className="num">Vượt định mức</th>
                     <th>Trạng thái 4 bước</th>
                     <th>Phản hồi / Mã lô Tài chính</th>
-                    <th className="actions">Thao tác</th>
+                    <th className="t-actions-col">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -486,29 +496,63 @@ export const TeachingHoursPage: React.FC = () => {
                           {ts.teacher_note && <span className="t-sub">GV: {ts.teacher_note}</span>}
                           {ts.review_note && <span className="t-sub">GVụ: {ts.review_note}</span>}
                         </td>
-                        <td className="actions">
-                          <div className="t-actions">
-                            <Btn small variant="ghost" onClick={() => openDetail(ts.id)}>Chi tiết</Btn>
+                        <td className="t-actions-col">
+                          <div className="t-course-row-actions">
+                            <button
+                              type="button"
+                              className="t-icon-action"
+                              onClick={() => openDetail(ts.id)}
+                              aria-label={`Xem chi tiết bảng công ${ts.instructor_name}`}
+                              title="Xem chi tiết bảng công"
+                            >
+                              <IconEye size={15} />
+                            </button>
                             {(isMine || meReq.data?.user.roles.includes('ADMIN')) &&
                               (ts.status === 'PENDING_TEACHER' || ts.status === 'DISPUTED') && (
                                 <>
-                                  <Btn small variant="primary" onClick={() => { setReviewSheet({ sheet: ts, mode: 'CONFIRM' }); setReviewNote(''); }}>
-                                    Xác nhận
-                                  </Btn>
-                                  <Btn small onClick={() => { setReviewSheet({ sheet: ts, mode: 'DISPUTE' }); setReviewNote(''); }}>
-                                    Báo sai sót
-                                  </Btn>
+                                  <button
+                                    type="button"
+                                    className="t-icon-action t-icon-action--success"
+                                    onClick={() => { setReviewSheet({ sheet: ts, mode: 'CONFIRM' }); setReviewNote(''); }}
+                                    aria-label={`Xác nhận bảng công ${ts.instructor_name}`}
+                                    title="Xác nhận số giờ giảng"
+                                  >
+                                    <IconCheck size={15} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="t-icon-action t-icon-action--warning"
+                                    onClick={() => { setReviewSheet({ sheet: ts, mode: 'DISPUTE' }); setReviewNote(''); }}
+                                    aria-label={`Báo sai sót bảng công ${ts.instructor_name}`}
+                                    title="Báo sai sót số liệu"
+                                  >
+                                    <IconHelpCircle size={15} />
+                                  </button>
                                 </>
                               )}
                             {isStaffOrAdmin && ts.status === 'TEACHER_CONFIRMED' && (
-                              <Btn small variant="primary" loading={busy} onClick={() => handleApprove(ts.id)}>
-                                Duyệt
-                              </Btn>
+                              <button
+                                type="button"
+                                className="t-icon-action t-icon-action--primary"
+                                disabled={busy}
+                                onClick={() => handleApprove(ts.id)}
+                                aria-label={`Duyệt bảng công ${ts.instructor_name}`}
+                                title="Duyệt bảng công"
+                              >
+                                <IconCheckSquare size={15} />
+                              </button>
                             )}
                             {isStaffOrAdmin && ts.status === 'APPROVED' && (
-                              <Btn small variant="primary" loading={busy} onClick={() => handleLock(ts.id)}>
-                                <IconLock size={14} /> Khóa & Chuyển TC
-                              </Btn>
+                              <button
+                                type="button"
+                                className="t-icon-action t-icon-action--primary"
+                                disabled={busy}
+                                onClick={() => handleLock(ts.id)}
+                                aria-label={`Khóa & chuyển Tài chính cho ${ts.instructor_name}`}
+                                title="Khóa & Chuyển Tài chính"
+                              >
+                                <IconLock size={15} />
+                              </button>
                             )}
                           </div>
                         </td>
@@ -712,7 +756,7 @@ const InstructorQuotasPanel: React.FC<{
               <th>Giảng viên</th>
               <th className="num">Định mức tiết / tháng</th>
               <th className="num">Định mức giờ / tháng</th>
-              <th className="actions">Thao tác</th>
+              <th className="t-actions-col">Thao tác</th>
             </tr>
           </thead>
           <tbody>
@@ -749,27 +793,31 @@ const InstructorQuotasPanel: React.FC<{
                     }}
                   />
                 </td>
-                <td className="actions">
-                  <Btn
-                    small
-                    variant="primary"
-                    onClick={async () => {
-                      try {
-                        await masterApi.saveInstructorQuota({
-                          instructor_id: r.instructor_id,
-                          period_key: periodKey,
-                          standard_periods: r.standard_periods,
-                          standard_hours: r.standard_hours,
-                        });
-                        toast({ tone: 'success', title: `Đã lưu định mức của ${r.instructor_name}` });
-                        onSaved();
-                      } catch (ex) {
-                        toast({ tone: 'error', title: 'Không lưu được định mức', detail: errMsg(ex) });
-                      }
-                    }}
-                  >
-                    Lưu định mức
-                  </Btn>
+                <td className="t-actions-col">
+                  <div className="t-course-row-actions">
+                    <button
+                      type="button"
+                      className="t-icon-action t-icon-action--primary"
+                      onClick={async () => {
+                        try {
+                          await masterApi.saveInstructorQuota({
+                            instructor_id: r.instructor_id,
+                            period_key: periodKey,
+                            standard_periods: r.standard_periods,
+                            standard_hours: r.standard_hours,
+                          });
+                          toast({ tone: 'success', title: `Đã lưu định mức của ${r.instructor_name}` });
+                          onSaved();
+                        } catch (ex) {
+                          toast({ tone: 'error', title: 'Không lưu được định mức', detail: errMsg(ex) });
+                        }
+                      }}
+                      aria-label={`Lưu định mức của ${r.instructor_name}`}
+                      title="Lưu định mức giảng viên"
+                    >
+                      <IconCheck size={15} />
+                    </button>
+                  </div>
                 </td>
               </tr>
             ))}

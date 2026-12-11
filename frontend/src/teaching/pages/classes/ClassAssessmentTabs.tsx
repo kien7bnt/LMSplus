@@ -17,7 +17,7 @@ import { Badge, Btn, Card, ConfirmDialog, EmptyState, ErrorState, Field, Loading
 import { ClassLeaveRequestsPanel } from '../schedule/LeaveRequestsPage';
 import { CourseContentSection } from './ClassRosterAndContentTabs';
 import { BankQuestionAttachment, BankQuestionPicker, extractBankQuestionAttachments, mergeInstructionsWithQuestions } from '../../components/BankQuestionPicker';
-import { IconPlus } from '../../components/Icons';
+import { IconCalendar, IconClipboard, IconEdit, IconPlus, IconTrash } from '../../components/Icons';
 import { OutcomeMultiSelectField } from '../../components/OutcomeHelpers';
 
 // ------------------------------------------------------------------ Tabs: Kiểm tra, Bài tập lớp, Bảng điểm & Nâng cấp Snapshot
@@ -318,7 +318,7 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                   <th className="num">Thời gian / Lượt</th>
                   <th>Trạng thái</th>
                   <th className="num">Bài nộp / Chờ chấm</th>
-                  <th className="actions">Thao tác</th>
+                  <th className="t-actions-col">Thao tác</th>
                 </tr>
               </thead>
               <tbody>
@@ -336,24 +336,39 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                     <td className="num tabular-nums">{ex.time_limit_minutes} phút · {ex.max_attempts} lượt</td>
                     <td><Badge kind="examStatus" value={ex.status} /></td>
                     <td className="num tabular-nums">{ex.submitted_count} nộp / {ex.pending_manual_count} chờ</td>
-                    <td className="actions">
-                      <div className="t-actions">
-                        <Btn small onClick={() => setAttemptsExamId(ex.id)}>Bài làm ({ex.attempt_count})</Btn>
+                    <td className="t-actions-col">
+                      <div className="t-course-row-actions">
+                        <button
+                          type="button"
+                          className="t-icon-action"
+                          onClick={() => setAttemptsExamId(ex.id)}
+                          aria-label={`Xem bài làm (${ex.attempt_count}) của ${ex.title}`}
+                          title={`Xem bài làm (${ex.attempt_count} lượt)`}
+                        >
+                          <IconClipboard size={15} />
+                        </button>
                         {canManage && ex.status === 'DRAFT' && (
-                          <Btn
-                            small
-                            variant="primary"
+                          <button
+                            type="button"
+                            className="t-icon-action t-icon-action--primary"
                             disabled={isDraftClass}
-                            title={isDraftClass ? 'Chuyển lớp sang Đang học để mở thi' : undefined}
+                            title={isDraftClass ? 'Chuyển lớp sang Đang học để mở thi' : 'Cấu hình lịch & Mở thi'}
+                            aria-label={`Cấu hình lịch & Mở thi ${ex.title}`}
                             onClick={() => openScheduleModal(ex)}
                           >
-                            Cấu hình lịch &amp; Mở thi
-                          </Btn>
+                            <IconCalendar size={15} />
+                          </button>
                         )}
                         {canManage && (
-                          <Btn small variant="danger" onClick={() => setDeleteExamTarget(ex)}>
-                            Xóa
-                          </Btn>
+                          <button
+                            type="button"
+                            className="t-icon-action t-icon-action--danger"
+                            onClick={() => setDeleteExamTarget(ex)}
+                            aria-label={`Xóa bài kiểm tra ${ex.title}`}
+                            title="Xóa bài kiểm tra"
+                          >
+                            <IconTrash size={15} />
+                          </button>
                         )}
                       </div>
                     </td>
@@ -686,7 +701,7 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                         <th>Trạng thái</th>
                         <th className="num">Tự động / Chấm tay</th>
                         <th className="num">Tổng điểm</th>
-                        {canManage && <th className="actions">Thao tác</th>}
+                        {canManage && <th className="t-actions-col">Thao tác</th>}
                       </tr>
                     </thead>
                     <tbody>
@@ -698,12 +713,22 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                           <td className="num tabular-nums">{a.auto_score} / {a.manual_score}</td>
                           <td className="num tabular-nums"><strong>{a.total_score} / {a.max_score}</strong></td>
                           {canManage && (
-                            <td className="actions">
-                              {a.submitted_at && (
-                                <Btn small onClick={() => openGradeAttempt(a, attemptsReq.data!.questions)}>
-                                  Chấm điểm
-                                </Btn>
-                              )}
+                            <td className="t-actions-col">
+                              <div className="t-course-row-actions">
+                                {a.submitted_at ? (
+                                  <button
+                                    type="button"
+                                    className="t-icon-action t-icon-action--primary"
+                                    onClick={() => openGradeAttempt(a, attemptsReq.data!.questions)}
+                                    aria-label={`Chấm điểm ${a.student_name}`}
+                                    title="Chấm điểm lượt làm bài"
+                                  >
+                                    <IconEdit size={15} />
+                                  </button>
+                                ) : (
+                                  <span className="t-sub">—</span>
+                                )}
+                              </div>
                             </td>
                           )}
                         </tr>
@@ -1186,7 +1211,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                     <th>Lịch làm bài</th>
                     <th>Trạng thái</th>
                     <th className="num">Đã nộp / Chờ chấm</th>
-                    <th className="actions">Thao tác</th>
+                    <th className="t-actions-col">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1221,24 +1246,45 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                       </td>
                       <td><Badge kind="examStatus" value={a.status} /></td>
                       <td className="num tabular-nums">{a.submissions_total} / {a.pending_grade_count}</td>
-                      <td className="actions">
-                        <div className="t-actions">
-                          <Btn small onClick={() => setSubsAssignmentId(a.id)}>Xem bài nộp</Btn>
+                      <td className="t-actions-col">
+                        <div className="t-course-row-actions">
+                          <button
+                            type="button"
+                            className="t-icon-action"
+                            onClick={() => setSubsAssignmentId(a.id)}
+                            aria-label={`Xem bài nộp ${a.title}`}
+                            title="Xem bài nộp"
+                          >
+                            <IconClipboard size={15} />
+                          </button>
                           {canManage && (
-                            <Btn
-                              small
-                              variant={a.status === 'DRAFT' ? 'primary' : 'secondary'}
+                            <button
+                              type="button"
+                              className={a.status === 'DRAFT' ? 't-icon-action t-icon-action--primary' : 't-icon-action'}
                               disabled={isDraftClass}
-                              title={isDraftClass ? 'Chuyển lớp sang Đang học để cấu hình lịch làm bài tập' : undefined}
+                              title={
+                                isDraftClass
+                                  ? 'Chuyển lớp sang Đang học để cấu hình lịch làm bài tập'
+                                  : a.status === 'DRAFT'
+                                    ? 'Cấu hình lịch & Giao bài'
+                                    : 'Cấu hình lịch'
+                              }
+                              aria-label={`Cấu hình lịch bài tập ${a.title}`}
                               onClick={() => openPublishAssignModal(a)}
                             >
-                              {a.status === 'DRAFT' ? 'Cấu hình lịch & Giao bài' : 'Cấu hình lịch'}
-                            </Btn>
+                              <IconCalendar size={15} />
+                            </button>
                           )}
                           {canManage && (
-                            <Btn small variant="danger" onClick={() => setDeleteAssignTarget(a)}>
-                              Xóa
-                            </Btn>
+                            <button
+                              type="button"
+                              className="t-icon-action t-icon-action--danger"
+                              onClick={() => setDeleteAssignTarget(a)}
+                              aria-label={`Xóa bài tập ${a.title}`}
+                              title="Xóa bài tập"
+                            >
+                              <IconTrash size={15} />
+                            </button>
                           )}
                         </div>
                       </td>
@@ -1636,7 +1682,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                       <th>Trạng thái mới nhất</th>
                       <th className="num">Điểm</th>
                       <th>Nội dung / Liên kết / Tệp</th>
-                      {canManage && <th className="actions">Thao tác</th>}
+                      {canManage && <th className="t-actions-col">Thao tác</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -1677,37 +1723,44 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                             )}
                           </td>
                           {canManage && (
-                            <td className="actions">
-                              {sub && sub.status !== 'DRAFT' && (
-                                <Btn
-                                  small
-                                  onClick={() => {
-                                    setGradingSubId(sub.id);
-                                    setScoreVal(sub.score !== null ? String(sub.score) : String(subsReq.data!.assignment.max_score));
-                                    setFbVal(sub.teacher_feedback || '');
-                                    const assignRubric = subsReq.data!.assignment.rubric || [];
-                                    if (Array.isArray(sub.rubric_scores) && sub.rubric_scores.length > 0) {
-                                      setRubricScores(sub.rubric_scores);
-                                    } else if (assignRubric.length > 0) {
-                                      setRubricScores(
-                                        assignRubric.map((rb) => ({
-                                          criterion_id: rb.id,
-                                          criterion: rb.criterion,
-                                          max_points: rb.max_points,
-                                          points: rb.max_points,
-                                          comment: '',
-                                        }))
-                                      );
-                                      const tot = assignRubric.reduce((acc, x) => acc + Number(x.max_points || 0), 0);
-                                      setScoreVal(String(Math.min(subsReq.data!.assignment.max_score, Math.round(tot * 100) / 100)));
-                                    } else {
-                                      setRubricScores([]);
-                                    }
-                                  }}
-                                >
-                                  Chấm / Trả bài
-                                </Btn>
-                              )}
+                            <td className="t-actions-col">
+                              <div className="t-course-row-actions">
+                                {sub && sub.status !== 'DRAFT' ? (
+                                  <button
+                                    type="button"
+                                    className="t-icon-action t-icon-action--primary"
+                                    onClick={() => {
+                                      setGradingSubId(sub.id);
+                                      setScoreVal(sub.score !== null ? String(sub.score) : String(subsReq.data!.assignment.max_score));
+                                      setFbVal(sub.teacher_feedback || '');
+                                      const assignRubric = subsReq.data!.assignment.rubric || [];
+                                      if (Array.isArray(sub.rubric_scores) && sub.rubric_scores.length > 0) {
+                                        setRubricScores(sub.rubric_scores);
+                                      } else if (assignRubric.length > 0) {
+                                        setRubricScores(
+                                          assignRubric.map((rb) => ({
+                                            criterion_id: rb.id,
+                                            criterion: rb.criterion,
+                                            max_points: rb.max_points,
+                                            points: rb.max_points,
+                                            comment: '',
+                                          }))
+                                        );
+                                        const tot = assignRubric.reduce((acc, x) => acc + Number(x.max_points || 0), 0);
+                                        setScoreVal(String(Math.min(subsReq.data!.assignment.max_score, Math.round(tot * 100) / 100)));
+                                      } else {
+                                        setRubricScores([]);
+                                      }
+                                    }}
+                                    aria-label={`Chấm & trả bài cho ${r.student_name}`}
+                                    title="Chấm / Trả bài"
+                                  >
+                                    <IconEdit size={15} />
+                                  </button>
+                                ) : (
+                                  <span className="t-sub">—</span>
+                                )}
+                              </div>
                             </td>
                           )}
                         </tr>
@@ -1974,7 +2027,7 @@ export const ClassGradebookTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                   <th className="num">Điểm cũ / Đề nghị</th>
                   <th>Lý do phúc khảo</th>
                   <th>Trạng thái</th>
-                  <th className="actions">Thao tác</th>
+                  <th className="t-actions-col">Thao tác</th>
                 </tr>
               </thead>
               <tbody>
@@ -1988,18 +2041,23 @@ export const ClassGradebookTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                     </td>
                     <td style={{ maxWidth: 280 }}>{ap.reason}</td>
                     <td><Badge kind="appealStatus" value={ap.status} /></td>
-                    <td className="actions">
-                      <Btn
-                        small
-                        onClick={() => {
-                          setReviewingAppeal(ap);
-                          setDecision(ap.status === 'PENDING' ? 'APPROVED' : ap.status);
-                          setFinalScore(String(ap.requested_score ?? ap.current_score ?? ''));
-                          setNote(ap.resolution_note || '');
-                        }}
-                      >
-                        Xử lý
-                      </Btn>
+                    <td className="t-actions-col">
+                      <div className="t-course-row-actions">
+                        <button
+                          type="button"
+                          className="t-icon-action t-icon-action--primary"
+                          onClick={() => {
+                            setReviewingAppeal(ap);
+                            setDecision(ap.status === 'PENDING' ? 'APPROVED' : ap.status);
+                            setFinalScore(String(ap.requested_score ?? ap.current_score ?? ''));
+                            setNote(ap.resolution_note || '');
+                          }}
+                          aria-label={`Xử lý đơn phúc khảo của ${ap.student_name || ap.student_code}`}
+                          title="Xử lý đơn phúc khảo"
+                        >
+                          <IconEdit size={15} />
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))}

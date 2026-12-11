@@ -21,7 +21,17 @@ import {
   useAsync,
   useToast,
 } from '../../ui';
-import { IconArrowDown, IconArrowUp, IconPlus } from '../../components/Icons';
+import {
+  IconArrowDown,
+  IconArrowUp,
+  IconBan,
+  IconCopy,
+  IconEdit,
+  IconEye,
+  IconPlus,
+  IconRestore,
+  IconTrash,
+} from '../../components/Icons';
 import { formatOutcomeCode, formatOutcomeLabel } from '../../components/OutcomeHelpers';
 
 export const CourseOutcomesPanel: React.FC<{
@@ -412,37 +422,81 @@ export const CourseOutcomesPanel: React.FC<{
                       </div>
                     </td>
                     <td className="t-actions-col">
-                      <div className="t-actions" style={{ flexWrap: 'nowrap' }}>
+                      <div className="t-course-row-actions">
                         {canManage && (
                           <>
-                            <Btn
-                              small
+                            <button
+                              type="button"
+                              className="t-icon-action"
                               disabled={idx === 0 || busyId === item.id}
                               onClick={() => moveItem(idx, -1)}
                               title="Chuyển lên"
-                              aria-label="Chuyển lên"
-                              icon={<IconArrowUp size={13} />}
-                            />
-                            <Btn
-                              small
+                              aria-label={`Chuyển lên ${formatOutcomeCode(item.code)}`}
+                            >
+                              <IconArrowUp size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              className="t-icon-action"
                               disabled={idx === items.length - 1 || busyId === item.id}
                               onClick={() => moveItem(idx, 1)}
                               title="Chuyển xuống"
-                              aria-label="Chuyển xuống"
-                              icon={<IconArrowDown size={13} />}
-                            />
-                            <Btn small onClick={() => openEditModal(item)}>Sửa</Btn>
-                            <Btn small disabled={busyId === item.id} onClick={() => handleDuplicate(item)}>Sao chép</Btn>
-                            <Btn small disabled={busyId === item.id} onClick={() => handleToggleStatus(item)}>
-                              {item.status === 'ACTIVE' ? 'Ngừng' : 'Mở lại'}
-                            </Btn>
+                              aria-label={`Chuyển xuống ${formatOutcomeCode(item.code)}`}
+                            >
+                              <IconArrowDown size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              className="t-icon-action"
+                              onClick={() => openEditModal(item)}
+                              title="Chỉnh sửa chuẩn đầu ra"
+                              aria-label={`Chỉnh sửa ${formatOutcomeCode(item.code)}`}
+                            >
+                              <IconEdit size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              className="t-icon-action"
+                              disabled={busyId === item.id}
+                              onClick={() => handleDuplicate(item)}
+                              title="Sao chép chuẩn đầu ra"
+                              aria-label={`Sao chép ${formatOutcomeCode(item.code)}`}
+                            >
+                              <IconCopy size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              className={item.status === 'ACTIVE' ? 't-icon-action t-icon-action--warning' : 't-icon-action t-icon-action--success'}
+                              disabled={busyId === item.id}
+                              onClick={() => handleToggleStatus(item)}
+                              title={item.status === 'ACTIVE' ? 'Ngừng sử dụng chuẩn đầu ra' : 'Mở lại / Kích hoạt chuẩn đầu ra'}
+                              aria-label={item.status === 'ACTIVE' ? `Ngừng sử dụng ${formatOutcomeCode(item.code)}` : `Mở lại ${formatOutcomeCode(item.code)}`}
+                            >
+                              {item.status === 'ACTIVE' ? <IconBan size={15} /> : <IconRestore size={15} />}
+                            </button>
                             {item.can_hard_delete && (
-                              <Btn small variant="danger" onClick={() => setDeleteTarget(item)}>Xóa</Btn>
+                              <button
+                                type="button"
+                                className="t-icon-action t-icon-action--danger"
+                                onClick={() => setDeleteTarget(item)}
+                                title="Xóa chuẩn đầu ra"
+                                aria-label={`Xóa ${formatOutcomeCode(item.code)}`}
+                              >
+                                <IconTrash size={15} />
+                              </button>
                             )}
                           </>
                         )}
                         {!canManage && (item.used_in_cohorts?.length || 0) > 0 && (
-                          <Btn small onClick={() => setUsagesTarget(item)}>Nơi dùng</Btn>
+                          <button
+                            type="button"
+                            className="t-icon-action"
+                            onClick={() => setUsagesTarget(item)}
+                            title="Xem khung chương trình / khóa học đang dùng"
+                            aria-label={`Xem nơi dùng ${formatOutcomeCode(item.code)}`}
+                          >
+                            <IconEye size={15} />
+                          </button>
                         )}
                       </div>
                     </td>

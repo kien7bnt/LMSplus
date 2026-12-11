@@ -515,7 +515,7 @@ export const CurriculumBlueprintWorkspace: React.FC<{
                       <th>Tên dịch vụ / khoản phí kèm theo</th>
                       <th className="num">Mức phí (VNĐ)</th>
                       <th>Tính vào học phí chuẩn</th>
-                      {canManage && <th className="actions">Thao tác</th>}
+                      {canManage && <th className="t-actions-col">Thao tác</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -580,8 +580,18 @@ export const CurriculumBlueprintWorkspace: React.FC<{
                           </label>
                         </td>
                         {canManage && (
-                          <td className="actions">
-                            <Btn small variant="ghost" onClick={() => setFees(fees.filter((_, i) => i !== idx))}>Xóa</Btn>
+                          <td className="t-actions-col">
+                            <div className="t-course-row-actions">
+                              <button
+                                type="button"
+                                className="t-icon-action t-icon-action--danger"
+                                onClick={() => setFees(fees.filter((_, i) => i !== idx))}
+                                aria-label={`Xóa khoản phí ${f.title || idx + 1}`}
+                                title="Xóa khoản phí"
+                              >
+                                <IconTrash size={15} />
+                              </button>
+                            </div>
                           </td>
                         )}
                       </tr>
@@ -1397,7 +1407,7 @@ export const CurriculumBlueprintWorkspace: React.FC<{
                       <th className="num" style={{ width: 110 }}>Số tiết</th>
                       <th className="num" style={{ width: 140 }}>Thời lượng (phút)</th>
                       <th>Bài học liên kết</th>
-                      {canManage && <th className="actions">Thao tác</th>}
+                      {canManage && <th className="t-actions-col">Thao tác</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -1420,22 +1430,26 @@ export const CurriculumBlueprintWorkspace: React.FC<{
                           )}
                         </td>
                         {canManage && (
-                          <td className="actions">
-                            <div className="t-actions">
-                              <Btn
-                                small
-                                variant="ghost"
+                          <td className="t-actions-col">
+                            <div className="t-course-row-actions">
+                              <button
+                                type="button"
+                                className="t-icon-action"
                                 onClick={() => openEditSessionModal(sp, idx)}
+                                aria-label={`Sửa buổi ${idx + 1}: ${sp.title}`}
+                                title="Chỉnh sửa buổi học"
                               >
-                                <IconEdit size={14} /> Sửa
-                              </Btn>
-                              <Btn
-                                small
-                                variant="ghost"
+                                <IconEdit size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                className="t-icon-action t-icon-action--danger"
                                 onClick={() => setCoursePlans(coursePlans.filter((_, i) => i !== idx))}
+                                aria-label={`Xóa buổi ${idx + 1}: ${sp.title}`}
+                                title="Xóa buổi học"
                               >
-                                <IconTrash size={14} /> Xóa
-                              </Btn>
+                                <IconTrash size={15} />
+                              </button>
                             </div>
                           </td>
                         )}

@@ -18,7 +18,7 @@ import {
   StudentExamItem,
   masterApi,
 } from '../../api';
-import { IconPlus } from '../../components/Icons';
+import { IconBolt, IconEye, IconMessageSquare, IconPlus } from '../../components/Icons';
 import {
   LatexInputControl,
   MathText,
@@ -615,7 +615,7 @@ export const StudentExamsPage: React.FC<{ classId?: string }> = ({ classId }) =>
                         <th>Điểm tự luận</th>
                         <th>Tổng điểm</th>
                         <th>Nộp lúc</th>
-                        <th className="actions">Thao tác</th>
+                        <th className="t-actions-col">Thao tác</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -629,22 +629,35 @@ export const StudentExamsPage: React.FC<{ classId?: string }> = ({ classId }) =>
                             <td className="tabular-nums">{a.manual_score}</td>
                             <td className="tabular-nums"><strong>{a.total_score}/{a.max_score}</strong></td>
                             <td className="tabular-nums">{fmtDateTime(a.submitted_at)}</td>
-                            <td className="actions">
-                              <div className="t-actions">
+                            <td className="t-actions-col">
+                              <div className="t-course-row-actions">
                                 {a.submitted_at ? (
-                                  <Btn small onClick={() => openExamWorkspace(ex, a.id)}>
-                                    Xem kết quả
-                                  </Btn>
+                                  <button
+                                    type="button"
+                                    className="t-icon-action"
+                                    onClick={() => openExamWorkspace(ex, a.id)}
+                                    aria-label={`Xem kết quả lượt #${a.attempt_number}`}
+                                    title="Xem kết quả làm bài"
+                                  >
+                                    <IconEye size={15} />
+                                  </button>
                                 ) : (
-                                  <Btn small variant="primary" onClick={() => openExamWorkspace(ex)}>
-                                    Làm tiếp
-                                  </Btn>
+                                  <button
+                                    type="button"
+                                    className="t-icon-action t-icon-action--primary"
+                                    onClick={() => openExamWorkspace(ex)}
+                                    aria-label={`Làm tiếp lượt #${a.attempt_number}`}
+                                    title="Làm tiếp bài kiểm tra"
+                                  >
+                                    <IconBolt size={15} />
+                                  </button>
                                 )}
                                 {attAppeal ? (
                                   <Badge kind="appealStatus" value={attAppeal.status} />
                                 ) : a.submitted_at ? (
-                                  <Btn
-                                    small
+                                  <button
+                                    type="button"
+                                    className="t-icon-action"
                                     onClick={() => {
                                       setAppealTarget({
                                         target_type: 'EXAM',
@@ -656,9 +669,11 @@ export const StudentExamsPage: React.FC<{ classId?: string }> = ({ classId }) =>
                                       setAppealReason('');
                                       setAppealReqScore(String(a.total_score));
                                     }}
+                                    aria-label={`Gửi phúc khảo lượt #${a.attempt_number}`}
+                                    title="Gửi đơn phúc khảo"
                                   >
-                                    Phúc khảo
-                                  </Btn>
+                                    <IconMessageSquare size={15} />
+                                  </button>
                                 ) : null}
                               </div>
                             </td>

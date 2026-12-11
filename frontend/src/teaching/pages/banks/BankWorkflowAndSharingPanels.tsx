@@ -34,7 +34,7 @@ import { Badge,
   safeHref,
   useAsync,
   useToast, UiSelect } from '../../ui';
-import { IconPlus } from '../../components/Icons';
+import { IconPlus, IconTrash } from '../../components/Icons';
 
 export interface LeafLessonOption {
   lessonId: string;
@@ -737,10 +737,19 @@ export const AssetShareAndLinksModal: React.FC<{
                             </div>
                           </td>
                           <td className="tabular-nums">{lnk.version_label || `v${asset.current_version_number}`}</td>
-                          <td className="actions">
-                            <Btn small variant="ghost" disabled={busy} onClick={() => unlinkLesson(lnk.id)}>
-                              Gỡ khỏi bài học
-                            </Btn>
+                          <td className="t-actions-col">
+                            <div className="t-course-row-actions">
+                              <button
+                                type="button"
+                                className="t-icon-action t-icon-action--danger"
+                                disabled={busy}
+                                onClick={() => unlinkLesson(lnk.id)}
+                                aria-label={`Gỡ khỏi bài học ${lnk.lesson_title}`}
+                                title="Gỡ khỏi bài học"
+                              >
+                                <IconTrash size={15} />
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       ))}
@@ -843,12 +852,23 @@ export const AssetShareAndLinksModal: React.FC<{
                         </td>
                         <td><Badge kind="assetPermissionRole" value={p.permission_role} /></td>
                         <td><Badge kind="shareMode" value={p.share_mode} /></td>
-                        <td className="actions">
-                          {asset.capabilities.can_manage_permissions && p.permission_role !== 'OWNER' && (
-                            <Btn small variant="ghost" disabled={busy} onClick={() => revokePermission(p.id)}>
-                              Thu hồi
-                            </Btn>
-                          )}
+                        <td className="t-actions-col">
+                          <div className="t-course-row-actions">
+                            {asset.capabilities.can_manage_permissions && p.permission_role !== 'OWNER' ? (
+                              <button
+                                type="button"
+                                className="t-icon-action t-icon-action--danger"
+                                disabled={busy}
+                                onClick={() => revokePermission(p.id)}
+                                aria-label={`Thu hồi quyền của ${p.subject_name || 'đối tượng'}`}
+                                title="Thu hồi quyền chia sẻ"
+                              >
+                                <IconTrash size={15} />
+                              </button>
+                            ) : (
+                              <span className="t-sub">—</span>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     ))}

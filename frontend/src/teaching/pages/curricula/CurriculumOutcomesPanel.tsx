@@ -16,7 +16,17 @@ import {
   useAsync,
   useToast,
 } from '../../ui';
-import { IconArrowDown, IconArrowUp, IconChevronDown, IconChevronRight, IconPlus } from '../../components/Icons';
+import {
+  IconArrowDown,
+  IconArrowUp,
+  IconBan,
+  IconChevronDown,
+  IconChevronRight,
+  IconEdit,
+  IconPlus,
+  IconRestore,
+  IconTrash,
+} from '../../components/Icons';
 import { formatOutcomeCode, formatOutcomeLabel } from '../../components/OutcomeHelpers';
 
 export const CurriculumOutcomesPanel: React.FC<{
@@ -301,27 +311,56 @@ export const CurriculumOutcomesPanel: React.FC<{
                     </td>
                     {canManage && (
                     <td className="t-actions-col">
-                      <div className="t-actions" style={{ flexWrap: 'nowrap' }}>
-                        <Btn
-                          small
+                      <div className="t-course-row-actions">
+                        <button
+                          type="button"
+                          className="t-icon-action"
                           disabled={idx === 0 || busyId === po.id}
                           onClick={() => moveItem(idx, -1)}
-                          aria-label="Chuyển lên"
-                          icon={<IconArrowUp size={13} />}
-                        />
-                        <Btn
-                          small
+                          aria-label={`Chuyển lên ${formatOutcomeCode(po.code)}`}
+                          title="Chuyển lên"
+                        >
+                          <IconArrowUp size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="t-icon-action"
                           disabled={idx === items.length - 1 || busyId === po.id}
                           onClick={() => moveItem(idx, 1)}
-                          aria-label="Chuyển xuống"
-                          icon={<IconArrowDown size={13} />}
-                        />
-                        <Btn small onClick={() => openEditModal(po)}>Sửa</Btn>
-                        <Btn small disabled={busyId === po.id} onClick={() => handleToggleStatus(po)}>
-                          {po.status === 'ACTIVE' ? 'Ngừng' : 'Mở lại'}
-                        </Btn>
+                          aria-label={`Chuyển xuống ${formatOutcomeCode(po.code)}`}
+                          title="Chuyển xuống"
+                        >
+                          <IconArrowDown size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="t-icon-action"
+                          onClick={() => openEditModal(po)}
+                          aria-label={`Chỉnh sửa ${formatOutcomeCode(po.code)}`}
+                          title="Chỉnh sửa chuẩn đầu ra"
+                        >
+                          <IconEdit size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className={po.status === 'ACTIVE' ? 't-icon-action t-icon-action--warning' : 't-icon-action t-icon-action--success'}
+                          disabled={busyId === po.id}
+                          onClick={() => handleToggleStatus(po)}
+                          aria-label={po.status === 'ACTIVE' ? `Ngừng sử dụng ${formatOutcomeCode(po.code)}` : `Mở lại ${formatOutcomeCode(po.code)}`}
+                          title={po.status === 'ACTIVE' ? 'Ngừng sử dụng' : 'Mở lại / Kích hoạt'}
+                        >
+                          {po.status === 'ACTIVE' ? <IconBan size={15} /> : <IconRestore size={15} />}
+                        </button>
                         {po.can_hard_delete && (
-                          <Btn small variant="danger" onClick={() => setDeleteTarget(po)}>Xóa</Btn>
+                          <button
+                            type="button"
+                            className="t-icon-action t-icon-action--danger"
+                            onClick={() => setDeleteTarget(po)}
+                            aria-label={`Xóa ${formatOutcomeCode(po.code)}`}
+                            title="Xóa chuẩn đầu ra"
+                          >
+                            <IconTrash size={15} />
+                          </button>
                         )}
                       </div>
                     </td>

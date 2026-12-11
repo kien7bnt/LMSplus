@@ -139,7 +139,7 @@ export const CurriculumListPage: React.FC = () => {
                   <th className="t-num-col">Số môn học</th>
                   <th className="t-num-col">Số khóa học</th>
                   <th className="t-num-col">Học phí &amp; dịch vụ</th>
-                  <th className="t-actions-col t-padding-actions">Thao tác</th>
+                  <th className="t-actions-col">Thao tác</th>
                 </tr>
               </thead>
               <tbody>

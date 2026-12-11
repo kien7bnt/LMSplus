@@ -45,7 +45,15 @@ import { Badge,
   useDebounced,
   useToast, UiSelect } from '../../ui';
 import type { SimpleCourseOption } from './BankWorkflowAndSharingPanels';
-import { IconPlus } from '../../components/Icons';
+import {
+  IconEdit,
+  IconEye,
+  IconHistory,
+  IconLayers,
+  IconPlus,
+  IconSparkles,
+  IconTrash,
+} from '../../components/Icons';
 
 type ExamBankSubTab = 'questions' | 'blueprints' | 'paper_sets' | 'exam_templates' | 'assignments';
 
@@ -406,7 +414,7 @@ export const ExamBankWorkspace: React.FC<{
                     <tbody>
                       {blueprintsReq.data.items.map((bp) => (
                         <tr key={bp.id}>
-                          <td style={{ minWidth: 155 }}>
+                          <td style={{ minWidth: 135 }}>
                             <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap', marginBottom: 4 }}>
                               <span className="t-code-plain tabular-nums">{bp.code}</span>
                               <span className="t-small t-muted">{bp.course_code}</span>
@@ -415,9 +423,13 @@ export const ExamBankWorkspace: React.FC<{
                             {bp.description && <div className="t-small t-muted">{bp.description}</div>}
                           </td>
                           <td>
-                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                               {bp.rules.slice(0, 6).map((r, idx) => (
-                                <span key={idx} className="t-code-plain tabular-nums">
+                                <span
+                                  key={idx}
+                                  className="t-code-plain tabular-nums"
+                                  style={{ whiteSpace: 'normal', lineHeight: 1.35 }}
+                                >
                                   {r.row_label || r.chapter_title || r.topic_title || 'Chung'} ·{' '}
                                   {r.difficulty ? label('difficulty', r.difficulty) : 'Mọi độ khó'} · {r.question_count}c
                                 </span>
@@ -434,28 +446,58 @@ export const ExamBankWorkspace: React.FC<{
                               <Badge kind="assetWorkflow" value={bp.workflow_status} />
                             </div>
                           </td>
-                          <td className="actions">
-                            <div className="t-actions">
-                              <Btn small variant="secondary" onClick={() => setDetailBp(bp)}>
-                                Chi tiết
-                              </Btn>
-                              <Btn small variant="primary" onClick={() => runPreviewGenerate(bp)}>
-                                Sinh thử đề
-                              </Btn>
+                          <td className="t-actions-col">
+                            <div className="t-course-row-actions">
+                              <button
+                                type="button"
+                                className="t-icon-action"
+                                onClick={() => setDetailBp(bp)}
+                                aria-label={`Xem chi tiết ma trận ${bp.title}`}
+                                title="Xem chi tiết ma trận đề thi"
+                              >
+                                <IconEye size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                className="t-icon-action t-icon-action--primary"
+                                onClick={() => runPreviewGenerate(bp)}
+                                aria-label={`Sinh thử đề từ ma trận ${bp.title}`}
+                                title="Sinh thử đề từ ma trận"
+                              >
+                                <IconSparkles size={15} />
+                              </button>
                               {['DRAFT', 'REJECTED'].includes(bp.workflow_status) && editableCourseIds.has(bp.course_id) && (
-                                <Btn small variant="ghost" onClick={() => { setEditingBp(bp); setCreateBpOpen(true); }}>
-                                  Sửa
-                                </Btn>
+                                <button
+                                  type="button"
+                                  className="t-icon-action"
+                                  onClick={() => { setEditingBp(bp); setCreateBpOpen(true); }}
+                                  aria-label={`Chỉnh sửa ma trận ${bp.title}`}
+                                  title="Chỉnh sửa ma trận"
+                                >
+                                  <IconEdit size={15} />
+                                </button>
                               )}
                               {bp.asset_id && (
-                                <Btn small variant="ghost" onClick={() => onOpenWorkflow(bp.asset_id!)}>
-                                  Quy trình
-                                </Btn>
+                                <button
+                                  type="button"
+                                  className="t-icon-action"
+                                  onClick={() => onOpenWorkflow(bp.asset_id!)}
+                                  aria-label={`Quy trình duyệt ma trận ${bp.title}`}
+                                  title="Quy trình duyệt & phiên bản"
+                                >
+                                  <IconHistory size={15} />
+                                </button>
                               )}
                               {editableCourseIds.has(bp.course_id) && (
-                                <Btn small variant="ghost" onClick={() => setDeleteBpTarget(bp)}>
-                                  Xóa
-                                </Btn>
+                                <button
+                                  type="button"
+                                  className="t-icon-action t-icon-action--danger"
+                                  onClick={() => setDeleteBpTarget(bp)}
+                                  aria-label={`Xóa ma trận ${bp.title}`}
+                                  title="Xóa ma trận"
+                                >
+                                  <IconTrash size={15} />
+                                </button>
                               )}
                             </div>
                           </td>
@@ -509,19 +551,37 @@ export const ExamBankWorkspace: React.FC<{
                             <div className="t-small t-muted">{ps.duration_minutes} phút · Đạt ≥ {ps.pass_score_pct}%</div>
                           </td>
                           <td><Badge kind="assetWorkflow" value={ps.workflow_status} /></td>
-                          <td className="actions">
-                            <div className="t-actions">
-                              <Btn small variant="primary" onClick={() => setVariantsPaperSet(ps)}>
-                                Mã đề
-                              </Btn>
+                          <td className="t-actions-col">
+                            <div className="t-course-row-actions">
+                              <button
+                                type="button"
+                                className="t-icon-action t-icon-action--primary"
+                                onClick={() => setVariantsPaperSet(ps)}
+                                aria-label={`Quản lý mã đề bộ đề ${ps.title}`}
+                                title="Quản lý mã đề & trộn câu"
+                              >
+                                <IconLayers size={15} />
+                              </button>
                               {ps.asset_id && (
-                                <Btn small variant="secondary" onClick={() => onOpenWorkflow(ps.asset_id!)}>
-                                  Quy trình
-                                </Btn>
+                                <button
+                                  type="button"
+                                  className="t-icon-action"
+                                  onClick={() => onOpenWorkflow(ps.asset_id!)}
+                                  aria-label={`Quy trình duyệt bộ đề ${ps.title}`}
+                                  title="Quy trình duyệt & phiên bản"
+                                >
+                                  <IconHistory size={15} />
+                                </button>
                               )}
-                              <Btn small variant="ghost" onClick={() => setDeletePaperTarget(ps)}>
-                                Xóa
-                              </Btn>
+                              <button
+                                type="button"
+                                className="t-icon-action t-icon-action--danger"
+                                onClick={() => setDeletePaperTarget(ps)}
+                                aria-label={`Xóa bộ đề ${ps.title}`}
+                                title="Xóa bộ đề"
+                              >
+                                <IconTrash size={15} />
+                              </button>
                             </div>
                           </td>
                         </tr>
@@ -578,12 +638,20 @@ export const ExamBankWorkspace: React.FC<{
                               )}
                             </td>
                             <td><Badge kind="assetWorkflow" value={a.workflow_status || 'DRAFT'} /></td>
-                            <td className="actions">
-                              <div className="t-actions">
-                                {a.asset_id && (
-                                  <Btn small variant="secondary" onClick={() => onOpenWorkflow(a.asset_id!)}>
-                                    Quy trình
-                                  </Btn>
+                            <td className="t-actions-col">
+                              <div className="t-course-row-actions">
+                                {a.asset_id ? (
+                                  <button
+                                    type="button"
+                                    className="t-icon-action"
+                                    onClick={() => onOpenWorkflow(a.asset_id!)}
+                                    aria-label={`Quy trình duyệt bài tập ${a.title}`}
+                                    title="Quy trình duyệt & phiên bản"
+                                  >
+                                    <IconHistory size={15} />
+                                  </button>
+                                ) : (
+                                  <span className="t-sub">—</span>
                                 )}
                               </div>
                             </td>

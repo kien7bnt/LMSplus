@@ -7,6 +7,7 @@ import {
   masterApi,
 } from '../../api';
 import { OutcomeStatusPill, formatOutcomeCode, formatOutcomeLabel } from '../../components/OutcomeHelpers';
+import { IconEye } from '../../components/Icons';
 import {
   Btn,
   Card,
@@ -318,7 +319,7 @@ export const CohortOutcomesTab: React.FC<{
                     ))}
                     <th className="num" style={{ width: 54 }}>Đạt</th>
                     <th style={{ width: 92 }}>Bắt buộc</th>
-                    <th className="t-actions-col" style={{ width: 72 }}>Truy xuất</th>
+                    <th className="t-actions-col">Truy xuất</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -355,7 +356,17 @@ export const CohortOutcomesTab: React.FC<{
                         <OutcomeStatusPill status={st.mandatory_status} />
                       </td>
                       <td className="t-actions-col">
-                        <Btn small onClick={() => setTraceStudentId(st.student_id)}>Chi tiết</Btn>
+                        <div className="t-course-row-actions">
+                          <button
+                            type="button"
+                            className="t-icon-action"
+                            onClick={() => setTraceStudentId(st.student_id)}
+                            aria-label={`Truy xuất chuẩn đầu ra của ${st.full_name}`}
+                            title="Truy xuất căn cứ đánh giá"
+                          >
+                            <IconEye size={15} />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}

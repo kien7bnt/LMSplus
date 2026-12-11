@@ -148,7 +148,7 @@ export const CohortListPage: React.FC = () => {
                     <th className="t-num-col">Sĩ số học viên</th>
                     <th className="t-num-col">Số lớp học</th>
                     <th className='center'>Trạng thái</th>
-                    <th className="t-actions-col t-padding-actions">Thao tác</th>
+                    <th className="t-actions-col">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -175,7 +175,7 @@ export const CohortListPage: React.FC = () => {
                         </td>
                         <td className="tabular-nums t-nowrap">{ch.academic_year || '—'}</td>
                         <td className="t-nowrap">{ch.semester || '—'}</td>
-                        <td className="tabular-nums t-nowrap">{dateRange || '—'}</td>
+                        <td className="tabular-nums">{dateRange || '—'}</td>
                         <td className="t-num-col tabular-nums t-nowrap">
                           {ch.active_students_count}/{ch.max_students ?? '—'}
                         </td>
