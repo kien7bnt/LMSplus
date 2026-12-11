@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ApiHttpError } from '../../../api/elearningClient';
+import { ApiHttpError } from '../../../../api/elearningClient';
 import {
   AssessmentComponentItem,
   AssessmentSourceType,
@@ -8,7 +8,7 @@ import {
   RoomType,
   SessionPlanItem,
   masterApi,
-} from '../../api';
+} from '../../../api';
 import { Badge,
   Btn,
   Card,
@@ -25,11 +25,11 @@ import { Badge,
   fromDateTimeLocal,
   label,
   useAsync,
-  useToast, UiSelect } from '../../ui';
-import { IconBolt, IconCheck, IconPlus } from '../../components/Icons';
-import { LatexInputControl } from '../../components/LatexSupport';
-import { formatOutcomeCode, formatOutcomeLabel } from '../../components/OutcomeHelpers';
-import { MultiSearchSelect, SearchableSelect } from '../../components/SearchableSelect';
+  useToast, UiSelect } from '../../../ui';
+import { IconBolt, IconCheck, IconPlus } from '../../../components/Icons';
+import { LatexInputControl } from '../../../components/LatexSupport';
+import { formatOutcomeCode, formatOutcomeLabel } from '../../../components/OutcomeHelpers';
+import { MultiSearchSelect, SearchableSelect } from '../../../components/SearchableSelect';
 import { CourseOutcomesPanel } from './CourseOutcomesPanel';
 
 const ROOM_OPTIONS: RoomType[] = ['THEORY_ROOM', 'COMPUTER_LAB', 'ONLINE'];
@@ -58,12 +58,13 @@ export type CourseInfoSubTab = 'general' | 'schedule_fee' | 'ownership' | 'prere
 
 export const CourseTrainingProfileSection: React.FC<{
   course: CourseDetail;
+  showStats?: boolean;
   generalInfoNode?: React.ReactNode;
   ownershipNode?: React.ReactNode;
   activeSubTab?: CourseInfoSubTab;
   onSubTabChange?: (tab: CourseInfoSubTab) => void;
   onChanged?: () => void;
-}> = ({ course, generalInfoNode, ownershipNode, activeSubTab, onSubTabChange, onChanged }) => {
+}> = ({ course, showStats = true, generalInfoNode, ownershipNode, activeSubTab, onSubTabChange, onChanged }) => {
   const courseId = course.id;
   const toast = useToast();
   const req = useAsync(() => masterApi.getCourseTrainingProfile(courseId), [courseId]);
@@ -251,6 +252,7 @@ export const CourseTrainingProfileSection: React.FC<{
         </div>
       )}
 
+      {showStats && (
       <div className="t-stats t-course-stats">
         <div className="t-stat t-course-stat">
           <span className="t-stat__label">Đề cương môn học</span>
@@ -293,6 +295,7 @@ export const CourseTrainingProfileSection: React.FC<{
           <span className="t-stat__hint">Cộng tự động vào Khung CT</span>
         </div>
       </div>
+      )}
 
       <Tabs
         active={activeTab}
@@ -365,7 +368,7 @@ export const CourseTrainingProfileSection: React.FC<{
         title="Môn tiên quyết (Kiểm tra tự động chống vòng lặp phụ thuộc)"
         actions={isDraftEditable && <Btn small variant="primary" loading={savingPrereq} onClick={savePrereqs}>Lưu môn tiên quyết</Btn>}
       >
-        <p className="t-sub" style={{ marginTop: 0 }}>
+        <p className="t-sub" style={{ marginTop: 0, marginBottom:20 }}>
           Chọn các môn học viên bắt buộc phải hoàn thành trước khi học môn này. Khi xếp vào Khung chương trình, hệ thống sẽ tự động cảnh báo nếu môn tiên quyết thiếu hoặc xếp sau môn này.
         </p>
         {req.data.candidate_courses.length === 0 ? (

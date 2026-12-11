@@ -758,7 +758,6 @@ button:focus-visible:not(:disabled),
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  margin-bottom: 16px;
   flex-wrap: wrap;
 }
 .t-card--flush .t-card__head {

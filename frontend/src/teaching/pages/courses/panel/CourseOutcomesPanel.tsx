@@ -4,7 +4,7 @@ import {
   CourseOutcomeItem,
   OutcomeSourceType,
   masterApi,
-} from '../../api';
+} from '../../../api';
 import {
   Btn,
   Card,
@@ -20,9 +20,9 @@ import {
   errMsg,
   useAsync,
   useToast,
-} from '../../ui';
-import { IconArrowDown, IconArrowUp, IconPlus } from '../../components/Icons';
-import { formatOutcomeCode, formatOutcomeLabel } from '../../components/OutcomeHelpers';
+} from '../../../ui';
+import { IconArrowDown, IconArrowUp, IconPlus } from '../../../components/Icons';
+import { formatOutcomeCode, formatOutcomeLabel } from '../../../components/OutcomeHelpers';
 
 export const CourseOutcomesPanel: React.FC<{
   courseId: string;
