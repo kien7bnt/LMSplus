@@ -35,6 +35,7 @@ import {
 } from '../BlockRenderer';
 import { WikiAnnotatedText, WikiReaderProvider, WikiTermTrigger, findMatchedWikiTerms } from '../WikiText';
 import { LatexInputControl } from '../components/LatexSupport';
+import { LessonKnowledgeMappingBox } from '../components/KnowledgeMappingFields';
 import { Badge,
   Btn,
   Card,
@@ -4399,6 +4400,9 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                     />
                     <span>Bắt buộc trả lời hết các mốc câu hỏi bắt buộc trên video trước khi hoàn thành bài</span>
                   </label>
+                  {courseLesson?.id && (
+                    <LessonKnowledgeMappingBox lessonId={courseLesson.id} canEdit={canEdit} />
+                  )}
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>

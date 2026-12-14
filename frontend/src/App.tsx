@@ -10,6 +10,7 @@ import { ThemeMode, UserRole } from './types/elearning';
 const AdminAccountsPage = lazy(() => import('./teaching/pages/account/AdminAccountsPage').then((m) => ({ default: m.AdminAccountsPage })));
 const RbacRolesPage = lazy(() => import('./teaching/pages/account/RbacRolesPage').then((m) => ({ default: m.RbacRolesPage })));
 const DepartmentsPage = lazy(() => import('./teaching/pages/account/DepartmentsPage').then((m) => ({ default: m.DepartmentsPage })));
+const LearningIntelligenceAdminPage = lazy(() => import('./teaching/pages/LearningIntelligenceAdminPage').then((m) => ({ default: m.LearningIntelligenceAdminPage })));
 const AttendancePage = lazy(() => import('./teaching/pages/schedule/AttendancePage').then((m) => ({ default: m.AttendancePage })));
 const BanksPage = lazy(() => import('./teaching/pages/banks/BanksPage').then((m) => ({ default: m.BanksPage })));
 const ClassDetailPage = lazy(() => import('./teaching/pages/classes/ClassDetailPage').then((m) => ({ default: m.ClassDetailPage })));
@@ -31,6 +32,7 @@ const StudentExamsPage = lazy(() => import('./teaching/pages/student/StudentAsse
 const StudentClassPage = lazy(() => import('./teaching/pages/student/StudentPages').then((m) => ({ default: m.StudentClassPage })));
 const StudentHomePage = lazy(() => import('./teaching/pages/student/StudentPages').then((m) => ({ default: m.StudentHomePage })));
 const StudentLessonPage = lazy(() => import('./teaching/pages/student/StudentPages').then((m) => ({ default: m.StudentLessonPage })));
+const AdaptivePracticePage = lazy(() => import('./teaching/pages/student/AdaptivePracticePage').then((m) => ({ default: m.AdaptivePracticePage })));
 const TeachingDashboard = lazy(() => import('./teaching/pages/dashboard/TeachingDashboard').then((m) => ({ default: m.TeachingDashboard })));
 const VirtualSessionPage = lazy(() => import('./teaching/pages/schedule/VirtualSessionPage').then((m) => ({ default: m.VirtualSessionPage })));
 const LessonStudioPage = lazy(() => import('./teaching/studio/LessonStudioPage').then((m) => ({ default: m.LessonStudioPage })));
@@ -263,12 +265,14 @@ export const App: React.FC = () => {
           <Route path="/learn/leave-requests" element={<StudentLeaveRequestsPage />} />
           <Route path="/learn/classes/:classId" element={<StudentClassPage />} />
           <Route path="/learn/classes/:classId/lessons/:lessonId" element={<StudentLessonPage />} />
+          <Route path="/learn/classes/:classId/practice/:sessionId" element={<AdaptivePracticePage />} />
           <Route path="/learn/schedule" element={<SchedulePage studentMode />} />
 
           {/* Quản trị hệ thống */}
           <Route path="/admin/departments" element={canViewGovernance ? <DepartmentsPage /> : <Navigate to={homePath} replace />} />
           <Route path="/admin/accounts" element={canViewGovernance ? <AdminAccountsPage /> : <Navigate to={homePath} replace />} />
           <Route path="/admin/roles" element={canViewGovernance ? <RbacRolesPage /> : <Navigate to={homePath} replace />} />
+          <Route path="/admin/learning-intelligence" element={canViewGovernance ? <LearningIntelligenceAdminPage /> : <Navigate to={homePath} replace />} />
 
           <Route path="*" element={<Navigate to={homePath} replace />} />
         </Routes>

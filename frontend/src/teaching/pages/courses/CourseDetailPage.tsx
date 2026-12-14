@@ -56,7 +56,7 @@ function resolveSection(raw: string | null, scope?: string | null): Section {
 }
 
 function resolveInfoSubTab(raw: string | null): CourseInfoSubTab {
-  if (raw === 'schedule_fee' || raw === 'ownership' || raw === 'prereq' || raw === 'clo' || raw === 'assessment') return raw;
+  if (raw === 'schedule_fee' || raw === 'ownership' || raw === 'prereq' || raw === 'clo' || raw === 'assessment' || raw === 'learning_intelligence') return raw;
   return 'general';
 }
 

@@ -1,0 +1,33 @@
+{
+  "vocab_version": "1.0",
+  "profile_code": "TOEIC_LR",
+  "taxonomy_code": "EDNET_PART_GRANULARITY",
+  "num_kcs": 7,
+  "kc_stable_keys": [
+    "TOEIC.PART_1",
+    "TOEIC.PART_2",
+    "TOEIC.PART_3",
+    "TOEIC.PART_4",
+    "TOEIC.PART_5",
+    "TOEIC.PART_6",
+    "TOEIC.PART_7"
+  ],
+  "kc_to_idx": {
+    "TOEIC.PART_1": 0,
+    "TOEIC.PART_2": 1,
+    "TOEIC.PART_3": 2,
+    "TOEIC.PART_4": 3,
+    "TOEIC.PART_5": 4,
+    "TOEIC.PART_6": 5,
+    "TOEIC.PART_7": 6
+  },
+  "idx_to_kc": {
+    "0": "TOEIC.PART_1",
+    "1": "TOEIC.PART_2",
+    "2": "TOEIC.PART_3",
+    "3": "TOEIC.PART_4",
+    "4": "TOEIC.PART_5",
+    "5": "TOEIC.PART_6",
+    "6": "TOEIC.PART_7"
+  }
+}

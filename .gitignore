@@ -36,3 +36,11 @@ Thumbs.db
 
 .vercel
 .env*
+
+
+# AI Service datasets & binary checkpoints (manifests & source scripts are tracked)
+ai-service/datasets/
+ai-service/artifacts/**/*.pt
+ai-service/artifacts/**/*.pth
+ai-service/.pytest_cache/
+.pytest_cache/

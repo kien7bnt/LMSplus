@@ -82,6 +82,35 @@ export function requireOutcomePermission(user, permKey, message = 'Tài khoản 
   });
 }
 
+export function hasLiPermission(user, permKey) {
+  if (!user) return false;
+  let fallback = false;
+  switch (permKey) {
+    case 'li.profiles.manage':
+      fallback = isAdmin(user);
+      break;
+    case 'li.config.manage':
+      fallback = isAdmin(user) || isStaff(user) || isHeadOfDepartment(user);
+      break;
+    case 'li.mapping.manage':
+      fallback = isAdmin(user) || isStaff(user) || isHeadOfDepartment(user) || isInstructor(user);
+      break;
+    case 'li.analytics.view':
+      fallback = isAdmin(user) || isStaff(user) || isHeadOfDepartment(user) || isInstructor(user) || isTA(user);
+      break;
+    default:
+      fallback = false;
+  }
+  return hasRbacPermission(user, permKey, fallback);
+}
+
+export function requireLiPermission(user, permKey, message = 'Tài khoản của bạn chưa được cấp quyền thực hiện thao tác Học tập thông minh này.') {
+  return requireRbacPermission(user, permKey, hasLiPermission(user, permKey), {
+    code: 'LI_PERMISSION_DENIED',
+    message,
+  });
+}
+
 /** Danh sách vai trò thuộc nhóm Cán bộ & Giáo viên (loại trừ Học viên / Khách). */
 export const PERSONNEL_ROLES = Object.freeze([
   'SUPER_ADMIN',

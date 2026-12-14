@@ -99,6 +99,29 @@ export const CurriculumBlueprintWorkspace: React.FC<{
     [curriculumId, section, overviewSubTab]
   );
 
+  const liConfigReq = useAsync(
+    () => (section === 'overview' && overviewSubTab === 'general' ? masterApi.getEffectiveLiConfig({ scope_type: 'CURRICULUM', scope_id: curriculumId }) : Promise.resolve(null)),
+    [curriculumId, section, overviewSubTab]
+  );
+  const liProfilesReq = useAsync(
+    () => (section === 'overview' && overviewSubTab === 'general' ? masterApi.listLiProfiles() : Promise.resolve(null)),
+    [section, overviewSubTab]
+  );
+  const [liMode, setLiMode] = useState<'INHERIT' | 'CUSTOM' | 'DISABLED'>('INHERIT');
+  const [liEnabled, setLiEnabled] = useState(false);
+  const [liProfileId, setLiProfileId] = useState('');
+  const [liConfigDirty, setLiConfigDirty] = useState(false);
+
+  useEffect(() => {
+    const cfg = liConfigReq.data;
+    if (!cfg) return;
+    const binding = cfg.chain?.CURRICULUM;
+    setLiMode(binding?.inheritance_mode || 'INHERIT');
+    setLiEnabled(Boolean(binding?.inheritance_mode === 'CUSTOM' ? binding.li_enabled : cfg.enabled));
+    setLiProfileId(binding?.profile_id || cfg.profile?.id || '');
+    setLiConfigDirty(false);
+  }, [liConfigReq.data]);
+
   const [fees, setFees] = useState<CurriculumServiceFeeItem[]>([]);
   const [stages, setStages] = useState<Array<{ id?: string; code: string; title: string; stage_type: 'SEMESTER' | 'PHASE' | 'CUSTOM' }>>([]);
   const [subjects, setSubjects] = useState<CurriculumStructureSubject[]>([]);
@@ -229,6 +252,21 @@ export const CurriculumBlueprintWorkspace: React.FC<{
           certificate_template_code: certCode,
         },
       });
+      if (liConfigDirty) {
+        if (liMode === 'INHERIT') {
+          await masterApi.resetLiConfigBinding('CURRICULUM', curriculumId);
+        } else {
+          await masterApi.saveLiConfigBinding({
+            scope_type: 'CURRICULUM',
+            scope_id: curriculumId,
+            li_enabled: liMode === 'DISABLED' ? false : liEnabled,
+            inheritance_mode: liMode,
+            profile_id: liMode === 'CUSTOM' ? (liProfileId || null) : null,
+          });
+        }
+        setLiConfigDirty(false);
+        liConfigReq.reload();
+      }
       toast({ tone: 'success', title: 'Đã lưu thông tin khung, học phí & điều kiện tốt nghiệp' });
       req.reload();
       onChanged();
@@ -407,6 +445,46 @@ export const CurriculumBlueprintWorkspace: React.FC<{
               <Field label="Điều kiện đầu vào" wide>
                 <textarea className="t-input" rows={2} value={entryReq} onChange={(e) => setEntryReq(e.target.value)} disabled={!canManage} placeholder="VD: Vượt qua bài kiểm tra tư duy logic đầu vào hoặc có máy tính cá nhân..." />
               </Field>
+              <Field label="Học tập thông minh mặc định (tùy chọn)">
+                <UiSelect
+                  className="t-input"
+                  value={liMode}
+                  disabled={!canManage}
+                  onChange={(e) => {
+                    const next = e.target.value as 'INHERIT' | 'CUSTOM' | 'DISABLED';
+                    setLiMode(next);
+                    if (next === 'CUSTOM') setLiEnabled(true);
+                    setLiConfigDirty(true);
+                  }}
+                >
+                  <option value="INHERIT">Kế thừa mặc định từ hệ thống</option>
+                  <option value="CUSTOM">Chọn Hồ sơ đánh giá riêng cho khung</option>
+                  <option value="DISABLED">Tắt cho khung chương trình này</option>
+                </UiSelect>
+              </Field>
+              {liMode === 'CUSTOM' && (
+                <Field label="Hồ sơ đánh giá mặc định">
+                  <UiSelect
+                    className="t-input"
+                    value={liProfileId}
+                    disabled={!canManage}
+                    onChange={(e) => {
+                      setLiProfileId(e.target.value);
+                      setLiEnabled(true);
+                      setLiConfigDirty(true);
+                    }}
+                  >
+                    <option value="">-- Chọn hồ sơ --</option>
+                    {(liProfilesReq.data?.items || [])
+                      .filter((p) => p.entitlement_status !== 'REVOKED' && p.entitlement_status !== 'SUSPENDED')
+                      .map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} ({label('liDomain', p.domain_code)})
+                        </option>
+                      ))}
+                  </UiSelect>
+                </Field>
+              )}
             </div>
           </Card>
         )}

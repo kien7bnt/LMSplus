@@ -183,6 +183,14 @@ export const TEACHING_NAV_GROUPS: NavGroupConfig[] = [
         allowedRoles: GOVERNANCE_ROLES,
         keywords: ['vai tro', 'phan quyen', 'quyen han', 'nhom quyen', 'roles'],
       },
+      {
+        id: 'admin-learning-intelligence',
+        to: '/admin/learning-intelligence',
+        label: 'Học tập thông minh',
+        icon: 'assessment',
+        allowedRoles: GOVERNANCE_ROLES,
+        keywords: ['hoc tap thong minh', 'ho so danh gia', 'danh muc kien thuc', 'toeic', 'learning intelligence'],
+      },
     ],
   },
 ];
@@ -542,6 +550,7 @@ const TOP_OPERATIONS_IDS = [
   'teaching-timetable',
   'teaching-hours',
   'teaching-leave',
+  'admin-learning-intelligence',
   'admin-departments',
   'admin-accounts',
   'admin-roles',

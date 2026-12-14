@@ -17,7 +17,9 @@ import { createStorageAdapter } from '../storage/adapter.mjs';
 import { draftBlocks, getCourse, latestPublishedBlocks, lessonContext, outline } from './courses.mjs';
 import { fail, intField, nowIso, oneOf, safeFilename, text, tx , mapAsync} from './http.mjs';
 import { getClassContentVersionKey } from './masterSchema.mjs';
-import { BANK_SCOPES, QUESTION_DIFFICULTIES, loadLessonLinkedBundle, syncLegacyToAssetCore } from './resourceCoreService.mjs';
+import { BANK_SCOPES, BLOOM_LEVELS, QUESTION_DIFFICULTIES, loadLessonLinkedBundle, syncLegacyToAssetCore } from './resourceCoreService.mjs';
+import { getOrInitDeploymentKey, resolveLiScope } from './learningIntelligence/scopeContext.mjs';
+import { buildQuestionLiSnapshot } from './learningIntelligence/knowledgeMappingService.mjs';
 import {
   MARKER_BEHAVIORS,
   QUESTION_TYPES,
@@ -27,6 +29,10 @@ import {
   publicCorrectAnswer,
   stripQuestionForStudent,
 } from './quizEngine.mjs';
+import {
+  collectQuizBlockInteractions,
+  collectVideoMarkerInteraction,
+} from './learningIntelligence/interactionCollector.mjs';
 import {
   canCreateCourse,
   canEditCourseDraft,
@@ -307,7 +313,7 @@ export function computeLessonWarnings(blocks, markers) {
   return warnings;
 }
 
-async function validateAndPersistMarkers(db, { lessonId, classId = null, courseId, markersInput, blockIdFilter = null, userId }) {
+async function validateAndPersistMarkers(db, { lessonId, classId = null, courseId, markersInput, blockIdFilter = null, userId, user = null }) {
   if (!Array.isArray(markersInput)) fail(422, 'VALIDATION_ERROR', 'Danh sách mốc tương tác phải là mảng.');
   if (markersInput.length > 100) fail(422, 'VALIDATION_ERROR', 'Mỗi bài học tối đa 100 mốc tương tác trên video.');
 
@@ -357,6 +363,11 @@ async function validateAndPersistMarkers(db, { lessonId, classId = null, courseI
           explanation: bankRow.explanation || '',
           correct_feedback: bankRow.correct_feedback || '',
           wrong_feedback: bankRow.wrong_feedback || '',
+          difficulty: bankRow.difficulty || 'MEDIUM',
+          bloom_level: bankRow.bloom_level || null,
+          question_version: Number(bankRow.current_version || 1),
+          child_questions: safeJson(bankRow.child_questions_json, []),
+          li_snapshot: await buildQuestionLiSnapshot(db, await resolveLiScope(db, user || { id: userId }), bankRow),
         };
       }
       try {
@@ -937,6 +948,7 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
       markersInput: body.markers || [],
       blockIdFilter,
       userId: user.id,
+      user,
     });
     return { items: saved };
   });
@@ -976,18 +988,19 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
     if (!await canEditCourseDraft(db, user, course)) {
       fail(403, 'CONTENT_EDIT_FORBIDDEN', 'Bạn không có quyền thêm câu hỏi vào ngân hàng.');
     }
+    const id = `qb_${crypto.randomBytes(5).toString('hex')}`;
     let spec;
     try {
-      spec = normalizeQuestionSpec(body, 'Ngân hàng câu hỏi');
+      spec = normalizeQuestionSpec({ ...body, id: body?.id || id }, 'Ngân hàng câu hỏi');
     } catch (err) {
       if (err instanceof QuizValidationError) fail(422, 'INVALID_QUIZ_SPEC', err.message);
       throw err;
     }
-    const id = `qb_${crypto.randomBytes(5).toString('hex')}`;
     const bankScope = oneOf(body, 'bank_scope', BANK_SCOPES, { fallback: 'TEACHING_BANK', label: 'phạm vi ngân hàng' });
     const workflowStatus = bankScope === 'EXAM_BANK' || body?.use_workflow === true ? 'DRAFT' : 'OFFICIAL';
     const cloId = body?.clo_id ? text(body, 'clo_id', { max: 64 }) : null;
-    const bloomLevel = null;
+    const rawBloom = typeof body?.bloom_level === 'string' ? body.bloom_level.trim().toUpperCase() : '';
+    const bloomLevel = BLOOM_LEVELS.includes(rawBloom) ? rawBloom : null;
     const difficulty = oneOf(body, 'difficulty', QUESTION_DIFFICULTIES, { fallback: 'MEDIUM', label: 'độ khó' });
     const tags = Array.isArray(body.tags)
       ? body.tags.map((t) => String(t).trim().slice(0, 40)).filter(Boolean).slice(0, 10)
@@ -1082,6 +1095,10 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
     const difficulty = body.difficulty
       ? oneOf(body, 'difficulty', QUESTION_DIFFICULTIES, { label: 'độ khó' })
       : row.difficulty;
+    const rawPatchBloom = 'bloom_level' in body ? String(body.bloom_level || '').trim().toUpperCase() : '';
+    const bloomLevel = 'bloom_level' in body
+      ? (BLOOM_LEVELS.includes(rawPatchBloom) ? rawPatchBloom : null)
+      : (row.bloom_level || null);
     const tagsJson =
       'tags' in body
         ? JSON.stringify(
@@ -1096,7 +1113,7 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
        SET question_type = ?, prompt = ?, options_json = ?, answer_key_json = ?,
            points = ?, explanation = ?, correct_feedback = ?, wrong_feedback = ?,
            media_url = ?, media_type = ?, media_items_json = ?, child_questions_json = ?, metadata_json = ?,
-           difficulty = ?, tags_json = ?, updated_at = ?
+           difficulty = ?, bloom_level = ?, tags_json = ?, updated_at = ?
        WHERE id = ?`
     ).run(
       spec.question_type,
@@ -1113,6 +1130,7 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
       JSON.stringify(spec.child_questions || []),
       JSON.stringify({ group_title: spec.answer_key?.group_title || '' }),
       difficulty,
+      bloomLevel,
       tagsJson,
       now,
       row.id
@@ -1296,7 +1314,7 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
       });
     }
 
-    const v = await validateBlocks(body.custom_blocks || [], { db, courseId: course.id, classId: cls.id });
+    const v = await validateBlocks(body.custom_blocks || [], { db, courseId: course.id, classId: cls.id, liScope: await resolveLiScope(db, user) });
     if (!v.ok) fail(422, v.code, v.message, { block_index: v.block_index });
 
     const note = text(body, 'instructor_note', { max: 5000, label: 'ghi chú giảng dạy riêng cho lớp' });
@@ -1379,6 +1397,7 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
       markersInput: body.markers || [],
       blockIdFilter,
       userId: user.id,
+      user,
     });
     await db.prepare(
       `UPDATE class_lesson_customs SET publish_status = 'DRAFT', updated_by = ?, updated_at = ?
@@ -2464,12 +2483,13 @@ export async function submitVideoMarkerAnswer(db, { user, cls, lesson, markerId,
   }
 
   const grade = gradeQuestionResponse(marker.question, body.response || {});
+  const isPendingManual = grade.grading_status === 'PENDING_REVIEW';
   const attemptNumber = prevSubs.length + 1;
   const dbRowAttempt =
     (allSubsAcrossVersions.length ? Math.max(...allSubsAcrossVersions.map((s) => Number(s.attempt_number || 0))) : 0) + 1;
-  const canRetry = !grade.is_correct && (maxAtt === 0 || attemptNumber < maxAtt);
-  const canContinue = grade.is_correct || !marker.is_required || !canRetry || Boolean(marker.allow_skip);
-  const revealAns = Boolean(marker.show_answer_after_submit) && (grade.is_correct || !canRetry);
+  const canRetry = !isPendingManual && !grade.is_correct && (maxAtt === 0 || attemptNumber < maxAtt);
+  const canContinue = isPendingManual || grade.is_correct || !marker.is_required || !canRetry || Boolean(marker.allow_skip);
+  const revealAns = !isPendingManual && Boolean(marker.show_answer_after_submit) && (grade.is_correct || !canRetry);
   const revealExp = Boolean(marker.show_explanation);
 
   const extraPayload = {
@@ -2483,6 +2503,7 @@ export async function submitVideoMarkerAnswer(db, { user, cls, lesson, markerId,
     ...(revealAns ? { correct_answer: publicCorrectAnswer(marker.question) } : {}),
   };
 
+  const submittedAt = nowIso();
   const idemKey = rawKey || `auto:${user.id}:${cls.id}:${verKey}:vm:${marker.id}:${dbRowAttempt}:${crypto.randomBytes(4).toString('hex')}`;
   const subId = `sub_${crypto.randomBytes(6).toString('hex')}`;
   await db.prepare(
@@ -2504,9 +2525,27 @@ export async function submitVideoMarkerAnswer(db, { user, cls, lesson, markerId,
     grade.earned_points,
     grade.max_points,
     JSON.stringify(extraPayload),
-    nowIso(),
+    submittedAt,
     verKey
   );
+
+  try {
+    await collectVideoMarkerInteraction(db, {
+      user,
+      cls,
+      lesson,
+      marker,
+      grade,
+      rawResponse: body.response || {},
+      prevSubs,
+      submissionId: subId,
+      verKey,
+      attemptNumber,
+      occurredAt: submittedAt,
+    });
+  } catch (err) {
+    console.error('[LI collectVideoMarkerInteraction]', err);
+  }
 
   return {
     deduplicated: false,
@@ -2593,31 +2632,61 @@ export async function submitStandaloneQuizBlock(db, { user, cls, lesson, blockId
   const revealAns = c.show_answer_after_submit !== false && (passed || !canRetry);
   const revealExp = c.show_explanation !== false;
 
+  const hasPendingManual = questionResults.some(({ g }) => {
+    if (g.grading_status === 'PENDING_REVIEW') return true;
+    const cg = g.normalized_response?.child_grades;
+    return cg && typeof cg === 'object' && Object.values(cg).some((c) => c?.grading_status === 'PENDING_REVIEW');
+  });
+  const blockGradingStatus = hasPendingManual ? 'PENDING_REVIEW' : 'GRADED';
+
+  const sanitizeChildGrades = (childGrades) => {
+    if (!childGrades || typeof childGrades !== 'object') return undefined;
+    const out = {};
+    for (const [cid, cg] of Object.entries(childGrades)) {
+      if (!cg || typeof cg !== 'object') continue;
+      out[cid] = {
+        is_correct: Boolean(cg.is_correct),
+        grading_status: cg.grading_status || 'GRADED',
+        earned_points: Number(cg.earned_points || 0),
+        max_points: Number(cg.max_points || 1),
+        feedback: cg.feedback || '',
+      };
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  };
+
   const extraPayload = {
     score_pct: scorePct,
     pass_score_pct: passPct,
     passed,
+    grading_status: blockGradingStatus,
     max_attempts: maxAtt,
     can_retry: canRetry,
-    items: questionResults.map(({ q, g }) => ({
-      question_id: q.id,
-      is_correct: g.is_correct,
-      grading_status: g.grading_status,
-      earned_points: g.earned_points,
-      max_points: g.max_points,
-      feedback: g.feedback,
-      ...(revealExp && q.explanation ? { explanation: q.explanation } : {}),
-      ...(revealAns ? { correct_answer: publicCorrectAnswer(q) } : {}),
-    })),
+    items: questionResults.map(({ q, g }) => {
+      const childGrades = sanitizeChildGrades(g.normalized_response?.child_grades);
+      return {
+        question_id: q.id,
+        bank_question_id: q.question_id || null,
+        is_correct: g.is_correct,
+        grading_status: g.grading_status,
+        earned_points: g.earned_points,
+        max_points: g.max_points,
+        feedback: g.feedback,
+        ...(childGrades ? { child_grades: childGrades } : {}),
+        ...(revealExp && q.explanation ? { explanation: q.explanation } : {}),
+        ...(revealAns ? { correct_answer: publicCorrectAnswer(q) } : {}),
+      };
+    }),
   };
 
+  const submittedAt = nowIso();
   const idemKey = rawKey || `auto:${user.id}:${cls.id}:${verKey}:qb:${block.id}:${dbRowAttempt}:${crypto.randomBytes(4).toString('hex')}`;
   const subId = `sub_${crypto.randomBytes(6).toString('hex')}`;
   await db.prepare(
     `INSERT INTO lesson_quiz_submissions (
        id, idempotency_key, student_id, subject_class_id, lesson_id, target_type, target_id,
        attempt_number, response_json, grading_status, is_correct, earned_points, max_points, feedback_json, submitted_at, content_version_key
-     ) VALUES (?, ?, ?, ?, ?, 'QUIZ_BLOCK', ?, ?, ?, 'GRADED', ?, ?, ?, ?, ?, ?)`
+     ) VALUES (?, ?, ?, ?, ?, 'QUIZ_BLOCK', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     subId,
     idemKey,
@@ -2627,13 +2696,32 @@ export async function submitStandaloneQuizBlock(db, { user, cls, lesson, blockId
     block.id,
     dbRowAttempt,
     JSON.stringify(responsesMap),
+    blockGradingStatus,
     passed ? 1 : 0,
     earnedPoints,
     maxPoints,
     JSON.stringify(extraPayload),
-    nowIso(),
+    submittedAt,
     verKey
   );
+
+  try {
+    await collectQuizBlockInteractions(db, {
+      user,
+      cls,
+      lesson,
+      block,
+      questionResults,
+      responsesMap,
+      prevSubs,
+      submissionId: subId,
+      verKey,
+      attemptNumber,
+      occurredAt: submittedAt,
+    });
+  } catch (err) {
+    console.error('[LI collectQuizBlockInteractions]', err);
+  }
 
   return {
     deduplicated: false,

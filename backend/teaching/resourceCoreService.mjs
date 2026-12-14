@@ -27,6 +27,8 @@ import {
 import { resolveLessonTreeIds } from './masterSchema.mjs';
 import { normalizeQuestionSpec, hydrateQuestionMedia, QuizValidationError } from './quizEngine.mjs';
 import { getSourceOutcomeIdsMap, syncSourceOutcomeLinks } from './outcomeLinks.mjs';
+import { resolveLiScope } from './learningIntelligence/scopeContext.mjs';
+import { buildQuestionLiSnapshot } from './learningIntelligence/knowledgeMappingService.mjs';
 
 export const BANK_SCOPES = ['TEACHING_BANK', 'EXAM_BANK'];
 export const ASSET_KINDS = [
@@ -1430,7 +1432,11 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
         fail(422, 'INVALID_CLO_REFERENCE', 'Chuẩn đầu ra CLO không tồn tại hoặc không thuộc môn học này.');
       }
     }
-    const bloomLevel = null;
+    const rawBloom = typeof body.bloom_level === 'string' ? body.bloom_level.trim().toUpperCase() : '';
+    if (rawBloom && !BLOOM_LEVELS.includes(rawBloom)) {
+      fail(422, 'VALIDATION_ERROR', 'Mức độ nhận thức (bloom_level) không hợp lệ.');
+    }
+    const bloomLevel = rawBloom || null;
     const difficulty = body.difficulty ? oneOf(body, 'difficulty', QUESTION_DIFFICULTIES, { required: true, label: 'độ khó' }) : 'MEDIUM';
     const tags = Array.isArray(body.tags) ? body.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12) : [];
 
@@ -1689,7 +1695,14 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
     const title = 'title' in body ? text(body, 'title', { required: true, min: 2, max: 200, label: 'tiêu đề' }) : asset.title;
     const description = 'description' in body ? text(body, 'description', { max: 2000, label: 'mô tả' }) : asset.description;
     const cloId = 'clo_id' in body ? (body.clo_id ? String(body.clo_id).trim() : null) : asset.clo_id;
-    const bloomLevel = null;
+    let bloomLevel = asset.bloom_level || null;
+    if ('bloom_level' in body) {
+      const rawBloom = typeof body.bloom_level === 'string' ? body.bloom_level.trim().toUpperCase() : '';
+      if (rawBloom && !BLOOM_LEVELS.includes(rawBloom)) {
+        fail(422, 'VALIDATION_ERROR', 'Mức độ nhận thức (bloom_level) không hợp lệ.');
+      }
+      bloomLevel = rawBloom || null;
+    }
     const difficulty = 'difficulty' in body ? oneOf(body, 'difficulty', QUESTION_DIFFICULTIES, { required: true }) : asset.difficulty;
     const tagsJson = Array.isArray(body.tags) ? JSON.stringify(body.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12)) : asset.tags_json;
     const now = nowIso();
@@ -2771,17 +2784,26 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
         user.id, now, now
       );
 
+      const liScope = await resolveLiScope(db, user);
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
+        const liSnap = await buildQuestionLiSnapshot(db, liScope, it.row);
         const snap = {
           id: it.row.id,
+          question_id: it.row.id,
           question_type: it.row.question_type,
           prompt: it.row.prompt,
           options: safeJson(it.row.options_json, []),
           answer_key: safeJson(it.row.answer_key_json, {}),
           points: Number(it.points || it.row.points || 1),
           explanation: it.row.explanation || '',
+          correct_feedback: it.row.correct_feedback || '',
+          wrong_feedback: it.row.wrong_feedback || '',
           difficulty: it.row.difficulty || 'MEDIUM',
+          bloom_level: it.row.bloom_level || null,
+          question_version: Number(it.row.current_version || 1),
+          child_questions: safeJson(it.row.child_questions_json, []),
+          ...(liSnap ? { li_snapshot: liSnap } : {}),
         };
         await db.prepare(
           `INSERT INTO exam_paper_set_questions (

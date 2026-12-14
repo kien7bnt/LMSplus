@@ -241,6 +241,14 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
   );
   const lastTickTimeRef = useRef<number>(startSeconds || 0);
   const lastSavedAtMsRef = useRef<number>(0);
+  const saveInFlightRef = useRef<boolean>(false);
+  const onSaveProgressRef = useRef(onSaveProgress);
+  onSaveProgressRef.current = onSaveProgress;
+  const lastSyncedSnapshotRef = useRef<{ blockId: string; pos: number; watched: number }>({
+    blockId,
+    pos: Math.max(0, Math.round((initialProgress?.last_position_sec || 0) * 10) / 10),
+    watched: Math.round(initialProgress?.unique_watched_sec ?? initialProgress?.watched_seconds ?? 0),
+  });
   const pbRef = useRef<VideoPlaybackState>(pb);
   pbRef.current = pb;
 
@@ -266,7 +274,18 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
       initialProgress?.max_watched_sec || 0,
       initialProgress?.last_position_sec || 0
     );
+    if (lastSyncedSnapshotRef.current.blockId === blockId) {
+      lastSyncedSnapshotRef.current = {
+        blockId,
+        pos: Math.max(
+          lastSyncedSnapshotRef.current.pos,
+          Math.max(0, Math.round((initialProgress?.last_position_sec || 0) * 10) / 10)
+        ),
+        watched: Math.max(lastSyncedSnapshotRef.current.watched, Math.round(nextUnique || 0)),
+      };
+    }
   }, [
+    blockId,
     initialProgress?.watched_intervals,
     initialProgress?.unique_watched_sec,
     initialProgress?.watched_seconds,
@@ -315,6 +334,12 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
     initialHandledSeededRef.current = false;
     continueGraceUntilRef.current = 0;
     prevCheckTimeRef.current = startSeconds || 0;
+    lastSyncedSnapshotRef.current = {
+      blockId,
+      pos: Math.max(0, Math.round((initialProgress?.last_position_sec || 0) * 10) / 10),
+      watched: Math.round(initialProgress?.unique_watched_sec ?? initialProgress?.watched_seconds ?? 0),
+    };
+    saveInFlightRef.current = false;
   }, [blockId, videoId, mode, startSeconds]);
 
   useEffect(() => {
@@ -423,26 +448,45 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
 
   const flushSaveProgress = useCallback(
     (currentTime: number, duration: number, force = false) => {
-      if (mode !== 'LEARNER' || !onSaveProgress) return;
+      const saveFn = onSaveProgressRef.current;
+      if (mode !== 'LEARNER' || !saveFn) return;
       const now = Date.now();
       if (!force && now - lastSavedAtMsRef.current < 5000) return;
 
       const unsent = pendingEventsRef.current.filter((ev) => !inFlightKeysRef.current.has(ev.idempotency_key));
+      const roundedPos = Math.max(0, Math.round(currentTime * 10) / 10);
+      const roundedWatched = Math.round(watchedSecondsRef.current);
+
+      // Ngăn gửi lặp request rỗng khi video chưa có thay đổi thực tế (paused / toggle UI sidebar)
+      if (
+        lastSyncedSnapshotRef.current.blockId === blockId &&
+        unsent.length === 0 &&
+        Math.abs(roundedPos - lastSyncedSnapshotRef.current.pos) < 0.5 &&
+        roundedWatched <= lastSyncedSnapshotRef.current.watched
+      ) {
+        return;
+      }
+
+      if (saveInFlightRef.current && (!force || unsent.length === 0)) {
+        return;
+      }
+
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         writeOfflineVideoQueue(queueStorageKey, pendingEventsRef.current);
         return;
       }
 
       lastSavedAtMsRef.current = now;
+      saveInFlightRef.current = true;
       const dur = Math.max(1, Math.round(duration || fallbackDuration || 0));
       const isVisible = typeof document === 'undefined' ? true : document.visibilityState !== 'hidden';
       const rate = Math.round((pbRef.current.playbackRate || 1) * 100) / 100;
       unsent.forEach((ev) => inFlightKeysRef.current.add(ev.idempotency_key));
 
-      void onSaveProgress({
+      void saveFn({
         block_id: blockId,
-        last_position_sec: Math.max(0, Math.round(currentTime * 10) / 10),
-        watched_seconds: Math.round(watchedSecondsRef.current),
+        last_position_sec: roundedPos,
+        watched_seconds: roundedWatched,
         duration_sec: dur,
         playback_rate: rate,
         is_visible: isVisible,
@@ -463,6 +507,7 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
           pendingEventsRef.current = pendingEventsRef.current.filter((ev) => !sentSet.has(ev.idempotency_key));
           writeOfflineVideoQueue(queueStorageKey, pendingEventsRef.current);
 
+          let nextSnapshotWatched = roundedWatched;
           if (res && typeof res === 'object') {
             const p = res as Partial<VideoWatchProgress>;
             if (Array.isArray(p.watched_intervals)) {
@@ -473,6 +518,7 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
             if (typeof p.unique_watched_sec === 'number') {
               watchedSecondsRef.current = p.unique_watched_sec;
               setUniqueWatchedSec(p.unique_watched_sec);
+              nextSnapshotWatched = Math.max(nextSnapshotWatched, Math.round(p.unique_watched_sec));
             }
             if (typeof p.max_contiguous_watched_sec === 'number' || typeof p.max_watched_sec === 'number') {
               maxAllowedPosRef.current = Math.max(
@@ -482,6 +528,11 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
               );
             }
           }
+          lastSyncedSnapshotRef.current = {
+            blockId,
+            pos: roundedPos,
+            watched: nextSnapshotWatched,
+          };
         })
         .catch((err: unknown) => {
           const sentSet = new Set(unsent.map((ev) => ev.idempotency_key));
@@ -499,20 +550,26 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
             // Transient network/offline error: keep in localStorage queue for retry on reconnect
             writeOfflineVideoQueue(queueStorageKey, pendingEventsRef.current);
           }
+        })
+        .finally(() => {
+          saveInFlightRef.current = false;
         });
     },
-    [mode, onSaveProgress, blockId, fallbackDuration, queueStorageKey, strictSeekBlocked]
+    [mode, blockId, fallbackDuration, queueStorageKey, strictSeekBlocked]
   );
 
-  // Sync queued segments on reconnect, pause/flush when tab becomes hidden, flush on unmount
+  const flushSaveProgressRef = useRef(flushSaveProgress);
+  flushSaveProgressRef.current = flushSaveProgress;
+
+  // Sync queued segments on reconnect, pause/flush when tab becomes hidden, flush ONLY on actual block change/unmount
   useEffect(() => {
     if (mode !== 'LEARNER' || typeof window === 'undefined') return;
     if (pendingEventsRef.current.length > 0 && navigator.onLine !== false) {
-      flushSaveProgress(pbRef.current.currentTime, pbRef.current.duration || fallbackDuration, true);
+      flushSaveProgressRef.current(pbRef.current.currentTime, pbRef.current.duration || fallbackDuration, true);
     }
     const handleVisibility = () => {
       if (document.visibilityState === 'hidden') {
-        flushSaveProgress(pbRef.current.currentTime, pbRef.current.duration || fallbackDuration, true);
+        flushSaveProgressRef.current(pbRef.current.currentTime, pbRef.current.duration || fallbackDuration, true);
         if (pbRef.current.playing) {
           setSeekNotice('Tab đang ẩn — thời gian xem không được cộng vào tiến độ STRICT.');
         }
@@ -522,7 +579,7 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
     };
     const handleOnline = () => {
       if (pendingEventsRef.current.length > 0) {
-        flushSaveProgress(pbRef.current.currentTime, pbRef.current.duration || fallbackDuration, true);
+        flushSaveProgressRef.current(pbRef.current.currentTime, pbRef.current.duration || fallbackDuration, true);
       }
     };
     document.addEventListener('visibilitychange', handleVisibility);
@@ -530,9 +587,9 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
     return () => {
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('online', handleOnline);
-      flushSaveProgress(pbRef.current.currentTime, pbRef.current.duration || fallbackDuration, true);
+      flushSaveProgressRef.current(pbRef.current.currentTime, pbRef.current.duration || fallbackDuration, true);
     };
-  }, [mode, flushSaveProgress, fallbackDuration]);
+  }, [mode, blockId, fallbackDuration]);
 
   // Mount / destroy VideoPlayerAdapter cleanly
   useEffect(() => {

@@ -2,13 +2,18 @@
  * Ngăn kéo trượt phải xem nhanh chi tiết Câu hỏi, Đáp án, Lời giải & Thống kê định cỡ (Item Analysis)
  * Không cần rời khỏi danh sách bảng giống EduMate.
  */
-import React, { useEffect } from 'react';
-import type { BankQuestionRow } from '../api';
+import React, { useEffect, useState } from 'react';
+import { masterApi, type BankQuestionRow } from '../api';
 import { MathText } from './LatexSupport';
 import { MatchingConnectBoard } from './MatchingConnectBoard';
 import { evaluateQuestionCalibration } from './questionCalibration';
 import { QuestionMediaPreview } from './QuestionMediaControl';
-import { Badge, Btn, fmtDateTime, label } from '../ui';
+import {
+  EMPTY_KNOWLEDGE_MAPPING,
+  KnowledgeMappingFields,
+  KnowledgeMappingValue,
+} from './KnowledgeMappingFields';
+import { Badge, Btn, Tone, errMsg, fmtDateTime, label, useAsync, useToast } from '../ui';
 
 interface QuestionDetailDrawerProps {
   question: BankQuestionRow | null;
@@ -18,6 +23,7 @@ interface QuestionDetailDrawerProps {
   onOpenShare?: (assetId: string) => void;
   onEdit?: (question: BankQuestionRow) => void;
   onScanDuplicates?: (prompt: string, courseId?: string) => void;
+  onMappingSaved?: () => void;
 }
 
 export const QuestionDetailDrawer: React.FC<QuestionDetailDrawerProps> = ({
@@ -28,7 +34,73 @@ export const QuestionDetailDrawer: React.FC<QuestionDetailDrawerProps> = ({
   onOpenShare,
   onEdit,
   onScanDuplicates,
+  onMappingSaved,
 }) => {
+  const toast = useToast();
+  const mappingReq = useAsync(
+    () => (question?.id ? masterApi.getQuestionKnowledgeMapping(question.id) : Promise.resolve(null)),
+    [question?.id]
+  );
+  const [editingMapping, setEditingMapping] = useState(false);
+  const [savingMapping, setSavingMapping] = useState(false);
+  const [parentMapDraft, setParentMapDraft] = useState<KnowledgeMappingValue>(EMPTY_KNOWLEDGE_MAPPING);
+  const [childMapDrafts, setChildMapDrafts] = useState<Record<string, KnowledgeMappingValue>>({});
+
+  useEffect(() => {
+    setEditingMapping(false);
+    const data = mappingReq.data;
+    if (!data) return;
+    setParentMapDraft({
+      primary_kc_id: data.parent_mapping?.primary_kc_id || '',
+      related_kc_ids: data.parent_mapping?.related_kc_ids || [],
+      dimensions: data.parent_mapping?.dimensions || {},
+    });
+    const nextCh: Record<string, KnowledgeMappingValue> = {};
+    for (const [cid, cm] of Object.entries(data.child_mappings || {})) {
+      nextCh[cid] = {
+        primary_kc_id: cm.primary_kc_id || '',
+        related_kc_ids: cm.related_kc_ids || [],
+        dimensions: cm.dimensions || {},
+      };
+    }
+    setChildMapDrafts(nextCh);
+  }, [mappingReq.data, question?.id]);
+
+  const handleSaveDrawerMapping = async () => {
+    if (!question) return;
+    setSavingMapping(true);
+    try {
+      if (question.question_type === 'QUESTION_GROUP') {
+        const children: Record<string, { primary_kc_id: string | null; related_kc_ids: string[]; dimensions: Record<string, string | string[]> }> = {};
+        (question.child_questions || []).forEach((cq, cIdx) => {
+          const cid = cq.id || String(cIdx);
+          const m = childMapDrafts[cid];
+          if (m) {
+            children[cid] = {
+              primary_kc_id: m.primary_kc_id || null,
+              related_kc_ids: m.related_kc_ids || [],
+              dimensions: m.dimensions || {},
+            };
+          }
+        });
+        await masterApi.saveQuestionKnowledgeMapping(question.id, { children });
+      } else {
+        await masterApi.saveQuestionKnowledgeMapping(question.id, {
+          primary_kc_id: parentMapDraft.primary_kc_id || null,
+          related_kc_ids: parentMapDraft.related_kc_ids || [],
+          dimensions: parentMapDraft.dimensions || {},
+        });
+      }
+      toast({ tone: 'success', title: 'Đã cập nhật ánh xạ kiến thức' });
+      setEditingMapping(false);
+      mappingReq.reload();
+      onMappingSaved?.();
+    } catch (ex) {
+      toast({ tone: 'error', title: 'Không thể lưu ánh xạ', detail: errMsg(ex) });
+    } finally {
+      setSavingMapping(false);
+    }
+  };
   useEffect(() => {
     if (!question) return undefined;
     const onKey = (e: KeyboardEvent) => {
@@ -333,6 +405,117 @@ export const QuestionDetailDrawer: React.FC<QuestionDetailDrawerProps> = ({
               </div>
             )}
           </div>
+
+          {/* Ánh xạ kiến thức (Học tập thông minh — cho phép gắn cả khi câu hỏi đã Chính thức) */}
+          {mappingReq.data?.li_enabled && mappingReq.data.effective_config?.taxonomy && (
+            <div
+              style={{
+                padding: 14,
+                borderRadius: 'var(--radius-md)',
+                border: '1px solid var(--border-subtle)',
+                background: 'var(--bg-surface)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 10,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <strong style={{ fontSize: 13 }}>Kiến thức &amp; Chiều đánh giá</strong>
+                {canEdit && (
+                  <Btn small variant="secondary" onClick={() => setEditingMapping((v) => !v)}>
+                    {editingMapping ? 'Hủy sửa' : 'Chỉnh sửa ánh xạ'}
+                  </Btn>
+                )}
+              </div>
+
+              {editingMapping ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {question.question_type === 'QUESTION_GROUP' ? (
+                    (question.child_questions || []).map((cq, cIdx) => {
+                      const cid = cq.id || String(cIdx);
+                      return (
+                        <KnowledgeMappingFields
+                          key={cid}
+                          compact
+                          courseId={question.course_id || ''}
+                          lessonId={question.lesson_id || undefined}
+                          effectiveConfig={mappingReq.data?.effective_config}
+                          title={`Câu con #${cIdx + 1}`}
+                          value={childMapDrafts[cid] || EMPTY_KNOWLEDGE_MAPPING}
+                          onChange={(next) => setChildMapDrafts((prev) => ({ ...prev, [cid]: next }))}
+                        />
+                      );
+                    })
+                  ) : (
+                    <KnowledgeMappingFields
+                      courseId={question.course_id || ''}
+                      lessonId={question.lesson_id || undefined}
+                      effectiveConfig={mappingReq.data?.effective_config}
+                      value={parentMapDraft}
+                      onChange={setParentMapDraft}
+                    />
+                  )}
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                    <Btn small variant="primary" loading={savingMapping} onClick={handleSaveDrawerMapping}>
+                      Lưu ánh xạ
+                    </Btn>
+                  </div>
+                </div>
+              ) : (
+                <div className="t-small" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {question.question_type === 'QUESTION_GROUP' ? (
+                    (question.child_questions || []).map((cq, cIdx) => {
+                      const cid = cq.id || String(cIdx);
+                      const cm = mappingReq.data?.child_mappings?.[cid];
+                      const kcObj = cm
+                        ? mappingReq.data?.effective_config?.taxonomy?.components.find((k) => k.id === cm.primary_kc_id)
+                        : null;
+                      return (
+                        <div key={cid} style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                          <span>Câu con #{cIdx + 1}:</span>
+                          <Tone tone={kcObj ? 'info' : 'warning'}>{kcObj ? (kcObj.display_name || kcObj.name) : 'Chưa gắn kiến thức'}</Tone>
+                        </div>
+                      );
+                    })
+                  ) : mappingReq.data.parent_mapping ? (
+                    (() => {
+                      const pm = mappingReq.data.parent_mapping;
+                      const kcObj = mappingReq.data.effective_config?.taxonomy?.components.find((k) => k.id === pm.primary_kc_id);
+                      const dimsSchema = mappingReq.data.effective_config?.profile_version?.dimensions_schema || [];
+                      const dimEntries = Object.entries(pm.dimensions || {});
+                      const formatDimVal = (dimKey: string, val: unknown) => {
+                        const schema = dimsSchema.find((d) => d.key === dimKey);
+                        const vals = Array.isArray(val) ? val : [val];
+                        return vals
+                          .map((raw) => {
+                            const str = String(raw);
+                            const opt = (schema?.values || schema?.options || []).find(
+                              (o) => String(o.code ?? o.value) === str
+                            );
+                            if (opt?.label) return opt.label;
+                            return str.replace(/^PART_(\d+)$/, 'Part $1').replace(/_/g, ' ');
+                          })
+                          .join(', ');
+                      };
+                      return (
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                          <Tone tone="info">{kcObj?.display_name || kcObj?.name || 'Đã gắn kiến thức'}</Tone>
+                          {dimEntries.map(([dk, dv]) => (
+                            <Tone key={dk} tone="neutral">
+                              {formatDimVal(dk, dv)}
+                            </Tone>
+                          ))}
+                        </div>
+                      );
+                    })()
+                  ) : (
+                    <span className="t-muted">Câu hỏi chưa được phân loại kiến thức.</span>
+                  )}
+                  <span className="t-muted">Lưu ánh xạ không làm thay đổi nội dung hay trạng thái Chính thức của câu hỏi.</span>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Vị trí cây nội dung */}
           <div className="t-small t-muted" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>

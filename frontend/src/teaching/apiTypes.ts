@@ -1647,6 +1647,7 @@ export interface BankQuestionRow extends QuestionBankItem {
   clo_id?: string | null;
   clo_code?: string;
   bloom_level?: BloomLevel | null;
+  knowledge_mapping?: LiQuestionMappingSummary | null;
   current_version?: number;
   links_count?: number;
   usage_count?: number;
@@ -3774,5 +3775,922 @@ export interface StudentClassOutcomesData {
     related_activities: Array<{ type: 'ASSIGNMENT' | 'EXAM'; id: string; title: string; link: string }>;
   }>;
 }
+
+// ============================================================================
+// Phase 1 Learning Intelligence (Cấu hình & Ánh xạ kiến thức)
+// ============================================================================
+
+export type LiProfileType = 'SYSTEM' | 'CUSTOM';
+export type LiVersionStatus = 'DRAFT' | 'RESEARCH' | 'PUBLISHED' | 'DEPRECATED' | 'ARCHIVED';
+export type LiEntitlementStatus = 'GRANTED' | 'REVOKED' | 'SUSPENDED';
+export type LiConfigScopeType = 'SYSTEM' | 'TENANT' | 'CURRICULUM' | 'COURSE' | 'CLASS';
+export type LiInheritanceMode = 'INHERIT' | 'CUSTOM' | 'DISABLED';
+export type LiKcType = 'GROUP' | 'THEORY' | 'SKILL' | 'PRACTICAL' | 'APPLICATION' | 'COMPETENCY';
+export type LiRelationType = 'PREREQUISITE' | 'RELATED' | 'EQUIVALENT' | 'PART_OF' | 'SUPPORTS_OUTCOME';
+export type LiEvidenceSource =
+  | 'LESSON_QUIZ'
+  | 'VIDEO_QUIZ'
+  | 'EXAM'
+  | 'ASSIGNMENT'
+  | 'DIAGNOSTIC'
+  | 'ADAPTIVE_PRACTICE';
+
+export interface LiKnowledgeTaxonomyItem {
+  id: string;
+  code: string;
+  domain_code: string;
+  name: string;
+  version_number: number;
+  version_label: string;
+  status: LiVersionStatus;
+  description: string;
+  is_system: boolean;
+  components_count?: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface LiKnowledgeComponentItem {
+  id: string;
+  taxonomy_id: string;
+  parent_id: string | null;
+  stable_key: string;
+  code: string;
+  name: string;
+  display_name: string;
+  description: string;
+  kc_type: LiKcType;
+  is_assessable: boolean;
+  sort_order: number;
+  status: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface LiKnowledgeRelationItem {
+  id: string;
+  taxonomy_id: string;
+  from_kc_id: string;
+  to_type: 'KC' | 'OUTCOME';
+  to_kc_id: string | null;
+  to_outcome_id: string | null;
+  relation_type: LiRelationType;
+  weight: number;
+  note?: string;
+}
+
+export interface LiDimensionValueOption {
+  code?: string;
+  value?: string;
+  label: string;
+  group?: string;
+  question_count?: number;
+  full_test_count?: number;
+}
+
+export interface LiDimensionSchemaItem {
+  key: string;
+  label: string;
+  required?: boolean;
+  required_on_mapping?: boolean;
+  multiple?: boolean;
+  values?: LiDimensionValueOption[];
+  options?: LiDimensionValueOption[];
+}
+
+export interface LiMasteryProfileItem {
+  id: string;
+  code: string;
+  domain_code: string;
+  name: string;
+  description: string;
+  profile_type: LiProfileType;
+  distribution_scope: string;
+  is_system: boolean;
+  status: string;
+  entitlement_status?: LiEntitlementStatus | null;
+  latest_version?: {
+    id: string;
+    version_number: number;
+    version_label: string;
+    status: LiVersionStatus;
+    taxonomy_id: string;
+    model_compatibility?: Record<string, unknown>;
+  } | null;
+  versions_count?: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface LiMasteryProfileVersionItem {
+  id: string;
+  profile_id: string;
+  version_number: number;
+  version_label: string;
+  taxonomy_id: string;
+  status: LiVersionStatus;
+  dimensions_schema: LiDimensionSchemaItem[];
+  evidence_policy: Record<string, unknown>;
+  mastery_policy: Record<string, unknown>;
+  aggregation_policy: Record<string, unknown>;
+  recommendation_policy: Record<string, unknown>;
+  display_policy: Record<string, unknown>;
+  model_compatibility: Record<string, unknown>;
+  published_at?: string | null;
+  created_at?: string;
+}
+
+export interface LiProfileEntitlementItem {
+  id: string;
+  profile_id: string;
+  status: LiEntitlementStatus;
+  is_default: boolean;
+  allowed_roles: string[];
+  granted_at?: string | null;
+  revoked_at?: string | null;
+}
+
+export interface LiConfigBindingItem {
+  id: string;
+  scope_type: LiConfigScopeType;
+  scope_id: string;
+  curriculum_id: string | null;
+  li_enabled: boolean | null;
+  inheritance_mode: LiInheritanceMode;
+  emergency_disabled: boolean;
+  profile_id: string | null;
+  profile_version_id: string | null;
+  taxonomy_id: string | null;
+  kc_scope_ids: string[];
+  evidence_sources: LiEvidenceSource[] | null;
+  placement_enabled: boolean | null;
+  recommendation_enabled: boolean | null;
+  student_visibility_enabled: boolean | null;
+  updated_at?: string;
+}
+
+export interface LiEffectiveConfigResult {
+  enabled: boolean;
+  disabled_reason: string | null;
+  source_level: LiConfigScopeType | null;
+  emergency_disabled: boolean;
+  multi_curriculum_candidates?: Array<{ id: string; code: string; title: string }>;
+  disambiguation_required?: boolean;
+  context: {
+    curriculum_id: string | null;
+    course_id: string | null;
+    class_id: string | null;
+  };
+  profile: {
+    id: string;
+    code: string;
+    name: string;
+    domain_code: string;
+    profile_type: LiProfileType;
+    entitlement_status: LiEntitlementStatus;
+  } | null;
+  profile_version: {
+    id: string;
+    version_number: number;
+    version_label: string;
+    status: LiVersionStatus;
+    dimensions_schema: LiDimensionSchemaItem[];
+    evidence_policy: Record<string, unknown>;
+    mastery_policy: Record<string, unknown>;
+    display_policy: Record<string, unknown>;
+  } | null;
+  taxonomy: {
+    id: string;
+    code: string;
+    name: string;
+    version_label: string;
+    components: LiKnowledgeComponentItem[];
+  } | null;
+  kc_scope_ids: string[];
+  evidence_sources: LiEvidenceSource[];
+  placement_enabled: boolean;
+  recommendation_enabled: boolean;
+  student_visibility_enabled: boolean;
+  inheritance_mode: LiInheritanceMode;
+  class_snapshot?: {
+    id: string;
+    snapshot_number: number;
+    enabled: boolean;
+    profile_id: string;
+    profile_version_id: string;
+    pinned_at: string;
+    pin_reason: string;
+  } | null;
+  chain?: Record<string, LiConfigBindingItem | null>;
+}
+
+export interface LiQuestionMappingSummary {
+  mapped: boolean;
+  primary_kc_id: string | null;
+  primary_kc_code: string | null;
+  primary_kc_name: string | null;
+  dimensions: Record<string, string | string[]>;
+  child_mapped_count: number;
+}
+
+export interface LiMappingRecord {
+  id: string;
+  target_type: 'QUESTION' | 'QUESTION_CHILD' | 'LESSON';
+  target_id: string;
+  child_question_id: string | null;
+  mapping_version: number;
+  primary_kc_id: string;
+  primary_kc_stable_key: string;
+  related_kc_ids: string[];
+  dimensions: Record<string, string | string[]>;
+  mapping_source: string;
+  confirmation_status: string;
+  is_locked_by_snapshot?: boolean;
+  updated_at?: string;
+}
+
+export interface LiQuestionMappingDetail {
+  li_enabled: boolean;
+  effective_config: LiEffectiveConfigResult;
+  question_id: string;
+  question_type: QuestionType;
+  parent_mapping: LiMappingRecord | null;
+  child_mappings: Record<string, LiMappingRecord>;
+}
+
+export interface LiLessonMappingDetail {
+  li_enabled: boolean;
+  effective_config: LiEffectiveConfigResult;
+  lesson_id: string;
+  mappings: LiMappingRecord[];
+}
+
+export interface LiCourseMappingCoverage {
+  li_enabled: boolean;
+  profile_version_id: string | null;
+  questions: {
+    total: number;
+    mapped: number;
+    unmapped: number;
+    coverage_pct: number;
+  };
+  lessons: {
+    total: number;
+    mapped: number;
+    coverage_pct: number;
+  };
+  unmapped_interactions: number;
+}
+
+export interface LiCourseOverviewData {
+  effective_config: LiEffectiveConfigResult;
+  coverage: LiCourseMappingCoverage;
+  classes: Array<{
+    id: string;
+    code: string;
+    title: string;
+    status: string;
+    cohort_id: string | null;
+    snapshot_id: string | null;
+    snapshot_number: number | null;
+    snapshot_enabled: boolean | null;
+    snapshot_profile_id: string | null;
+    snapshot_profile_version_id: string | null;
+    snapshot_profile_name: string | null;
+    snapshot_version_label: string | null;
+    pinned_at: string | null;
+  }>;
+  interactions: {
+    course_id: string;
+    total_rows: number;
+    effective_rows: number;
+    regraded_rows: number;
+    breakdown: Array<{
+      grading_status: string;
+      mapping_status: string;
+      policy_eligibility: string;
+      response_status: string;
+      cnt: number;
+    }>;
+  };
+}
+
+export interface LiOutboxSummary {
+  counts: {
+    PENDING: number;
+    LEASED?: number;
+    PROCESSING?: number;
+    COMPLETED?: number;
+    DONE?: number;
+    RETRY_WAIT?: number;
+    FAILED?: number;
+    DEAD_LETTER: number;
+  };
+  failed_jobs?: Array<{
+    id: string;
+    job_type: string;
+    sequence_key: string;
+    status: string;
+    attempt_count: number;
+    max_attempts: number;
+    last_error_message?: string | null;
+    created_at?: string;
+    updated_at?: string;
+  }>;
+  recent_jobs: Array<{
+    id: string;
+    job_type: string;
+    sequence_key: string;
+    status: string;
+    attempt_count: number;
+    max_attempts: number;
+    last_error: string | null;
+    created_at: string;
+    processed_at: string | null;
+  }>;
+}
+
+export type LiProviderCode = 'EVIDENCE' | 'BKT' | 'DKT' | 'EXTERNAL';
+export type LiMetricType = 'MASTERY_PROBABILITY' | 'OBSERVED_SCORE' | 'PREDICTED_CORRECTNESS' | 'RUBRIC_LEVEL';
+export type LiPredictionStatus = 'NO_EVIDENCE' | 'PRELIMINARY' | 'CONFIDENT';
+export type LiDataStatus = 'NO_EVIDENCE' | 'INSUFFICIENT_EVIDENCE' | 'EVALUATED' | 'PENDING' | 'STALE';
+export type LiComputationStatus = 'UP_TO_DATE' | 'PENDING' | 'STALE';
+export type LiCalibrationStatus = 'DIRECT_OBSERVATION' | 'CALIBRATED' | 'UNCALIBRATED_PRIOR';
+export type LiEvidenceScope = 'CLASS' | 'PROFILE';
+export type LiMasteryLevelCode = 'INSUFFICIENT_DATA' | 'NOT_MASTERED' | 'DEVELOPING' | 'BASIC' | 'PROFICIENT' | 'ADVANCED';
+export type LiModelApprovalStatus = 'DRAFT' | 'RESEARCH' | 'APPROVED' | 'DEPRECATED' | 'ARCHIVED';
+export type LiLicenseScope = 'INTERNAL_PROPRIETARY' | 'RESEARCH_NON_COMMERCIAL' | 'COMMERCIAL_APPROVED';
+
+export interface LiProviderInfo {
+  provider_code: LiProviderCode;
+  name: string;
+  description: string;
+  runtime: string;
+  output_metric_type: LiMetricType;
+  supports_incremental: boolean;
+  supports_replay: boolean;
+  supported_evidence_types: string[];
+  health: {
+    healthy: boolean;
+    provider_code: string;
+    mode?: string;
+    reason?: string;
+  };
+}
+
+export interface LiModelVersionItem {
+  id: string;
+  provider_code: LiProviderCode;
+  model_code: string;
+  version_number: number;
+  version_label: string;
+  name: string;
+  description: string;
+  profile_id: string;
+  profile_code?: string;
+  profile_name?: string;
+  taxonomy_id: string;
+  taxonomy_code?: string;
+  compatible_profile_version_ids: string[];
+  supported_kc_stable_keys: string[];
+  supported_evidence_types: string[];
+  output_metric_type: LiMetricType;
+  parameters: Record<string, unknown>;
+  is_calibrated: boolean;
+  approval_status: LiModelApprovalStatus;
+  license_scope: LiLicenseScope;
+  allow_production: boolean;
+  is_default_for_profile: boolean;
+  artifact_uri: string | null;
+  evaluation_summary: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface LiAggregatedBucket {
+  metric_type: LiMetricType | null;
+  metric_value: number | null;
+  observed_score_ratio?: number | null;
+  prediction_status: LiPredictionStatus;
+  data_status?: LiDataStatus;
+  mastery_level_code: LiMasteryLevelCode;
+  preliminary_level_code: LiMasteryLevelCode | null;
+  total_kcs: number;
+  assessed_kcs: number;
+  confident_kcs: number;
+  insufficient_kcs?: number;
+  no_evidence_kcs?: number;
+  coverage_pct: number;
+  eligible_evidence_count: number;
+  correct_evidence_count: number;
+}
+
+export interface LiMasteryKcState {
+  kc_id: string;
+  kc_stable_key: string;
+  kc_code: string;
+  kc_name: string;
+  group_stable_key: string | null;
+  group_name: string | null;
+  metric_type: LiMetricType;
+  metric_value: number | null;
+  prediction_status: LiPredictionStatus;
+  data_status?: LiDataStatus;
+  computation_status?: LiComputationStatus;
+  mastery_level_code: LiMasteryLevelCode;
+  preliminary_level_code: LiMasteryLevelCode | null;
+  eligible_evidence_count: number;
+  correct_evidence_count: number;
+  total_interactions_count: number;
+  ungraded_count?: number;
+  min_evidence_confident?: number;
+  model_version_id?: string;
+  is_calibrated?: boolean;
+  calibration_status?: LiCalibrationStatus;
+  remaining_evidence_needed?: number;
+  observed_score_ratio: number | null;
+  secondary_diagnostics?: Record<string, unknown>;
+  updated_at?: string | null;
+  last_occurred_at: string | null;
+  class_scoped_evidence?: {
+    total_interactions_count: number;
+    eligible_evidence_count: number;
+    correct_evidence_count: number;
+  } | null;
+}
+
+export interface LiDimensionItemSummary {
+  code: string;
+  label: string;
+  group: string | null;
+  assessed_students?: number;
+  observed_score: {
+    metric_type: 'OBSERVED_SCORE';
+    metric_value: number | null;
+    prediction_status: LiPredictionStatus;
+    data_status?: LiDataStatus;
+    mastery_level_code: LiMasteryLevelCode;
+    preliminary_level_code: LiMasteryLevelCode | null;
+    eligible_evidence_count: number;
+    correct_evidence_count: number;
+  };
+  kc_mastery: LiAggregatedBucket | null;
+}
+
+export interface LiDimensionGroupSummary {
+  key: string;
+  label: string;
+  items: LiDimensionItemSummary[];
+}
+
+export interface LiProgressTimelinePoint {
+  date: string;
+  daily_interactions: number;
+  daily_correct: number;
+  daily_observed_ratio: number | null;
+  cumulative_interactions: number;
+  cumulative_correct: number;
+  cumulative_observed_ratio: number | null;
+  overall_metric_type: LiMetricType | null;
+  overall_metric_value: number | null;
+  assessed_kcs: number;
+  confident_kcs: number;
+  by_profile_group: Record<
+    string,
+    {
+      code: string;
+      label: string;
+      metric_type: LiMetricType | null;
+      metric_value: number | null;
+      assessed_kcs: number;
+      total_kcs: number;
+    }
+  >;
+}
+
+export interface LiEvidenceDrillDownItem {
+  interaction_id: string;
+  subject_class_id: string;
+  occurred_at: string;
+  recorded_at: string;
+  source_type: LiEvidenceSource | string;
+  assessment_id: string;
+  assessment_title: string;
+  attempt_id: string;
+  attempt_number: number;
+  question_id: string;
+  child_question_id: string | null;
+  bundle_id: string | null;
+  kc_stable_key: string | null;
+  kc_code: string | null;
+  kc_name: string | null;
+  dimensions: Array<{ key: string; label: string; value_code: string; value_label: string }>;
+  evidence_type: string;
+  response_status: string;
+  grading_status: string;
+  mapping_status: string;
+  policy_eligibility: string;
+  is_correct: number | null;
+  earned_points: number | null;
+  max_points: number | null;
+  answer_revealed: boolean;
+  hint_count: number;
+  grading_revision: number;
+  supersedes_interaction_id: string | null;
+  data_origin: string;
+}
+
+export interface LiStudentMasteryView {
+  enabled: boolean;
+  student_view_enabled?: boolean;
+  disabled_reason?: string;
+  student_id?: string;
+  evidence_scope?: LiEvidenceScope;
+  filters?: { from: string | null; to: string | null };
+  computation_status?: LiComputationStatus;
+  computation_details?: {
+    pending_jobs_count?: number;
+    dead_letter_jobs_count?: number;
+    ungraded_interactions_count?: number;
+    unmapped_interactions_count?: number;
+    needs_replay?: boolean;
+  };
+  data_status?: LiDataStatus;
+  scope?: {
+    profile_id: string;
+    profile_code: string;
+    profile_name: string;
+    profile_version_id: string;
+    profile_version_label: string;
+    class_id: string | null;
+    course_id: string | null;
+  };
+  model?: {
+    id: string;
+    provider_code?: LiProviderCode;
+    model_code?: string;
+    version_label: string;
+    name?: string;
+    metric_type: LiMetricType;
+    is_calibrated: boolean;
+    calibration_status?: LiCalibrationStatus;
+    calibration_note?: string | null;
+    approval_status?: LiModelApprovalStatus;
+    license_scope?: LiLicenseScope;
+    min_evidence_confident?: number;
+  } | null;
+  router?: {
+    requested_provider_code: string;
+    selected_provider_code: LiProviderCode;
+    fallback_used: boolean;
+    fallback_reason: string | null;
+  };
+  overall?: LiAggregatedBucket;
+  by_taxonomy_group?: Array<LiAggregatedBucket & { code: string; label: string }>;
+  by_profile_group?: Array<LiAggregatedBucket & { code: string; label: string }>;
+  by_dimension?: Record<string, LiDimensionGroupSummary>;
+  knowledge_items?: LiMasteryKcState[];
+  mastered_items?: LiMasteryKcState[];
+  needs_improvement_items?: LiMasteryKcState[];
+  insufficient_data_items?: LiMasteryKcState[];
+  progress_timeline?: LiProgressTimelinePoint[];
+  evidence_items?: LiEvidenceDrillDownItem[];
+  updated_at?: string | null;
+  last_replayed_at?: string | null;
+}
+
+export interface LiClassKcSummaryItem {
+  kc_id: string;
+  kc_stable_key: string;
+  kc_code: string;
+  kc_name: string;
+  group_stable_key: string | null;
+  group_name: string | null;
+  metric_type: LiMetricType;
+  total_students: number;
+  assessed_students: number;
+  evaluated_students: number;
+  insufficient_students: number;
+  no_evidence_students: number;
+  mastered_students: number;
+  weak_students: number;
+  mean_metric_value: number | null;
+  observed_score_ratio: number | null;
+  mastered_rate_pct: number | null;
+  weak_rate_pct: number | null;
+  eligible_evidence_count: number;
+  correct_evidence_count: number;
+  data_status: LiDataStatus;
+  level_counts: Record<LiMasteryLevelCode, number>;
+}
+
+export interface LiClassMasteryOverview {
+  enabled: boolean;
+  disabled_reason?: string;
+  class_id: string;
+  class_code?: string;
+  class_title?: string;
+  student_count?: number;
+  evidence_scope?: LiEvidenceScope;
+  filters?: { from: string | null; to: string | null };
+  updated_at?: string | null;
+  computation_status?: LiComputationStatus;
+  computation_summary?: {
+    up_to_date_students: number;
+    pending_students: number;
+    stale_students: number;
+    pending_jobs_count: number;
+    dead_letter_jobs_count: number;
+    ungraded_interactions_count: number;
+    unmapped_interactions_count: number;
+  };
+  profile?: { id: string; code: string; name: string };
+  profile_version?: {
+    id: string;
+    version_label: string;
+    dimensions_schema?: LiDimensionSchemaItem[];
+  };
+  model?: LiStudentMasteryView['model'] | null;
+  router?: LiStudentMasteryView['router'] | null;
+  class_kpis?: {
+    total_students: number;
+    evaluated_students: number;
+    insufficient_evidence_students: number;
+    no_evidence_students: number;
+    pending_or_stale_students: number;
+    class_mean_metric_value: number | null;
+    metric_type: LiMetricType;
+    avg_kc_coverage_pct: number;
+    need_support_count: number;
+    total_eligible_evidence: number;
+  };
+  by_taxonomy_group?: Array<LiAggregatedBucket & { code: string; label: string }>;
+  by_profile_group?: Array<LiAggregatedBucket & { code: string; label: string }>;
+  by_dimension?: Record<string, LiDimensionGroupSummary>;
+  kc_summaries?: LiClassKcSummaryItem[];
+  students_needing_support?: Array<{
+    student_id: string;
+    student_code: string;
+    full_name: string;
+    overall: LiAggregatedBucket;
+    data_status: LiDataStatus;
+    computation_status: LiComputationStatus;
+    weak_kc_count: number;
+    weak_kcs: Array<{
+      kc_stable_key: string;
+      kc_code: string;
+      kc_name: string;
+      metric_value: number | null;
+      data_status: LiDataStatus;
+      mastery_level_code: LiMasteryLevelCode;
+      preliminary_level_code: LiMasteryLevelCode | null;
+      eligible_evidence_count: number;
+    }>;
+  }>;
+  students?: Array<{
+    student_id: string;
+    student_code: string;
+    full_name: string;
+    overall: LiAggregatedBucket;
+    data_status?: LiDataStatus;
+    computation_status?: LiComputationStatus;
+    updated_at?: string | null;
+    weak_kc_count?: number;
+    mastered_kc_count?: number;
+    by_profile_group?: Array<LiAggregatedBucket & { code: string; label: string }>;
+    knowledge_items?: LiMasteryKcState[];
+  }>;
+}
+
+export interface LiAiArtifactItem {
+  artifact_id: string;
+  provider_code: string;
+  model_code: string;
+  version_label: string;
+  name: string;
+  profile_code: string;
+  taxonomy_code: string;
+  supported_kc_count: number;
+  supported_kc_stable_keys: string[];
+  output_metric_type: LiMetricType;
+  dataset_origin: string;
+  dataset_version?: string;
+  license_scope: LiLicenseScope;
+  allow_production: boolean;
+  weights_loaded: boolean;
+  vocab_kc_count: number;
+  evaluation_summary?: {
+    dataset_origin?: string;
+    best_epoch?: number;
+    n_test_students?: number;
+    dkt?: Record<string, number | null>;
+    bkt_calibrated?: Record<string, number | null>;
+    majority_baseline?: Record<string, number | null>;
+  };
+}
+
+export interface LiAiArtifactsResponse {
+  connected: boolean;
+  reason?: string | null;
+  items: LiAiArtifactItem[];
+}
+
+export interface LiShadowEvaluateResult {
+  executed: boolean;
+  shadow_only: boolean;
+  comparison_granularity?: 'KNOWLEDGE_COMPONENT' | 'EXAM_PART';
+  class_id: string;
+  class_code?: string;
+  license_notice?: string;
+  reason?: string;
+  model?: Partial<LiModelVersionItem>;
+  summary: {
+    student_count: number;
+    comparable_kc_pairs: number;
+    mean_abs_delta: number | null;
+  };
+  students: Array<{
+    student_id: string;
+    student_code: string;
+    full_name: string;
+    bkt_overall: LiAggregatedBucket;
+    shadow_overall: LiAggregatedBucket;
+    comparisons: Array<Record<string, unknown>>;
+  }>;
+}
+
+export type LiPracticeSessionKind = 'DIAGNOSTIC' | 'PRACTICE';
+export type LiPracticeSessionStatus = 'IN_PROGRESS' | 'COMPLETED' | 'ABANDONED';
+
+export interface LiFocusAreaItem {
+  kc_id: string;
+  kc_stable_key: string;
+  kc_name: string;
+  group_stable_key: string | null;
+  group_name: string | null;
+  data_status: LiDataStatus;
+  mastery_level_code: LiMasteryLevelCode;
+  metric_value: number | null;
+  eligible_evidence_count: number;
+  remaining_evidence_needed: number;
+  priority_score: number;
+  reason_code: string;
+  reason_label: string;
+  available_question_count: number;
+  prerequisite_for: string[];
+}
+
+export interface LiRecommendedLessonItem {
+  lesson_id: string;
+  title: string;
+  chapter_title: string;
+  duration_minutes: number;
+  progress_status: 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED';
+  priority_score: number;
+  target_kcs: Array<{ kc_stable_key: string; kc_name: string }>;
+  reason_label: string;
+}
+
+export interface LiRecommendedDrillItem {
+  drill_key: string;
+  title: string;
+  subtitle: string;
+  reason_label: string;
+  target_kc_stable_keys: string[];
+  group_stable_key: string | null;
+  dimension_key: string | null;
+  dimension_value: string | null;
+  recommended_question_count: number;
+  available_question_count: number;
+}
+
+export interface LiPracticeSessionSummary {
+  id: string;
+  session_kind: LiPracticeSessionKind;
+  status: LiPracticeSessionStatus;
+  title: string;
+  target_kc_stable_keys: string[];
+  target_dimension: Record<string, string>;
+  difficulty_strategy: string;
+  total_items: number;
+  answered_items: number;
+  correct_items: number;
+  earned_points: number;
+  max_points: number;
+  accuracy_pct: number | null;
+  started_at: string;
+  completed_at: string | null;
+  updated_at: string;
+}
+
+export interface LiStudentRecommendationsResponse {
+  enabled: boolean;
+  student_view_enabled?: boolean;
+  diagnostic_enabled?: boolean;
+  recommendations_enabled?: boolean;
+  disabled_reason?: string | null;
+  class_id?: string;
+  course_id?: string;
+  profile_id?: string;
+  profile_name?: string;
+  dimensions_schema?: LiDimensionSchemaItem[];
+  available_safe_questions_count?: number;
+  availability_by_kc?: Record<string, number>;
+  diagnostic?: {
+    status: 'DISABLED' | 'NO_QUESTIONS' | 'IN_PROGRESS' | 'COMPLETED' | 'RECOMMENDED' | 'OPTIONAL';
+    active_session_id: string | null;
+    completed_session_id: string | null;
+    completed_at: string | null;
+    available_question_count: number;
+    recommended_question_count: number;
+    no_evidence_ratio: number;
+  };
+  active_session?: LiPracticeSessionSummary | null;
+  focus_areas?: LiFocusAreaItem[];
+  recommended_lessons?: LiRecommendedLessonItem[];
+  recommended_drills?: LiRecommendedDrillItem[];
+  recent_sessions?: LiPracticeSessionSummary[];
+}
+
+export interface LiPracticeSessionItemDto {
+  id: string;
+  item_order: number;
+  question_type: QuestionType;
+  primary_kc_stable_key: string | null;
+  primary_kc_name?: string | null;
+  dimensions: Record<string, string>;
+  selection_reason: string;
+  status: 'PENDING' | 'SUBMITTED' | 'SKIPPED';
+  max_points: number;
+  is_correct: boolean | null;
+  earned_points: number | null;
+  answer_revealed: boolean;
+  response_time_ms: number | null;
+  submitted_at: string | null;
+  question: QuestionSpec;
+  response: Record<string, unknown> | null;
+  grade: {
+    is_correct: boolean | null;
+    grading_status: string;
+    earned_points: number;
+    max_points: number;
+    feedback: string;
+    correct_answer?: Record<string, unknown>;
+    explanation?: string;
+  } | null;
+}
+
+export interface LiPracticeSessionDetailDto extends LiPracticeSessionSummary {
+  class_id: string;
+  course_id: string;
+  profile_id: string;
+  profile_code: string | null;
+  profile_name: string | null;
+  dimensions_schema: LiDimensionSchemaItem[];
+  result_summary?: {
+    overall_before?: {
+      metric_value: number | null;
+      observed_score_ratio?: number | null;
+      data_status?: LiDataStatus;
+      mastery_level_code?: LiMasteryLevelCode;
+      assessed_kcs?: number;
+      total_kcs?: number;
+      eligible_evidence_count?: number;
+      correct_evidence_count?: number;
+    } | null;
+    overall_after?: {
+      metric_value: number | null;
+      observed_score_ratio?: number | null;
+      data_status?: LiDataStatus;
+      mastery_level_code?: LiMasteryLevelCode;
+      assessed_kcs?: number;
+      total_kcs?: number;
+      eligible_evidence_count?: number;
+      correct_evidence_count?: number;
+    } | null;
+    kc_changes?: Array<{
+      kc_stable_key: string;
+      kc_name: string;
+      group_name: string | null;
+      before_value: number | null;
+      after_value: number | null;
+      delta: number | null;
+      before_level_code: LiMasteryLevelCode;
+      after_level_code: LiMasteryLevelCode;
+      before_data_status: LiDataStatus;
+      after_data_status: LiDataStatus;
+      before_evidence_count?: number;
+      after_evidence_count?: number;
+      after_correct_count?: number;
+      session_total_items?: number;
+      session_answered_count?: number;
+      session_correct_count?: number;
+      session_excluded_revealed_count?: number;
+    }>;
+  };
+  items: LiPracticeSessionItemDto[];
+}
+
+
+
 
 

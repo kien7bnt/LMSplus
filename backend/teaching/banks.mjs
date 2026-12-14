@@ -40,8 +40,21 @@ import { canEditCourseDraft, canViewCourse, courseScopeSql, isAdmin, safeJson } 
 import { resolveLessonTreeIds } from './masterSchema.mjs';
 import { buildCourseTree } from './contentTreeAndSnapshots.mjs';
 import { normalizeQuestionSpec, hydrateQuestionMedia, signQuestionMediaUrl, QuizValidationError } from './quizEngine.mjs';
-import { BANK_SCOPES, QUESTION_DIFFICULTIES, syncLegacyToAssetCore } from './resourceCoreService.mjs';
+import { BANK_SCOPES, BLOOM_LEVELS, QUESTION_DIFFICULTIES, syncLegacyToAssetCore } from './resourceCoreService.mjs';
 import { isStaff, isHeadOfDepartment } from './scope.mjs';
+import { resolveLiScope } from './learningIntelligence/scopeContext.mjs';
+import { resolveEffectiveLiConfig } from './learningIntelligence/configResolver.mjs';
+import { getCourseMappingSummaryMap } from './learningIntelligence/knowledgeMappingService.mjs';
+
+function parseBloomLevelInput(rawVal, { strict = true, fallback = null } = {}) {
+  if (rawVal === undefined) return fallback;
+  if (rawVal === null || rawVal === '') return null;
+  const norm = String(rawVal).trim().toUpperCase();
+  if (!norm) return null;
+  if (BLOOM_LEVELS.includes(norm)) return norm;
+  if (strict) fail(422, 'VALIDATION_ERROR', 'Mức độ nhận thức (bloom_level) không hợp lệ.');
+  return fallback;
+}
 
 const QUESTION_MEDIA_ALLOWED_EXT = {
   png: { mime: 'image/png', type: 'image' },
@@ -448,6 +461,26 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
     if (qType) { where.push('qb.question_type = ?'); params.push(qType); }
     const diff = url.searchParams.get('difficulty');
     if (diff) { where.push('qb.difficulty = ?'); params.push(diff); }
+    const liScope = await resolveLiScope(db, user);
+    const courseFilterId = (url.searchParams.get('course_id') || '').trim() || null;
+    const courseLiCfg = courseFilterId
+      ? await resolveEffectiveLiConfig(db, { deploymentKey: liScope.deploymentKey, tenantKey: liScope.tenantKey, courseId: courseFilterId })
+      : null;
+    const mapFilter = (url.searchParams.get('mapping_status') || '').trim().toLowerCase();
+    if (mapFilter === 'mapped' || mapFilter === 'unmapped') {
+      const neg = mapFilter === 'unmapped' ? 'NOT ' : '';
+      if (courseLiCfg?.profile_version?.id) {
+        where.push(
+          `${neg}EXISTS (SELECT 1 FROM knowledge_mappings km WHERE km.deployment_key = ? AND km.tenant_key = ? AND km.course_id = qb.course_id AND km.profile_version_id = ? AND km.target_id = qb.id AND km.target_type IN ('QUESTION', 'QUESTION_CHILD'))`
+        );
+        params.push(liScope.deploymentKey, liScope.tenantKey, courseLiCfg.profile_version.id);
+      } else {
+        where.push(
+          `${neg}EXISTS (SELECT 1 FROM knowledge_mappings km WHERE km.deployment_key = ? AND km.tenant_key = ? AND km.course_id = qb.course_id AND km.target_id = qb.id AND km.target_type IN ('QUESTION', 'QUESTION_CHILD'))`
+        );
+        params.push(liScope.deploymentKey, liScope.tenantKey);
+      }
+    }
 
     const joins = `
       FROM question_bank_items qb
@@ -493,12 +526,28 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
     ]);
     const total = Number(totalRow?.n || 0);
     const qbOutcomesMap = await getSourceOutcomeIdsMap(db, 'QUESTION', rows.map((r) => r.id));
+    const mappingMapsByCourse = new Map();
+    const courseGroups = new Map();
+    for (const r of rows) {
+      if (!r.course_id) continue;
+      const arr = courseGroups.get(r.course_id) || [];
+      arr.push(r.id);
+      courseGroups.set(r.course_id, arr);
+    }
+    for (const [cid, qIds] of courseGroups.entries()) {
+      mappingMapsByCourse.set(cid, await getCourseMappingSummaryMap(db, liScope, cid, qIds));
+    }
+    const anyLiEnabled = courseLiCfg ? Boolean(courseLiCfg.enabled) : Array.from(mappingMapsByCourse.values()).some((m) => m.li_enabled);
 
     return {
       items: rows.map((r) => {
         const ak = safeJson(r.answer_key_json, {});
         const meta = safeJson(r.metadata_json, {});
         const linkedOutcomes = qbOutcomesMap.get(r.id) || [];
+        const courseMapSummary = r.course_id ? mappingMapsByCourse.get(r.course_id) : null;
+        const knowledgeMapping = courseMapSummary?.li_enabled
+          ? (courseMapSummary.byQuestionId.get(r.id) || { mapped: false, primary_kc_id: null, primary_kc_code: null, primary_kc_name: null, dimensions: {}, child_mapped_count: 0 })
+          : null;
         const dto = {
           id: r.id,
           asset_code: r.asset_code || '',
@@ -534,6 +583,7 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
           clo_code: r.clo_code || '',
           outcomes: linkedOutcomes,
           outcome_ids: linkedOutcomes.map((o) => o.id),
+          knowledge_mapping: knowledgeMapping,
           bloom_level: r.bloom_level || null,
           current_version: Number(r.asset_version_number || r.current_version || 1),
           links_count: Number(r.links_count || (r.lesson_id ? 1 : 0)),
@@ -550,6 +600,7 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
       page,
       page_size: size,
       total,
+      li_enabled: anyLiEnabled,
       stats: {
         total_count: Number(statsRow?.total_count || 0),
         mcq_count: Number(statsRow?.mcq_count || 0),
@@ -571,9 +622,10 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
     const { lesson, chapter, topic, course } = await assertLeafLessonTarget(db, user, body, body.course_id || null, {
       allowIndependent: true,
     });
+    const id = `qb_${crypto.randomBytes(5).toString('hex')}`;
     let spec;
     try {
-      spec = normalizeQuestionSpec(body, 'Câu hỏi ngân hàng');
+      spec = normalizeQuestionSpec({ ...body, id: body?.id || id }, 'Câu hỏi ngân hàng');
     } catch (err) {
       if (err instanceof QuizValidationError) fail(422, 'INVALID_QUIZ_SPEC', err.message);
       throw err;
@@ -584,10 +636,9 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
       const clo = await db.prepare('SELECT id FROM course_clos WHERE id = ? AND course_id = ?').get(cloId, course.id);
       if (!clo) fail(422, 'INVALID_CLO_REFERENCE', 'Chuẩn đầu ra CLO không thuộc môn học này.');
     }
-    const bloomLevel = null;
+    const bloomLevel = parseBloomLevelInput(body?.bloom_level, { strict: true, fallback: null });
     const workflowStatus = 'DRAFT';
     const tags = Array.isArray(body.tags) ? body.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12) : [];
-    const id = `qb_${crypto.randomBytes(5).toString('hex')}`;
     const now = nowIso();
 
     let assetId = null;
@@ -691,7 +742,9 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
     }
     const difficulty = 'difficulty' in body ? oneOf(body, 'difficulty', QUESTION_DIFFICULTIES, { required: true }) : row.difficulty;
     const cloId = 'clo_id' in body ? (body.clo_id ? String(body.clo_id).trim() : null) : row.clo_id;
-    const bloomLevel = null;
+    const bloomLevel = 'bloom_level' in body
+      ? parseBloomLevelInput(body.bloom_level, { strict: true, fallback: null })
+      : (row.bloom_level || null);
     const tags = Array.isArray(body.tags) ? body.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12) : safeJson(row.tags_json, []);
     const groupTitle = spec.answer_key?.group_title || '';
     const now = nowIso();
@@ -756,19 +809,19 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
     const createdIds = [];
     await tx(db, async () => {
       for (const [idx, raw] of (items).entries()) {
+        const id = `qb_${crypto.randomBytes(5).toString('hex')}`;
         let spec;
         try {
-          spec = normalizeQuestionSpec(raw, `Câu hỏi #${idx + 1}`);
+          spec = normalizeQuestionSpec({ ...raw, id: raw?.id || id }, `Câu hỏi #${idx + 1}`);
         } catch (err) {
           if (err instanceof QuizValidationError) fail(422, 'INVALID_QUIZ_SPEC', err.message);
           throw err;
         }
-        const id = `qb_${crypto.randomBytes(5).toString('hex')}`;
         const diff = QUESTION_DIFFICULTIES.includes(raw.difficulty) ? raw.difficulty : 'MEDIUM';
         const cloId = raw.clo_id ? String(raw.clo_id).trim() : (body.clo_id ? String(body.clo_id).trim() : null);
         const itemTopicId = raw.topic_id ? String(raw.topic_id).trim() : (topic?.id || null);
         const itemChapterId = raw.chapter_id ? String(raw.chapter_id).trim() : (chapter?.id || null);
-        const bloom = null;
+        const bloom = parseBloomLevelInput(raw.bloom_level ?? body.bloom_level, { strict: false, fallback: null });
         const tags = Array.isArray(raw.tags) ? raw.tags.slice(0, 12) : [];
         const groupTitle = spec.answer_key?.group_title || '';
         await db.prepare(

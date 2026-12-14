@@ -27,6 +27,7 @@ import { registerTeachingHoursRoutes } from './teachingHours.mjs';
 import { registerOutcomesAndMatrixRoutes } from './outcomesService.mjs';
 import { registerOutcomeEvaluatorRoutes } from './outcomeEvaluator.mjs';
 import { registerResourceCoreAndWorkflowRoutes } from './resourceCoreService.mjs';
+import { registerLearningIntelligenceRoutes } from './learningIntelligence/routes.mjs';
 
 export const TEACHING_PREFIX = '/api/v1/teaching';
 
@@ -64,6 +65,7 @@ export function createTeachingRouter({
   registerOutcomesAndMatrixRoutes(route);
   registerOutcomeEvaluatorRoutes(route);
   registerResourceCoreAndWorkflowRoutes(route, { uploadsDir: store.baseDir, storage: store, jwtSecret });
+  registerLearningIntelligenceRoutes(route, { jwtSecret });
 
   /**
    * @returns {Promise<void>}

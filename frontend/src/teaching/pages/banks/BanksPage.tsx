@@ -166,6 +166,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
   const [difficultyFilter, setDifficultyFilter] = useState<QuestionDifficulty | ''>('');
   const [questionTypeFilter, setQuestionTypeFilter] = useState<QuestionType | ''>('');
   const [calibrationFilter, setCalibrationFilter] = useState<'all' | 'calibrated' | 'uncalibrated'>('all');
+  const [mappingFilter, setMappingFilter] = useState<'all' | 'mapped' | 'unmapped'>('all');
   const [workflowFilter, setWorkflowFilter] = useState<AssetWorkflowStatus | ''>('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -221,6 +222,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
       if (difficultyFilter) base.difficulty = difficultyFilter;
       if (questionTypeFilter) base.question_type = questionTypeFilter;
       if (calibrationFilter !== 'all') base.calibration_status = calibrationFilter;
+      if (mappingFilter !== 'all') base.mapping_status = mappingFilter;
     }
     if (workflowFilter && bankTab !== 'assets') base.workflow_status = workflowFilter;
     if (selected.level === 'ALL' && embeddedCourseId) base.course_id = embeddedCourseId;
@@ -229,7 +231,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
     if (selected.level === 'CHAPTER') { base.course_id = selected.courseId; base.chapter_id = selected.chapterId; }
     if (selected.level === 'LESSON') { base.course_id = selected.courseId; base.lesson_id = selected.lessonId; }
     return base;
-  }, [selected, embeddedCourseId, dq, page, pageSize, bankTab, difficultyFilter, questionTypeFilter, calibrationFilter, workflowFilter]);
+  }, [selected, embeddedCourseId, dq, page, pageSize, bankTab, difficultyFilter, questionTypeFilter, calibrationFilter, mappingFilter, workflowFilter]);
 
   const questionsRes = useAsync(
     () => (bankScope === 'TEACHING_BANK' && bankTab === 'questions' ? masterApi.listQuestionBank(filterParams) : Promise.resolve(null)),
@@ -588,6 +590,9 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                 onDifficultyFilterChange={setDifficultyFilter}
                 calibrationFilter={calibrationFilter}
                 onCalibrationFilterChange={setCalibrationFilter}
+                liEnabled={Boolean(questionsRes.data?.li_enabled)}
+                mappingFilter={mappingFilter}
+                onMappingFilterChange={setMappingFilter}
                 onPageChange={setPage}
                 onPageSizeChange={(nextSize) => {
                   setPageSize(nextSize);
@@ -1146,6 +1151,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
         question={drawerQuestion}
         canEdit={Boolean(drawerQuestion?.course_id && editableCourseIds.has(drawerQuestion.course_id))}
         onClose={() => setDrawerQuestion(null)}
+        onMappingSaved={reloadAll}
         onOpenWorkflow={(assetId) => {
           setDrawerQuestion(null);
           setWorkflowAssetId(assetId);

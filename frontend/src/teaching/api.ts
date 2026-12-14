@@ -697,11 +697,12 @@ export const masterApi = {
     calibration_status?: 'all' | 'calibrated' | 'uncalibrated';
     clo_id?: string;
     bloom_level?: BloomLevel;
+    mapping_status?: 'all' | 'mapped' | 'unmapped';
     only_official?: boolean | number;
     page?: number;
     page_size?: number;
   } = {}) =>
-    get<Paged<BankQuestionRow> & { stats?: import('./apiTypes').QuestionBankStats }>(`/banks/questions${qs(p)}`),
+    get<Paged<BankQuestionRow> & { stats?: import('./apiTypes').QuestionBankStats; li_enabled?: boolean }>(`/banks/questions${qs(p)}`),
   createQuestionBankItem: (body: Record<string, unknown>) => send<BankQuestionRow>('POST', '/banks/questions', body),
   updateQuestionBankItem: (id: string, body: Record<string, unknown>) => send<BankQuestionRow>('PATCH', `/banks/questions/${id}`, body),
   deleteQuestionBankItem: (id: string) => send<{ deleted_id: string }>('DELETE', `/banks/questions/${id}`),
@@ -1631,6 +1632,363 @@ export const masterApi = {
     get<{ items: StudentCohortOutcomesItem[] }>('/learn/outcomes'),
   getLearnClassOutcomes: (classId: string) =>
     get<StudentClassOutcomesData>(`/learn/classes/${classId}/outcomes`),
+
+  // Phase 1: Learning Intelligence (Học tập thông minh)
+  listLiTaxonomies: (p: { domain_code?: string; include_archived?: boolean } = {}) =>
+    get<{ items: import('./apiTypes').LiKnowledgeTaxonomyItem[] }>(
+      `/learning-intelligence/taxonomies${qs({ domain_code: p.domain_code, include_archived: p.include_archived ? 1 : undefined })}`
+    ),
+  createLiTaxonomy: (body: {
+    code: string;
+    domain_code: string;
+    name: string;
+    description?: string;
+    version_label?: string;
+  }) => send<import('./apiTypes').LiKnowledgeTaxonomyItem>('POST', '/learning-intelligence/taxonomies', body),
+  getLiTaxonomyDetail: (taxonomyId: string) =>
+    get<import('./apiTypes').LiKnowledgeTaxonomyItem & {
+      components: import('./apiTypes').LiKnowledgeComponentItem[];
+      relations: import('./apiTypes').LiKnowledgeRelationItem[];
+    }>(`/learning-intelligence/taxonomies/${taxonomyId}`),
+  cloneLiTaxonomyVersion: (taxonomyId: string, body: { version_label?: string; name?: string } = {}) =>
+    send<import('./apiTypes').LiKnowledgeTaxonomyItem>('POST', `/learning-intelligence/taxonomies/${taxonomyId}/versions`, body),
+  publishLiTaxonomy: (taxonomyId: string) =>
+    send<import('./apiTypes').LiKnowledgeTaxonomyItem>('POST', `/learning-intelligence/taxonomies/${taxonomyId}/publish`, {}),
+  createLiTaxonomyComponent: (
+    taxonomyId: string,
+    body: {
+      code: string;
+      stable_key?: string;
+      name: string;
+      display_name?: string;
+      description?: string;
+      parent_id?: string | null;
+      kc_type?: import('./apiTypes').LiKcType;
+      is_assessable?: boolean;
+      sort_order?: number;
+    }
+  ) => send<import('./apiTypes').LiKnowledgeComponentItem>('POST', `/learning-intelligence/taxonomies/${taxonomyId}/components`, body),
+  updateLiTaxonomyComponent: (
+    taxonomyId: string,
+    kcId: string,
+    body: Partial<{
+      code: string;
+      name: string;
+      display_name: string;
+      description: string;
+      parent_id: string | null;
+      kc_type: import('./apiTypes').LiKcType;
+      is_assessable: boolean;
+      sort_order: number;
+      status: string;
+    }>
+  ) => send<import('./apiTypes').LiKnowledgeComponentItem>('PATCH', `/learning-intelligence/taxonomies/${taxonomyId}/components/${kcId}`, body),
+  deleteLiTaxonomyComponent: (taxonomyId: string, kcId: string) =>
+    send<{ deleted_id: string }>('DELETE', `/learning-intelligence/taxonomies/${taxonomyId}/components/${kcId}`),
+  upsertLiKnowledgeRelation: (
+    taxonomyId: string,
+    body: {
+      from_kc_id: string;
+      to_type?: 'KC' | 'OUTCOME';
+      to_kc_id?: string | null;
+      to_outcome_id?: string | null;
+      relation_type: import('./apiTypes').LiRelationType;
+      weight?: number;
+      note?: string;
+    }
+  ) => send<import('./apiTypes').LiKnowledgeRelationItem>('POST', `/learning-intelligence/taxonomies/${taxonomyId}/relations`, body),
+
+  listLiProfiles: (p: { domain_code?: string; include_archived?: boolean } = {}) =>
+    get<{ items: import('./apiTypes').LiMasteryProfileItem[] }>(
+      `/learning-intelligence/profiles${qs({ domain_code: p.domain_code, include_archived: p.include_archived ? 1 : undefined })}`
+    ),
+  createLiProfile: (body: {
+    code: string;
+    domain_code: string;
+    name: string;
+    description?: string;
+    profile_type?: import('./apiTypes').LiProfileType;
+    taxonomy_id: string;
+    dimensions_schema?: import('./apiTypes').LiDimensionSchemaItem[];
+    evidence_policy?: Record<string, unknown>;
+    mastery_policy?: Record<string, unknown>;
+  }) => send<import('./apiTypes').LiMasteryProfileItem>('POST', '/learning-intelligence/profiles', body),
+  getLiProfileDetail: (profileId: string) =>
+    get<import('./apiTypes').LiMasteryProfileItem & {
+      versions: import('./apiTypes').LiMasteryProfileVersionItem[];
+      entitlement: import('./apiTypes').LiProfileEntitlementItem | null;
+    }>(`/learning-intelligence/profiles/${profileId}`),
+  duplicateLiProfile: (profileId: string, body: { code?: string; name?: string } = {}) =>
+    send<import('./apiTypes').LiMasteryProfileItem>('POST', `/learning-intelligence/profiles/${profileId}/duplicate`, body),
+  createLiProfileDraftVersion: (profileId: string, body: { version_label?: string; taxonomy_id?: string } = {}) =>
+    send<import('./apiTypes').LiMasteryProfileVersionItem>('POST', `/learning-intelligence/profiles/${profileId}/versions`, body),
+  updateLiProfileDraftVersion: (verId: string, body: Partial<import('./apiTypes').LiMasteryProfileVersionItem>) =>
+    send<import('./apiTypes').LiMasteryProfileVersionItem>('PUT', `/learning-intelligence/profile-versions/${verId}`, body),
+  publishLiProfileVersion: (verId: string) =>
+    send<import('./apiTypes').LiMasteryProfileVersionItem>('POST', `/learning-intelligence/profile-versions/${verId}/publish`, {}),
+  deprecateLiProfileVersion: (verId: string) =>
+    send<import('./apiTypes').LiMasteryProfileVersionItem>('POST', `/learning-intelligence/profile-versions/${verId}/deprecate`, {}),
+  updateLiProfileEntitlement: (
+    profileId: string,
+    body: { status: import('./apiTypes').LiEntitlementStatus; is_default?: boolean; allowed_roles?: string[] }
+  ) => send<import('./apiTypes').LiProfileEntitlementItem>('PUT', `/learning-intelligence/profiles/${profileId}/entitlements`, body),
+
+  getEffectiveLiConfig: (p: {
+    scope_type?: import('./apiTypes').LiConfigScopeType;
+    scope_id?: string;
+    curriculum_id?: string;
+    course_id?: string;
+    class_id?: string;
+  }) => get<import('./apiTypes').LiEffectiveConfigResult>(`/learning-intelligence/config/effective${qs(p)}`),
+  saveLiConfigBinding: (body: {
+    scope_type: import('./apiTypes').LiConfigScopeType;
+    scope_id: string;
+    curriculum_id?: string | null;
+    li_enabled?: boolean | null;
+    inheritance_mode?: import('./apiTypes').LiInheritanceMode;
+    emergency_disabled?: boolean;
+    profile_id?: string | null;
+    profile_version_id?: string | null;
+    taxonomy_id?: string | null;
+    kc_scope_ids?: string[];
+    evidence_sources?: import('./apiTypes').LiEvidenceSource[] | null;
+    placement_enabled?: boolean | null;
+    recommendation_enabled?: boolean | null;
+    student_visibility_enabled?: boolean | null;
+  }) => send<import('./apiTypes').LiEffectiveConfigResult>('PUT', '/learning-intelligence/config/bindings', body),
+  resetLiConfigBinding: (scopeType: import('./apiTypes').LiConfigScopeType, scopeId: string, p: { curriculum_id?: string; course_id?: string; class_id?: string } = {}) =>
+    send<import('./apiTypes').LiEffectiveConfigResult>('DELETE', `/learning-intelligence/config/bindings/${scopeType}/${scopeId}${qs(p)}`),
+
+  getCourseLiOverview: (courseId: string, curriculumId?: string) =>
+    get<import('./apiTypes').LiCourseOverviewData>(`/courses/${courseId}/learning-intelligence${qs({ curriculum_id: curriculumId })}`),
+  pinClassLiSnapshot: (classId: string, reason?: string) =>
+    send<{ snapshot: Record<string, unknown> }>('POST', `/classes/${classId}/learning-intelligence/pin-snapshot`, { reason }),
+  upgradeClassLiSnapshot: (classId: string, body: { target_profile_version_id?: string | null; reason?: string } = {}) =>
+    send<{ snapshot: Record<string, unknown> }>('POST', `/classes/${classId}/learning-intelligence/upgrade-snapshot`, body),
+
+  getQuestionKnowledgeMapping: (questionId: string) =>
+    get<import('./apiTypes').LiQuestionMappingDetail>(`/banks/questions/${questionId}/knowledge-mapping`),
+  saveQuestionKnowledgeMapping: (
+    questionId: string,
+    body: {
+      child_question_id?: string | null;
+      primary_kc_id?: string | null;
+      related_kc_ids?: string[];
+      dimensions?: Record<string, string | string[]>;
+      children?: Record<string, { primary_kc_id: string | null; related_kc_ids?: string[]; dimensions?: Record<string, string | string[]> }>;
+    }
+  ) => send<import('./apiTypes').LiQuestionMappingDetail>('PUT', `/banks/questions/${questionId}/knowledge-mapping`, body),
+  bulkSaveQuestionKnowledgeMapping: (body: {
+    course_id: string;
+    question_ids: string[];
+    primary_kc_id: string;
+    related_kc_ids?: string[];
+    dimensions?: Record<string, string | string[]>;
+  }) => send<{ updated_count: number; skipped_count: number; errors: Array<{ question_id: string; reason: string }> }>(
+    'POST',
+    '/banks/questions/bulk-knowledge-mapping',
+    body
+  ),
+  getLessonKnowledgeMapping: (lessonId: string) =>
+    get<import('./apiTypes').LiLessonMappingDetail>(`/lessons/${lessonId}/knowledge-mapping`),
+  saveLessonKnowledgeMapping: (lessonId: string, body: { kc_ids: string[] }) =>
+    send<import('./apiTypes').LiLessonMappingDetail>('PUT', `/lessons/${lessonId}/knowledge-mapping`, body),
+  exportCourseKnowledgeMappings: (courseId: string) =>
+    get<{ course_id: string; profile_version_id: string; exported_at: string; items: Array<Record<string, unknown>> }>(
+      `/courses/${courseId}/knowledge-mappings/export`
+    ),
+  importCourseKnowledgeMappings: (courseId: string, body: { items: Array<Record<string, unknown>> }) =>
+    send<{ imported_count: number; skipped_count: number; errors: Array<Record<string, unknown>> }>(
+      'POST',
+      `/courses/${courseId}/knowledge-mappings/import`,
+      body
+    ),
+  backfillUnmappedInteractions: (courseId: string, classId?: string) =>
+    send<{ backfilled_count: number; skipped_count: number }>('POST', `/courses/${courseId}/learning-intelligence/backfill-unmapped`, {
+      class_id: classId || undefined,
+    }),
+
+  getLiOutboxSummary: () => get<import('./apiTypes').LiOutboxSummary>('/learning-intelligence/jobs/summary'),
+  processLiOutboxBatch: (batch_size = 25) =>
+    send<{ claimed_count: number; processed_count: number; failed_count: number; dead_letter_count: number }>(
+      'POST',
+      '/learning-intelligence/jobs/process',
+      { batch_size }
+    ),
+  retryLiDeadLetterJob: (jobId: string) =>
+    send<{ id: string; status: string }>('POST', `/learning-intelligence/jobs/${jobId}/retry`, {}),
+
+  listLiProviders: () => get<{ items: import('./apiTypes').LiProviderInfo[] }>('/learning-intelligence/providers'),
+  listLiAiServiceArtifacts: () => get<import('./apiTypes').LiAiArtifactsResponse>('/learning-intelligence/ai-service/artifacts'),
+  shadowEvaluateClassLi: (classId: string, modelVersionId: string) =>
+    send<import('./apiTypes').LiShadowEvaluateResult>('POST', `/classes/${classId}/learning-intelligence/shadow-evaluate`, {
+      model_version_id: modelVersionId,
+    }),
+  listLiModels: (p: { profile_id?: string; provider_code?: string; approval_status?: string; include_archived?: boolean } = {}) =>
+    get<{ items: import('./apiTypes').LiModelVersionItem[] }>(
+      `/learning-intelligence/models${qs({
+        profile_id: p.profile_id,
+        provider_code: p.provider_code,
+        approval_status: p.approval_status,
+        include_archived: p.include_archived ? 1 : undefined,
+      })}`
+    ),
+  createLiModel: (body: {
+    provider_code: import('./apiTypes').LiProviderCode;
+    model_code: string;
+    version_label?: string;
+    name: string;
+    description?: string;
+    profile_id: string;
+    approval_status?: import('./apiTypes').LiModelApprovalStatus;
+    license_scope?: import('./apiTypes').LiLicenseScope;
+    allow_production?: boolean;
+    is_default_for_profile?: boolean;
+    is_calibrated?: boolean;
+    parameters?: Record<string, unknown>;
+    artifact_uri?: string | null;
+    supported_kc_stable_keys?: string[] | null;
+    evaluation_summary?: Record<string, unknown>;
+  }) => send<import('./apiTypes').LiModelVersionItem>('POST', '/learning-intelligence/models', body),
+  updateLiModel: (
+    modelId: string,
+    body: Partial<{
+      name: string;
+      description: string;
+      approval_status: import('./apiTypes').LiModelApprovalStatus;
+      license_scope: import('./apiTypes').LiLicenseScope;
+      allow_production: boolean;
+      is_default_for_profile: boolean;
+      is_calibrated: boolean;
+      parameters: Record<string, unknown>;
+    }>
+  ) => send<import('./apiTypes').LiModelVersionItem>('PATCH', `/learning-intelligence/models/${modelId}`, body),
+  previewLiModelRoute: (body: {
+    profile_id?: string;
+    course_id?: string;
+    class_id?: string;
+    preferred_provider_code?: string;
+  }) => send<Record<string, unknown>>('POST', '/learning-intelligence/models/route-preview', body),
+  getClassLiSnapshot: (classId: string) =>
+    get<import('./apiTypes').LiEffectiveConfigResult>(`/classes/${classId}/learning-intelligence/snapshot`),
+  getClassLiMastery: (
+    classId: string,
+    opts?:
+      | string
+      | {
+          evidence_scope?: 'CLASS' | 'PROFILE';
+          from?: string;
+          to?: string;
+          provider?: string;
+          model_version_id?: string;
+        }
+  ) => {
+    const p = typeof opts === 'string' ? { provider: opts } : opts || {};
+    return get<import('./apiTypes').LiClassMasteryOverview>(`/classes/${classId}/learning-intelligence/mastery${qs(p)}`);
+  },
+  getStudentClassLiMastery: (
+    classId: string,
+    studentId: string,
+    opts?:
+      | string
+      | {
+          evidence_scope?: 'CLASS' | 'PROFILE';
+          from?: string;
+          to?: string;
+          provider?: string;
+          model_version_id?: string;
+          include_timeline?: boolean;
+          include_evidence?: boolean;
+          kc_stable_key?: string;
+          dimension_value?: string;
+        }
+  ) => {
+    const raw = typeof opts === 'string' ? { provider: opts } : opts || {};
+    return get<import('./apiTypes').LiStudentMasteryView>(
+      `/classes/${classId}/learning-intelligence/students/${studentId}/mastery${qs({
+        evidence_scope: raw.evidence_scope,
+        from: raw.from,
+        to: raw.to,
+        provider: raw.provider,
+        model_version_id: raw.model_version_id,
+        include_timeline: raw.include_timeline ? 1 : undefined,
+        include_evidence: raw.include_evidence ? 1 : undefined,
+        kc_stable_key: raw.kc_stable_key,
+        dimension_value: raw.dimension_value,
+      })}`
+    );
+  },
+  getLearnClassMasterySummary: (
+    classId: string,
+    p: {
+      silent?: boolean;
+      evidence_scope?: 'CLASS' | 'PROFILE';
+      from?: string;
+      to?: string;
+      include_timeline?: boolean;
+    } = {}
+  ) =>
+    get<import('./apiTypes').LiStudentMasteryView>(
+      `/learn/classes/${classId}/mastery-summary${qs({
+        silent: p.silent ? 1 : undefined,
+        evidence_scope: p.evidence_scope,
+        from: p.from,
+        to: p.to,
+        include_timeline: p.include_timeline === false ? 0 : 1,
+      })}`
+    ),
+  recomputeClassLiMastery: (classId: string, body: { student_id?: string; reason?: string } = {}) =>
+    send<{ recomputed_students: number; profile_id?: string }>(
+      'POST',
+      `/classes/${classId}/learning-intelligence/recompute`,
+      body
+    ),
+  getLearnClassRecommendations: (
+    classId: string,
+    p: { evidence_scope?: 'CLASS' | 'PROFILE'; silent?: boolean } = {}
+  ) =>
+    get<import('./apiTypes').LiStudentRecommendationsResponse>(
+      `/learn/classes/${classId}/recommendations${qs({
+        evidence_scope: p.evidence_scope,
+        silent: p.silent ? 1 : undefined,
+      })}`
+    ),
+  listLearnPracticeSessions: (classId: string) =>
+    get<{ items: import('./apiTypes').LiPracticeSessionSummary[] }>(`/learn/classes/${classId}/practice-sessions`),
+  createLearnPracticeSession: (
+    classId: string,
+    body: {
+      session_kind?: 'DIAGNOSTIC' | 'PRACTICE';
+      target_kc_stable_keys?: string[];
+      group_stable_key?: string | null;
+      dimension_key?: string | null;
+      dimension_value?: string | null;
+      question_count?: number;
+      title?: string;
+      abandon_active?: boolean;
+      resume_existing?: boolean;
+    } = {}
+  ) => send<import('./apiTypes').LiPracticeSessionDetailDto>('POST', `/learn/classes/${classId}/practice-sessions`, body),
+  getLearnPracticeSession: (sessionId: string) =>
+    get<import('./apiTypes').LiPracticeSessionDetailDto>(`/learn/practice-sessions/${sessionId}`),
+  submitLearnPracticeAnswer: (
+    sessionId: string,
+    body: {
+      item_id?: string;
+      response?: Record<string, unknown>;
+      skip?: boolean;
+      response_time_ms?: number;
+      answers?: Record<string, unknown>;
+      finish?: boolean;
+      auto_complete?: boolean;
+    }
+  ) =>
+    send<{
+      session: import('./apiTypes').LiPracticeSessionDetailDto;
+      submitted_items: import('./apiTypes').LiPracticeSessionItemDto[];
+    }>('POST', `/learn/practice-sessions/${sessionId}/submit`, body),
+  completeLearnPracticeSession: (sessionId: string, body: { action?: 'COMPLETE' | 'ABANDON' } = {}) =>
+    send<import('./apiTypes').LiPracticeSessionDetailDto>('POST', `/learn/practice-sessions/${sessionId}/complete`, body),
 };
 
 

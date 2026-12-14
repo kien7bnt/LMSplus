@@ -25,6 +25,7 @@ import {
   fail, pageParams, nowIso, text, intField, oneOf, httpsUrlField, imageUrlField, tx, publicUser,
   mapAsync, someAsync,
 } from './http.mjs';
+import { resolveLiScope } from './learningIntelligence/scopeContext.mjs';
 
 const CODE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{1,39}$/;
 
@@ -812,6 +813,7 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
     const owner = isInstructor(user) ? await db.prepare('SELECT * FROM users WHERE id = ?').get(user.id) : { id: src.instructor_id, full_name: src.instructor_name };
     const newId = `crs_${crypto.randomBytes(5).toString('hex')}`;
     const now = nowIso();
+    const liScope = await resolveLiScope(db, user);
     await tx(db, async () => {
       await db.prepare(
         `INSERT INTO courses (id, code, title, instructor_id, instructor_name, department_id, department_name,
@@ -822,6 +824,43 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
            ?, description, thumbnail_url, subject, objectives, target_audience, prerequisites, intro, 'DRAFT', ?, ?
          FROM courses WHERE id = ?`
       ).run(newId, code, title, owner.id, owner.full_name, now, user.id, now, src.id);
+
+      const cfgBinding = await db
+        .prepare(
+          `SELECT * FROM mastery_config_bindings
+           WHERE deployment_key = ? AND tenant_key = ? AND scope_type = 'COURSE' AND scope_id = ?`
+        )
+        .get(liScope.deploymentKey, liScope.tenantKey, src.id);
+      if (cfgBinding) {
+        await db.prepare(
+          `INSERT INTO mastery_config_bindings (
+             id, deployment_key, tenant_key, scope_type, scope_id, mode, enabled,
+             emergency_disabled, mandatory_locks_json, profile_id, profile_version_id,
+             enabled_kc_stable_keys_json, evidence_sources_json,
+             enable_diagnostic, enable_recommendations, enable_student_view,
+             updated_by, created_at, updated_at
+           ) VALUES (?, ?, ?, 'COURSE', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(
+          `mcb_${crypto.randomBytes(5).toString('hex')}`,
+          liScope.deploymentKey,
+          liScope.tenantKey,
+          newId,
+          cfgBinding.mode,
+          cfgBinding.enabled,
+          cfgBinding.emergency_disabled ?? 0,
+          cfgBinding.mandatory_locks_json || '{}',
+          cfgBinding.profile_id || null,
+          cfgBinding.profile_version_id || null,
+          cfgBinding.enabled_kc_stable_keys_json || '[]',
+          cfgBinding.evidence_sources_json || '[]',
+          cfgBinding.enable_diagnostic ?? null,
+          cfgBinding.enable_recommendations ?? null,
+          cfgBinding.enable_student_view ?? null,
+          user.id,
+          now,
+          now
+        );
+      }
 
       const resMap = {};
       for (const r of await db.prepare('SELECT * FROM learning_resources WHERE course_id = ? AND class_id IS NULL AND deleted_at IS NULL').all(src.id)) {
@@ -841,12 +880,14 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
         qbMap[qb.id] = qbid;
         await db.prepare(
           `INSERT INTO question_bank_items (id, course_id, subject, question_type, prompt, options_json, answer_key_json,
-             points, explanation, correct_feedback, wrong_feedback, difficulty, tags_json, created_by, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+             points, explanation, correct_feedback, wrong_feedback, difficulty, bloom_level, child_questions_json, metadata_json, tags_json, created_by, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).run(qbid, newId, qb.subject, qb.question_type, qb.prompt, qb.options_json, qb.answer_key_json,
-          qb.points, qb.explanation, qb.correct_feedback, qb.wrong_feedback, qb.difficulty, qb.tags_json, user.id, now, now);
+          qb.points, qb.explanation, qb.correct_feedback, qb.wrong_feedback, qb.difficulty, qb.bloom_level || null,
+          qb.child_questions_json || '[]', qb.metadata_json || '{}', qb.tags_json, user.id, now, now);
       }
 
+      const lessonMap = {};
       for (const ch of await db.prepare("SELECT * FROM chapters WHERE course_id = ? AND status <> 'ARCHIVED' ORDER BY sort_order").all(src.id)) {
         const chId = `ch_${crypto.randomBytes(5).toString('hex')}`;
         await db.prepare(
@@ -855,6 +896,7 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
         ).run(chId, ch.code, ch.title, newId, ch.description, ch.sort_order, ch.status, now);
         for (const l of await db.prepare("SELECT * FROM lessons WHERE chapter_id = ? AND publish_status <> 'ARCHIVED' ORDER BY sort_order").all(ch.id)) {
           const lId = `les_${crypto.randomBytes(5).toString('hex')}`;
+          lessonMap[l.id] = lId;
           await db.prepare(
             `INSERT INTO lessons (id, chapter_id, code, title, duration_minutes, status, unlock_condition_text,
                required_video_pct, require_quick_check, last_video_position_sec, total_video_seconds, quick_check_passed,
@@ -891,6 +933,52 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
             );
           }
         }
+      }
+
+      const srcMaps = await db
+        .prepare(
+          `SELECT * FROM knowledge_mappings
+           WHERE deployment_key = ? AND tenant_key = ? AND course_id = ?`
+        )
+        .all(liScope.deploymentKey, liScope.tenantKey, src.id);
+      for (const km of srcMaps) {
+        const mappedTargetId =
+          km.target_type === 'LESSON'
+            ? lessonMap[km.target_id]
+            : qbMap[km.target_id];
+        if (!mappedTargetId) continue;
+        await db.prepare(
+          `INSERT INTO knowledge_mappings (
+             id, deployment_key, tenant_key, course_id, profile_id, profile_version_id, taxonomy_id,
+             target_type, target_id, child_question_id, target_content_version,
+             primary_kc_id, primary_kc_stable_key, related_kc_ids_json, related_kc_stable_keys_json,
+             dimensions_json, mapping_version, mapping_source, confirmation_status, confirmed_by, confirmed_at,
+             created_by, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'CLONE', ?, ?, ?, ?, ?, ?)`
+        ).run(
+          `km_${crypto.randomBytes(6).toString('hex')}`,
+          liScope.deploymentKey,
+          liScope.tenantKey,
+          newId,
+          km.profile_id,
+          km.profile_version_id,
+          km.taxonomy_id,
+          km.target_type,
+          mappedTargetId,
+          km.child_question_id || '',
+          km.target_content_version || 1,
+          km.primary_kc_id,
+          km.primary_kc_stable_key,
+          km.related_kc_ids_json || '[]',
+          km.related_kc_stable_keys_json || '[]',
+          km.dimensions_json || '{}',
+          km.confirmation_status || 'CONFIRMED',
+          km.confirmed_by || user.id,
+          km.confirmed_at || now,
+          user.id,
+          now,
+          now
+        );
       }
     });
     log('INFO', `[teaching] course ${src.code} duplicated -> ${code} by ${user.id}`);
@@ -1176,7 +1264,8 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
         server_revision: lesson.working_draft_revision,
       });
     }
-    const v = await validateBlocks(body.blocks, { db, courseId: course.id });
+    const liScope = await resolveLiScope(db, user);
+    const v = await validateBlocks(body.blocks, { db, courseId: course.id, liScope });
     if (!v.ok) fail(422, v.code, v.message, { block_index: v.block_index });
     const nextRev = Number(lesson.working_draft_revision) + 1;
     await tx(db, async () => {

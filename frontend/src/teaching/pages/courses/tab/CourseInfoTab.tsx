@@ -5,11 +5,12 @@ import { Btn, ErrorState, Loading, Tabs, errMsg, label, useAsync, useToast } fro
 import { CourseAssessmentPanel } from '../panel/CourseAssessmentPanel';
 import { CourseDurationRoomFeePanel } from '../panel/CourseDurationRoomFeePanel';
 import { CourseGeneralInfoPanel } from '../panel/CourseGeneralInfoPanel';
+import { CourseLearningIntelligencePanel } from '../panel/CourseLearningIntelligencePanel';
 import { CourseOutcomesPanel } from '../panel/CourseOutcomesPanel';
 import { CourseOwnershipPanel } from '../panel/CourseOwnershipPanel';
 import { CoursePrerequisitesPanel } from '../panel/CoursePrerequisitesPanel';
 
-export type CourseInfoSubTab = 'general' | 'schedule_fee' | 'ownership' | 'prereq' | 'clo' | 'assessment';
+export type CourseInfoSubTab = 'general' | 'schedule_fee' | 'ownership' | 'prereq' | 'clo' | 'assessment' | 'learning_intelligence';
 
 const INFO_SUB_TABS: Array<{ id: CourseInfoSubTab; label: string }> = [
   { id: 'general', label: 'Thông tin' },
@@ -18,6 +19,7 @@ const INFO_SUB_TABS: Array<{ id: CourseInfoSubTab; label: string }> = [
   { id: 'prereq', label: 'Môn tiên quyết' },
   { id: 'clo', label: 'Chuẩn đầu ra' },
   { id: 'assessment', label: 'Đánh giá & Điều kiện' },
+  { id: 'learning_intelligence', label: 'Học tập thông minh' },
 ];
 
 export const CourseInfoTab: React.FC<{
@@ -94,6 +96,10 @@ export const CourseInfoTab: React.FC<{
           {activeSubTab === 'ownership' && <CourseOwnershipPanel courseId={course.id} onChanged={handleProfileSaved} />}
 
           {activeSubTab === 'clo' && <CourseOutcomesPanel courseId={course.id} onChanged={handleProfileSaved} />}
+
+          {activeSubTab === 'learning_intelligence' && (
+            <CourseLearningIntelligencePanel courseId={course.id} canEdit={canManage} onChanged={handleProfileSaved} />
+          )}
 
           {needsProfile && (
             profileReq.loading && !profileReq.data ? (

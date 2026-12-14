@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useBreadcrumbTrail } from '../../../layout/BreadcrumbContext';
 import { LearnLesson, WikiPageItem, masterApi, saveBlob, teachingApi } from '../../api';
@@ -8,6 +8,7 @@ import {
   displayClassTitle, errMsg, fmtDate, fmtDateTime, fmtPct, fmtTime, fmtWeekday, label, useAsync, useToast,
 } from '../../ui';
 import { StudentAssignmentsPage, StudentExamsPage } from './StudentAssessmentPages';
+import { StudentMasteryPanel } from './StudentMasteryPanel';
 import { StudentLeaveRequestsPage } from '../schedule/LeaveRequestsPage';
 import { StudentWikiPanel } from '../shared/WikiPanel';
 import { ForumWorkspace } from '../shared/ForumPanel';
@@ -649,8 +650,8 @@ export const StudentHomePage: React.FC = () => {
 
 // ------------------------------------------------------------------ /learn/classes/:classId
 
-type StudentClassTab = 'lessons' | 'attendance' | 'exams' | 'assignments' | 'grades' | 'outcomes' | 'leave' | 'wiki' | 'forum';
-const VALID_STUDENT_TABS = new Set<StudentClassTab>(['lessons', 'attendance', 'exams', 'assignments', 'grades', 'outcomes', 'leave', 'wiki', 'forum']);
+type StudentClassTab = 'lessons' | 'attendance' | 'exams' | 'assignments' | 'grades' | 'outcomes' | 'mastery' | 'leave' | 'wiki' | 'forum';
+const VALID_STUDENT_TABS = new Set<StudentClassTab>(['lessons', 'attendance', 'exams', 'assignments', 'grades', 'outcomes', 'mastery', 'leave', 'wiki', 'forum']);
 
 export const StudentClassPage: React.FC = () => {
   const { classId = '' } = useParams();
@@ -674,6 +675,11 @@ export const StudentClassPage: React.FC = () => {
     () => masterApi.getLearnClassOutcomes(classId).catch(() => null),
     [classId]
   );
+  const liSummaryReq = useAsync(
+    () => (classId ? masterApi.getLearnClassMasterySummary(classId, { silent: true }).catch(() => null) : Promise.resolve(null)),
+    [classId]
+  );
+  const liMasteryEnabled = Boolean(liSummaryReq.data?.enabled);
 
   if (detailReq.loading) return <Loading rows={5} />;
   if (detailReq.error || !detailReq.data) return <ErrorState error={detailReq.error} onRetry={detailReq.reload} />;
@@ -797,6 +803,7 @@ export const StudentClassPage: React.FC = () => {
           { id: 'assignments', label: 'Bài tập' },
           { id: 'grades', label: 'Bảng điểm' },
           ...(classOutcomesReq.data?.has_outcomes ? [{ id: 'outcomes', label: 'Chuẩn đầu ra', badge: `${classOutcomesReq.data.passed_count}/${classOutcomesReq.data.total_outcomes}` }] : []),
+          ...(liMasteryEnabled ? [{ id: 'mastery', label: 'Năng lực học tập' }] : []),
           { id: 'leave', label: 'Xin nghỉ phép' },
           { id: 'wiki', label: 'Wiki' },
           { id: 'forum', label: 'Diễn đàn' },
@@ -1009,6 +1016,7 @@ export const StudentClassPage: React.FC = () => {
           </div>
         </Card>
       )}
+      {tab === 'mastery' && liMasteryEnabled && <StudentMasteryPanel classId={classId} />}
       {tab === 'leave' && <StudentLeaveRequestsPage fixedClassId={classId} />}
       {tab === 'wiki' && <StudentWikiPanel classId={classId} />}
       {tab === 'forum' && <ForumWorkspace mode="student_class" targetId={classId} />}
@@ -1072,6 +1080,35 @@ export const StudentLessonPage: React.FC = () => {
     void loadLesson();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [classId, lessonId]);
+
+  const targetLessonId = lesson?.id || lessonId;
+  const handleSaveVideoProgress = useCallback(
+    async (payload: Parameters<typeof teachingApi.saveVideoProgress>[2]) => {
+      const res = await teachingApi.saveVideoProgress(classId, targetLessonId, payload);
+      setLesson((prev) => {
+        if (!prev) return prev;
+        const oldProg = prev.video_progress?.[payload.block_id];
+        if (
+          oldProg &&
+          oldProg.watch_pct === res.watch_pct &&
+          oldProg.unique_watched_sec === res.unique_watched_sec &&
+          oldProg.watched_seconds === res.watched_seconds &&
+          Math.abs(Number(oldProg.last_position_sec || 0) - Number(res.last_position_sec || 0)) < 0.5
+        ) {
+          return prev;
+        }
+        return {
+          ...prev,
+          video_progress: {
+            ...(prev.video_progress || {}),
+            [payload.block_id]: res,
+          },
+        };
+      });
+      return res;
+    },
+    [classId, targetLessonId]
+  );
 
   if (loading) return <Loading label="Đang mở bài học…" rows={5} />;
   if (error || !lesson) return <ErrorState error={error} onRetry={loadLesson} />;
@@ -1223,21 +1260,7 @@ export const StudentLessonPage: React.FC = () => {
                 videoMarkers: lesson.video_markers,
                 videoProgress: lesson.video_progress,
                 quizStates: lesson.quiz_states,
-                onSaveVideoProgress: async (payload) => {
-                  const res = await teachingApi.saveVideoProgress(classId, lesson.id, payload);
-                  setLesson((prev) =>
-                    prev
-                      ? {
-                          ...prev,
-                          video_progress: {
-                            ...(prev.video_progress || {}),
-                            [payload.block_id]: res,
-                          },
-                        }
-                      : prev
-                  );
-                  return res;
-                },
+                onSaveVideoProgress: handleSaveVideoProgress,
                 onSubmitVideoMarker: async (markerId, payload) => {
                   const res = await teachingApi.submitVideoMarker(classId, lesson.id, markerId, payload);
                   setLesson((prev) =>

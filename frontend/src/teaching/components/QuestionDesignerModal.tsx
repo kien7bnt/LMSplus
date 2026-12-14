@@ -38,6 +38,11 @@ import { LatexInputControl } from './LatexSupport';
 import { QuestionMediaControl } from './QuestionMediaControl';
 import { OutcomeMultiSelectField } from './OutcomeHelpers';
 import {
+  EMPTY_KNOWLEDGE_MAPPING,
+  KnowledgeMappingFields,
+  KnowledgeMappingValue,
+} from './KnowledgeMappingFields';
+import {
   QuestionDraft,
   QuestionStudentPreview,
   SingleQuestionEditorBody,
@@ -194,6 +199,63 @@ export const QuestionDesignerModal: React.FC<QuestionDesignerModalProps> = ({
   // Metadata
   const [difficulty, setDifficulty] = useState<QuestionDifficulty>(existing?.difficulty || 'MEDIUM');
   const [tagsText, setTagsText] = useState<string>((existing?.tags || []).join(', '));
+  const [liEffectiveConfig, setLiEffectiveConfig] = useState<import('../api').LiEffectiveConfigResult | null>(null);
+  const [parentLiMap, setParentLiMap] = useState<KnowledgeMappingValue>(EMPTY_KNOWLEDGE_MAPPING);
+  const [childLiMaps, setChildLiMaps] = useState<Record<string, KnowledgeMappingValue>>({});
+  const [hadExistingLiMap, setHadExistingLiMap] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    if (!courseId) {
+      setLiEffectiveConfig(null);
+      return;
+    }
+    masterApi
+      .getEffectiveLiConfig({ course_id: courseId })
+      .then((cfg) => {
+        if (active) setLiEffectiveConfig(cfg);
+      })
+      .catch(() => {
+        if (active) setLiEffectiveConfig(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [courseId]);
+
+  useEffect(() => {
+    let active = true;
+    if (!existing?.id) return;
+    masterApi
+      .getQuestionKnowledgeMapping(existing.id)
+      .then((res) => {
+        if (!active) return;
+        if (res.parent_mapping) {
+          setParentLiMap({
+            primary_kc_id: res.parent_mapping.primary_kc_id || '',
+            related_kc_ids: res.parent_mapping.related_kc_ids || [],
+            dimensions: res.parent_mapping.dimensions || {},
+          });
+          setHadExistingLiMap(true);
+        }
+        const nextChildren: Record<string, KnowledgeMappingValue> = {};
+        for (const [cid, cm] of Object.entries(res.child_mappings || {})) {
+          nextChildren[cid] = {
+            primary_kc_id: cm.primary_kc_id || '',
+            related_kc_ids: cm.related_kc_ids || [],
+            dimensions: cm.dimensions || {},
+          };
+        }
+        if (Object.keys(nextChildren).length > 0) {
+          setChildLiMaps(nextChildren);
+          setHadExistingLiMap(true);
+        }
+      })
+      .catch(() => { /* ignore when LI disabled */ });
+    return () => {
+      active = false;
+    };
+  }, [existing?.id]);
 
   // Question Group tabs & collapsed state
   const [groupTab, setGroupTab] = useState<'context' | 'children'>('context');
@@ -377,6 +439,43 @@ export const QuestionDesignerModal: React.FC<QuestionDesignerModalProps> = ({
       const saved = existing
         ? await masterApi.updateQuestionBankItem(existing.id, fullPayload)
         : await masterApi.createQuestionBankItem(fullPayload);
+
+      if (liEffectiveConfig?.enabled) {
+        if (draft.question_type === 'QUESTION_GROUP') {
+          const childrenPayload: Record<string, { primary_kc_id: string | null; related_kc_ids: string[]; dimensions: Record<string, string | string[]> }> = {};
+          let hasAnyChildMap = false;
+          draft.child_questions.forEach((cq, idx) => {
+            const m = childLiMaps[cq.id];
+            const savedChildId = saved.child_questions?.[idx]?.id || cq.id;
+            if (m && (m.primary_kc_id || hadExistingLiMap)) {
+              hasAnyChildMap = true;
+              childrenPayload[savedChildId] = {
+                primary_kc_id: m.primary_kc_id || null,
+                related_kc_ids: m.related_kc_ids || [],
+                dimensions: m.dimensions || {},
+              };
+            }
+          });
+          if (hasAnyChildMap) {
+            try {
+              await masterApi.saveQuestionKnowledgeMapping(saved.id, { children: childrenPayload });
+            } catch (mapErr) {
+              toast({ tone: 'error', title: 'Đã lưu câu hỏi nhưng chưa lưu được ánh xạ câu con', detail: errMsg(mapErr) });
+            }
+          }
+        } else if (parentLiMap.primary_kc_id || hadExistingLiMap) {
+          try {
+            await masterApi.saveQuestionKnowledgeMapping(saved.id, {
+              primary_kc_id: parentLiMap.primary_kc_id || null,
+              related_kc_ids: parentLiMap.related_kc_ids || [],
+              dimensions: parentLiMap.dimensions || {},
+            });
+          } catch (mapErr) {
+            toast({ tone: 'error', title: 'Đã lưu câu hỏi nhưng chưa lưu được ánh xạ kiến thức', detail: errMsg(mapErr) });
+          }
+        }
+      }
+
       onSaved(saved, Boolean(existing));
     } catch (ex) {
       setErr(errMsg(ex));
@@ -815,6 +914,17 @@ export const QuestionDesignerModal: React.FC<QuestionDesignerModalProps> = ({
                                   placeholder="Ghi chú giải thích ngắn cho câu con này…"
                                 />
                               </Field>
+                              {liEffectiveConfig?.enabled && (
+                                <KnowledgeMappingFields
+                                  compact
+                                  courseId={courseId}
+                                  lessonId={lessonId}
+                                  effectiveConfig={liEffectiveConfig}
+                                  title={`Kiến thức & Phân loại câu con #${idx + 1}`}
+                                  value={childLiMaps[cq.id] || EMPTY_KNOWLEDGE_MAPPING}
+                                  onChange={(next) => setChildLiMaps((prev) => ({ ...prev, [cq.id]: next }))}
+                                />
+                              )}
                             </div>
                           )}
                         </div>
@@ -906,6 +1016,17 @@ export const QuestionDesignerModal: React.FC<QuestionDesignerModalProps> = ({
                   onChange={setOutcomeIds}
                 />
               </div>
+              {liEffectiveConfig?.enabled && draft.question_type !== 'QUESTION_GROUP' && (
+                <div style={{ gridColumn: '1 / -1' }}>
+                  <KnowledgeMappingFields
+                    courseId={courseId}
+                    lessonId={lessonId}
+                    effectiveConfig={liEffectiveConfig}
+                    value={parentLiMap}
+                    onChange={setParentLiMap}
+                  />
+                </div>
+              )}
             </div>
           </div>
 

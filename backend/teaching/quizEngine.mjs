@@ -29,6 +29,45 @@ export const MARKER_BEHAVIORS = ['PAUSE_AND_ASK', 'PAUSE_OPTIONAL', 'INFO_ONLY']
 
 export const QUIZ_KINDS = ['PRE_LESSON', 'MID_LESSON', 'POST_LESSON', 'QUICK_CHECK', 'PRACTICE'];
 
+export const BLOOM_LEVELS = ['REMEMBER', 'UNDERSTAND', 'APPLY', 'ANALYZE', 'EVALUATE', 'CREATE'];
+
+export const QUESTION_DIFFICULTIES = ['EASY', 'MEDIUM', 'HARD', 'VERY_HARD'];
+
+function sanitizeLiSnapshot(rawSnap) {
+  if (!rawSnap || typeof rawSnap !== 'object' || Array.isArray(rawSnap)) return undefined;
+  const cleanChildMap = {};
+  if (rawSnap.children && typeof rawSnap.children === 'object' && !Array.isArray(rawSnap.children)) {
+    for (const [cid, cmap] of Object.entries(rawSnap.children).slice(0, 30)) {
+      if (!cid || !cmap || typeof cmap !== 'object') continue;
+      cleanChildMap[String(cid).slice(0, 64)] = {
+        mapping_version: cmap.mapping_version ?? null,
+        primary_kc_id: cmap.primary_kc_id ? String(cmap.primary_kc_id).slice(0, 64) : null,
+        primary_kc_stable_key: cmap.primary_kc_stable_key ? String(cmap.primary_kc_stable_key).slice(0, 128) : null,
+        related_kc_ids: Array.isArray(cmap.related_kc_ids)
+          ? cmap.related_kc_ids.slice(0, 10).map((x) => String(x).slice(0, 64))
+          : [],
+        dimensions: cmap.dimensions && typeof cmap.dimensions === 'object' && !Array.isArray(cmap.dimensions) ? cmap.dimensions : {},
+      };
+    }
+  }
+  return {
+    profile_id: rawSnap.profile_id ? String(rawSnap.profile_id).slice(0, 64) : null,
+    profile_version_id: rawSnap.profile_version_id ? String(rawSnap.profile_version_id).slice(0, 64) : null,
+    taxonomy_id: rawSnap.taxonomy_id ? String(rawSnap.taxonomy_id).slice(0, 64) : null,
+    question_version: Number.isFinite(Number(rawSnap.question_version)) ? Number(rawSnap.question_version) : 1,
+    difficulty: rawSnap.difficulty ? String(rawSnap.difficulty).slice(0, 24) : null,
+    bloom_level: rawSnap.bloom_level ? String(rawSnap.bloom_level).slice(0, 24) : null,
+    mapping_version: rawSnap.mapping_version ?? null,
+    primary_kc_id: rawSnap.primary_kc_id ? String(rawSnap.primary_kc_id).slice(0, 64) : null,
+    primary_kc_stable_key: rawSnap.primary_kc_stable_key ? String(rawSnap.primary_kc_stable_key).slice(0, 128) : null,
+    related_kc_ids: Array.isArray(rawSnap.related_kc_ids)
+      ? rawSnap.related_kc_ids.slice(0, 10).map((x) => String(x).slice(0, 64))
+      : [],
+    dimensions: rawSnap.dimensions && typeof rawSnap.dimensions === 'object' && !Array.isArray(rawSnap.dimensions) ? rawSnap.dimensions : {},
+    children: cleanChildMap,
+  };
+}
+
 export const ALLOWED_DIRECT_VIDEO_DOMAINS = new Set([
   'storage.googleapis.com',
   'commondatastorage.googleapis.com',
@@ -415,7 +454,7 @@ export function normalizeQuestionSpec(raw, prefix = 'Câu hỏi', { allowGroup =
       normalizeQuestionSpec(
         {
           ...child,
-          id: child?.id || `${id}_c${idx + 1}`,
+          id: typeof child?.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(child.id) ? child.id : `${id}_c${idx + 1}`,
         },
         `${prefix} · Câu con #${idx + 1}`,
         { allowGroup: false }
@@ -451,6 +490,14 @@ export function normalizeQuestionSpec(raw, prefix = 'Câu hỏi', { allowGroup =
     };
   }
 
+  const bloomRaw = typeof raw.bloom_level === 'string' ? raw.bloom_level.trim().toUpperCase() : '';
+  const bloomLevel = BLOOM_LEVELS.includes(bloomRaw) ? bloomRaw : null;
+  const diffRaw = typeof raw.difficulty === 'string' ? raw.difficulty.trim().toUpperCase() : '';
+  const difficulty = QUESTION_DIFFICULTIES.includes(diffRaw) ? diffRaw : null;
+  const qVerNum = Number(raw.question_version ?? raw.current_version);
+  const questionVersion = Number.isFinite(qVerNum) && qVerNum >= 1 ? Math.floor(qVerNum) : null;
+  const liSnapshot = sanitizeLiSnapshot(raw.li_snapshot);
+
   return {
     id,
     question_id: questionId,
@@ -462,6 +509,10 @@ export function normalizeQuestionSpec(raw, prefix = 'Câu hỏi', { allowGroup =
     explanation,
     correct_feedback: correctFeedback,
     wrong_feedback: wrongFeedback,
+    ...(difficulty ? { difficulty } : {}),
+    ...(bloomLevel ? { bloom_level: bloomLevel } : {}),
+    ...(questionVersion ? { question_version: questionVersion } : {}),
+    ...(liSnapshot ? { li_snapshot: liSnapshot } : {}),
     ...(mediaUrl ? { media_url: mediaUrl, media_type: mediaType } : {}),
     ...(mediaItems.length > 0 ? { media_items: mediaItems } : {}),
     ...(childQuestions.length > 0 ? { child_questions: childQuestions } : {}),
@@ -842,9 +893,9 @@ export function gradeQuestionResponse(question, rawResponse = {}) {
       };
     }
     return {
-      is_correct: true,
+      is_correct: false,
       grading_status: 'PENDING_REVIEW',
-      earned_points: maxPoints,
+      earned_points: 0,
       max_points: maxPoints,
       feedback:
         question.correct_feedback ||
