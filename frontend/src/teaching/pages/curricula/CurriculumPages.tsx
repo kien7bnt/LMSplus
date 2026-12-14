@@ -19,6 +19,7 @@ import {
   SearchInput,
   errMsg,
   fmtMoney,
+  label,
   useAsync,
   useDebounced,
   useToast,
@@ -131,6 +132,15 @@ export const CurriculumListPage: React.FC = () => {
         <>
           <div className="t-card t-card--flush t-table-wrap" aria-busy={list.loading}>
             <table className="t-table t-course-table">
+              <colgroup>
+                <col style={{ width: 160 }} />
+                <col />
+                <col style={{ width: 160 }} />
+                <col style={{ width: 160 }} />
+                <col style={{ width: 160 }} />
+                <col style={{ width: 160 }} />
+                <col style={{ width: 160 }} />
+              </colgroup>
               <thead>
                 <tr>
                   <th>Mã khung</th>
@@ -150,19 +160,17 @@ export const CurriculumListPage: React.FC = () => {
                   const canEdit = canManage && isDraft;
                   const canDelete = canManage && isDraft && c.cohorts_count === 0;
                   const tuition = typeof c.final_tuition_fee === 'number' ? c.final_tuition_fee : 0;
-                  const feeCount = Number(c.service_fees_count || 0);
-                  const feeTotal = Number(c.service_fees_total || 0);
                   return (
                     <tr key={c.id}>
                       <td><span className="t-code-plain tabular-nums">{c.code}</span></td>
                       <td><Link to={`/teaching/curricula/${c.id}`} className="t-course-table__link">{c.title}</Link></td>
                       <td>
-                        <div className="t-inline-pills">
-                          <span className="t-version-pill tabular-nums">
-                            {c.version ? (/^v/i.test(c.version) ? c.version : `v${c.version}`) : '—'}
+                        <Badge kind="curriculumLifecycleStatus" value={effLifecycle}>
+                          <span className="tabular-nums">
+                            {label('curriculumLifecycleStatus', effLifecycle)}
+                            {c.version ? ` (${/^v/i.test(c.version) ? c.version : `v${c.version}`})` : ''}
                           </span>
-                          <Badge kind="curriculumLifecycleStatus" value={effLifecycle} />
-                        </div>
+                        </Badge>
                       </td>
                       <td className="t-num-col tabular-nums">{c.subjects_count}</td>
                       <td className="t-num-col tabular-nums">{c.cohorts_count}</td>
