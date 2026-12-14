@@ -610,15 +610,20 @@ export const Field: React.FC<{ label: string; hint?: string; error?: string; req
   );
 };
 
-export const Tabs: React.FC<{ tabs: Array<{ id: string; label: string; badge?: React.ReactNode }>; active: string; onChange: (id: string) => void }> = ({
-  tabs,
-  active,
-  onChange,
-}) => (
-  <div className="t-tabs" role="tablist">
+export const Tabs: React.FC<{
+  tabs: Array<{ id: string; label: string; badge?: React.ReactNode }>;
+  active: string;
+  onChange: (id: string) => void;
+  orientation?: 'horizontal' | 'vertical';
+}> = ({ tabs, active, onChange, orientation = 'horizontal' }) => (
+  <div
+    className={orientation === 'vertical' ? 't-tabs t-tabs--vertical' : 't-tabs'}
+    role="tablist"
+    aria-orientation={orientation}
+  >
     {tabs.map((t) => (
       <button key={t.id} type="button" role="tab" aria-selected={active === t.id} className="t-tab" onClick={() => onChange(t.id)}>
-        {t.label}
+        <span className="t-tab__label">{t.label}</span>
         {t.badge !== undefined && t.badge !== null && <span className="t-tab__badge tabular-nums">{t.badge}</span>}
       </button>
     ))}

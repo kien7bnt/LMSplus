@@ -80,52 +80,57 @@ export const CourseInfoTab: React.FC<{
         </div>
       )}
 
-      <Tabs
-        active={activeSubTab}
-        onChange={(v) => onSubTabChange(v as CourseInfoSubTab)}
-        tabs={INFO_SUB_TABS}
-      />
+      <div className="t-subpanel-layout">
+        <Tabs
+          orientation="vertical"
+          active={activeSubTab}
+          onChange={(v) => onSubTabChange(v as CourseInfoSubTab)}
+          tabs={INFO_SUB_TABS}
+        />
 
-      {activeSubTab === 'general' && <CourseGeneralInfoPanel course={course} />}
+        <div className="t-subpanel-content">
+          {activeSubTab === 'general' && <CourseGeneralInfoPanel course={course} />}
 
-      {activeSubTab === 'ownership' && <CourseOwnershipPanel courseId={course.id} onChanged={handleProfileSaved} />}
+          {activeSubTab === 'ownership' && <CourseOwnershipPanel courseId={course.id} onChanged={handleProfileSaved} />}
 
-      {activeSubTab === 'clo' && <CourseOutcomesPanel courseId={course.id} onChanged={handleProfileSaved} />}
+          {activeSubTab === 'clo' && <CourseOutcomesPanel courseId={course.id} onChanged={handleProfileSaved} />}
 
-      {needsProfile && (
-        profileReq.loading && !profileReq.data ? (
-          <Loading rows={5} />
-        ) : profileReq.error || !profileReq.data ? (
-          <ErrorState error={profileReq.error} onRetry={profileReq.reload} />
-        ) : (
-          <>
-            {activeSubTab === 'schedule_fee' && (
-              <CourseDurationRoomFeePanel
-                courseId={course.id}
-                profile={profileReq.data}
-                isDraftEditable={isDraftEditable}
-                onSaved={handleProfileSaved}
-              />
-            )}
-            {activeSubTab === 'prereq' && (
-              <CoursePrerequisitesPanel
-                courseId={course.id}
-                profile={profileReq.data}
-                isDraftEditable={isDraftEditable}
-                onSaved={handleProfileSaved}
-              />
-            )}
-            {activeSubTab === 'assessment' && (
-              <CourseAssessmentPanel
-                courseId={course.id}
-                profile={profileReq.data}
-                isDraftEditable={isDraftEditable}
-                onSaved={handleProfileSaved}
-              />
-            )}
-          </>
-        )
-      )}
+          {needsProfile && (
+            profileReq.loading && !profileReq.data ? (
+              <Loading rows={5} />
+            ) : profileReq.error || !profileReq.data ? (
+              <ErrorState error={profileReq.error} onRetry={profileReq.reload} />
+            ) : (
+              <>
+                {activeSubTab === 'schedule_fee' && (
+                  <CourseDurationRoomFeePanel
+                    courseId={course.id}
+                    profile={profileReq.data}
+                    isDraftEditable={isDraftEditable}
+                    onSaved={handleProfileSaved}
+                  />
+                )}
+                {activeSubTab === 'prereq' && (
+                  <CoursePrerequisitesPanel
+                    courseId={course.id}
+                    profile={profileReq.data}
+                    isDraftEditable={isDraftEditable}
+                    onSaved={handleProfileSaved}
+                  />
+                )}
+                {activeSubTab === 'assessment' && (
+                  <CourseAssessmentPanel
+                    courseId={course.id}
+                    profile={profileReq.data}
+                    isDraftEditable={isDraftEditable}
+                    onSaved={handleProfileSaved}
+                  />
+                )}
+              </>
+            )
+          )}
+        </div>
+      </div>
     </div>
   );
 };

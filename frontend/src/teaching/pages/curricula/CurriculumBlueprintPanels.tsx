@@ -364,15 +364,19 @@ export const CurriculumBlueprintWorkspace: React.FC<{
           </div>
         </div>
 
-        <Tabs
-          tabs={[
-            { id: 'general', label: 'Thông tin chung & Đầu vào' },
-            { id: 'tuition', label: 'Dịch vụ & Học phí', badge: fees.length },
-            { id: 'graduation', label: 'Điều kiện tốt nghiệp' },
-          ]}
-          active={overviewSubTab}
-          onChange={(id) => setOverviewSubTab(id as 'general' | 'tuition' | 'graduation')}
-        />
+        <div className="t-subpanel-layout">
+          <Tabs
+            orientation="vertical"
+            tabs={[
+              { id: 'general', label: 'Thông tin chung & Đầu vào' },
+              { id: 'tuition', label: 'Dịch vụ & Học phí', badge: fees.length },
+              { id: 'graduation', label: 'Điều kiện tốt nghiệp' },
+            ]}
+            active={overviewSubTab}
+            onChange={(id) => setOverviewSubTab(id as 'general' | 'tuition' | 'graduation')}
+          />
+
+          <div className="t-subpanel-content">
 
         {/* 1.2.1 Thông tin chung */}
         {overviewSubTab === 'general' && (
@@ -699,6 +703,8 @@ export const CurriculumBlueprintWorkspace: React.FC<{
             </Btn>
           </div>
         )}
+          </div>
+        </div>
       </form>
     );
   }
