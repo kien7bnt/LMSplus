@@ -149,7 +149,7 @@ export const ClassListPage: React.FC = () => {
             />
           ) : (
             <>
-              <div className="t-card t-card--flush" aria-busy={listReq.loading}>
+              <div className="t-table-card" aria-busy={listReq.loading}>
                 <div className="t-table-wrap t-class-list-wrap">
                   <table className="t-table t-course-table t-sub-compact t-class-list-table">
                   <thead>

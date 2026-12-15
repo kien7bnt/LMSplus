@@ -261,7 +261,7 @@ export const AdminAccountsPage: React.FC = () => {
           />
         ) : (
           <>
-            <div className="t-card t-card--flush t-table-wrap" aria-busy={dataReq.loading}>
+            <div className="t-table-card t-table-wrap" aria-busy={dataReq.loading}>
               <table className="t-table t-course-table">
                 <thead>
                   <tr>

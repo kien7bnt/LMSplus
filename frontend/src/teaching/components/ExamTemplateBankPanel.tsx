@@ -148,6 +148,18 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
 
   const isExamVault = bankScope === 'EXAM_BANK';
 
+  const scopeHeading = useMemo(() => {
+    if (selectedNode.level === 'ALL') {
+      return isExamVault
+        ? 'Tất cả bài kiểm tra Kho Khảo thí'
+        : 'Tất cả bài kiểm tra Kho Giảng dạy';
+    }
+    if (selectedNode.level === 'COURSE') {
+      return `Tất cả bài kiểm tra môn ${selectedNode.title}`;
+    }
+    return selectedNode.title;
+  }, [selectedNode, isExamVault]);
+
   const confirmDelete = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
@@ -165,50 +177,56 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <div className="em-toolbar">
-        <div className="em-toolbar__row">
+    <div className="em-qb-main-card">
+      <div className="em-qb-header">
+        <div className="em-qb-header__title-wrap">
           {onOpenMobileTree && (
             <Btn small variant="secondary" className="em-mobile-tree-btn" onClick={onOpenMobileTree}>
-              Đề cương
+              Đề cương ({selectedNode.level === 'ALL' ? 'Tất cả' : selectedNode.title})
             </Btn>
           )}
-          <div style={{ flex: '1 1 240px', minWidth: 0 }}>
-            <SearchInput
-              value={search}
-              onChange={setSearch}
-              placeholder="Tìm tên bài kiểm tra, mô tả..."
-            />
+          <div style={{ minWidth: 0 }}>
+            <h2 className="em-qb-heading">{scopeHeading}</h2>
+            <p className="em-qb-subheading">
+              {isExamVault
+                ? 'Bài kiểm tra đánh giá chuẩn (gắn Bộ đề gốc, Ma trận đề hoặc Câu hỏi Chính thức) tự kế thừa khi mở Lớp môn học'
+                : 'Bài kiểm tra luyện tập gắn với Môn học / Chủ đề / Chương / Bài học trong Kho Giảng dạy'}
+            </p>
           </div>
-          <UiSelect
-            className="t-select"
-            style={{ width: 'auto', minWidth: 168 }}
-            value={scopeFilter}
-            onChange={(e) => setScopeFilter(e.target.value as '' | ExamScopeType)}
-            aria-label="Lọc theo phạm vi áp dụng"
+        </div>
+
+        <div className="em-qb-toolbar-actions">
+          <Btn
+            small
+            variant="primary"
+            disabled={!selectedCourseCanEdit}
+            onClick={() => setCreateOpen(true)}
+            icon={<IconPlus size={14} />}
           >
-            <option value="">Tất cả phạm vi</option>
-            <option value="COURSE">Toàn môn học</option>
-            <option value="TOPIC">Theo Chủ đề</option>
-            <option value="CHAPTER">Theo Chương</option>
-            <option value="LESSON">Theo Bài học</option>
-          </UiSelect>
-          <div className="t-actions" style={{ marginLeft: 'auto' }}>
-            <Btn
-              small
-              variant="primary"
-              disabled={!selectedCourseCanEdit}
-              onClick={() => setCreateOpen(true)}
-             icon={<IconPlus size={14} />}>
-              Thêm bài kiểm tra
-            </Btn>
-          </div>
+            Thêm bài kiểm tra
+          </Btn>
         </div>
-        <div className="t-small t-muted">
-          {isExamVault
-            ? 'Lưu bài kiểm tra đánh giá chuẩn (gắn Bộ đề gốc, Ma trận đề hoặc Câu hỏi Chính thức) để tự kế thừa khi mở Lớp môn học.'
-            : 'Lưu bài kiểm tra luyện tập gắn với Môn học / Chủ đề / Chương / Bài học trong Kho Giảng dạy.'}
-        </div>
+      </div>
+
+      <div className="em-qb-filters-2">
+        <SearchInput
+          value={search}
+          onChange={setSearch}
+          placeholder="Tìm tên bài kiểm tra, mô tả…"
+          label="Tìm kiếm bài kiểm tra"
+        />
+        <UiSelect
+          className="t-input"
+          value={scopeFilter}
+          onChange={(e) => setScopeFilter(e.target.value as '' | ExamScopeType)}
+          aria-label="Lọc theo phạm vi áp dụng"
+        >
+          <option value="">Tất cả phạm vi</option>
+          <option value="COURSE">Toàn môn học</option>
+          <option value="TOPIC">Theo Chủ đề</option>
+          <option value="CHAPTER">Theo Chương</option>
+          <option value="LESSON">Theo Bài học</option>
+        </UiSelect>
       </div>
 
       {listReq.loading && items.length === 0 && <Loading rows={4} />}
@@ -234,12 +252,11 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
 
       {!listReq.error && items.length > 0 && (
         <div className={listReq.loading ? 'em-refreshing' : undefined}>
-          <div className="t-table-wrap">
+          <div className="t-table-card t-table-wrap">
             <table className="t-table">
               <thead>
                 <tr>
                   <th>Bài kiểm tra</th>
-                  <th>Môn học &amp; Đề cương</th>
                   <th>Nguồn đề</th>
                   <th>Cấu hình &amp; Chế độ</th>
                   <th className="actions">Thao tác</th>
@@ -248,10 +265,9 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
               <tbody>
                 {items.map((tpl) => {
                   const src = getSourceSummary(tpl);
-                  const hierarchyParts = [tpl.topic_title, tpl.chapter_title, tpl.lesson_title].filter(Boolean);
                   return (
                     <tr key={tpl.id}>
-                      <td style={{ minWidth: 150 }}>
+                      <td style={{ minWidth: 165 }}>
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
                           <Tone tone={isExamVault ? 'info' : 'neutral'}>
                             {isExamVault ? 'Khảo thí' : 'Luyện tập'}
@@ -266,16 +282,7 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
                           </div>
                         )}
                       </td>
-                      <td className="t-small" style={{ minWidth: 120 }}>
-                        <div>
-                          <strong>{tpl.course_code || 'Môn học'}</strong>
-                          {tpl.course_title ? ` — ${tpl.course_title}` : ''}
-                        </div>
-                        <div className="t-muted" style={{ marginTop: 2 }}>
-                          {hierarchyParts.length > 0 ? hierarchyParts.join(' › ') : 'Áp dụng toàn môn học'}
-                        </div>
-                      </td>
-                      <td className="t-small" style={{ minWidth: 120 }}>
+                      <td className="t-small" style={{ minWidth: 130 }}>
                         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                           <span className="t-code-plain tabular-nums">{src.kindLabel}</span>
                           <span className="t-code-plain tabular-nums">{src.code}</span>

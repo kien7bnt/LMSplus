@@ -90,7 +90,7 @@ export const TimetableFacilitiesPanel: React.FC<{
               }
             />
           ) : (
-            <div className="t-card t-card--flush t-table-wrap">
+            <div className="t-table-card t-table-wrap">
               <table className="t-table t-course-table">
                 <thead>
                   <tr>
@@ -190,7 +190,7 @@ export const TimetableFacilitiesPanel: React.FC<{
               }
             />
           ) : (
-            <div className="t-card t-card--flush t-table-wrap">
+            <div className="t-table-card t-table-wrap">
               <table className="t-table t-course-table">
                 <thead>
                   <tr>
@@ -297,7 +297,7 @@ export const TimetableFacilitiesPanel: React.FC<{
               }
             />
           ) : (
-            <div className="t-card t-card--flush t-table-wrap">
+            <div className="t-table-card t-table-wrap">
               <table className="t-table t-course-table">
                 <thead>
                   <tr>
@@ -397,7 +397,7 @@ export const TimetableFacilitiesPanel: React.FC<{
               }
             />
           ) : (
-            <div className="t-card t-card--flush t-table-wrap">
+            <div className="t-table-card t-table-wrap">
               <table className="t-table t-course-table">
                 <thead>
                   <tr>
@@ -484,7 +484,7 @@ export const TimetableFacilitiesPanel: React.FC<{
               }
             />
           ) : (
-            <div className="t-card t-card--flush t-table-wrap">
+            <div className="t-table-card t-table-wrap">
               <table className="t-table t-course-table">
                 <thead>
                   <tr>

@@ -634,3 +634,10 @@ export const IconExternalLink: React.FC<IconProps> = ({ size = 15, className }) 
   </svg>
 );
 
+export const IconClock: React.FC<IconProps> = ({ size = 14, className }) => (
+  <svg {...baseProps(size, className)}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l3 2" />
+  </svg>
+);
+

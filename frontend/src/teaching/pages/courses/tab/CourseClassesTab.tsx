@@ -12,7 +12,7 @@ export const CourseClassesTab: React.FC<{ course: CourseDetail }> = ({ course: c
       </Link>
     }
   >
-    <div className="m-semantic-notice" data-tone="info" style={{ marginBottom: 14 }}>
+    <div className="m-semantic-notice" data-tone="info">
       Môn học luôn được đóng gói vào <strong>Khung chương trình</strong>. Khi tạo <strong>Khóa học</strong> từ khung đã ban hành, hệ thống tự động tạo lớp môn học tương ứng.
     </div>
     {c.classes.length === 0 ? (

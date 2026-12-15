@@ -17,7 +17,7 @@ import {
   QuestionType,
   masterApi,
 } from '../../api';
-import { BankFolderTreeSidebar, BankTreeSelectedNode, countExamTemplatesInNode } from '../../components/BankFolderTreeSidebar';
+import { BankFolderTreeSidebar, BankTreeSelectedNode } from '../../components/BankFolderTreeSidebar';
 import { ExamMatrix2DBuilderModal, ExamMatrixDetailModal } from '../../components/ExamMatrix2DModal';
 import { ExamTemplateBankPanel } from '../../components/ExamTemplateBankPanel';
 import { LatexInputControl, MathText } from '../../components/LatexSupport';
@@ -27,7 +27,6 @@ import { QuestionBankEduMatePanel } from '../../components/QuestionBankEduMatePa
 import { QuestionDetailDrawer } from '../../components/QuestionDetailDrawer';
 import { Badge,
   Btn,
-  Card,
   ConfirmDialog,
   EmptyState,
   ErrorState,
@@ -105,14 +104,6 @@ export const ExamBankWorkspace: React.FC<{
     if (onTabChange) onTabChange(next);
     else setLocalSubTab(next);
   };
-  const [examTemplatesCount, setExamTemplatesCount] = useState<number | undefined>(undefined);
-  const treeExamTemplatesTotal = useMemo(
-    () => countExamTemplatesInNode(treeCourses, selectedNode),
-    [treeCourses, selectedNode]
-  );
-  useEffect(() => {
-    setExamTemplatesCount(undefined);
-  }, [selectedNode, reloadNonce, subTab]);
   const [questionTypeFilter, setQuestionTypeFilter] = useState<QuestionType | ''>('');
   const [difficultyFilter, setDifficultyFilter] = useState<QuestionDifficulty | ''>('');
   const [statusFilter, setStatusFilter] = useState<AssetWorkflowStatus | ''>('');
@@ -284,15 +275,11 @@ export const ExamBankWorkspace: React.FC<{
             setPage(1);
           }}
           tabs={[
-            { id: 'questions', label: 'Câu hỏi Khảo thí', badge: questionsReq.data?.total },
-            { id: 'blueprints', label: 'Ma trận Đề thi', badge: blueprintsReq.data?.items.length },
-            { id: 'paper_sets', label: 'Bộ đề gốc & Mã đề', badge: paperSetsReq.data?.items.length },
-            {
-              id: 'exam_templates',
-              label: 'Ngân hàng bài kiểm tra',
-              badge: subTab === 'exam_templates' ? (examTemplatesCount ?? treeExamTemplatesTotal) : undefined,
-            },
-            { id: 'assignments', label: 'Bài tập đánh giá', badge: examAssignmentsReq.data?.total },
+            { id: 'questions', label: 'Câu hỏi Khảo thí' },
+            { id: 'blueprints', label: 'Ma trận Đề thi' },
+            { id: 'paper_sets', label: 'Bộ đề gốc & Mã đề' },
+            { id: 'exam_templates', label: 'Ngân hàng bài kiểm tra' },
+            { id: 'assignments', label: 'Bài tập đánh giá' },
           ]}
         />
 
@@ -339,62 +326,77 @@ export const ExamBankWorkspace: React.FC<{
             canCreate={canCreateBp}
           />
         ) : subTab === 'exam_templates' ? (
-          <Card>
-            <ExamTemplateBankPanel
-              bankScope="EXAM_BANK"
-              courses={treeCourses}
-              selectedNode={selectedNode}
-              onOpenMobileTree={() => setMobileTreeOpen(true)}
-              onChanged={onReload}
-              onTotalChange={setExamTemplatesCount}
-            />
-          </Card>
+          <ExamTemplateBankPanel
+            bankScope="EXAM_BANK"
+            courses={treeCourses}
+            selectedNode={selectedNode}
+            onOpenMobileTree={() => setMobileTreeOpen(true)}
+            onChanged={onReload}
+          />
         ) : (
-          <>
-            <div className="em-filter-card">
-              <div className="t-toolbar" style={{ flexWrap: 'wrap' }}>
+          <div className="em-qb-main-card">
+            <div className="em-qb-header">
+              <div className="em-qb-header__title-wrap">
                 <Btn small variant="secondary" className="em-mobile-tree-btn" onClick={() => setMobileTreeOpen(true)}>
                   Đề cương ({selectedNode.level === 'ALL' ? 'Tất cả' : selectedNode.title})
                 </Btn>
-
-                {subTab === 'assignments' && (
-                  <SearchInput value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Tìm mã hoặc nội dung bài tập…" />
-                )}
-
-                {subTab !== 'blueprints' && (
-                  <UiSelect className="t-input" aria-label="Lọc theo trạng thái duyệt" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value as AssetWorkflowStatus | ''); setPage(1); }}>
-                    <option value="">Mọi trạng thái quy trình</option>
-                    <option value="DRAFT">Bản nháp</option>
-                    <option value="REVIEW">Chờ duyệt</option>
-                    <option value="APPROVED">Đã duyệt (chờ công bố)</option>
-                    <option value="OFFICIAL">Chính thức</option>
-                  </UiSelect>
-                )}
-
-                <div className="t-actions" style={{ marginLeft: 'auto' }}>
-                  {subTab === 'blueprints' && canCreateBp && (
-                    <Btn small variant="primary" onClick={() => { setEditingBp(null); setCreateBpOpen(true); }} icon={<IconPlus size={14} />}>
-                      Khởi tạo Ma trận Đề thi
-                    </Btn>
-                  )}
-                  {subTab === 'paper_sets' && canCreateBp && (
-                    <Btn small variant="primary" onClick={() => setCreatePaperSetOpen(true)} icon={<IconPlus size={14} />}>
-                      Tạo Bộ đề kiểm tra
-                    </Btn>
-                  )}
-                  {subTab === 'assignments' && canCreateBp && (
-                    <Btn small variant="primary" onClick={() => setCreateExamAssignmentOpen(true)} icon={<IconPlus size={14} />}>
-                      Tạo bài tập đánh giá
-                    </Btn>
-                  )}
+                <div style={{ minWidth: 0 }}>
+                  <h2 className="em-qb-heading">
+                    {subTab === 'blueprints'
+                      ? 'Ma trận Đề thi'
+                      : subTab === 'paper_sets'
+                        ? 'Bộ đề gốc & Mã đề'
+                        : selectedNode.level === 'ALL'
+                          ? 'Tất cả bài tập đánh giá'
+                          : selectedNode.level === 'COURSE'
+                            ? `Bài tập đánh giá môn ${selectedNode.title}`
+                            : selectedNode.title}
+                  </h2>
+                  <p className="em-qb-subheading">
+                    Kho Đề thi &amp; Khảo thí — Chỉ câu hỏi, ma trận và bộ đề đạt trạng thái Chính thức mới được sinh mã đề hoặc mở kỳ thi lớp
+                  </p>
                 </div>
+              </div>
+
+              <div className="em-qb-toolbar-actions">
+                {subTab === 'blueprints' && canCreateBp && (
+                  <Btn small variant="primary" onClick={() => { setEditingBp(null); setCreateBpOpen(true); }} icon={<IconPlus size={14} />}>
+                    Khởi tạo Ma trận Đề thi
+                  </Btn>
+                )}
+                {subTab === 'paper_sets' && canCreateBp && (
+                  <Btn small variant="primary" onClick={() => setCreatePaperSetOpen(true)} icon={<IconPlus size={14} />}>
+                    Tạo Bộ đề kiểm tra
+                  </Btn>
+                )}
+                {subTab === 'assignments' && canCreateBp && (
+                  <Btn small variant="primary" onClick={() => setCreateExamAssignmentOpen(true)} icon={<IconPlus size={14} />}>
+                    Tạo bài tập đánh giá
+                  </Btn>
+                )}
               </div>
             </div>
 
-            <Card>
-              <div className="m-semantic-notice" data-tone="info" style={{ padding: 12, marginBottom: 14 }}>
-                <strong>Kho Đề thi &amp; Khảo thí tách biệt nghiêm ngặt:</strong> Chỉ câu hỏi, ma trận và bộ đề đạt trạng thái <strong>Chính thức</strong> mới được sinh mã đề hoặc mở kỳ thi lớp.
+            {subTab !== 'blueprints' && (
+              <div className={subTab === 'assignments' ? 'em-qb-filters-2' : undefined}>
+                {subTab === 'assignments' && (
+                  <SearchInput value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Tìm mã hoặc nội dung bài tập…" label="Tìm kiếm bài tập đánh giá" />
+                )}
+                <UiSelect
+                  className="t-input"
+                  style={subTab === 'paper_sets' ? { maxWidth: 260 } : undefined}
+                  aria-label="Lọc theo trạng thái duyệt"
+                  value={statusFilter}
+                  onChange={(e) => { setStatusFilter(e.target.value as AssetWorkflowStatus | ''); setPage(1); }}
+                >
+                  <option value="">Mọi trạng thái quy trình</option>
+                  <option value="DRAFT">Bản nháp</option>
+                  <option value="REVIEW">Chờ duyệt</option>
+                  <option value="APPROVED">Đã duyệt (chờ công bố)</option>
+                  <option value="OFFICIAL">Chính thức</option>
+                </UiSelect>
               </div>
+            )}
 
           {subTab === 'blueprints' && (
             <>
@@ -407,7 +409,7 @@ export const ExamBankWorkspace: React.FC<{
                 />
               )}
               {blueprintsReq.data && blueprintsReq.data.items.length > 0 && (
-                <div className={`t-table-wrap${blueprintsReq.loading ? ' em-refreshing' : ''}`}>
+                <div className={`t-table-card t-table-wrap${blueprintsReq.loading ? ' em-refreshing' : ''}`}>
                   <table className="t-table">
                     <thead>
                       <tr>
@@ -527,7 +529,7 @@ export const ExamBankWorkspace: React.FC<{
                 />
               )}
               {paperSetsReq.data && paperSetsReq.data.items.length > 0 && (
-                <div className={`t-table-wrap${paperSetsReq.loading ? ' em-refreshing' : ''}`}>
+                <div className={`t-table-card t-table-wrap${paperSetsReq.loading ? ' em-refreshing' : ''}`}>
                   <table className="t-table">
                     <thead>
                       <tr>
@@ -611,7 +613,7 @@ export const ExamBankWorkspace: React.FC<{
               )}
               {examAssignmentsReq.data && examAssignmentsReq.data.items.length > 0 && (
                 <>
-                  <div className={`t-table-wrap${examAssignmentsReq.loading ? ' em-refreshing' : ''}`}>
+                  <div className={`t-table-card t-table-wrap${examAssignmentsReq.loading ? ' em-refreshing' : ''}`}>
                     <table className="t-table">
                       <thead>
                         <tr>
@@ -682,8 +684,7 @@ export const ExamBankWorkspace: React.FC<{
               )}
             </>
           )}
-            </Card>
-          </>
+          </div>
         )}
       </div>
 

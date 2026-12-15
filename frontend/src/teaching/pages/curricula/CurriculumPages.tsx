@@ -130,7 +130,7 @@ export const CurriculumListPage: React.FC = () => {
       )}
       {list.data && sortedItems.length > 0 && (
         <>
-          <div className="t-card t-card--flush t-table-wrap" aria-busy={list.loading}>
+          <div className="t-table-card t-table-wrap" aria-busy={list.loading}>
             <table className="t-table t-course-table">
               <colgroup>
                 <col style={{ width: 160 }} />

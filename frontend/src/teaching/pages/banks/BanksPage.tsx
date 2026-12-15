@@ -37,7 +37,7 @@ import {
   SimpleCourseOption,
   WorkflowConfigModal,
 } from './BankWorkflowAndSharingPanels';
-import { BankFolderTreeSidebar, BankTreeSelectedNode, countExamTemplatesInNode } from '../../components/BankFolderTreeSidebar';
+import { BankFolderTreeSidebar, BankTreeSelectedNode } from '../../components/BankFolderTreeSidebar';
 import { ExamTemplateBankPanel } from '../../components/ExamTemplateBankPanel';
 import { QuestionBankEduMatePanel } from '../../components/QuestionBankEduMatePanel';
 import { QuestionDesignerModal } from '../../components/QuestionDesignerModal';
@@ -47,7 +47,6 @@ import { QuickImportQuestionsModal } from '../../components/QuickImportQuestions
 import { ExamBankWorkspace } from './ExamBankPanels';
 import { Badge,
   Btn,
-  Card,
   ConfirmDialog,
   EmptyState,
   ErrorState,
@@ -133,13 +132,9 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
     [embeddedCourseId, needExamTree]
   );
   const treeRes = bankScope === 'EXAM_BANK' ? examTreeRes : teachingTreeRes;
-  const [teachingExamCount, setTeachingExamCount] = useState<number | undefined>(undefined);
   const [teachingExamReloadNonce, setTeachingExamReloadNonce] = useState(0);
   const [selected, setSelected] = useState<SelectedNode>({ level: 'ALL' });
   const bankTab = activeTabFromUrl;
-  useEffect(() => {
-    setTeachingExamCount(undefined);
-  }, [selected, bankScope, teachingExamReloadNonce, bankTab]);
   const setBankTab = (
     nextTab:
       | 'questions'
@@ -346,11 +341,6 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
     };
   }, [teachingTreeRes.data]);
 
-  const scopedTeachingExamCount = useMemo(
-    () => countExamTemplatesInNode(teachingTreeRes.data?.courses || [], selected),
-    [teachingTreeRes.data, selected]
-  );
-
   const examVaultStats = useMemo(() => {
     const crs = examTreeRes.data?.courses || [];
     return {
@@ -555,15 +545,11 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
               active={bankTab}
               onChange={(t) => { setBankTab(t as typeof bankTab); setPage(1); }}
               tabs={[
-                { id: 'questions', label: 'Ngân hàng câu hỏi', badge: questionsRes.data?.total ?? (treeRes.data ? teachingVaultStats.questions : undefined) },
-                { id: 'assignments', label: 'Ngân hàng bài tập', badge: assignmentsRes.data?.total ?? (treeRes.data ? teachingVaultStats.assignments : undefined) },
-                {
-                  id: 'exam_templates',
-                  label: 'Ngân hàng bài kiểm tra',
-                  badge: bankTab === 'exam_templates' ? (teachingExamCount ?? scopedTeachingExamCount) : (treeRes.data ? teachingVaultStats.examTemplates : undefined),
-                },
-                { id: 'resources', label: 'Ngân hàng tài liệu', badge: resourcesRes.data?.total ?? (treeRes.data ? teachingVaultStats.resources : undefined) },
-                { id: 'assets', label: 'Kho dùng chung & Độc lập', badge: assetsRes.data?.total },
+                { id: 'questions', label: 'Ngân hàng câu hỏi' },
+                { id: 'assignments', label: 'Ngân hàng bài tập' },
+                { id: 'exam_templates', label: 'Ngân hàng bài kiểm tra' },
+                { id: 'resources', label: 'Ngân hàng tài liệu' },
+                { id: 'assets', label: 'Kho dùng chung & Độc lập' },
               ]}
             />
 
@@ -628,60 +614,100 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                 canCreate={treeRes.loading && !treeRes.data ? true : canCreateAny}
               />
             ) : bankTab === 'exam_templates' ? (
-              <Card>
-                <ExamTemplateBankPanel
-                  bankScope="TEACHING_BANK"
-                  courses={treeRes.data?.courses || []}
-                  selectedNode={selected}
-                  onOpenMobileTree={() => setMobileTreeOpen(true)}
-                  reloadNonce={teachingExamReloadNonce}
-                  onChanged={reloadAll}
-                  onTotalChange={setTeachingExamCount}
-                />
-              </Card>
+              <ExamTemplateBankPanel
+                bankScope="TEACHING_BANK"
+                courses={treeRes.data?.courses || []}
+                selectedNode={selected}
+                onOpenMobileTree={() => setMobileTreeOpen(true)}
+                reloadNonce={teachingExamReloadNonce}
+                onChanged={reloadAll}
+              />
             ) : (
-              <>
-                <div className="em-filter-card">
-                  <div className="t-toolbar" style={{ flexWrap: 'wrap' }}>
+              <div className="em-qb-main-card">
+                <div className="em-qb-header">
+                  <div className="em-qb-header__title-wrap">
                     <Btn small variant="secondary" className="em-mobile-tree-btn" onClick={() => setMobileTreeOpen(true)}>
                       Đề cương ({selected.level === 'ALL' ? 'Tất cả' : selected.title})
                     </Btn>
-                    <SearchInput value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Tìm mã, nội dung hoặc thẻ…" />
-                    <UiSelect
-                      className="t-input"
-                      aria-label="Lọc theo trạng thái quy trình"
-                      value={workflowFilter}
-                      onChange={(e) => { setWorkflowFilter(e.target.value as AssetWorkflowStatus | ''); setPage(1); }}
-                    >
-                      <option value="">Mọi trạng thái duyệt</option>
-                      <option value="DRAFT">Bản nháp</option>
-                      <option value="REVIEW">Chờ thẩm định</option>
-                      <option value="APPROVED">Đã duyệt (chờ công bố)</option>
-                      <option value="OFFICIAL">Chính thức</option>
-                    </UiSelect>
-                    <div className="t-actions" style={{ marginLeft: 'auto' }}>
-                      {bankTab === 'assignments' && (
-                        <Btn small variant="primary" disabled={!canCreateAny} onClick={() => setCreateAssignmentOpen(true)} icon={<IconPlus size={14} />}>Thêm bài tập</Btn>
-                      )}
-                      {bankTab === 'resources' && (
-                        <Btn small variant="primary" disabled={!canCreateAny} onClick={() => setCreateResourceOpen(true)} icon={<IconPlus size={14} />}>Đẩy / Thêm tài liệu</Btn>
-                      )}
+                    <div style={{ minWidth: 0 }}>
+                      <h2 className="em-qb-heading">
+                        {bankTab === 'assets'
+                          ? 'Kho dùng chung & Độc lập'
+                          : selected.level === 'ALL'
+                            ? bankTab === 'assignments'
+                              ? 'Tất cả bài tập Kho Giảng dạy'
+                              : 'Tất cả tài liệu Kho Giảng dạy'
+                            : selected.level === 'COURSE'
+                              ? bankTab === 'assignments'
+                                ? `Tất cả bài tập môn ${selected.title}`
+                                : `Tất cả tài liệu môn ${selected.title}`
+                              : selected.title}
+                      </h2>
+                      <p className="em-qb-subheading">
+                        {bankTab === 'assignments'
+                          ? 'Kho Giảng dạy — Bài tập mẫu luyện tập & giao lớp gắn theo đề cương môn học'
+                          : bankTab === 'resources'
+                            ? 'Kho Giảng dạy — Tài liệu bài giảng, slide, video & tệp tham khảo gắn theo đề cương'
+                            : 'Kho học liệu dùng chung nhiều bài học hoặc độc lập ngoài khung đề cương'}
+                      </p>
                     </div>
+                  </div>
+
+                  <div className="em-qb-toolbar-actions">
+                    {bankTab === 'assignments' && (
+                      <Btn small variant="primary" disabled={!canCreateAny} onClick={() => setCreateAssignmentOpen(true)} icon={<IconPlus size={14} />}>Thêm bài tập</Btn>
+                    )}
+                    {bankTab === 'resources' && (
+                      <Btn small variant="primary" disabled={!canCreateAny} onClick={() => setCreateResourceOpen(true)} icon={<IconPlus size={14} />}>Đẩy / Thêm tài liệu</Btn>
+                    )}
+                    {bankTab === 'assets' && (
+                      <Btn
+                        small
+                        variant="primary"
+                        onClick={() => {
+                          setIndependentDefaultCourse(selectedCourseIdForModals);
+                          setCreateIndependentOpen('TEACHING_BANK');
+                        }}
+                        icon={<IconPlus size={14} />}
+                      >
+                        Tạo học liệu độc lập
+                      </Btn>
+                    )}
                   </div>
                 </div>
 
-                <Card>
-                  {!treeRes.loading && !canCreateAny ? (
-                    <div className="m-semantic-notice" data-tone="warning" style={{ marginBottom: 16 }}>
-                      Chưa có bài học nào trong các môn học bạn phụ trách. Hãy tạo ít nhất 1 Chương và 1 Bài học trong <strong>Môn học &amp; Giáo trình</strong> để gắn học liệu.
-                    </div>
-                  ) : (
-                    <div className="m-semantic-notice" data-tone="info" style={{ padding: 12, marginBottom: 14 }}>
-                      {isLeafLesson
-                        ? <>Đang xem tại bài học <strong>{selected.title}</strong>.</>
-                        : <>Đang xem tổng hợp cho <strong>{selected.level === 'ALL' ? 'toàn bộ giáo trình' : selected.title}</strong>. Học liệu mới trong Kho Giảng dạy mặc định ở <strong>Bản nháp</strong> và cần đạt <strong>Chính thức</strong> khi ban hành môn học.</>}
-                    </div>
-                  )}
+                {!treeRes.loading && !canCreateAny && bankTab !== 'assets' && (
+                  <div className="m-semantic-notice" data-tone="warning">
+                    Chưa có bài học nào trong các môn học bạn phụ trách. Hãy tạo ít nhất 1 Chương và 1 Bài học trong <strong>Môn học &amp; Giáo trình</strong> để gắn học liệu.
+                  </div>
+                )}
+
+                <div className="em-qb-filters-2">
+                  <SearchInput
+                    value={q}
+                    onChange={(v) => { setQ(v); setPage(1); }}
+                    placeholder={
+                      bankTab === 'assignments'
+                        ? 'Tìm tên bài tập, mô tả…'
+                        : bankTab === 'resources'
+                          ? 'Tìm tên tài liệu, thẻ…'
+                          : 'Tìm mã, nội dung hoặc thẻ…'
+                    }
+                    label="Tìm kiếm học liệu"
+                  />
+                  <UiSelect
+                    className="t-input"
+                    aria-label="Lọc theo trạng thái quy trình"
+                    value={workflowFilter}
+                    onChange={(e) => { setWorkflowFilter(e.target.value as AssetWorkflowStatus | ''); setPage(1); }}
+                  >
+                    <option value="">Mọi trạng thái duyệt</option>
+                    <option value="DRAFT">Bản nháp</option>
+                    <option value="REVIEW">Chờ thẩm định</option>
+                    <option value="APPROVED">Đã duyệt (chờ công bố)</option>
+                    <option value="OFFICIAL">Chính thức</option>
+                  </UiSelect>
+                </div>
 
             {bankTab === 'assignments' && (
               <>
@@ -692,12 +718,11 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                 )}
                 {assignmentsRes.data && assignmentsRes.data.items.length > 0 && (
                   <>
-                    <div className={`t-table-wrap${assignmentsRes.loading ? ' em-refreshing' : ''}`}>
+                    <div className={`t-table-card t-table-wrap${assignmentsRes.loading ? ' em-refreshing' : ''}`}>
                       <table className="t-table">
                         <thead>
                           <tr>
                             <th>Bài tập mẫu</th>
-                            <th>Bài học gắn kết</th>
                             <th>Hình thức &amp; Điểm</th>
                             <th>Quy trình &amp; Cập nhật</th>
                             <th className="actions">Thao tác</th>
@@ -712,7 +737,6 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                                   <MathText text={a.description || a.instructions.slice(0, 90)} />
                                 </div>
                               </td>
-                              <td className="t-small">{a.course_code} › {a.lesson_title}</td>
                               <td className="t-small">
                                 <div>{label('submissionType', a.submission_type)}</div>
                                 <div className="t-muted tabular-nums" style={{ marginTop: 2 }}>
@@ -829,12 +853,11 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                 )}
                 {resourcesRes.data && resourcesRes.data.items.length > 0 && (
                   <>
-                    <div className={`t-table-wrap${resourcesRes.loading ? ' em-refreshing' : ''}`}>
+                    <div className={`t-table-card t-table-wrap${resourcesRes.loading ? ' em-refreshing' : ''}`}>
                       <table className="t-table">
                         <thead>
                           <tr>
                             <th>Tài liệu</th>
-                            <th>Bài học gắn kết</th>
                             <th>Quy trình</th>
                             <th>Loại &amp; Liên kết</th>
                             <th className="actions">Thao tác</th>
@@ -853,7 +876,6 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                                 </div>
                                 {r.description && <div className="t-small t-muted">{r.description}</div>}
                               </td>
-                              <td className="t-small">{r.course_code} › {r.lesson_title || r.chapter_title}</td>
                               <td>
                                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                                   <Badge kind="assetWorkflow" value={r.workflow_status || 'OFFICIAL'} />
@@ -979,7 +1001,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                 )}
                 {assetsRes.data && assetsRes.data.items.length > 0 && (
                   <>
-                    <div className={`t-table-wrap${assetsRes.loading ? ' em-refreshing' : ''}`}>
+                    <div className={`t-table-card t-table-wrap${assetsRes.loading ? ' em-refreshing' : ''}`}>
                       <table className="t-table">
                         <thead>
                           <tr>
@@ -1087,8 +1109,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                 )}
               </>
             )}
-                </Card>
-              </>
+              </div>
             )}
           </div>
         </div>

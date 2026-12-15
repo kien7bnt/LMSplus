@@ -7,6 +7,7 @@ import {
   IconBookOpen,
   IconChevronDown,
   IconChevronRight,
+  IconClock,
   IconFolderTree,
   IconLayers,
   IconPencil,
@@ -158,7 +159,7 @@ export const CourseOutlineTab: React.FC<{
     return (
       <div
         key={ch.id}
-        className="t-tree-branch"
+        className="t-tree-branch t-tree-branch--chapter"
         data-dragging={reorderMode && drag?.type === 'chapter' && drag.id === ch.id}
         data-drop={reorderMode && over === ch.id}
         onDragOver={(e) => {
@@ -177,7 +178,7 @@ export const CourseOutlineTab: React.FC<{
         }}
       >
         <div
-          className={`t-tree-row ${indentClass}${isSelected ? ' is-selected' : ''}${ch.status === 'ARCHIVED' ? ' is-archived' : ''}`}
+          className={`t-tree-row t-tree-row--chapter ${indentClass}${isSelected ? ' is-selected' : ''}${ch.status === 'ARCHIVED' ? ' is-archived' : ''}`}
           onClick={() => setSelectedNodeId(ch.id)}
         >
           <button
@@ -207,7 +208,7 @@ export const CourseOutlineTab: React.FC<{
           )}
 
           <span className="t-tree-icon t-tree-icon--chapter" aria-hidden="true">
-            <IconLayers size={16} />
+            <IconLayers size={14} />
           </span>
 
           {editing?.id === ch.id ? (
@@ -237,90 +238,95 @@ export const CourseOutlineTab: React.FC<{
           </div>
 
           {canManage && editing?.id !== ch.id && (
-            <div className="t-tree-actions" onClick={(e) => e.stopPropagation()}>
-              {reorderMode ? (
-                <>
-                  <span className="t-tree-action-spacer" aria-hidden="true" />
-                  <span className="t-tree-action-spacer" aria-hidden="true" />
-                  <button type="button" className="t-tree-icon-btn" aria-label="Chuyển chương lên" title="Chuyển lên" disabled={ci === 0} onClick={() => moveChapter(ci, ci - 1)}>↑</button>
-                  <button type="button" className="t-tree-icon-btn" aria-label="Chuyển chương xuống" title="Chuyển xuống" disabled={ci === outline.length - 1} onClick={() => moveChapter(ci, ci + 1)}>↓</button>
-                </>
-              ) : (
-                <>
-                  {ch.status !== 'ARCHIVED' ? (
-                    <button
-                      type="button"
-                      className="t-tree-icon-btn"
-                      aria-label={`Thêm bài học vào chương ${ch.title}`}
-                      title="Thêm bài học"
-                      onClick={() => {
-                        setCollapsedChapters((p) => ({ ...p, [ch.id]: false }));
-                        setAddingLessonChapterId(ch.id);
-                        setNewLessonTitle('');
-                      }}
-                    >
-                      <IconPlus size={15} />
-                    </button>
-                  ) : (
-                    <span className="t-tree-action-spacer" aria-hidden="true" />
-                  )}
+            <>
+              {!reorderMode && (
+                ch.status !== 'ARCHIVED' ? (
                   <button
                     type="button"
-                    className="t-tree-icon-btn"
-                    aria-label={`Đổi tên chương ${ch.title}`}
-                    title="Đổi tên chương"
-                    onClick={() => setEditing({ id: ch.id, title: ch.title })}
+                    className="t-tree-add-btn"
+                    aria-label={`Thêm bài học vào chương ${ch.title}`}
+                    title="Thêm bài học vào chương này"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setCollapsedChapters((p) => ({ ...p, [ch.id]: false }));
+                      setAddingLessonChapterId(ch.id);
+                      setNewLessonTitle('');
+                    }}
                   >
-                    <IconPencil size={15} />
+                    <IconPlus size={14} />
+                    <span>Thêm bài học</span>
                   </button>
-                  {ch.status === 'ARCHIVED' ? (
+                ) : (
+                  <span className="t-tree-add-spacer" aria-hidden="true" />
+                )
+              )}
+              <div className="t-tree-actions" onClick={(e) => e.stopPropagation()}>
+                {reorderMode ? (
+                  <>
+                    <span className="t-tree-action-spacer" aria-hidden="true" />
+                    <button type="button" className="t-tree-icon-btn" aria-label="Chuyển chương lên" title="Chuyển lên" disabled={ci === 0} onClick={() => moveChapter(ci, ci - 1)}>↑</button>
+                    <button type="button" className="t-tree-icon-btn" aria-label="Chuyển chương xuống" title="Chuyển xuống" disabled={ci === outline.length - 1} onClick={() => moveChapter(ci, ci + 1)}>↓</button>
+                  </>
+                ) : (
+                  <>
                     <button
                       type="button"
                       className="t-tree-icon-btn"
-                      aria-label={`Khôi phục chương ${ch.title}`}
-                      title="Khôi phục chương"
-                      onClick={() => run(() => teachingApi.updateChapter(ch.id, { status: 'PUBLISHED' }), 'Đã khôi phục chương')}
+                      aria-label={`Đổi tên chương ${ch.title}`}
+                      title="Đổi tên chương"
+                      onClick={() => setEditing({ id: ch.id, title: ch.title })}
                     >
-                      <IconRestore size={15} />
+                      <IconPencil size={15} />
                     </button>
-                  ) : (
+                    {ch.status === 'ARCHIVED' ? (
+                      <button
+                        type="button"
+                        className="t-tree-icon-btn"
+                        aria-label={`Khôi phục chương ${ch.title}`}
+                        title="Khôi phục chương"
+                        onClick={() => run(() => teachingApi.updateChapter(ch.id, { status: 'PUBLISHED' }), 'Đã khôi phục chương')}
+                      >
+                        <IconRestore size={15} />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="t-tree-icon-btn"
+                        aria-label={`Lưu trữ chương ${ch.title}`}
+                        title="Lưu trữ chương"
+                        onClick={() =>
+                          setConfirm({
+                            title: 'Lưu trữ chương?',
+                            message: 'Chương và các bài học bên trong sẽ bị ẩn với học viên. Dữ liệu tiến độ được giữ nguyên và có thể khôi phục.',
+                            label: 'Lưu trữ',
+                            run: () => teachingApi.updateChapter(ch.id, { status: 'ARCHIVED' }),
+                          })
+                        }
+                      >
+                        <IconArchiveBox size={15} />
+                      </button>
+                    )}
                     <button
                       type="button"
-                      className="t-tree-icon-btn"
-                      aria-label={`Lưu trữ chương ${ch.title}`}
-                      title="Lưu trữ chương"
+                      className="t-tree-icon-btn t-tree-icon-btn--danger"
+                      aria-label={`Xóa chương ${ch.title}`}
+                      title="Xóa chương"
                       onClick={() =>
                         setConfirm({
-                          title: 'Lưu trữ chương?',
-                          message: 'Chương và các bài học bên trong sẽ bị ẩn với học viên. Dữ liệu tiến độ được giữ nguyên và có thể khôi phục.',
-                          label: 'Lưu trữ',
-                          run: () => teachingApi.updateChapter(ch.id, { status: 'ARCHIVED' }),
+                          title: 'Xóa chương?',
+                          message: 'Chỉ xóa được khi chương chưa có bài học nào đã xuất bản hoặc đã có học viên học. Thao tác này không thể hoàn tác.',
+                          label: 'Xóa chương',
+                          danger: true,
+                          run: () => teachingApi.deleteChapter(ch.id),
                         })
                       }
                     >
-                      <IconArchiveBox size={15} />
+                      <IconTrash size={15} />
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    className="t-tree-icon-btn t-tree-icon-btn--danger"
-                    aria-label={`Xóa chương ${ch.title}`}
-                    title="Xóa chương"
-                    onClick={() =>
-                      setConfirm({
-                        title: 'Xóa chương?',
-                        message: 'Chỉ xóa được khi chương chưa có bài học nào đã xuất bản hoặc đã có học viên học. Thao tác này không thể hoàn tác.',
-                        label: 'Xóa chương',
-                        danger: true,
-                        run: () => teachingApi.deleteChapter(ch.id),
-                      })
-                    }
-                  >
-                    <IconTrash size={15} />
-                  </button>
-                </>
-              )}
-            </div>
+                  </>
+                )}
+              </div>
+            </>
           )}
         </div>
 
@@ -367,7 +373,7 @@ export const CourseOutlineTab: React.FC<{
                   )}
 
                   <span className="t-tree-icon t-tree-icon--lesson" aria-hidden="true">
-                    <IconBookOpen size={15} />
+                    <IconBookOpen size={13} />
                   </span>
 
                   {editingLesson?.id === l.id ? (
@@ -408,7 +414,10 @@ export const CourseOutlineTab: React.FC<{
                   <div className="t-tree-tags">
                     {l.publish_status === 'ARCHIVED' && <Badge kind="lesson" value="ARCHIVED" />}
                     {l.has_unpublished_changes && l.publish_status !== 'ARCHIVED' && <Tone tone="warning">Nháp</Tone>}
-                    <span className="t-tree-meta tabular-nums">{l.duration_minutes}p</span>
+                    <span className="t-tree-meta tabular-nums">
+                      <IconClock size={14} />
+                      <span>{l.duration_minutes}p</span>
+                    </span>
                   </div>
 
                   {editingLesson?.id !== l.id && (canManage || course.capabilities.can_edit_draft) && (
@@ -417,14 +426,12 @@ export const CourseOutlineTab: React.FC<{
                         canManage && (
                           <>
                             <span className="t-tree-action-spacer" aria-hidden="true" />
-                            <span className="t-tree-action-spacer" aria-hidden="true" />
                             <button type="button" className="t-tree-icon-btn" aria-label="Chuyển bài lên" title="Chuyển lên" disabled={li === 0} onClick={() => moveLesson(l.id, ch.id, li - 1)}>↑</button>
                             <button type="button" className="t-tree-icon-btn" aria-label="Chuyển bài xuống" title="Chuyển xuống" disabled={li === ch.lessons.length - 1} onClick={() => moveLesson(l.id, ch.id, li + 2)}>↓</button>
                           </>
                         )
                       ) : (
                         <>
-                          <span className="t-tree-action-spacer" aria-hidden="true" />
                           {l.publish_status !== 'ARCHIVED' ? (
                             <button
                               type="button"
@@ -626,7 +633,7 @@ export const CourseOutlineTab: React.FC<{
           const isSelected = selectedNodeId === tp.id;
 
           return (
-            <div key={tp.id} className="t-tree-branch">
+            <div key={tp.id} className={`t-tree-branch t-tree-branch--topic${isCollapsed ? ' is-collapsed' : ''}`}>
               <div
                 className={`t-tree-row t-tree-row--topic${isSelected ? ' is-selected' : ''}`}
                 onClick={() => setSelectedNodeId(tp.id)}
@@ -644,7 +651,7 @@ export const CourseOutlineTab: React.FC<{
                   {isCollapsed ? <IconChevronRight size={15} /> : <IconChevronDown size={15} />}
                 </button>
                 <span className="t-tree-icon t-tree-icon--topic" aria-hidden="true">
-                  <IconFolderTree size={16} />
+                  <IconFolderTree size={15} />
                 </span>
 
                 {editingTopic?.id === tp.id ? (
@@ -683,56 +690,65 @@ export const CourseOutlineTab: React.FC<{
                 </div>
 
                 {canManage && !reorderMode && editingTopic?.id !== tp.id && (
-                  <div className="t-tree-actions" onClick={(e) => e.stopPropagation()}>
+                  <>
                     <button
                       type="button"
-                      className="t-tree-icon-btn"
+                      className="t-tree-add-btn"
                       aria-label={`Thêm chương vào chủ đề ${tp.title}`}
-                      title="Thêm chương vào chủ đề"
-                      onClick={() => {
+                      title="Thêm chương vào chủ đề này"
+                      onClick={(e) => {
+                        e.stopPropagation();
                         setCollapsedTopics((p) => ({ ...p, [tp.id]: false }));
                         setAddingChapterTopicId(tp.id);
                         setNewChapterTitle('');
                       }}
                     >
-                      <IconPlus size={15} />
+                      <IconPlus size={14} />
+                      <span>Thêm chương</span>
                     </button>
-                    <button
-                      type="button"
-                      className="t-tree-icon-btn"
-                      aria-label={`Sửa chủ đề ${tp.title}`}
-                      title="Sửa chủ đề"
-                      onClick={() => setEditingTopic({ id: tp.id, code: tp.code, title: tp.title })}
-                    >
-                      <IconPencil size={15} />
-                    </button>
-                    <span className="t-tree-action-spacer" aria-hidden="true" />
-                    <button
-                      type="button"
-                      className="t-tree-icon-btn t-tree-icon-btn--danger"
-                      aria-label={`Xóa chủ đề ${tp.title}`}
-                      title="Xóa chủ đề"
-                      onClick={() =>
-                        setConfirm({
-                          title: `Xóa chủ đề "${tp.title}"?`,
-                          message: 'Chủ đề sẽ bị xóa; các chương gắn với chủ đề này sẽ chuyển về danh sách chương chung.',
-                          label: 'Xóa chủ đề',
-                          danger: true,
-                          run: async () => {
-                            await masterApi.deleteTopic(tp.id);
-                            treeReq.reload();
-                          },
-                        })
-                      }
-                    >
-                      <IconTrash size={15} />
-                    </button>
-                  </div>
+                    <div className="t-tree-actions" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        className="t-tree-icon-btn"
+                        aria-label={`Sửa chủ đề ${tp.title}`}
+                        title="Sửa chủ đề"
+                        onClick={() => setEditingTopic({ id: tp.id, code: tp.code, title: tp.title })}
+                      >
+                        <IconPencil size={15} />
+                      </button>
+                      <span className="t-tree-action-spacer" aria-hidden="true" />
+                      <button
+                        type="button"
+                        className="t-tree-icon-btn t-tree-icon-btn--danger"
+                        aria-label={`Xóa chủ đề ${tp.title}`}
+                        title="Xóa chủ đề"
+                        onClick={() =>
+                          setConfirm({
+                            title: `Xóa chủ đề "${tp.title}"?`,
+                            message: 'Chủ đề sẽ bị xóa; các chương gắn với chủ đề này sẽ chuyển về danh sách chương chung.',
+                            label: 'Xóa chủ đề',
+                            danger: true,
+                            run: async () => {
+                              await masterApi.deleteTopic(tp.id);
+                              treeReq.reload();
+                            },
+                          })
+                        }
+                      >
+                        <IconTrash size={15} />
+                      </button>
+                    </div>
+                  </>
                 )}
               </div>
 
               {!isCollapsed && (
                 <div className="t-tree-children">
+                  {topicChapters.length === 0 && addingChapterTopicId !== tp.id && (
+                    <div className="t-tree-empty-topic">
+                      Chưa có chương nào trong chủ đề này.
+                    </div>
+                  )}
                   {topicChapters.map((ch) => renderChapterNode(ch, true))}
                   {canManage && addingChapterTopicId === tp.id && (
                     <form className="t-tree-add-row t-tree-indent-1" onSubmit={(e) => addChapterInTopic(e, tp.id)}>
@@ -756,23 +772,62 @@ export const CourseOutlineTab: React.FC<{
           );
         })}
 
-        {ungroupedChapters.map((ch) => renderChapterNode(ch, false))}
+        {(ungroupedChapters.length > 0 || addingChapterTopicId === '__ungrouped__') && (
+          <div className="t-tree-branch t-tree-branch--topic">
+            {topics.length > 0 && (
+              <div className="t-tree-row t-tree-row--topic">
+                <span className="t-tree-icon t-tree-icon--topic" aria-hidden="true">
+                  <IconFolderTree size={15} />
+                </span>
+                <span className="t-tree-label t-tree-label--topic">Chương chưa gắn chủ đề</span>
+                <div className="t-tree-tags">
+                  <span className="t-tree-count tabular-nums">{ungroupedChapters.length} chương</span>
+                </div>
+                {canManage && !reorderMode && (
+                  <>
+                    <button
+                      type="button"
+                      className="t-tree-add-btn"
+                      aria-label="Thêm chương mới"
+                      title="Thêm chương mới"
+                      onClick={() => {
+                        setAddingChapterTopicId('__ungrouped__');
+                        setNewChapterTitle('');
+                      }}
+                    >
+                      <IconPlus size={14} />
+                      <span>Thêm chương</span>
+                    </button>
+                    <div className="t-tree-actions">
+                      <span className="t-tree-action-spacer" aria-hidden="true" />
+                      <span className="t-tree-action-spacer" aria-hidden="true" />
+                      <span className="t-tree-action-spacer" aria-hidden="true" />
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+            <div className="t-tree-children">
+              {ungroupedChapters.map((ch) => renderChapterNode(ch, false))}
 
-        {canManage && addingChapterTopicId === '__ungrouped__' && (
-          <form className="t-tree-add-row" onSubmit={(e) => addChapterInTopic(e, null)}>
-            <input
-              className="t-input"
-              style={{ flex: '1 1 240px' }}
-              value={newChapterTitle}
-              maxLength={200}
-              autoFocus
-              onChange={(e) => setNewChapterTitle(e.target.value)}
-              placeholder="Nhập tên chương mới…"
-              aria-label="Tên chương mới"
-            />
-            <Btn type="submit" variant="primary" small disabled={!newChapterTitle.trim()}>Thêm</Btn>
-            <Btn type="button" small variant="ghost" onClick={() => setAddingChapterTopicId(null)}>Hủy</Btn>
-          </form>
+              {canManage && addingChapterTopicId === '__ungrouped__' && (
+                <form className="t-tree-add-row" onSubmit={(e) => addChapterInTopic(e, null)}>
+                  <input
+                    className="t-input"
+                    style={{ flex: '1 1 240px' }}
+                    value={newChapterTitle}
+                    maxLength={200}
+                    autoFocus
+                    onChange={(e) => setNewChapterTitle(e.target.value)}
+                    placeholder="Nhập tên chương mới…"
+                    aria-label="Tên chương mới"
+                  />
+                  <Btn type="submit" variant="primary" small disabled={!newChapterTitle.trim()}>Thêm</Btn>
+                  <Btn type="button" small variant="ghost" onClick={() => setAddingChapterTopicId(null)}>Hủy</Btn>
+                </form>
+              )}
+            </div>
+          </div>
         )}
       </div>
 

@@ -134,7 +134,7 @@ export const CohortListPage: React.FC = () => {
       )}
       {list.data && sortedItems.length > 0 && (
         <>
-          <div className="t-card t-card--flush" aria-busy={list.loading}>
+          <div className="t-table-card" aria-busy={list.loading}>
             <div className="t-table-wrap t-class-list-wrap">
               <table className="t-table t-course-table t-sub-compact t-cohort-list-table">
                 <thead>

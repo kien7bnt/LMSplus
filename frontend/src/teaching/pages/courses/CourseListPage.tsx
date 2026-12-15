@@ -234,7 +234,7 @@ export const CourseListPage: React.FC = () => {
       )}
 
       {data && data.items.length > 0 && (
-        <div className="t-card t-card--flush" aria-busy={loading}>
+        <div className="t-table-card" aria-busy={loading}>
           <div className="t-table-wrap">
             <table className="t-table t-course-table t-course-list-table t-sub-compact">
               <colgroup>

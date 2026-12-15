@@ -126,24 +126,6 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
     setExpanded((prev) => ({ ...prev, [id]: !isExpanded(id, prev) }));
   };
 
-  const getCount = (item: {
-    questions_count: number;
-    assignments_count?: number;
-    exam_templates_count?: number;
-    resources_count?: number;
-  }) => {
-    if (activeTab === 'assignments') return item.assignments_count || 0;
-    if (activeTab === 'exam_templates') return item.exam_templates_count || 0;
-    if (activeTab === 'resources') return item.resources_count || 0;
-    if (activeTab === 'assets') return null;
-    return item.questions_count || 0;
-  };
-
-  const totalCount = useMemo(() => {
-    if (activeTab === 'assets') return null;
-    return displayedCourses.reduce((sum, c) => sum + (getCount(c) || 0), 0);
-  }, [displayedCourses, activeTab]);
-
   const filteredCourses = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return displayedCourses;
@@ -251,10 +233,10 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
             value={activeFocusedCourseId}
             onChange={(e) => handleCourseQuickChange(e.target.value)}
           >
-            <option value="">Tất cả môn học ({courses.length})</option>
+            <option value="">Tất cả môn học</option>
             {courses.map((c) => (
               <option key={c.id} value={c.id}>
-                {c.code} - {c.title}{getCount(c) !== null ? ` (${getCount(c)})` : ''}
+                {c.code} - {c.title}
               </option>
             ))}
           </UiSelect>
@@ -274,6 +256,7 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
         <button
           type="button"
           className={`em-tree-item em-tree-item--root ${isRootActive ? 'is-active' : ''}`}
+          title={rootLabel}
           onClick={() => {
             if (activeFocusedCourseId) {
               const crs = courses.find((c) => c.id === activeFocusedCourseId);
@@ -291,9 +274,6 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
           }}
         >
           <span className="em-tree-item__name">{rootLabel}</span>
-          {!(loading && courses.length === 0) && totalCount !== null && (
-            <span className="em-tree-count">{totalCount}</span>
-          )}
         </button>
 
         {loading && courses.length === 0 && <Loading rows={4} />}
@@ -310,14 +290,16 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                 const tpOpen = isExpanded(tp.id);
                 const tpActive = selected.level === 'TOPIC' && selected.topicId === tp.id;
                 const tpTag = nodeTags.topicTags.get(tp.id);
+                const tpClean = stripNodePrefix(tp.title, 'topic');
+                const tpDisplay = tpTag ? `${tpTag}: ${tpClean}` : tpClean;
                 return (
-                  <div key={tp.id} className="em-tree-branch" style={{ paddingLeft: showCourseHeader ? 14 : 0 }}>
+                  <div key={tp.id} className="em-tree-branch" style={{ paddingLeft: showCourseHeader ? 12 : 0 }}>
                     <div className="em-tree-row">
                       {tp.chapters.length > 0 ? (
                         <button
                           type="button"
                           className="em-tree-chevron"
-                          aria-label={tpOpen ? `Thu gọn ${tp.title}` : `Mở rộng ${tp.title}`}
+                          aria-label={tpOpen ? `Thu gọn ${tpDisplay}` : `Mở rộng ${tpDisplay}`}
                           aria-expanded={tpOpen}
                           onClick={() => toggleExpand(tp.id)}
                         >
@@ -331,6 +313,7 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                       <button
                         type="button"
                         className={`em-tree-item ${tpActive ? 'is-active' : ''}`}
+                        title={tpDisplay}
                         onClick={() =>
                           selectAndClose({
                             level: 'TOPIC',
@@ -341,11 +324,7 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                           })
                         }
                       >
-                        <span className="em-tree-item__content">
-                          {tpTag && <span className="em-tree-tag em-tree-tag--topic">{tpTag}</span>}
-                          <span className="em-tree-item__name">{stripNodePrefix(tp.title, 'topic')}</span>
-                        </span>
-                        {getCount(tp) !== null && <span className="em-tree-count">{getCount(tp)}</span>}
+                        <span className="em-tree-item__name">{tpDisplay}</span>
                       </button>
                     </div>
 
@@ -354,6 +333,8 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                         const chOpen = isExpanded(ch.id);
                         const chActive = selected.level === 'CHAPTER' && selected.chapterId === ch.id;
                         const chTag = nodeTags.chapterTags.get(ch.id);
+                        const chClean = stripNodePrefix(ch.title, 'chapter');
+                        const chDisplay = chTag ? `${chTag}: ${chClean}` : chClean;
                         return (
                           <div key={ch.id} className="em-tree-branch em-tree-indent">
                             <div className="em-tree-row">
@@ -361,7 +342,7 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                                 <button
                                   type="button"
                                   className="em-tree-chevron"
-                                  aria-label={chOpen ? `Thu gọn ${ch.title}` : `Mở rộng ${ch.title}`}
+                                  aria-label={chOpen ? `Thu gọn ${chDisplay}` : `Mở rộng ${chDisplay}`}
                                   aria-expanded={chOpen}
                                   onClick={() => toggleExpand(ch.id)}
                                 >
@@ -375,6 +356,7 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                               <button
                                 type="button"
                                 className={`em-tree-item ${chActive ? 'is-active' : ''}`}
+                                title={chDisplay}
                                 onClick={() =>
                                   selectAndClose({
                                     level: 'CHAPTER',
@@ -386,11 +368,7 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                                   })
                                 }
                               >
-                                <span className="em-tree-item__content">
-                                  {chTag && <span className="em-tree-tag em-tree-tag--chapter">{chTag}</span>}
-                                  <span className="em-tree-item__name">{stripNodePrefix(ch.title, 'chapter')}</span>
-                                </span>
-                                {getCount(ch) !== null && <span className="em-tree-count">{getCount(ch)}</span>}
+                                <span className="em-tree-item__name">{chDisplay}</span>
                               </button>
                             </div>
 
@@ -398,11 +376,14 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                               ch.lessons.map((l) => {
                                 const lActive = selected.level === 'LESSON' && selected.lessonId === l.id;
                                 const lTag = nodeTags.lessonTags.get(l.id);
+                                const lClean = stripNodePrefix(l.title, 'lesson');
+                                const lDisplay = lTag ? `${lTag}: ${lClean}` : lClean;
                                 return (
                                   <div key={l.id} className="em-tree-indent-leaf">
                                     <button
                                       type="button"
                                       className={`em-tree-item ${lActive ? 'is-active' : ''}`}
+                                      title={lDisplay}
                                       onClick={() =>
                                         selectAndClose({
                                           level: 'LESSON',
@@ -415,11 +396,7 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                                         })
                                       }
                                     >
-                                      <span className="em-tree-item__content">
-                                        {lTag && <span className="em-tree-tag em-tree-tag--lesson">{lTag}</span>}
-                                        <span className="em-tree-item__name">{stripNodePrefix(l.title, 'lesson')}</span>
-                                      </span>
-                                      {getCount(l) !== null && <span className="em-tree-count">{getCount(l)}</span>}
+                                      <span className="em-tree-item__name">{lDisplay}</span>
                                     </button>
                                   </div>
                                 );
@@ -431,6 +408,7 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                 );
               });
 
+            const crsDisplay = `${crs.code} - ${crs.title}`;
             return (
               <div key={crs.id} className="em-tree-branch">
                 {showCourseHeader && (
@@ -449,14 +427,14 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                     <button
                       type="button"
                       className={`em-tree-item ${crsActive ? 'is-active' : ''}`}
+                      title={crsDisplay}
                       onClick={() =>
                         selectAndClose({ level: 'COURSE', courseId: crs.id, title: crs.title, canEdit: crs.can_edit })
                       }
                     >
                       <span className="em-tree-item__name">
-                        <strong className="t-nowrap">{crs.code}</strong> · {crs.title}
+                        <strong>{crs.code}</strong> - {crs.title}
                       </span>
-                      <span className="em-tree-count">{getCount(crs)}</span>
                     </button>
                   </div>
                 )}
