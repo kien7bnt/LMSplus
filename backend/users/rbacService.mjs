@@ -191,33 +191,6 @@ export const PERMISSION_GROUPS = [
       },
     ],
   },
-  {
-    key: 'intelligence',
-    label: 'Học tập thông minh & Năng lực',
-    description: 'Cấu hình hồ sơ đánh giá, danh mục kiến thức, ánh xạ học liệu và theo dõi minh chứng học tập.',
-    permissions: [
-      {
-        key: 'li.profiles.manage',
-        label: 'Quản lý Hồ sơ đánh giá & Danh mục kiến thức',
-        description: 'Tạo, chỉnh sửa bản nháp, phát hành phiên bản Hồ sơ đánh giá, danh mục kiến thức và phân phối sử dụng.',
-      },
-      {
-        key: 'li.config.manage',
-        label: 'Cấu hình Học tập thông minh theo phạm vi',
-        description: 'Bật/tắt, cấu hình kế thừa từ chương trình, môn học đến lớp môn học và quản lý snapshot cấu hình.',
-      },
-      {
-        key: 'li.mapping.manage',
-        label: 'Ánh xạ kiến thức cho câu hỏi & bài học',
-        description: 'Gắn đơn vị kiến thức và chiều phân loại đánh giá cho câu hỏi đơn, câu hỏi chùm và bài học.',
-      },
-      {
-        key: 'li.analytics.view',
-        label: 'Xem dữ liệu minh chứng & theo dõi học tập thông minh',
-        description: 'Xem cấu hình hiệu lực, độ phủ ánh xạ kiến thức và thống kê minh chứng học tập trong phạm vi được cấp.',
-      },
-    ],
-  },
 ];
 
 const ALL_PERMISSION_META = new Map(
@@ -287,9 +260,6 @@ export const ROLE_CATALOG = [
       'outcomes.manage',
       'outcomes.evaluate',
       'outcomes.finalize',
-      'li.config.manage',
-      'li.mapping.manage',
-      'li.analytics.view',
     ],
   },
   {
@@ -322,9 +292,6 @@ export const ROLE_CATALOG = [
       'outcomes.manage',
       'outcomes.evaluate',
       'outcomes.finalize',
-      'li.config.manage',
-      'li.mapping.manage',
-      'li.analytics.view',
     ],
   },
   {
@@ -350,8 +317,6 @@ export const ROLE_CATALOG = [
       'teaching.hours.confirm',
       'outcomes.view',
       'outcomes.evaluate',
-      'li.mapping.manage',
-      'li.analytics.view',
     ],
   },
   {
@@ -369,7 +334,6 @@ export const ROLE_CATALOG = [
       'classes.attendance.mark',
       'classes.grading.manage',
       'outcomes.view',
-      'li.analytics.view',
     ],
   },
   {

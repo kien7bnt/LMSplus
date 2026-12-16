@@ -29,7 +29,6 @@ import {
   seedTeachingData,
 } from './teaching/schema.mjs';
 import { seedMasterLmsStarterData } from './teaching/masterSchema.mjs';
-import { ensureLearningIntelligenceSystemSeed } from './teaching/learningIntelligence/seedSystemCatalog.mjs';
 import {
   createTeachingRouter,
   TEACHING_PREFIX,
@@ -312,8 +311,6 @@ export async function initSchemaAndSeed(forceReset = false) {
     // Module giảng dạy: chỉ bổ sung bảng/cột (không xóa dữ liệu hiện có)
     await ensureTeachingSchema(db);
   }
-
-  await ensureLearningIntelligenceSystemSeed(db);
 
   const skipDemoSeed =
     process.env.LMSPLUS_SKIP_DEMO_SEED === '1' ||

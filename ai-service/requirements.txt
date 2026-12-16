@@ -1,8 +1,0 @@
-fastapi==0.115.6
-uvicorn==0.32.1
-pydantic==2.9.0
-torch==2.10.0
-numpy==2.2.6
-scikit-learn==1.7.2
-httpx==0.28.1
-pytest==9.1.1

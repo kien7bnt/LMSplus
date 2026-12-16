@@ -42,9 +42,6 @@ import { buildCourseTree } from './contentTreeAndSnapshots.mjs';
 import { normalizeQuestionSpec, hydrateQuestionMedia, signQuestionMediaUrl, QuizValidationError } from './quizEngine.mjs';
 import { BANK_SCOPES, BLOOM_LEVELS, QUESTION_DIFFICULTIES, syncLegacyToAssetCore } from './resourceCoreService.mjs';
 import { isStaff, isHeadOfDepartment } from './scope.mjs';
-import { resolveLiScope } from './learningIntelligence/scopeContext.mjs';
-import { resolveEffectiveLiConfig } from './learningIntelligence/configResolver.mjs';
-import { getCourseMappingSummaryMap } from './learningIntelligence/knowledgeMappingService.mjs';
 
 function parseBloomLevelInput(rawVal, { strict = true, fallback = null } = {}) {
   if (rawVal === undefined) return fallback;
@@ -461,26 +458,6 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
     if (qType) { where.push('qb.question_type = ?'); params.push(qType); }
     const diff = url.searchParams.get('difficulty');
     if (diff) { where.push('qb.difficulty = ?'); params.push(diff); }
-    const liScope = await resolveLiScope(db, user);
-    const courseFilterId = (url.searchParams.get('course_id') || '').trim() || null;
-    const courseLiCfg = courseFilterId
-      ? await resolveEffectiveLiConfig(db, { deploymentKey: liScope.deploymentKey, tenantKey: liScope.tenantKey, courseId: courseFilterId })
-      : null;
-    const mapFilter = (url.searchParams.get('mapping_status') || '').trim().toLowerCase();
-    if (mapFilter === 'mapped' || mapFilter === 'unmapped') {
-      const neg = mapFilter === 'unmapped' ? 'NOT ' : '';
-      if (courseLiCfg?.profile_version?.id) {
-        where.push(
-          `${neg}EXISTS (SELECT 1 FROM knowledge_mappings km WHERE km.deployment_key = ? AND km.tenant_key = ? AND km.course_id = qb.course_id AND km.profile_version_id = ? AND km.target_id = qb.id AND km.target_type IN ('QUESTION', 'QUESTION_CHILD'))`
-        );
-        params.push(liScope.deploymentKey, liScope.tenantKey, courseLiCfg.profile_version.id);
-      } else {
-        where.push(
-          `${neg}EXISTS (SELECT 1 FROM knowledge_mappings km WHERE km.deployment_key = ? AND km.tenant_key = ? AND km.course_id = qb.course_id AND km.target_id = qb.id AND km.target_type IN ('QUESTION', 'QUESTION_CHILD'))`
-        );
-        params.push(liScope.deploymentKey, liScope.tenantKey);
-      }
-    }
 
     const joins = `
       FROM question_bank_items qb
@@ -526,28 +503,12 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
     ]);
     const total = Number(totalRow?.n || 0);
     const qbOutcomesMap = await getSourceOutcomeIdsMap(db, 'QUESTION', rows.map((r) => r.id));
-    const mappingMapsByCourse = new Map();
-    const courseGroups = new Map();
-    for (const r of rows) {
-      if (!r.course_id) continue;
-      const arr = courseGroups.get(r.course_id) || [];
-      arr.push(r.id);
-      courseGroups.set(r.course_id, arr);
-    }
-    for (const [cid, qIds] of courseGroups.entries()) {
-      mappingMapsByCourse.set(cid, await getCourseMappingSummaryMap(db, liScope, cid, qIds));
-    }
-    const anyLiEnabled = courseLiCfg ? Boolean(courseLiCfg.enabled) : Array.from(mappingMapsByCourse.values()).some((m) => m.li_enabled);
 
     return {
       items: rows.map((r) => {
         const ak = safeJson(r.answer_key_json, {});
         const meta = safeJson(r.metadata_json, {});
         const linkedOutcomes = qbOutcomesMap.get(r.id) || [];
-        const courseMapSummary = r.course_id ? mappingMapsByCourse.get(r.course_id) : null;
-        const knowledgeMapping = courseMapSummary?.li_enabled
-          ? (courseMapSummary.byQuestionId.get(r.id) || { mapped: false, primary_kc_id: null, primary_kc_code: null, primary_kc_name: null, dimensions: {}, child_mapped_count: 0 })
-          : null;
         const dto = {
           id: r.id,
           asset_code: r.asset_code || '',
@@ -583,7 +544,6 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
           clo_code: r.clo_code || '',
           outcomes: linkedOutcomes,
           outcome_ids: linkedOutcomes.map((o) => o.id),
-          knowledge_mapping: knowledgeMapping,
           bloom_level: r.bloom_level || null,
           current_version: Number(r.asset_version_number || r.current_version || 1),
           links_count: Number(r.links_count || (r.lesson_id ? 1 : 0)),
@@ -600,7 +560,6 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
       page,
       page_size: size,
       total,
-      li_enabled: anyLiEnabled,
       stats: {
         total_count: Number(statsRow?.total_count || 0),
         mcq_count: Number(statsRow?.mcq_count || 0),

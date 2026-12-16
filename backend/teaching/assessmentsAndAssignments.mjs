@@ -21,12 +21,6 @@ import {
 } from './resourceCoreService.mjs';
 import { getSourceOutcomeIdsMap, syncSourceOutcomeLinks } from './outcomeLinks.mjs';
 import { recalculateOutcomesOnGradeChange } from './outcomeEvaluator.mjs';
-import { getOrInitDeploymentKey, resolveLiScope } from './learningIntelligence/scopeContext.mjs';
-import { buildQuestionLiSnapshot } from './learningIntelligence/knowledgeMappingService.mjs';
-import {
-  collectAssignmentSubmissionInteractions,
-  collectExamAttemptInteractions,
-} from './learningIntelligence/interactionCollector.mjs';
 
 const STUDENT_UPLOAD_MIME_MAP = {
   pdf: 'application/pdf',
@@ -203,7 +197,6 @@ function sanitizeAttachmentArray(rawList) {
             ...(spec.difficulty ? { difficulty: spec.difficulty } : {}),
             ...(spec.bloom_level ? { bloom_level: spec.bloom_level } : {}),
             ...(spec.question_version ? { question_version: spec.question_version } : {}),
-            ...(spec.li_snapshot ? { li_snapshot: spec.li_snapshot } : {}),
           };
         } catch (err) {
           if (err instanceof QuizValidationError) fail(400, 'INVALID_QUESTION', err.message);
@@ -234,7 +227,7 @@ function stripQuestionKeysFromAttachment(att) {
   };
 }
 
-async function resolveAssignmentQuestionSpecs(db, rawAttachments, liScope = null) {
+async function resolveAssignmentQuestionSpecs(db, rawAttachments) {
   const list = Array.isArray(rawAttachments) ? rawAttachments : [];
   const bankIds = Array.from(
     new Set(
@@ -251,7 +244,6 @@ async function resolveAssignmentQuestionSpecs(db, rawAttachments, liScope = null
       .all(...bankIds);
     for (const r of rows) bankMap.set(r.id, r);
   }
-  const effScope = liScope || { deploymentKey: await getOrInitDeploymentKey(db), tenantKey: 'default' };
 
   const out = [];
   for (let i = 0; i < list.length; i++) {
@@ -261,8 +253,7 @@ async function resolveAssignmentQuestionSpecs(db, rawAttachments, liScope = null
       const bId = String(item.bank_question_id);
       const row = bankMap.get(bId);
       if (row) {
-        const liSnap = await buildQuestionLiSnapshot(db, effScope, row);
-        const spec = mapBankRowToSpec(row, item.points !== undefined ? Number(item.points) : undefined, liSnap);
+        const spec = mapBankRowToSpec(row, item.points !== undefined ? Number(item.points) : undefined);
         out.push({ id: bId, kind: 'BANK_QUESTION', bank_question_id: bId, spec });
       } else {
         out.push({
@@ -302,7 +293,6 @@ async function resolveAssignmentQuestionSpecs(db, rawAttachments, liScope = null
           ...(item.difficulty ? { difficulty: item.difficulty } : {}),
           ...(item.bloom_level ? { bloom_level: item.bloom_level } : {}),
           ...(item.question_version ? { question_version: item.question_version } : {}),
-          ...(item.li_snapshot ? { li_snapshot: item.li_snapshot } : {}),
         },
       });
     }
@@ -457,7 +447,7 @@ async function pushNotification(db, userId, type, title, bodyText, linkUrl) {
   ).run(crypto.randomUUID(), userId, type, title, bodyText || '', linkUrl || '', nowIso());
 }
 
-function mapBankRowToSpec(row, overridePoints, liSnapshot = null) {
+function mapBankRowToSpec(row, overridePoints) {
   const opts = safeJson(row.options_json, []);
   const key = safeJson(row.answer_key_json, {});
   const mediaItems = safeJson(row.media_items_json, []);
@@ -482,15 +472,13 @@ function mapBankRowToSpec(row, overridePoints, liSnapshot = null) {
       difficulty: row.difficulty || 'MEDIUM',
       bloom_level: row.bloom_level || null,
       question_version: Number(row.current_version || 1),
-      ...(liSnapshot ? { li_snapshot: liSnapshot } : {}),
     },
     'Câu hỏi từ ngân hàng'
   );
 }
 
-async function resolveExamQuestionsInput(db, courseId, body, { liScope = null } = {}) {
+async function resolveExamQuestionsInput(db, courseId, body) {
   const out = [];
-  const effScope = liScope || { deploymentKey: await getOrInitDeploymentKey(db), tenantKey: 'default' };
   const bankIds = Array.isArray(body?.question_bank_ids)
     ? body.question_bank_ids
     : Array.isArray(body?.bank_question_ids)
@@ -508,8 +496,7 @@ async function resolveExamQuestionsInput(db, courseId, body, { liScope = null } 
     }
     await assertOfficialExamQuestionIfRequired(db, row);
     try {
-      const liSnap = await buildQuestionLiSnapshot(db, effScope, row);
-      const spec = mapBankRowToSpec(row, undefined, liSnap);
+      const spec = mapBankRowToSpec(row);
       out.push({ bank_question_id: row.id, spec, points: Number(spec.points || 1) });
     } catch (err) {
       if (err instanceof QuizValidationError) fail(400, 'INVALID_QUESTION', err.message);
@@ -530,24 +517,21 @@ async function resolveExamQuestionsInput(db, courseId, body, { liScope = null } 
         fail(400, 'BANK_QUESTION_WRONG_COURSE', 'Câu hỏi ngân hàng không thuộc môn học của lớp này.');
       }
       await assertOfficialExamQuestionIfRequired(db, row);
-      const liSnap = await buildQuestionLiSnapshot(db, effScope, row);
-      const spec = mapBankRowToSpec(row, raw.points !== undefined ? Number(raw.points) : undefined, liSnap);
+      const spec = mapBankRowToSpec(row, raw.points !== undefined ? Number(raw.points) : undefined);
       out.push({ bank_question_id: row.id, spec, points: Number(spec.points || 1) });
     } else {
       const refBankId = raw.bank_question_id || raw.question_id || null;
-      let liSnap = null;
       if (refBankId) {
         const refRow = await db
           .prepare('SELECT * FROM question_bank_items WHERE id = ? AND deleted_at IS NULL')
           .get(String(refBankId));
         if (refRow) {
           await assertOfficialExamQuestionIfRequired(db, refRow);
-          liSnap = await buildQuestionLiSnapshot(db, effScope, refRow);
         }
       }
       try {
         const spec = normalizeQuestionSpec(
-          liSnap && !raw.li_snapshot ? { ...raw, li_snapshot: liSnap } : raw,
+          raw,
           `Câu hỏi #${i + 1}`
         );
         out.push({
@@ -802,22 +786,6 @@ async function finalizeExamAttempt(db, exam, attempt, rawAnswersOverride = null)
     );
   }
   const finalAttemptRow = await db.prepare('SELECT * FROM class_exam_attempts WHERE id = ?').get(attempt.id);
-  try {
-    const cls = await db.prepare('SELECT * FROM subject_classes WHERE id = ?').get(exam.subject_class_id);
-    if (cls && finalAttemptRow) {
-      await collectExamAttemptInteractions(db, {
-        cls,
-        exam,
-        attempt: finalAttemptRow,
-        qRows: gradingRows,
-        itemGrades,
-        answers,
-        mode: 'INITIAL',
-      });
-    }
-  } catch (err) {
-    console.error('[LI collectExamAttemptInteractions]', err);
-  }
   return finalAttemptRow;
 }
 
@@ -984,12 +952,10 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
            ORDER BY psq.sort_order, psq.id`
         )
         .all(psRow.id);
-      const effScope = await resolveLiScope(db, user);
       for (const qRow of psQs) {
         await assertOfficialExamQuestionIfRequired(db, qRow);
         const setPts = Number(qRow.set_points ?? qRow.points ?? 1);
-        const liSnap = await buildQuestionLiSnapshot(db, effScope, qRow);
-        const spec = mapBankRowToSpec(qRow, setPts, liSnap);
+        const spec = mapBankRowToSpec(qRow, setPts);
         resolvedQuestions.push({ bank_question_id: qRow.bank_question_id, spec, points: setPts });
       }
     } else if (blueprintId) {
@@ -1006,19 +972,16 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
         label: `Ma trận đề "${bpRow.title}"`,
       });
       const gen = await selectOfficialQuestionsForBlueprint(db, bpRow, crs);
-      const effScope = await resolveLiScope(db, user);
       resolvedQuestions = [];
       for (const g of gen.questions) {
-        const liSnap = await buildQuestionLiSnapshot(db, effScope, g.row);
         resolvedQuestions.push({
           bank_question_id: g.id,
-          spec: mapBankRowToSpec(g.row, g.points, liSnap),
+          spec: mapBankRowToSpec(g.row, g.points),
           points: g.points,
         });
       }
     } else {
-      const effScope = await resolveLiScope(db, user);
-      resolvedQuestions = await resolveExamQuestionsInput(db, cls.course_id, body, { liScope: effScope });
+      resolvedQuestions = await resolveExamQuestionsInput(db, cls.course_id, body);
     }
 
     const timeLimitMinutes = intField(body, 'time_limit_minutes', {
@@ -1416,25 +1379,6 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
         '/learn/exams'
       );
     });
-
-    try {
-      const clsRow = await db.prepare('SELECT * FROM subject_classes WHERE id = ?').get(exam.subject_class_id);
-      const latestAttemptRow = await db.prepare('SELECT * FROM class_exam_attempts WHERE id = ?').get(attempt.id);
-      if (clsRow && latestAttemptRow) {
-        await collectExamAttemptInteractions(db, {
-          cls: clsRow,
-          exam,
-          attempt: latestAttemptRow,
-          qRows,
-          itemGrades,
-          answers: safeJson(latestAttemptRow.answers_json, {}),
-          mode: 'REGRADE',
-          revisionReason: 'TEACHER_MANUAL_GRADE',
-        });
-      }
-    } catch (err) {
-      console.error('[LI collectExamAttemptInteractions REGRADE]', err);
-    }
 
     const updated = await db.prepare('SELECT * FROM class_exam_attempts WHERE id = ?').get(attempt.id);
     return {
@@ -1987,7 +1931,6 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
     const now = nowIso();
 
     const clsObj = await db.prepare('SELECT * FROM subject_classes WHERE id = ?').get(a.subject_class_id);
-    const liScope = await resolveLiScope(db, user);
     const existingItemGrades = safeJson(sub.item_grades_json, []);
     let updatedItemGrades = Array.isArray(existingItemGrades) ? existingItemGrades.map((g) => ({ ...g })) : [];
     if (body?.item_grades && typeof body.item_grades === 'object') {
@@ -2069,27 +2012,6 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
         );
       }
     });
-
-    if (targetStatus === 'GRADED' && score !== null) {
-      try {
-        const qSpecs = await resolveAssignmentQuestionSpecs(db, safeJson(a.attachments_json, []), liScope);
-        const refreshedSub = await db.prepare('SELECT * FROM class_assignment_submissions WHERE id = ?').get(sub.id);
-        if (clsObj && refreshedSub && qSpecs.length > 0) {
-          await collectAssignmentSubmissionInteractions(db, {
-            cls: clsObj,
-            assignment: a,
-            submission: refreshedSub,
-            qSpecs,
-            itemGrades: updatedItemGrades,
-            rawAnswers: safeJson(refreshedSub.answers_json, {}),
-            mode: 'REGRADE',
-            revisionReason: 'TEACHER_MANUAL_GRADE',
-          });
-        }
-      } catch (err) {
-        console.error('[LI collectAssignmentSubmissionInteractions REGRADE]', err);
-      }
-    }
 
     const updated = await db.prepare('SELECT * FROM class_assignment_submissions WHERE id = ?').get(sub.id);
     return hydrateAssignmentSubmissionDto(updated, { revealAnswers: true });
@@ -2196,8 +2118,7 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
     const answers = sanitizeAssignmentAnswers(body?.answers);
     const hasQuestionAnswers = Object.values(answers).some(hasQuestionAnswerValue);
     const rawAssignAttachments = safeJson(a.attachments_json, []);
-    const liScope = await resolveLiScope(db, user);
-    const qSpecs = await resolveAssignmentQuestionSpecs(db, rawAssignAttachments, liScope);
+    const qSpecs = await resolveAssignmentQuestionSpecs(db, rawAssignAttachments);
 
     if (targetState === 'SUBMITTED') {
       if (!submissionText && !submissionLink && attachments.length === 0 && !hasQuestionAnswers) {
@@ -2301,24 +2222,6 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
         });
       }
       if (targetState === 'SUBMITTED') {
-        if (qSpecs.length > 0 && savedSubId) {
-          try {
-            const savedSub = await db.prepare('SELECT * FROM class_assignment_submissions WHERE id = ?').get(savedSubId);
-            if (savedSub) {
-              await collectAssignmentSubmissionInteractions(db, {
-                cls,
-                assignment: a,
-                submission: savedSub,
-                qSpecs,
-                itemGrades,
-                rawAnswers: answers,
-                mode: 'INITIAL',
-              });
-            }
-          } catch (err) {
-            console.error('[LI collectAssignmentSubmissionInteractions]', err);
-          }
-        }
         const teachers = await db
           .prepare("SELECT user_id FROM teaching_staff_assignments WHERE subject_class_id = ? AND is_active = 1 AND staff_role IN ('PRIMARY_INSTRUCTOR','CO_INSTRUCTOR')")
           .all(cls.id);
@@ -2817,7 +2720,6 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
       finalScore = Math.round(candidate * 100) / 100;
     }
 
-    let pendingLiHook = null;
     await tx(db, async () => {
       if (decision === 'APPROVED' && finalScore !== null) {
         if (appeal.target_type === 'ASSIGNMENT') {
@@ -2860,24 +2762,6 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
               maxScore,
               gradedBy: user.id,
             });
-            pendingLiHook = async () => {
-              const clsRow = await db.prepare('SELECT * FROM subject_classes WHERE id = ?').get(appeal.subject_class_id);
-              const refreshedSub = await db.prepare('SELECT * FROM class_assignment_submissions WHERE id = ?').get(appeal.submission_or_attempt_id);
-              const effScope = await resolveLiScope(db, user);
-              const qSpecs = await resolveAssignmentQuestionSpecs(db, safeJson(assign.attachments_json, []), effScope);
-              if (clsRow && refreshedSub && qSpecs.length > 0) {
-                await collectAssignmentSubmissionInteractions(db, {
-                  cls: clsRow,
-                  assignment: assign,
-                  submission: refreshedSub,
-                  qSpecs,
-                  itemGrades: nextItemGrades,
-                  rawAnswers: safeJson(refreshedSub.answers_json, {}),
-                  mode: 'REGRADE',
-                  revisionReason: 'GRADE_APPEAL_APPROVED',
-                });
-              }
-            };
           }
         } else {
           const att = await db.prepare('SELECT * FROM class_exam_attempts WHERE id = ?').get(appeal.submission_or_attempt_id);
@@ -2923,22 +2807,6 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
                WHERE id = ?`
             ).run(JSON.stringify(itemGrades), newManual, finalScore, user.id, now, att.id);
             await syncExamGradebookForStudent(db, exam, appeal.student_id, user.id);
-            pendingLiHook = async () => {
-              const clsRow = await db.prepare('SELECT * FROM subject_classes WHERE id = ?').get(exam.subject_class_id);
-              const refreshedAtt = await db.prepare('SELECT * FROM class_exam_attempts WHERE id = ?').get(att.id);
-              if (clsRow && refreshedAtt) {
-                await collectExamAttemptInteractions(db, {
-                  cls: clsRow,
-                  exam,
-                  attempt: refreshedAtt,
-                  qRows,
-                  itemGrades,
-                  answers: safeJson(refreshedAtt.answers_json, {}),
-                  mode: 'REGRADE',
-                  revisionReason: 'GRADE_APPEAL_APPROVED',
-                });
-              }
-            };
           }
         }
       }
@@ -2958,13 +2826,6 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
         appeal.target_type === 'ASSIGNMENT' ? '/learn/assignments' : '/learn/exams'
       );
     });
-    if (pendingLiHook) {
-      try {
-        await pendingLiHook();
-      } catch (err) {
-        console.error('[LI appeal regrade]', err);
-      }
-    }
 
     return await db
       .prepare(
@@ -3297,7 +3158,6 @@ export async function inheritCourseTemplatesToClass(db, cls, user, { courseSnaps
     let resolvedBlueprintId = tpl.blueprint_id || null;
 
     try {
-      const effScope = { deploymentKey: await getOrInitDeploymentKey(db), tenantKey: user?.tenant_key || 'default' };
       if (resolvedPaperSetId) {
         const ps = await db.prepare('SELECT * FROM exam_paper_sets WHERE id = ? AND deleted_at IS NULL').get(resolvedPaperSetId);
         if (!ps) { skippedTemplates++; continue; }
@@ -3318,10 +3178,9 @@ export async function inheritCourseTemplatesToClass(db, cls, user, { courseSnaps
         resolvedQs = [];
         for (const qRow of psQs) {
           const setPts = Number(qRow.set_points ?? qRow.points ?? 1);
-          const liSnap = await buildQuestionLiSnapshot(db, effScope, qRow);
           resolvedQs.push({
             bank_question_id: qRow.bank_question_id,
-            spec: mapBankRowToSpec(qRow, setPts, liSnap),
+            spec: mapBankRowToSpec(qRow, setPts),
             points: setPts,
           });
         }
@@ -3336,10 +3195,9 @@ export async function inheritCourseTemplatesToClass(db, cls, user, { courseSnaps
         const gen = await selectOfficialQuestionsForBlueprint(db, bp, course);
         resolvedQs = [];
         for (const g of gen.questions) {
-          const liSnap = await buildQuestionLiSnapshot(db, effScope, g.row);
           resolvedQs.push({
             bank_question_id: g.id,
-            spec: mapBankRowToSpec(g.row, g.points, liSnap),
+            spec: mapBankRowToSpec(g.row, g.points),
             points: g.points,
           });
         }
@@ -3350,8 +3208,7 @@ export async function inheritCourseTemplatesToClass(db, cls, user, { courseSnaps
           const qRows = await db.prepare(`SELECT * FROM question_bank_items WHERE id IN (${ph}) AND deleted_at IS NULL`).all(...qIds);
           for (const qRow of qRows) {
             await assertOfficialExamQuestionIfRequired(db, qRow);
-            const liSnap = await buildQuestionLiSnapshot(db, effScope, qRow);
-            const spec = mapBankRowToSpec(qRow, undefined, liSnap);
+            const spec = mapBankRowToSpec(qRow);
             resolvedQs.push({ bank_question_id: qRow.id, spec, points: Number(spec.points || 1) });
           }
         }

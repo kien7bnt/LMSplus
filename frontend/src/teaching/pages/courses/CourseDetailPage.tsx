@@ -56,7 +56,7 @@ function resolveSection(raw: string | null, scope?: string | null): Section {
 }
 
 function resolveInfoSubTab(raw: string | null): CourseInfoSubTab {
-  if (raw === 'schedule_fee' || raw === 'ownership' || raw === 'prereq' || raw === 'clo' || raw === 'assessment' || raw === 'learning_intelligence') return raw;
+  if (raw === 'schedule_fee' || raw === 'ownership' || raw === 'prereq' || raw === 'clo' || raw === 'assessment') return raw;
   return 'general';
 }
 
@@ -67,7 +67,6 @@ const COURSE_INFO_SUB_LABELS: Record<CourseInfoSubTab, string> = {
   prereq: 'Môn tiên quyết',
   clo: 'Chuẩn đầu ra',
   assessment: 'Đánh giá & Điều kiện',
-  learning_intelligence: 'Học tập thông minh',
 };
 
 const COURSE_BANK_TAB_LABELS: Record<string, string> = {

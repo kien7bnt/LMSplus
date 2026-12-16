@@ -11,7 +11,6 @@ import { CourseContentSection, StudentsTab } from './ClassRosterAndContentTabs';
 import { AttendanceAndResultsTab, ScheduleTab, TeachingLogTab } from './ClassScheduleAndLogTabs';
 import { ClassAssignmentsTab, ClassExamsTab, ClassGradebookTab } from './ClassAssessmentTabs';
 import { ClassOutcomesTab } from './ClassOutcomesTab';
-import { ClassMasteryAnalyticsTab } from './ClassMasteryAnalyticsTab';
 
 type ClassTab =
   | 'overview'
@@ -23,7 +22,6 @@ type ClassTab =
   | 'assignments'
   | 'gradebook'
   | 'outcomes'
-  | 'mastery'
   | 'results'
   | 'log'
   | 'leave'
@@ -39,7 +37,6 @@ const CLASS_TAB_LABELS: Record<ClassTab, string> = {
   assignments: 'Bài tập',
   gradebook: 'Bảng điểm',
   outcomes: 'Chuẩn đầu ra',
-  mastery: 'Phân tích năng lực',
   results: 'Kết quả',
   log: 'Nhật ký',
   leave: 'Đơn nghỉ',
@@ -76,24 +73,6 @@ export const ClassDetailPage: React.FC = () => {
     () => (upgradeOpen && clsReq.data?.course?.id ? masterApi.listCourseVersions(clsReq.data.course.id) : Promise.resolve(null)),
     [upgradeOpen, clsReq.data?.course?.id]
   );
-
-  const meRoles = meReq.data?.user?.effective_roles || meReq.data?.user?.roles || [];
-  const isAdmUser = meRoles.includes('SUPER_ADMIN') || meRoles.includes('ADMIN');
-  const mePerms = meReq.data?.user?.permissions;
-  const hasMePerm = (perm: string, fallback: boolean) =>
-    isAdmUser || (Array.isArray(mePerms) ? mePerms.includes(perm) : fallback);
-  const canViewLiAnalytics = Boolean(clsReq.data?.capabilities?.can_view_roster) && hasMePerm('li.analytics.view', true);
-  const canManageLiConfig = hasMePerm(
-    'li.config.manage',
-    meRoles.includes('ACADEMIC_STAFF') || meRoles.includes('HEAD_OF_DEPARTMENT')
-  );
-  const canManageLiProfiles = hasMePerm('li.profiles.manage', isAdmUser);
-
-  const liSnapReq = useAsync(
-    () => (canViewLiAnalytics && classId ? masterApi.getClassLiSnapshot(classId).catch(() => null) : Promise.resolve(null)),
-    [classId, canViewLiAnalytics]
-  );
-  const liEnabled = Boolean(liSnapReq.data?.enabled);
 
   if (clsReq.loading) return <Loading label="Đang tải lớp học…" rows={5} />;
   if (clsReq.error || !clsReq.data) return <ErrorState error={clsReq.error} onRetry={clsReq.reload} />;
@@ -238,7 +217,6 @@ export const ClassDetailPage: React.FC = () => {
           { id: 'assignments', label: 'Bài tập' },
           { id: 'gradebook', label: 'Bảng điểm' },
           { id: 'outcomes', label: 'Chuẩn đầu ra' },
-          ...(liEnabled ? [{ id: 'mastery', label: 'Phân tích năng lực' }] : []),
           { id: 'results', label: 'Kết quả' },
           { id: 'log', label: 'Nhật ký', badge: cls.logs_unconfirmed.length || undefined },
           { id: 'leave', label: 'Đơn nghỉ' },
@@ -336,13 +314,6 @@ export const ClassDetailPage: React.FC = () => {
       {activeTab === 'assignments' && <ClassAssignmentsTab cls={cls} onOpenEditClass={() => setEditing(true)} />}
       {activeTab === 'gradebook' && <ClassGradebookTab cls={cls} />}
       {activeTab === 'outcomes' && <ClassOutcomesTab cls={cls} />}
-      {activeTab === 'mastery' && liEnabled && (
-        <ClassMasteryAnalyticsTab
-          cls={cls}
-          canManageLiConfig={canManageLiConfig}
-          canManageLiProfiles={canManageLiProfiles}
-        />
-      )}
       {activeTab === 'results' && <AttendanceAndResultsTab cls={cls} mode="results" />}
       {activeTab === 'log' && <TeachingLogTab cls={cls} onChanged={clsReq.reload} />}
       {activeTab === 'leave' && <ClassLeaveRequestsPanel classId={cls.id} />}

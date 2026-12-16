@@ -27,7 +27,6 @@ import { registerTeachingHoursRoutes } from './teachingHours.mjs';
 import { registerOutcomesAndMatrixRoutes } from './outcomesService.mjs';
 import { registerOutcomeEvaluatorRoutes } from './outcomeEvaluator.mjs';
 import { registerResourceCoreAndWorkflowRoutes } from './resourceCoreService.mjs';
-import { registerLearningIntelligenceRoutes } from './learningIntelligence/routes.mjs';
 import { signQuestionMediaUrl } from './quizEngine.mjs';
 
 const UNSIGNED_QUESTION_MEDIA_URL_RE = /^\/api\/v1\/teaching\/banks\/question-media\/([A-Za-z0-9_-]+)(?:\?st=[^&\s]+)?$/;
@@ -103,7 +102,6 @@ export function createTeachingRouter({
   registerOutcomesAndMatrixRoutes(route);
   registerOutcomeEvaluatorRoutes(route);
   registerResourceCoreAndWorkflowRoutes(route, { uploadsDir: store.baseDir, storage: store, jwtSecret });
-  registerLearningIntelligenceRoutes(route, { jwtSecret });
 
   /**
    * @returns {Promise<void>}

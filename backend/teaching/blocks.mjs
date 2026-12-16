@@ -29,8 +29,6 @@ import {
   QuizValidationError,
   normalizeQuestionSpec,
 } from './quizEngine.mjs';
-import { getOrInitDeploymentKey } from './learningIntelligence/scopeContext.mjs';
-import { buildQuestionLiSnapshot } from './learningIntelligence/knowledgeMappingService.mjs';
 
 export const BLOCK_SCHEMA_VERSION = '1.2';
 export const MAX_BLOCKS_PER_LESSON = 200;
@@ -358,10 +356,6 @@ async function normalizeContent(type, c, idx, ctx) {
         throw err;
       }
       if (ctx?.db && ctx?.courseId) {
-        const liScope = ctx.liScope || {
-          deploymentKey: await getOrInitDeploymentKey(ctx.db),
-          tenantKey: 'default',
-        };
         for (let qi = 0; qi < questions.length; qi++) {
           const q = questions[qi];
           if (!q?.question_id) continue;
@@ -369,13 +363,11 @@ async function normalizeContent(type, c, idx, ctx) {
             .prepare('SELECT id, course_id, difficulty, bloom_level, current_version FROM question_bank_items WHERE id = ? AND deleted_at IS NULL')
             .get(q.question_id);
           if (qbRow) {
-            const liSnap = await buildQuestionLiSnapshot(ctx.db, liScope, qbRow);
             questions[qi] = {
               ...q,
               difficulty: qbRow.difficulty || q.difficulty || 'MEDIUM',
               bloom_level: qbRow.bloom_level || q.bloom_level || null,
               question_version: Number(qbRow.current_version || q.question_version || 1),
-              ...(liSnap ? { li_snapshot: liSnap } : {}),
             };
           }
         }

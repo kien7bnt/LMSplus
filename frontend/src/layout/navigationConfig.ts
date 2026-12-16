@@ -183,14 +183,6 @@ export const TEACHING_NAV_GROUPS: NavGroupConfig[] = [
         allowedRoles: GOVERNANCE_ROLES,
         keywords: ['vai tro', 'phan quyen', 'quyen han', 'nhom quyen', 'roles'],
       },
-      {
-        id: 'admin-learning-intelligence',
-        to: '/admin/learning-intelligence',
-        label: 'Học tập thông minh',
-        icon: 'assessment',
-        allowedRoles: GOVERNANCE_ROLES,
-        keywords: ['hoc tap thong minh', 'ho so danh gia', 'danh muc kien thuc', 'toeic', 'learning intelligence'],
-      },
     ],
   },
 ];
@@ -460,8 +452,6 @@ export function toCanonicalNavTarget(rawUrl: string): string {
     if (sp.get('tab') === 'facilities') sp.set('tab', 'campuses');
   } else if (path === '/teaching/hours') {
     if (sp.get('tab') === 'analytics') sp.delete('tab');
-  } else if (path === '/admin/learning-intelligence') {
-    if (sp.get('tab') === 'profiles') sp.delete('tab');
   } else if (/^\/learn\/classes\/[^/]+$/.test(path)) {
     if (sp.get('tab') === 'lessons') sp.delete('tab');
   }
@@ -574,12 +564,6 @@ export function resolveBreadcrumbs(
     crumbs.push({ label: accountsLabel, to: '/admin/accounts' });
   } else if (pathname.startsWith('/admin/roles')) {
     crumbs.push({ label: 'Vai trò & Phân quyền', to: '/admin/roles' });
-  } else if (pathname.startsWith('/admin/learning-intelligence')) {
-    crumbs.push({ label: 'Học tập thông minh', to: '/admin/learning-intelligence' });
-    if (tab === 'taxonomies') crumbs.push({ label: 'Danh mục kiến thức' });
-    else if (tab === 'models') crumbs.push({ label: 'Mô hình & Bộ định tuyến' });
-    else if (tab === 'config_outbox') crumbs.push({ label: 'Cấu hình hệ thống & Hàng đợi' });
-    else crumbs.push({ label: 'Hồ sơ đánh giá' });
   } else if (pathname.startsWith('/learn/exams')) {
     crumbs.push({ label: 'Bài kiểm tra', to: '/learn/exams' });
   } else if (pathname.startsWith('/learn/assignments')) {
@@ -623,7 +607,6 @@ const TOP_OPERATIONS_IDS = [
   'teaching-timetable',
   'teaching-hours',
   'teaching-leave',
-  'admin-learning-intelligence',
   'admin-departments',
   'admin-accounts',
   'admin-roles',

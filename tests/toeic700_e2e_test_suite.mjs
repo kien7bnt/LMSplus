@@ -431,10 +431,6 @@ const classR = await db.prepare("SELECT * FROM subject_classes WHERE UPPER(code)
     assert.notEqual(l01Pending.status, 'FAILED', 'Pending manual grading must not evaluate to FAILED');
     assert.equal(l01Pending.computed_pct ?? null, null);
   } finally {
-    await db.prepare('DELETE FROM mastery_processing_jobs WHERE student_id = ?').run(tempStuId).catch(() => {});
-    await db.prepare('DELETE FROM student_mastery_states WHERE student_id = ?').run(tempStuId).catch(() => {});
-    await db.prepare('DELETE FROM student_model_states WHERE student_id = ?').run(tempStuId).catch(() => {});
-    await db.prepare('DELETE FROM learning_interactions WHERE student_id = ?').run(tempStuId).catch(() => {});
     await db.prepare('DELETE FROM outcome_evaluation_logs WHERE student_id = ?').run(tempStuId).catch(() => {});
     await db.prepare('DELETE FROM student_course_outcome_results WHERE student_id = ?').run(tempStuId).catch(() => {});
     await db.prepare('DELETE FROM class_exam_attempts WHERE student_id = ?').run(tempStuId).catch(() => {});
@@ -444,7 +440,7 @@ const classR = await db.prepare("SELECT * FROM subject_classes WHERE UPPER(code)
   pass('TEST-16', 'Edge cases verified: unsubmitted=NOT_EVALUATED(null), graded 0=FAILED(0%), PENDING_REVIEW!=FAILED, source-drift locked');
 }
 
-// TEST-17: Signed Lesson Quiz Media Hydration (PNG+WAV) & Learning Intelligence E2E
+// TEST-17: Signed Lesson Quiz Media Hydration (PNG+WAV)
 {
   const l02 = await db
     .prepare(
@@ -473,110 +469,7 @@ const classR = await db.prepare("SELECT * FROM subject_classes WHERE UPPER(code)
   const unauthRes = await invokeApiAsync('GET', unsignedUrl, {}, {});
   assert.equal(unauthRes.status, 401, `Unsigned question-media GET without auth header must return 401, got ${unauthRes.status}`);
 
-  // Course LI coverage (100% questions & 100% lessons mapped)
-  const liCourseL = await mustOk('GET', `/api/v1/teaching/courses/${courseL.id}/learning-intelligence`, adminToken);
-  const liCourseR = await mustOk('GET', `/api/v1/teaching/courses/${courseR.id}/learning-intelligence`, adminToken);
-  assert.equal(liCourseL.effective_config?.enabled, true, 'TOEIC-L700 must have LI enabled');
-  assert.equal(liCourseR.effective_config?.enabled, true, 'TOEIC-R700 must have LI enabled');
-  assert.equal(liCourseL.coverage?.mapped_questions, liCourseL.coverage?.total_questions, 'TOEIC-L700 100% questions mapped');
-  assert.equal(liCourseR.coverage?.mapped_questions, liCourseR.coverage?.total_questions, 'TOEIC-R700 100% questions mapped');
-  assert.equal(liCourseL.coverage?.mapped_lessons, 24, 'TOEIC-L700 24/24 lessons mapped');
-  assert.equal(liCourseR.coverage?.mapped_lessons, 24, 'TOEIC-R700 24/24 lessons mapped');
-
-  // Student mastery comparison & Reading recommendations
-  const hv01MastL = await mustOk('GET', `/api/v1/teaching/learn/classes/${classL.id}/mastery-summary`, hv01Token);
-  const hv01MastR = await mustOk('GET', `/api/v1/teaching/learn/classes/${classR.id}/mastery-summary`, hv01Token);
-  const hv02MastR = await mustOk('GET', `/api/v1/teaching/learn/classes/${classR.id}/mastery-summary`, hv02Token);
-  assert((hv01MastL.knowledge_items || []).length > 0, 'HV01 Listening mastery items must be populated');
-  const hv01Cross = (hv01MastR.knowledge_items || []).find((k) => k.kc_stable_key === 'ENG.READ.CROSS_TEXT');
-  const hv02Cross = (hv02MastR.knowledge_items || []).find((k) => k.kc_stable_key === 'ENG.READ.CROSS_TEXT');
-  assert(hv01Cross && hv02Cross, 'ENG.READ.CROSS_TEXT must exist in both HV01 and HV02 Reading mastery');
-  assert(Number(hv01Cross.metric_value) > Number(hv02Cross.metric_value), `Expected HV01 > HV02 on ENG.READ.CROSS_TEXT (${hv01Cross.metric_value} vs ${hv02Cross.metric_value})`);
-  assert(Number(hv02Cross.metric_value) < 0.65, `Expected HV02 mastery < 0.65 on ENG.READ.CROSS_TEXT, got ${hv02Cross.metric_value}`);
-
-  const hv02RecR = await mustOk('GET', `/api/v1/teaching/learn/classes/${classR.id}/recommendations`, hv02Token);
-  const recLessons = hv02RecR.recommended_lessons || [];
-  const recFocus = hv02RecR.focus_areas || [];
-  assert(recFocus.some((f) => String(f.kc_stable_key) === 'ENG.READ.CROSS_TEXT' || String(f.kc_stable_key) === 'ENG.READ.INFERENCE'), 'HV02 focus_areas should include weak Part 7 KCs');
-  assert(recLessons.some((l) => /Buổi (17|18|19|20)/.test(String(l.lesson_title || l.title || ''))), 'HV02 recommendations should include Buổi 17–20 Part 7 Multiple Passages');
-
-  // Class Mastery Overview (Admin)
-  const clsOverviewR = await mustOk('GET', `/api/v1/teaching/classes/${classR.id}/learning-intelligence/mastery`, adminToken);
-  const codes = (clsOverviewR.students || []).map((s) => s.student_code);
-  assert(codes.includes('TOEIC-HV001') && codes.includes('TOEIC-HV002'), 'Class Mastery Overview must include both TOEIC-HV001 and TOEIC-HV002');
-  pass('TEST-17', `Signed lesson quiz PNG+WAV (?st= 200 / unsigned 401) + 100% LI coverage + HV01(${(Number(hv01Cross.metric_value)*100).toFixed(1)}%)>HV02(${(Number(hv02Cross.metric_value)*100).toFixed(1)}%) ENG.READ.CROSS_TEXT + Buổi 17–20 recommendations verified`);
-}
-
-// TEST-18: Model Registry Coverage, Readiness Gate & Router Default Sync
-{
-  const sysAdmin = await db.prepare("SELECT * FROM users WHERE roles_json LIKE '%SUPER_ADMIN%' OR email = 'admin@lmsplus.edu.vn' LIMIT 1").get();
-  assert(sysAdmin?.id, 'Expected a SYSTEM/SUPER_ADMIN user for TEST-18 model registry checks');
-  const sysAdminToken = createJwtToken({
-    id: sysAdmin.id,
-    code: sysAdmin.code,
-    email: sysAdmin.email,
-    roles: JSON.parse(sysAdmin.roles_json || '[]'),
-    department_id: sysAdmin.department_id,
-    token_version: Number(sysAdmin.token_version || 1),
-  });
-
-  const modelsRes = await mustOk('GET', '/api/v1/teaching/learning-intelligence/models?profile_id=mpr_toeic_lr', sysAdminToken);
-  const models = modelsRes.items || [];
-  const bktMod = models.find((m) => m.id === 'mmv_toeic_lr_bkt_v1');
-  const evMod = models.find((m) => m.id === 'mmv_toeic_lr_evidence_v1');
-  assert(bktMod && evMod, 'Expected baseline BKT and EVIDENCE models for mpr_toeic_lr');
-  assert.equal(bktMod.has_full_kc_coverage, true, 'Baseline BKT must report full KC coverage');
-  assert.equal(evMod.has_full_kc_coverage, true, 'Baseline EVIDENCE must report full KC coverage');
-  assert.equal(bktMod.covered_profile_kc_count, bktMod.profile_kc_count, 'BKT covered_profile_kc_count must match profile_kc_count');
-
-  // Verify setting DKT/partial-KC/unhealthy model as default is blocked (422)
-  let dktMod = models.find((m) => m.provider_code === 'DKT' && m.allow_production);
-  let tempModId = null;
-  try {
-    if (!dktMod) {
-      const created = await mustOk('POST', '/api/v1/teaching/learning-intelligence/models', sysAdminToken, {
-        profile_id: 'mpr_toeic_lr',
-        provider_code: 'DKT',
-        model_code: 'DKT_T18_GUARD',
-        name: 'Temp T18 DKT Guard',
-        approval_status: 'APPROVED',
-        license_scope: 'INTERNAL_PROPRIETARY',
-        allow_production: true,
-        supported_kc_stable_keys: ['ENG.GRAM.WORD_CLASS'],
-      });
-      dktMod = created;
-      tempModId = created.id;
-    }
-    const blkRes = await api('PATCH', `/api/v1/teaching/learning-intelligence/models/${dktMod.id}`, sysAdminToken, {
-      is_default_for_profile: true,
-    });
-    assert.equal(blkRes.status, 422, `Expected 422 setting unhealthy/partial DKT as default, got ${blkRes.status}`);
-
-    // Verify setting EVIDENCE as default syncs Model Router route-preview cleanly, then restore BKT
-    try {
-      await mustOk('PATCH', `/api/v1/teaching/learning-intelligence/models/${evMod.id}`, sysAdminToken, {
-        is_default_for_profile: true,
-      });
-      const evPreview = await mustOk('POST', '/api/v1/teaching/learning-intelligence/models/route-preview', sysAdminToken, {
-        profile_id: 'mpr_toeic_lr',
-      });
-      assert.equal(evPreview.selected?.provider_code, 'EVIDENCE', 'Model Router must honor EVIDENCE default without preferred_provider_code');
-      assert.equal(evPreview.fallback_used, false, 'EVIDENCE default should route without fallback');
-    } finally {
-      await mustOk('PATCH', `/api/v1/teaching/learning-intelligence/models/${bktMod.id}`, sysAdminToken, {
-        is_default_for_profile: true,
-      });
-      const bktPreview = await mustOk('POST', '/api/v1/teaching/learning-intelligence/models/route-preview', sysAdminToken, {
-        profile_id: 'mpr_toeic_lr',
-      });
-      assert.equal(bktPreview.selected?.provider_code, 'BKT', 'Model Router must restore BKT default cleanly');
-    }
-  } finally {
-    if (tempModId) {
-      await db.prepare('DELETE FROM mastery_model_versions WHERE id = ?').run(tempModId).catch(() => {});
-    }
-  }
-  pass('TEST-18', `Model Registry KC coverage (${bktMod.covered_profile_kc_count}/${bktMod.profile_kc_count}), DKT/partial-KC default guard (422), and EVIDENCE<->BKT Router sync verified`);
+  pass('TEST-17', 'Signed lesson quiz PNG+WAV (?st= 200 / unsigned 401) verified');
 }
 
 // TEST-19: Multi-media Question Attachments (Image + Audio) + Lesson Studio Signed Media Hydration
@@ -655,7 +548,7 @@ function deptToeicId() {
   const jsonPath = path.resolve(process.cwd(), 'exports/toeic700-demo-dataset.json');
   assert(fs.existsSync(xlsxPath) && fs.statSync(xlsxPath).size > 50_000, 'Missing exports/toeic700-question-bank.xlsx');
   assert(fs.existsSync(jsonPath) && fs.statSync(jsonPath).size > 50_000, 'Missing exports/toeic700-demo-dataset.json');
-  pass('QUALITY-GATE', `All Excel/JSON deliverables present and non-empty; 19/19 E2E suites passed`);
+  pass('QUALITY-GATE', `All Excel/JSON deliverables present and non-empty; 18/18 E2E suites passed`);
 }
 
 console.log(`\nALL TOEIC 700 E2E TESTS PASSED (${results.length} assertions).`);

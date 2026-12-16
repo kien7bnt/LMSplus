@@ -27,9 +27,6 @@ if (fs.existsSync(envPath)) {
 
 const { db, ensureInitialized, invokeApiAsync, createJwtToken } = await import('../backend/server_fallback.mjs');
 const { hashPasswordScrypt } = await import('../backend/common/security.mjs');
-const { ensureLearningIntelligenceSystemSeed } = await import('../backend/teaching/learningIntelligence/seedSystemCatalog.mjs');
-const { getOrInitDeploymentKey } = await import('../backend/teaching/learningIntelligence/scopeContext.mjs');
-const { collectExamAttemptInteractions } = await import('../backend/teaching/learningIntelligence/interactionCollector.mjs');
 const { TOEIC_L700_SPEC, TOEIC_R700_SPEC, buildLessonBlocks } = await import('./toeic700/syllabusData.mjs');
 const { buildListeningCorpus } = await import('./toeic700/questionCorpusListening.mjs');
 const { buildReadingCorpus } = await import('./toeic700/questionCorpusReading.mjs');
@@ -117,7 +114,6 @@ async function resetToeic700Only() {
   const cohort = await db.prepare("SELECT id FROM program_cohorts WHERE UPPER(code) = 'TOEIC700-K01'").get();
 
   const tablesWithClassId = [
-    'student_mastery_states', 'class_li_config_snapshots', 'adaptive_practice_sessions',
     'lesson_quiz_submissions', 'class_outcome_locks', 'student_course_outcome_results', 'outcome_evaluation_logs', 'outcome_snapshot_sync_state',
     'class_exam_attempts', 'class_assignment_submissions', 'sessions', 'teaching_staff_assignments',
     'class_enrollments', 'class_exams', 'class_assignments', 'student_lesson_progress',
@@ -127,18 +123,13 @@ async function resetToeic700Only() {
     : await db.prepare("SELECT id FROM subject_classes WHERE UPPER(code) IN ('TOEIC700-K01-L', 'TOEIC700-K01-R')").all();
   const classIds = classRows.map((c) => c.id);
 
-  await db.prepare("DELETE FROM knowledge_relations WHERE id LIKE 'krel_t700_o_%'").run().catch(() => {});
-
   for (const cid of classIds) {
     const examIds = (await db.prepare('SELECT id FROM class_exams WHERE subject_class_id = ?').all(cid)).map((r) => r.id);
     for (const eid of examIds) {
       await db.prepare('DELETE FROM class_exam_questions WHERE exam_id = ?').run(eid).catch(() => {});
       await db.prepare('DELETE FROM class_exam_attempts WHERE exam_id = ?').run(eid).catch(() => {});
     }
-    await db.prepare("DELETE FROM mastery_config_bindings WHERE scope_type = 'CLASS' AND scope_id = ?").run(cid).catch(() => {});
-    await db.prepare('DELETE FROM student_mastery_states WHERE last_subject_class_id = ?').run(cid).catch(() => {});
     for (const t of tablesWithClassId) {
-      if (t === 'student_mastery_states') continue;
       await db.prepare(`DELETE FROM ${t} WHERE subject_class_id = ?`).run(cid).catch(() => {});
     }
     await db.prepare('DELETE FROM subject_classes WHERE id = ?').run(cid);
@@ -149,7 +140,6 @@ async function resetToeic700Only() {
     await db.prepare('DELETE FROM program_cohorts WHERE id = ?').run(cohort.id).catch(() => {});
   }
   if (curr) {
-    await db.prepare("DELETE FROM mastery_config_bindings WHERE scope_type = 'CURRICULUM' AND scope_id = ?").run(curr.id).catch(() => {});
     await db.prepare('DELETE FROM plo_clo_mappings WHERE curriculum_id = ?').run(curr.id).catch(() => {});
     await db.prepare('DELETE FROM curriculum_plos WHERE curriculum_id = ?').run(curr.id).catch(() => {});
     await db.prepare('DELETE FROM curriculum_subjects WHERE curriculum_id = ?').run(curr.id).catch(() => {});
@@ -158,10 +148,6 @@ async function resetToeic700Only() {
     await db.prepare('DELETE FROM curricula WHERE id = ?').run(curr.id).catch(() => {});
   }
   for (const crId of courseIds) {
-    await db.prepare('DELETE FROM adaptive_practice_sessions WHERE course_id = ?').run(crId).catch(() => {});
-    await db.prepare('DELETE FROM learning_interactions WHERE course_id = ?').run(crId).catch(() => {});
-    await db.prepare('DELETE FROM knowledge_mappings WHERE course_id = ?').run(crId).catch(() => {});
-    await db.prepare("DELETE FROM mastery_config_bindings WHERE scope_type = 'COURSE' AND scope_id = ?").run(crId).catch(() => {});
     await db.prepare('DELETE FROM outcome_assessment_links WHERE course_id = ?').run(crId).catch(() => {});
     await db.prepare('DELETE FROM course_clos WHERE course_id = ?').run(crId).catch(() => {});
     await db.prepare('DELETE FROM question_bank_items WHERE course_id = ?').run(crId).catch(() => {});
@@ -173,13 +159,6 @@ async function resetToeic700Only() {
     await db.prepare('DELETE FROM course_versions WHERE course_id = ?').run(crId).catch(() => {});
     await db.prepare('DELETE FROM course_department_relations WHERE course_id = ?').run(crId).catch(() => {});
     await db.prepare('DELETE FROM courses WHERE id = ?').run(crId).catch(() => {});
-  }
-  for (const sid of ['usr_toeic_hv01', 'usr_toeic_hv02']) {
-    const rem = await db.prepare('SELECT COUNT(*) AS n FROM learning_interactions WHERE student_id = ?').get(sid).catch(() => ({ n: 0 }));
-    if (Number(rem?.n || 0) === 0) {
-      await db.prepare('DELETE FROM student_mastery_states WHERE student_id = ?').run(sid).catch(() => {});
-      await db.prepare('DELETE FROM student_model_states WHERE student_id = ?').run(sid).catch(() => {});
-    }
   }
 }
 
@@ -673,8 +652,6 @@ async function main() {
   if (RESET_FLAG) {
     await resetToeic700Only();
   }
-  const deploymentKey = await getOrInitDeploymentKey(db);
-  await ensureLearningIntelligenceSystemSeed(db);
 
   // 1. Build Corpora
   const listening = buildListeningCorpus();
@@ -1154,330 +1131,6 @@ async function main() {
     gv02Token
   );
 
-  // 11b. Enable Learning Intelligence for TOEIC 700 + 100% Question/Lesson Knowledge Mappings + Pin Class Snapshots
-  const LI_LISTENING_KC_KEYS = [
-    'ENG.LIST.KEYWORD', 'ENG.LIST.PHONETIC_WORD', 'ENG.LIST.MAIN_IDEA', 'ENG.LIST.DETAIL',
-    'ENG.LIST.QUESTION_INTENT', 'ENG.LIST.DIRECT_RESPONSE', 'ENG.LIST.INDIRECT_RESPONSE',
-    'ENG.LIST.INFERENCE', 'ENG.LIST.SPEAKER_PURPOSE', 'ENG.LIST.COMM_CONTEXT',
-    'ENG.LIST.MULTI_SPEAKER', 'ENG.LIST.INFO_LINKING',
-  ];
-  const LI_READING_KC_KEYS = [
-    'ENG.GRAM.WORD_CLASS', 'ENG.GRAM.SENTENCE_STRUCT', 'ENG.GRAM.VERB_TENSE', 'ENG.GRAM.SV_AGREEMENT',
-    'ENG.GRAM.VOICE_PASSIVE', 'ENG.GRAM.PRONOUN', 'ENG.GRAM.PREPOSITION', 'ENG.GRAM.CONJUNCTION',
-    'ENG.GRAM.REL_CLAUSE', 'ENG.GRAM.ADV_CLAUSE', 'ENG.GRAM.CONDITIONAL', 'ENG.GRAM.COMPARISON',
-    'ENG.GRAM.INFINITIVE_GERUND', 'ENG.GRAM.MODAL_VERB',
-    'ENG.VOCAB.BASIC', 'ENG.VOCAB.TOPIC', 'ENG.VOCAB.CONTEXT', 'ENG.VOCAB.COLLOCATION',
-    'ENG.VOCAB.WORD_FORM', 'ENG.VOCAB.SYNONYM', 'ENG.VOCAB.PHRASAL_VERB',
-    'ENG.READ.MAIN_IDEA', 'ENG.READ.DETAIL', 'ENG.READ.SKIMMING', 'ENG.READ.SCANNING',
-    'ENG.READ.INFERENCE', 'ENG.READ.VOCAB_IN_CONTEXT', 'ENG.READ.TEXT_PURPOSE',
-    'ENG.READ.SENTENCE_COHESION', 'ENG.READ.PARAGRAPH_COHESION', 'ENG.READ.CROSS_TEXT',
-  ];
-  const LI_ALL_KC_KEYS = [...LI_LISTENING_KC_KEYS, ...LI_READING_KC_KEYS];
-  const LI_EVIDENCE_SOURCES = ['LESSON_QUIZ', 'VIDEO_QUIZ', 'EXAM', 'ASSIGNMENT', 'DIAGNOSTIC', 'ADAPTIVE_PRACTICE'];
-
-  await api('PUT', '/api/v1/teaching/learning-intelligence/config/bindings', adminToken, {
-    scope_type: 'CURRICULUM',
-    scope_id: curr.id,
-    inheritance_mode: 'CUSTOM',
-    li_enabled: true,
-    profile_id: 'mpr_toeic_lr',
-    kc_scope_ids: LI_ALL_KC_KEYS,
-    evidence_sources: LI_EVIDENCE_SOURCES,
-    placement_enabled: true,
-    recommendation_enabled: true,
-    student_visibility_enabled: true,
-  });
-  await api('PUT', '/api/v1/teaching/learning-intelligence/config/bindings', adminToken, {
-    scope_type: 'COURSE',
-    scope_id: lCourseData.course.id,
-    inheritance_mode: 'CUSTOM',
-    li_enabled: true,
-    profile_id: 'mpr_toeic_lr',
-    kc_scope_ids: LI_LISTENING_KC_KEYS,
-    evidence_sources: LI_EVIDENCE_SOURCES,
-    placement_enabled: true,
-    recommendation_enabled: true,
-    student_visibility_enabled: true,
-  });
-  await api('PUT', '/api/v1/teaching/learning-intelligence/config/bindings', adminToken, {
-    scope_type: 'COURSE',
-    scope_id: rCourseData.course.id,
-    inheritance_mode: 'CUSTOM',
-    li_enabled: true,
-    profile_id: 'mpr_toeic_lr',
-    kc_scope_ids: LI_READING_KC_KEYS,
-    evidence_sources: LI_EVIDENCE_SOURCES,
-    placement_enabled: true,
-    recommendation_enabled: true,
-    student_visibility_enabled: true,
-  });
-
-  // Map 48 Lessons + 1,078 Questions (+ all child questions) in chunks of <=350 items
-  const LISTENING_LESSON_KC = {
-    L01: ['ENG.LIST.COMM_CONTEXT', ['ENG.LIST.KEYWORD'], 'PART_1'],
-    L02: ['ENG.LIST.KEYWORD', ['ENG.LIST.PHONETIC_WORD'], 'PART_1'],
-    L03: ['ENG.LIST.KEYWORD', ['ENG.LIST.COMM_CONTEXT'], 'PART_1'],
-    L04: ['ENG.LIST.PHONETIC_WORD', ['ENG.LIST.KEYWORD'], 'PART_1'],
-    L05: ['ENG.LIST.QUESTION_INTENT', ['ENG.LIST.DIRECT_RESPONSE'], 'PART_2'],
-    L06: ['ENG.LIST.DIRECT_RESPONSE', ['ENG.LIST.QUESTION_INTENT'], 'PART_2'],
-    L07: ['ENG.LIST.INDIRECT_RESPONSE', ['ENG.LIST.INFERENCE'], 'PART_2'],
-    L08: ['ENG.LIST.INDIRECT_RESPONSE', ['ENG.LIST.PHONETIC_WORD'], 'PART_2'],
-    L09: ['ENG.LIST.MULTI_SPEAKER', ['ENG.LIST.MAIN_IDEA'], 'PART_3'],
-    L10: ['ENG.LIST.DETAIL', ['ENG.LIST.KEYWORD'], 'PART_3'],
-    L11: ['ENG.LIST.INFERENCE', ['ENG.LIST.COMM_CONTEXT'], 'PART_3'],
-    L12: ['ENG.LIST.INFO_LINKING', ['ENG.LIST.DETAIL'], 'PART_3'],
-    L13: ['ENG.LIST.MULTI_SPEAKER', ['ENG.LIST.INFO_LINKING'], 'PART_3'],
-    L14: ['ENG.LIST.SPEAKER_PURPOSE', ['ENG.LIST.MAIN_IDEA'], 'PART_4'],
-    L15: ['ENG.LIST.MAIN_IDEA', ['ENG.LIST.DETAIL'], 'PART_4'],
-    L16: ['ENG.LIST.DETAIL', ['ENG.LIST.SPEAKER_PURPOSE'], 'PART_4'],
-    L17: ['ENG.LIST.INFERENCE', ['ENG.LIST.COMM_CONTEXT'], 'PART_4'],
-    L18: ['ENG.LIST.INFO_LINKING', ['ENG.LIST.DETAIL'], 'PART_4'],
-    L19: ['ENG.LIST.INFO_LINKING', ['ENG.LIST.KEYWORD'], 'PART_1'],
-    L20: ['ENG.LIST.INDIRECT_RESPONSE', ['ENG.LIST.DIRECT_RESPONSE'], 'PART_2'],
-    L21: ['ENG.LIST.INFERENCE', ['ENG.LIST.MULTI_SPEAKER'], 'PART_3'],
-    L22: ['ENG.LIST.SPEAKER_PURPOSE', ['ENG.LIST.INFO_LINKING'], 'PART_4'],
-    L23: ['ENG.LIST.DETAIL', ['ENG.LIST.INFERENCE'], 'PART_3'],
-    L24: ['ENG.LIST.COMM_CONTEXT', ['ENG.LIST.MAIN_IDEA'], 'PART_4'],
-  };
-  const READING_LESSON_KC = {
-    R01: ['ENG.READ.SKIMMING', ['ENG.GRAM.SENTENCE_STRUCT'], 'PART_5'],
-    R02: ['ENG.GRAM.WORD_CLASS', ['ENG.VOCAB.WORD_FORM'], 'PART_5'],
-    R03: ['ENG.GRAM.VERB_TENSE', ['ENG.GRAM.VOICE_PASSIVE'], 'PART_5'],
-    R04: ['ENG.GRAM.SV_AGREEMENT', ['ENG.GRAM.PRONOUN'], 'PART_5'],
-    R05: ['ENG.GRAM.PREPOSITION', ['ENG.GRAM.CONJUNCTION'], 'PART_5'],
-    R06: ['ENG.GRAM.REL_CLAUSE', ['ENG.GRAM.ADV_CLAUSE'], 'PART_5'],
-    R07: ['ENG.GRAM.CONDITIONAL', ['ENG.GRAM.SENTENCE_STRUCT'], 'PART_5'],
-    R08: ['ENG.VOCAB.COLLOCATION', ['ENG.VOCAB.CONTEXT'], 'PART_5'],
-    R09: ['ENG.READ.PARAGRAPH_COHESION', ['ENG.GRAM.WORD_CLASS'], 'PART_6'],
-    R10: ['ENG.VOCAB.CONTEXT', ['ENG.READ.VOCAB_IN_CONTEXT'], 'PART_6'],
-    R11: ['ENG.READ.SENTENCE_COHESION', ['ENG.READ.PARAGRAPH_COHESION'], 'PART_6'],
-    R12: ['ENG.READ.PARAGRAPH_COHESION', ['ENG.READ.SENTENCE_COHESION'], 'PART_6'],
-    R13: ['ENG.READ.TEXT_PURPOSE', ['ENG.READ.MAIN_IDEA'], 'PART_7'],
-    R14: ['ENG.READ.DETAIL', ['ENG.READ.SCANNING'], 'PART_7'],
-    R15: ['ENG.READ.VOCAB_IN_CONTEXT', ['ENG.READ.DETAIL'], 'PART_7'],
-    R16: ['ENG.READ.INFERENCE', ['ENG.READ.TEXT_PURPOSE'], 'PART_7'],
-    R17: ['ENG.READ.CROSS_TEXT', ['ENG.READ.DETAIL'], 'PART_7'],
-    R18: ['ENG.READ.CROSS_TEXT', ['ENG.READ.INFERENCE'], 'PART_7'],
-    R19: ['ENG.READ.CROSS_TEXT', ['ENG.READ.MAIN_IDEA'], 'PART_7'],
-    R20: ['ENG.READ.CROSS_TEXT', ['ENG.READ.INFERENCE', 'ENG.READ.DETAIL'], 'PART_7'],
-    R21: ['ENG.VOCAB.PHRASAL_VERB', ['ENG.VOCAB.COLLOCATION'], 'PART_5'],
-    R22: ['ENG.READ.SENTENCE_COHESION', ['ENG.VOCAB.SYNONYM'], 'PART_6'],
-    R23: ['ENG.READ.INFERENCE', ['ENG.READ.CROSS_TEXT'], 'PART_7'],
-    R24: ['ENG.READ.MAIN_IDEA', ['ENG.READ.CROSS_TEXT'], 'PART_7'],
-  };
-
-  function resolveListeningItemMapping(item, idx) {
-    if (item.part === 'Part 1') {
-      return { examPart: 'PART_1', primary: 'ENG.LIST.KEYWORD', related: ['ENG.LIST.PHONETIC_WORD'] };
-    }
-    if (item.part === 'Part 2') {
-      const p2Keys = ['ENG.LIST.QUESTION_INTENT', 'ENG.LIST.DIRECT_RESPONSE', 'ENG.LIST.INDIRECT_RESPONSE', 'ENG.LIST.PHONETIC_WORD'];
-      const pk = p2Keys[idx % p2Keys.length];
-      return { examPart: 'PART_2', primary: pk, related: ['ENG.LIST.COMM_CONTEXT'] };
-    }
-    if (item.part === 'Part 3') {
-      const hasGraphic = Boolean(item.mediaSpecs?.pngRel);
-      const children = (item.child_questions || []).map((cq, ci) => ({
-        child_question_id: cq.id,
-        primary_kc_stable_key: ci === 0 ? 'ENG.LIST.MAIN_IDEA' : ci === 1 ? 'ENG.LIST.DETAIL' : hasGraphic ? 'ENG.LIST.INFO_LINKING' : 'ENG.LIST.INFERENCE',
-      }));
-      return {
-        examPart: 'PART_3',
-        primary: hasGraphic ? 'ENG.LIST.INFO_LINKING' : 'ENG.LIST.MULTI_SPEAKER',
-        related: ['ENG.LIST.DETAIL'],
-        children,
-      };
-    }
-    const hasGraphic = Boolean(item.mediaSpecs?.pngRel);
-    const children = (item.child_questions || []).map((cq, ci) => ({
-      child_question_id: cq.id,
-      primary_kc_stable_key: ci === 0 ? 'ENG.LIST.MAIN_IDEA' : ci === 1 ? 'ENG.LIST.DETAIL' : hasGraphic ? 'ENG.LIST.INFO_LINKING' : 'ENG.LIST.SPEAKER_PURPOSE',
-    }));
-    return {
-      examPart: 'PART_4',
-      primary: hasGraphic ? 'ENG.LIST.INFO_LINKING' : 'ENG.LIST.SPEAKER_PURPOSE',
-      related: ['ENG.LIST.MAIN_IDEA'],
-      children,
-    };
-  }
-
-  function resolveReadingItemMapping(item) {
-    if (item.part === 'Part 5') {
-      const tag = String(item.topicTag || '').toLowerCase();
-      let primary = 'ENG.GRAM.WORD_CLASS';
-      let related = ['ENG.GRAM.SENTENCE_STRUCT'];
-      if (tag.includes('word form')) { primary = 'ENG.GRAM.WORD_CLASS'; related = ['ENG.VOCAB.WORD_FORM']; }
-      else if (tag.includes('pronoun') || tag.includes('determiner')) { primary = 'ENG.GRAM.PRONOUN'; }
-      else if (tag.includes('verb tense')) { primary = 'ENG.GRAM.VERB_TENSE'; }
-      else if (tag.includes('s-v agreement')) { primary = 'ENG.GRAM.SV_AGREEMENT'; }
-      else if (tag.includes('passive')) { primary = 'ENG.GRAM.VOICE_PASSIVE'; }
-      else if (tag.includes('prep')) { primary = 'ENG.GRAM.PREPOSITION'; }
-      else if (tag.includes('conjunction')) { primary = 'ENG.GRAM.CONJUNCTION'; }
-      else if (tag.includes('relative')) { primary = 'ENG.GRAM.REL_CLAUSE'; }
-      else if (tag.includes('conditional')) { primary = 'ENG.GRAM.CONDITIONAL'; }
-      else if (tag.includes('gerund') || tag.includes('participle') || tag.includes('subjunctive')) { primary = 'ENG.GRAM.INFINITIVE_GERUND'; }
-      else if (tag.includes('collocation')) { primary = 'ENG.VOCAB.COLLOCATION'; related = ['ENG.VOCAB.CONTEXT']; }
-      else if (tag.includes('phrasal')) { primary = 'ENG.VOCAB.PHRASAL_VERB'; related = ['ENG.VOCAB.CONTEXT']; }
-      else if (tag.includes('synonym')) { primary = 'ENG.VOCAB.SYNONYM'; related = ['ENG.VOCAB.CONTEXT']; }
-      else if (tag.includes('word choice') || tag.includes('vocab') || tag.includes('topic')) { primary = 'ENG.VOCAB.CONTEXT'; related = ['ENG.VOCAB.COLLOCATION']; }
-      return { examPart: 'PART_5', primary, related };
-    }
-    if (item.part === 'Part 6') {
-      const p6ChildKeys = ['ENG.GRAM.WORD_CLASS', 'ENG.VOCAB.CONTEXT', 'ENG.READ.SENTENCE_COHESION', 'ENG.READ.PARAGRAPH_COHESION'];
-      const children = (item.child_questions || []).map((cq, ci) => ({
-        child_question_id: cq.id,
-        primary_kc_stable_key: p6ChildKeys[ci % p6ChildKeys.length],
-      }));
-      return { examPart: 'PART_6', primary: 'ENG.READ.PARAGRAPH_COHESION', related: ['ENG.READ.SENTENCE_COHESION'], children };
-    }
-    const isMulti = String(item.part || '').includes('Double') || String(item.part || '').includes('Triple');
-    const p7SingleKeys = ['ENG.READ.TEXT_PURPOSE', 'ENG.READ.DETAIL', 'ENG.READ.VOCAB_IN_CONTEXT', 'ENG.READ.INFERENCE'];
-    const p7MultiKeys = ['ENG.READ.CROSS_TEXT', 'ENG.READ.DETAIL', 'ENG.READ.CROSS_TEXT', 'ENG.READ.INFERENCE', 'ENG.READ.CROSS_TEXT'];
-    const seq = isMulti ? p7MultiKeys : p7SingleKeys;
-    const children = (item.child_questions || []).map((cq, ci) => ({
-      child_question_id: cq.id,
-      primary_kc_stable_key: seq[ci % seq.length],
-    }));
-    return {
-      examPart: 'PART_7',
-      primary: isMulti ? 'ENG.READ.CROSS_TEXT' : 'ENG.READ.DETAIL',
-      related: isMulti ? ['ENG.READ.INFERENCE'] : ['ENG.READ.MAIN_IDEA'],
-      children,
-    };
-  }
-
-  async function importCourseMappingsChunked(courseId, payloadItems, label) {
-    for (let i = 0; i < payloadItems.length; i += 350) {
-      const chunk = payloadItems.slice(i, i + 350);
-      const res = await api('POST', `/api/v1/teaching/courses/${courseId}/knowledge-mappings/import`, adminToken, { items: chunk });
-      if (Number(res?.skipped_count || 0) > 0) {
-        throw new Error(`[seed-toeic700] LI Mapping ${label} chunk ${i} skipped ${res.skipped_count}: ${JSON.stringify(res.errors || [])}`);
-      }
-    }
-    const cfg = await api('GET', `/api/v1/teaching/courses/${courseId}/learning-intelligence`, adminToken);
-    console.log(`[seed-toeic700] LI Mapping ${label}:`, JSON.stringify(cfg.coverage));
-  }
-
-  const lMappingItems = [];
-  for (const [lCode, [pk, rk, ep]] of Object.entries(LISTENING_LESSON_KC)) {
-    const lMeta = lCourseData.lessonByCode[lCode];
-    if (lMeta?.row?.id) {
-      lMappingItems.push({
-        target_type: 'LESSON',
-        target_id: lMeta.row.id,
-        primary_kc_stable_key: pk,
-        related_kc_stable_keys: rk,
-        dimensions: { exam_part: ep },
-      });
-    }
-  }
-  listening.items.forEach((item, idx) => {
-    const dbId = lQuestionMap[item.code]?.dbId;
-    if (!dbId) return;
-    const m = resolveListeningItemMapping(item, idx);
-    lMappingItems.push({
-      target_type: 'QUESTION',
-      target_id: dbId,
-      primary_kc_stable_key: m.primary,
-      related_kc_stable_keys: m.related,
-      dimensions: { exam_part: m.examPart },
-    });
-    for (const ch of m.children || []) {
-      lMappingItems.push({
-        target_type: 'QUESTION_CHILD',
-        target_id: dbId,
-        child_question_id: ch.child_question_id,
-        primary_kc_stable_key: ch.primary_kc_stable_key,
-        dimensions: { exam_part: m.examPart },
-      });
-    }
-  });
-  await importCourseMappingsChunked(lCourseData.course.id, lMappingItems, 'TOEIC-L700');
-
-  const rMappingItems = [];
-  for (const [rCode, [pk, rk, ep]] of Object.entries(READING_LESSON_KC)) {
-    const rMeta = rCourseData.lessonByCode[rCode];
-    if (rMeta?.row?.id) {
-      rMappingItems.push({
-        target_type: 'LESSON',
-        target_id: rMeta.row.id,
-        primary_kc_stable_key: pk,
-        related_kc_stable_keys: rk,
-        dimensions: { exam_part: ep },
-      });
-    }
-  }
-  reading.items.forEach((item) => {
-    const dbId = rQuestionMap[item.code]?.dbId;
-    if (!dbId) return;
-    const m = resolveReadingItemMapping(item);
-    rMappingItems.push({
-      target_type: 'QUESTION',
-      target_id: dbId,
-      primary_kc_stable_key: m.primary,
-      related_kc_stable_keys: m.related,
-      dimensions: { exam_part: m.examPart },
-    });
-    for (const ch of m.children || []) {
-      rMappingItems.push({
-        target_type: 'QUESTION_CHILD',
-        target_id: dbId,
-        child_question_id: ch.child_question_id,
-        primary_kc_stable_key: ch.primary_kc_stable_key,
-        dimensions: { exam_part: m.examPart },
-      });
-    }
-  });
-  await importCourseMappingsChunked(rCourseData.course.id, rMappingItems, 'TOEIC-R700');
-
-  // Link Knowledge Components to Course Outcomes (SUPPORTS_OUTCOME)
-  const kcRowsEng = await db.prepare("SELECT id, stable_key FROM knowledge_components WHERE taxonomy_id = 'ktx_eng_v1'").all();
-  const kcIdByKey = Object.fromEntries(kcRowsEng.map((r) => [r.stable_key, r.id]));
-  const outcomeSupportPairs = [
-    ['ENG.LIST.KEYWORD', lCourseData.outcomeByRef.L01.id],
-    ['ENG.LIST.PHONETIC_WORD', lCourseData.outcomeByRef.L01.id],
-    ['ENG.LIST.QUESTION_INTENT', lCourseData.outcomeByRef.L02.id],
-    ['ENG.LIST.DIRECT_RESPONSE', lCourseData.outcomeByRef.L02.id],
-    ['ENG.LIST.INDIRECT_RESPONSE', lCourseData.outcomeByRef.L02.id],
-    ['ENG.LIST.MAIN_IDEA', lCourseData.outcomeByRef.L03.id],
-    ['ENG.LIST.MULTI_SPEAKER', lCourseData.outcomeByRef.L03.id],
-    ['ENG.LIST.DETAIL', lCourseData.outcomeByRef.L04.id],
-    ['ENG.LIST.INFERENCE', lCourseData.outcomeByRef.L04.id],
-    ['ENG.LIST.SPEAKER_PURPOSE', lCourseData.outcomeByRef.L05.id],
-    ['ENG.LIST.INFO_LINKING', lCourseData.outcomeByRef.L05.id],
-    ['ENG.GRAM.WORD_CLASS', rCourseData.outcomeByRef.R01.id],
-    ['ENG.GRAM.VERB_TENSE', rCourseData.outcomeByRef.R01.id],
-    ['ENG.GRAM.SV_AGREEMENT', rCourseData.outcomeByRef.R01.id],
-    ['ENG.VOCAB.COLLOCATION', rCourseData.outcomeByRef.R02.id],
-    ['ENG.VOCAB.CONTEXT', rCourseData.outcomeByRef.R02.id],
-    ['ENG.READ.PARAGRAPH_COHESION', rCourseData.outcomeByRef.R03.id],
-    ['ENG.READ.SENTENCE_COHESION', rCourseData.outcomeByRef.R03.id],
-    ['ENG.READ.DETAIL', rCourseData.outcomeByRef.R04.id],
-    ['ENG.READ.TEXT_PURPOSE', rCourseData.outcomeByRef.R04.id],
-    ['ENG.READ.CROSS_TEXT', rCourseData.outcomeByRef.R05.id],
-    ['ENG.READ.INFERENCE', rCourseData.outcomeByRef.R05.id],
-  ];
-  for (let i = 0; i < outcomeSupportPairs.length; i++) {
-    const [kcKey, outcomeId] = outcomeSupportPairs[i];
-    const fromKcId = kcIdByKey[kcKey];
-    if (!fromKcId || !outcomeId) continue;
-    await db
-      .prepare(
-        `INSERT INTO knowledge_relations (id, taxonomy_id, from_kc_id, relation_type, to_kc_id, target_outcome_id, weight, metadata_json, created_at)
-         VALUES (?, 'ktx_eng_v1', ?, 'SUPPORTS_OUTCOME', NULL, ?, 1, '{}', ?)
-         ON CONFLICT DO NOTHING`
-      )
-      .run(`krel_t700_o_${i + 1}`, fromKcId, outcomeId, nowIso());
-  }
-
-  // Pin LI Configuration Snapshots on both Subject Classes before generating interactions
-  await api('POST', `/api/v1/teaching/classes/${classL.id}/learning-intelligence/pin-snapshot`, adminToken, {
-    reason: 'Khóa cấu hình Học tập thông minh TOEIC Listening 700 (mpr_toeic_lr v1.0)',
-  });
-  await api('POST', `/api/v1/teaching/classes/${classR.id}/learning-intelligence/pin-snapshot`, adminToken, {
-    reason: 'Khóa cấu hình Học tập thông minh TOEIC Reading 700 (mpr_toeic_lr v1.0)',
-  });
-
   // 12. Real Student Submissions across Quizzes, Progress Tests & Final Exams
   // Interactive lesson quizzes (use real lesson_quiz_submissions schema + { responses, idempotency_key })
   async function submitSampleLessonQuiz(clsId, lessonMeta, studentId, token, correctRatio = 0.75, daysAgo = -7) {
@@ -1501,10 +1154,6 @@ async function main() {
       responses,
       idempotency_key: `seed_qz_${studentId}_${blk.id}`,
     });
-    const ts = daysOffsetIso(daysAgo);
-    await db
-      .prepare('UPDATE learning_interactions SET occurred_at = ?, recorded_at = ? WHERE assessment_id = ? AND student_id = ?')
-      .run(ts, ts, blk.id, studentId);
   }
 
   // Note: L02 is deliberately left unsubmitted for hv01 so Live Browser Walkthrough can preview PNG+WAV and submit L02 live!
@@ -1680,108 +1329,6 @@ async function main() {
     await api('POST', `/api/v1/teaching/classes/${classR.id}/outcomes/finalize`, adminToken, {});
   }
 
-  // Backfill any previously submitted TOEIC700 exams into learning_interactions (idempotent) + backdate stage timestamps
-  async function backfillExamInteractions(clsRow, exam, studentId, daysAgo) {
-    const existingLi = await db
-      .prepare('SELECT COUNT(*) AS n FROM learning_interactions WHERE assessment_id = ? AND student_id = ?')
-      .get(exam.id, studentId);
-    if (Number(existingLi?.n || 0) === 0) {
-      const attempt = await db
-        .prepare('SELECT * FROM class_exam_attempts WHERE exam_id = ? AND student_id = ? AND submitted_at IS NOT NULL ORDER BY attempt_number DESC LIMIT 1')
-        .get(exam.id, studentId);
-      if (attempt) {
-        const qRows = await db
-          .prepare('SELECT * FROM class_exam_questions WHERE exam_id = ? ORDER BY sort_order')
-          .all(exam.id);
-        const rawAnswers = JSON.parse(attempt.answers_json || '{}');
-        const itemGrades = JSON.parse(attempt.item_grades_json || '{}');
-        await collectExamAttemptInteractions(db, {
-          cls: clsRow,
-          exam,
-          attempt,
-          qRows,
-          itemGrades,
-          answers: rawAnswers,
-        });
-      }
-    }
-    const ts = daysOffsetIso(daysAgo);
-    await db
-      .prepare('UPDATE learning_interactions SET occurred_at = ?, recorded_at = ? WHERE assessment_id = ? AND student_id = ?')
-      .run(ts, ts, exam.id, studentId);
-  }
-
-  for (const [clsRow, exam, daysAgo] of [
-    [classL, lDiag, -14], [classL, lMid, -9], [classL, lMock1, -4], [classL, lFinalExam, -1],
-    [classR, rDiag, -14], [classR, rMid, -9], [classR, rMock1, -4], [classR, rFinalExam, -1],
-  ]) {
-    await backfillExamInteractions(clsRow, exam, hv01User.id, daysAgo);
-    await backfillExamInteractions(clsRow, exam, hv02User.id, daysAgo);
-  }
-
-  // 13b. Adaptive Practice Sessions (DIAGNOSTIC & PRACTICE) + Recompute Mastery States
-  async function ensureAdaptiveSession(clsId, studentId, token, sessionKind, targetKcKeys, questionCount, isCorrectFn, daysAgo) {
-    const existing = await db
-      .prepare('SELECT id FROM adaptive_practice_sessions WHERE subject_class_id = ? AND student_id = ? AND session_kind = ? LIMIT 1')
-      .get(clsId, studentId, sessionKind);
-    if (existing) return existing;
-    const sess = await api('POST', `/api/v1/teaching/learn/classes/${clsId}/practice-sessions`, token, {
-      session_kind: sessionKind,
-      ...(targetKcKeys ? { target_kc_stable_keys: targetKcKeys } : {}),
-      question_count: questionCount,
-    });
-    const sessItemRows = await db
-      .prepare('SELECT id, bank_question_id, primary_kc_stable_key FROM adaptive_practice_session_items WHERE session_id = ?')
-      .all(sess.id);
-    const metaByItemId = Object.fromEntries(sessItemRows.map((r) => [r.id, r]));
-    for (let idx = 0; idx < (sess.items || []).length; idx++) {
-      const it = sess.items[idx];
-      const meta = metaByItemId[it.id] || it;
-      const bankRow = meta.bank_question_id
-        ? await db.prepare('SELECT * FROM question_bank_items WHERE id = ?').get(meta.bank_question_id)
-        : null;
-      const wantRight = isCorrectFn(meta, idx);
-      const response = bankRow
-        ? buildQuestionAttemptPayload(bankRow, wantRight)
-        : { selected_option_id: it.options?.[wantRight ? 0 : 1]?.id || 'a' };
-      await api('POST', `/api/v1/teaching/learn/practice-sessions/${sess.id}/submit`, token, {
-        item_id: it.id,
-        response,
-        response_time_ms: 9500,
-      });
-    }
-    await api('POST', `/api/v1/teaching/learn/practice-sessions/${sess.id}/complete`, token, { action: 'COMPLETE' });
-    const ts = daysOffsetIso(daysAgo);
-    await db
-      .prepare('UPDATE learning_interactions SET occurred_at = ?, recorded_at = ? WHERE assessment_id = ? AND student_id = ?')
-      .run(ts, ts, sess.id, studentId);
-    return sess;
-  }
-
-  await ensureAdaptiveSession(classL.id, hv01User.id, hv01Token, 'DIAGNOSTIC', null, 6, () => true, -13);
-  await ensureAdaptiveSession(classL.id, hv02User.id, hv02Token, 'DIAGNOSTIC', null, 6, (_m, i) => i % 3 !== 2, -13);
-  await ensureAdaptiveSession(classL.id, hv01User.id, hv01Token, 'PRACTICE', ['ENG.LIST.DETAIL', 'ENG.LIST.INFERENCE'], 4, () => true, -2);
-  await ensureAdaptiveSession(classL.id, hv02User.id, hv02Token, 'PRACTICE', ['ENG.LIST.INFERENCE'], 4, (_m, i) => i < 2, -2);
-
-  await ensureAdaptiveSession(classR.id, hv01User.id, hv01Token, 'DIAGNOSTIC', null, 6, () => true, -13);
-  await ensureAdaptiveSession(
-    classR.id,
-    hv02User.id,
-    hv02Token,
-    'DIAGNOSTIC',
-    null,
-    6,
-    (m) => !String(m.primary_kc_stable_key || '').includes('CROSS_TEXT') && !String(m.primary_kc_stable_key || '').includes('INFERENCE'),
-    -13
-  );
-  await ensureAdaptiveSession(classR.id, hv01User.id, hv01Token, 'PRACTICE', ['ENG.READ.CROSS_TEXT'], 4, () => true, -2);
-  await ensureAdaptiveSession(classR.id, hv02User.id, hv02Token, 'PRACTICE', ['ENG.READ.CROSS_TEXT', 'ENG.READ.INFERENCE'], 5, () => false, -2);
-
-  // Recompute Learning Intelligence Mastery States on both TOEIC 700 classes
-  const recL = await api('POST', `/api/v1/teaching/classes/${classL.id}/learning-intelligence/recompute`, adminToken, {});
-  const recR = await api('POST', `/api/v1/teaching/classes/${classR.id}/learning-intelligence/recompute`, adminToken, {});
-  console.log('[seed-toeic700] LI Recompute Listening:', JSON.stringify(recL), 'Reading:', JSON.stringify(recR));
-
   // 14. Print & verify Final Matrix + Completion Check
   const cohOutcomes = await api('GET', `/api/v1/teaching/cohorts/${cohort.id}/outcomes`, adminToken);
   const compCheck = await api('GET', `/api/v1/teaching/cohorts/${cohort.id}/outcomes/completion-check`, adminToken);
@@ -1871,3 +1418,4 @@ main().catch((err) => {
   console.error('[seed-toeic700] FATAL:', err);
   process.exit(1);
 });
+

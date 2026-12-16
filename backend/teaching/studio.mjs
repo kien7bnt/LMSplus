@@ -18,8 +18,6 @@ import { draftBlocks, getCourse, latestPublishedBlocks, lessonContext, outline }
 import { fail, intField, nowIso, oneOf, safeFilename, text, tx , mapAsync} from './http.mjs';
 import { getClassContentVersionKey } from './masterSchema.mjs';
 import { BANK_SCOPES, BLOOM_LEVELS, QUESTION_DIFFICULTIES, loadLessonLinkedBundle, syncLegacyToAssetCore } from './resourceCoreService.mjs';
-import { getOrInitDeploymentKey, resolveLiScope } from './learningIntelligence/scopeContext.mjs';
-import { buildQuestionLiSnapshot } from './learningIntelligence/knowledgeMappingService.mjs';
 import {
   MARKER_BEHAVIORS,
   QUESTION_TYPES,
@@ -30,10 +28,6 @@ import {
   stripQuestionForStudent,
   hydrateQuestionMedia,
 } from './quizEngine.mjs';
-import {
-  collectQuizBlockInteractions,
-  collectVideoMarkerInteraction,
-} from './learningIntelligence/interactionCollector.mjs';
 import {
   canCreateCourse,
   canEditCourseDraft,
@@ -368,7 +362,6 @@ async function validateAndPersistMarkers(db, { lessonId, classId = null, courseI
           bloom_level: bankRow.bloom_level || null,
           question_version: Number(bankRow.current_version || 1),
           child_questions: safeJson(bankRow.child_questions_json, []),
-          li_snapshot: await buildQuestionLiSnapshot(db, await resolveLiScope(db, user || { id: userId }), bankRow),
         };
       }
       try {
@@ -1315,7 +1308,7 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
       });
     }
 
-    const v = await validateBlocks(body.custom_blocks || [], { db, courseId: course.id, classId: cls.id, liScope: await resolveLiScope(db, user) });
+    const v = await validateBlocks(body.custom_blocks || [], { db, courseId: course.id, classId: cls.id });
     if (!v.ok) fail(422, v.code, v.message, { block_index: v.block_index });
 
     const note = text(body, 'instructor_note', { max: 5000, label: 'ghi chú giảng dạy riêng cho lớp' });
@@ -2538,24 +2531,6 @@ export async function submitVideoMarkerAnswer(db, { user, cls, lesson, markerId,
     verKey
   );
 
-  try {
-    await collectVideoMarkerInteraction(db, {
-      user,
-      cls,
-      lesson,
-      marker,
-      grade,
-      rawResponse: body.response || {},
-      prevSubs,
-      submissionId: subId,
-      verKey,
-      attemptNumber,
-      occurredAt: submittedAt,
-    });
-  } catch (err) {
-    console.error('[LI collectVideoMarkerInteraction]', err);
-  }
-
   return {
     deduplicated: false,
     submission_id: subId,
@@ -2713,24 +2688,6 @@ export async function submitStandaloneQuizBlock(db, { user, cls, lesson, blockId
     submittedAt,
     verKey
   );
-
-  try {
-    await collectQuizBlockInteractions(db, {
-      user,
-      cls,
-      lesson,
-      block,
-      questionResults,
-      responsesMap,
-      prevSubs,
-      submissionId: subId,
-      verKey,
-      attemptNumber,
-      occurredAt: submittedAt,
-    });
-  } catch (err) {
-    console.error('[LI collectQuizBlockInteractions]', err);
-  }
 
   return {
     deduplicated: false,

@@ -13,8 +13,6 @@ import { insertClassSession, vnDate, vnDateTime } from './schema.mjs';
 import { buildCourseSnapshotPayload } from './masterSchema.mjs';
 import { assertCourseAssetsOfficialForPublish } from './resourceCoreService.mjs';
 import { inheritCourseTemplatesToClass } from './assessmentsAndAssignments.mjs';
-import { resolveLiScope } from './learningIntelligence/scopeContext.mjs';
-import { pinClassLiConfigSnapshot } from './learningIntelligence/configResolver.mjs';
 
 export const LIFECYCLE_STATES = ['DRAFT', 'PENDING_APPROVAL', 'PUBLISHED', 'DEPRECATED'];
 const ROOM_TYPES = ['THEORY_ROOM', 'COMPUTER_LAB', 'ONLINE'];
@@ -1170,15 +1168,6 @@ export async function initializeOrGenerateCohortClasses(db, user, options) {
           { courseSnapshot: courseSnapObj }
         );
         totalDraftAssignments += Number(inheritedRes?.assignments_inherited || 0);
-
-        const liScope = await resolveLiScope(db, user);
-        await pinClassLiConfigSnapshot(db, {
-          deploymentKey: liScope.deploymentKey,
-          tenantKey: liScope.tenantKey,
-          classId: clsId,
-          actorId: user?.id || null,
-          reason: 'AUTO_PIN_ON_CLASS_CREATION',
-        });
 
         // Không tự động sinh buổi học vào lớp môn học khi tạo lớp từ Khung chương trình;
         // lịch học của lớp môn học sẽ được điều phối và đưa vào từ màn Thời khóa biểu.

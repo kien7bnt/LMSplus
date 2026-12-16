@@ -8,7 +8,6 @@ import {
   displayClassTitle, errMsg, fmtDate, fmtDateTime, fmtPct, fmtTime, fmtWeekday, label, useAsync, useToast,
 } from '../../ui';
 import { StudentAssignmentsPage, StudentExamsPage } from './StudentAssessmentPages';
-import { StudentMasteryPanel } from './StudentMasteryPanel';
 import { StudentLeaveRequestsPage } from '../schedule/LeaveRequestsPage';
 import { StudentWikiPanel } from '../shared/WikiPanel';
 import { ForumWorkspace } from '../shared/ForumPanel';
@@ -657,8 +656,8 @@ export const StudentHomePage: React.FC = () => {
 
 // ------------------------------------------------------------------ /learn/classes/:classId
 
-type StudentClassTab = 'lessons' | 'attendance' | 'exams' | 'assignments' | 'grades' | 'outcomes' | 'mastery' | 'leave' | 'wiki' | 'forum';
-const VALID_STUDENT_TABS = new Set<StudentClassTab>(['lessons', 'attendance', 'exams', 'assignments', 'grades', 'outcomes', 'mastery', 'leave', 'wiki', 'forum']);
+type StudentClassTab = 'lessons' | 'attendance' | 'exams' | 'assignments' | 'grades' | 'outcomes' | 'leave' | 'wiki' | 'forum';
+const VALID_STUDENT_TABS = new Set<StudentClassTab>(['lessons', 'attendance', 'exams', 'assignments', 'grades', 'outcomes', 'leave', 'wiki', 'forum']);
 const STUDENT_CLASS_TAB_LABELS: Record<StudentClassTab, string> = {
   lessons: 'Chương trình bài học',
   attendance: 'Chuyên cần',
@@ -666,7 +665,6 @@ const STUDENT_CLASS_TAB_LABELS: Record<StudentClassTab, string> = {
   assignments: 'Bài tập',
   grades: 'Bảng điểm',
   outcomes: 'Chuẩn đầu ra',
-  mastery: 'Năng lực học tập',
   leave: 'Xin nghỉ phép',
   wiki: 'Wiki',
   forum: 'Diễn đàn',
@@ -701,11 +699,6 @@ export const StudentClassPage: React.FC = () => {
     () => masterApi.getLearnClassOutcomes(classId).catch(() => null),
     [classId]
   );
-  const liSummaryReq = useAsync(
-    () => (classId ? masterApi.getLearnClassMasterySummary(classId, { silent: true }).catch(() => null) : Promise.resolve(null)),
-    [classId]
-  );
-  const liMasteryEnabled = Boolean(liSummaryReq.data?.enabled);
 
   if (detailReq.loading) return <Loading rows={5} />;
   if (detailReq.error || !detailReq.data) return <ErrorState error={detailReq.error} onRetry={detailReq.reload} />;
@@ -829,7 +822,6 @@ export const StudentClassPage: React.FC = () => {
           { id: 'assignments', label: 'Bài tập' },
           { id: 'grades', label: 'Bảng điểm' },
           ...(classOutcomesReq.data?.has_outcomes ? [{ id: 'outcomes', label: 'Chuẩn đầu ra', badge: `${classOutcomesReq.data.passed_count}/${classOutcomesReq.data.total_outcomes}` }] : []),
-          ...(liMasteryEnabled ? [{ id: 'mastery', label: 'Năng lực học tập' }] : []),
           { id: 'leave', label: 'Xin nghỉ phép' },
           { id: 'wiki', label: 'Wiki' },
           { id: 'forum', label: 'Diễn đàn' },
@@ -1042,7 +1034,6 @@ export const StudentClassPage: React.FC = () => {
           </div>
         </Card>
       )}
-      {tab === 'mastery' && liMasteryEnabled && <StudentMasteryPanel classId={classId} />}
       {tab === 'leave' && <StudentLeaveRequestsPage fixedClassId={classId} />}
       {tab === 'wiki' && <StudentWikiPanel classId={classId} />}
       {tab === 'forum' && <ForumWorkspace mode="student_class" targetId={classId} />}

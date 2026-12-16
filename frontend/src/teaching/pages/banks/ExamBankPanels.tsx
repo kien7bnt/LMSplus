@@ -108,7 +108,6 @@ export const ExamBankWorkspace: React.FC<{
   const [difficultyFilter, setDifficultyFilter] = useState<QuestionDifficulty | ''>('');
   const [statusFilter, setStatusFilter] = useState<AssetWorkflowStatus | ''>('');
   const [calibrationFilter, setCalibrationFilter] = useState<'all' | 'calibrated' | 'uncalibrated'>('all');
-  const [mappingFilter, setMappingFilter] = useState<'all' | 'mapped' | 'unmapped'>('all');
   const [q, setQ] = useState('');
   const dq = useDebounced(q);
   const [page, setPage] = useState(1);
@@ -157,7 +156,6 @@ export const ExamBankWorkspace: React.FC<{
             difficulty: difficultyFilter || undefined,
             workflow_status: statusFilter || undefined,
             calibration_status: calibrationFilter,
-            mapping_status: mappingFilter !== 'all' ? mappingFilter : undefined,
             q: dq || undefined,
             page,
             page_size: pageSize,
@@ -173,7 +171,6 @@ export const ExamBankWorkspace: React.FC<{
       difficultyFilter,
       statusFilter,
       calibrationFilter,
-      mappingFilter,
       dq,
       page,
       pageSize,
@@ -306,9 +303,6 @@ export const ExamBankWorkspace: React.FC<{
             onDifficultyFilterChange={setDifficultyFilter}
             calibrationFilter={calibrationFilter}
             onCalibrationFilterChange={setCalibrationFilter}
-            liEnabled={Boolean(questionsReq.data?.li_enabled)}
-            mappingFilter={mappingFilter}
-            onMappingFilterChange={setMappingFilter}
             onPageChange={setPage}
             onPageSizeChange={(nextSize) => {
               setPageSize(nextSize);
@@ -711,7 +705,6 @@ export const ExamBankWorkspace: React.FC<{
         question={drawerQuestion}
         canEdit={Boolean(onOpenEditQuestion && drawerQuestion?.course_id && editableCourseIds.has(drawerQuestion.course_id))}
         onClose={() => setDrawerQuestion(null)}
-        onMappingSaved={onReload}
         onEdit={(qRow) => {
           setDrawerQuestion(null);
           onOpenEditQuestion?.(qRow);

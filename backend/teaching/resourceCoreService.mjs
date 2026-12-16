@@ -27,8 +27,6 @@ import {
 import { resolveLessonTreeIds } from './masterSchema.mjs';
 import { normalizeQuestionSpec, hydrateQuestionMedia, QuizValidationError } from './quizEngine.mjs';
 import { getSourceOutcomeIdsMap, syncSourceOutcomeLinks } from './outcomeLinks.mjs';
-import { resolveLiScope } from './learningIntelligence/scopeContext.mjs';
-import { buildQuestionLiSnapshot } from './learningIntelligence/knowledgeMappingService.mjs';
 
 export const BANK_SCOPES = ['TEACHING_BANK', 'EXAM_BANK'];
 export const ASSET_KINDS = [
@@ -2784,10 +2782,8 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
         user.id, now, now
       );
 
-      const liScope = await resolveLiScope(db, user);
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
-        const liSnap = await buildQuestionLiSnapshot(db, liScope, it.row);
         const snap = {
           id: it.row.id,
           question_id: it.row.id,
@@ -2803,7 +2799,6 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
           bloom_level: it.row.bloom_level || null,
           question_version: Number(it.row.current_version || 1),
           child_questions: safeJson(it.row.child_questions_json, []),
-          ...(liSnap ? { li_snapshot: liSnap } : {}),
         };
         await db.prepare(
           `INSERT INTO exam_paper_set_questions (

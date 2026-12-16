@@ -23,11 +23,6 @@ import { MathText } from './LatexSupport';
 import { evaluateQuestionCalibration } from './questionCalibration';
 import { QuestionBankExportReviewModal } from './QuestionBankExportReviewModal';
 import { StudentQuestionMediaList } from './StudentQuestionInputs';
-import {
-  EMPTY_KNOWLEDGE_MAPPING,
-  KnowledgeMappingFields,
-  KnowledgeMappingValue,
-} from './KnowledgeMappingFields';
 import { Badge,
   Btn,
   EmptyState,
@@ -100,9 +95,6 @@ interface QuestionBankEduMatePanelProps {
   onDifficultyFilterChange: (v: QuestionDifficulty | '') => void;
   calibrationFilter?: 'all' | 'calibrated' | 'uncalibrated';
   onCalibrationFilterChange?: (v: 'all' | 'calibrated' | 'uncalibrated') => void;
-  liEnabled?: boolean;
-  mappingFilter?: 'all' | 'mapped' | 'unmapped';
-  onMappingFilterChange?: (v: 'all' | 'mapped' | 'unmapped') => void;
   onPageChange: (p: number) => void;
   onPageSizeChange?: (nextSize: number) => void;
   onRetry: () => void;
@@ -139,9 +131,6 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
   onDifficultyFilterChange,
   calibrationFilter = 'all',
   onCalibrationFilterChange,
-  liEnabled = false,
-  mappingFilter = 'all',
-  onMappingFilterChange,
   onPageChange,
   onPageSizeChange,
   onRetry,
@@ -167,13 +156,6 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
   const [moveChapterId, setMoveChapterId] = useState('');
   const [moveLessonId, setMoveLessonId] = useState('');
   const [moving, setMoving] = useState(false);
-
-  // Bulk knowledge mapping & import/export modal state
-  const [bulkMapOpen, setBulkMapOpen] = useState(false);
-  const [bulkMapDraft, setBulkMapDraft] = useState<KnowledgeMappingValue>(EMPTY_KNOWLEDGE_MAPPING);
-  const [bulkMappingBusy, setBulkMappingBusy] = useState(false);
-  const [mapIoOpen, setMapIoOpen] = useState(false);
-  const [mapImportJson, setMapImportJson] = useState('');
 
   const activeCourseId = selectedNode.level !== 'ALL' ? selectedNode.courseId : '';
   const activeTopicId =
@@ -405,11 +387,6 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
         </div>
 
         <div className="em-qb-toolbar-actions">
-          {liEnabled && activeCourseId && (
-            <Btn small variant="secondary" onClick={() => setMapIoOpen(true)}>
-              Import/Export ánh xạ
-            </Btn>
-          )}
           <Btn small variant="secondary" onClick={() => setExportOpen(true)} icon={<IconPrinter size={14} />}>
             Xuất / In rà soát câu hỏi
           </Btn>
@@ -526,21 +503,6 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
           ))}
         </UiSelect>
         {showInlineCalibration && calibrationSelectEl}
-        {liEnabled && onMappingFilterChange && (
-          <UiSelect
-            className="t-input"
-            aria-label="Lọc theo phân loại kiến thức"
-            value={mappingFilter}
-            onChange={(e) => {
-              onMappingFilterChange(e.target.value as 'all' | 'mapped' | 'unmapped');
-              onPageChange(1);
-            }}
-          >
-            <option value="all">Ánh xạ kiến thức: Tất cả</option>
-            <option value="mapped">Đã gắn kiến thức</option>
-            <option value="unmapped">Chưa gắn kiến thức</option>
-          </UiSelect>
-        )}
       </div>
 
       {/* 4. Thanh chọn hàng loạt */}
@@ -576,18 +538,6 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
               <Btn small variant="secondary" onClick={() => openMoveCurriculum(selectedQuestionObjects)}>
                 Chuyển chương/mục
               </Btn>
-              {liEnabled && (
-                <Btn
-                  small
-                  variant="secondary"
-                  onClick={() => {
-                    setBulkMapDraft(EMPTY_KNOWLEDGE_MAPPING);
-                    setBulkMapOpen(true);
-                  }}
-                >
-                  Gắn kiến thức hàng loạt
-                </Btn>
-              )}
               <Btn small variant="secondary" loading={bulkBusy} onClick={() => runBulkAction('submit_review')}>
                 Gửi duyệt
               </Btn>
@@ -671,13 +621,6 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                     <span className="em-qbadge">
                       {label('questionType', item.question_type)}
                     </span>
-                    {item.knowledge_mapping && (
-                      <Tone tone={item.knowledge_mapping.mapped ? 'info' : 'warning'}>
-                        {item.knowledge_mapping.mapped
-                          ? item.knowledge_mapping.primary_kc_name || `Đã gắn ${item.knowledge_mapping.child_mapped_count} câu con`
-                          : 'Chưa gắn kiến thức'}
-                      </Tone>
-                    )}
                     <span className="em-qmeta-group">
                       <span className="em-diff-dot" data-level={item.difficulty || 'MEDIUM'}>
                         {label('difficulty', item.difficulty || 'MEDIUM')}
@@ -876,129 +819,6 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
           )}
         </form>
       </Modal>
-      )}
-
-      {/* Modal Gắn kiến thức hàng loạt */}
-      {bulkMapOpen && (
-        <Modal
-          width={600}
-          onClose={() => setBulkMapOpen(false)}
-          title={`Gắn kiến thức cho ${selectedIds.size} câu hỏi`}
-          footer={
-            <div className="t-actions" style={{ justifyContent: 'flex-end' }}>
-              <Btn variant="ghost" onClick={() => setBulkMapOpen(false)}>Hủy</Btn>
-              <Btn
-                variant="primary"
-                loading={bulkMappingBusy}
-                onClick={async () => {
-                  const targetCourseId = activeCourseId || selectedQuestionObjects[0]?.course_id || '';
-                  if (!targetCourseId || !bulkMapDraft.primary_kc_id) {
-                    toast({ tone: 'error', title: 'Chưa chọn kiến thức chính', detail: 'Vui lòng chọn ít nhất kiến thức chính để gán hàng loạt.' });
-                    return;
-                  }
-                  setBulkMappingBusy(true);
-                  try {
-                    const r = await masterApi.bulkSaveQuestionKnowledgeMapping({
-                      course_id: targetCourseId,
-                      question_ids: Array.from(selectedIds),
-                      primary_kc_id: bulkMapDraft.primary_kc_id,
-                      related_kc_ids: bulkMapDraft.related_kc_ids,
-                      dimensions: bulkMapDraft.dimensions,
-                    });
-                    toast({ tone: 'success', title: `Đã gắn kiến thức cho ${r.updated_count} câu hỏi` });
-                    setBulkMapOpen(false);
-                    setSelectedIds(new Set());
-                    onReloadAll();
-                  } catch (ex) {
-                    toast({ tone: 'error', title: 'Không thể gắn kiến thức hàng loạt', detail: errMsg(ex) });
-                  } finally {
-                    setBulkMappingBusy(false);
-                  }
-                }}
-              >
-                Áp dụng hàng loạt
-              </Btn>
-            </div>
-          }
-        >
-          <KnowledgeMappingFields
-            courseId={activeCourseId || selectedQuestionObjects[0]?.course_id || ''}
-            lessonId={activeLessonId || undefined}
-            value={bulkMapDraft}
-            onChange={setBulkMapDraft}
-          />
-        </Modal>
-      )}
-
-      {/* Modal Export/Import Ánh xạ kiến thức */}
-      {mapIoOpen && activeCourseId && (
-        <Modal
-          width={580}
-          onClose={() => setMapIoOpen(false)}
-          title="Xuất / Nhập dữ liệu ánh xạ kiến thức"
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <span className="t-small t-muted">Xuất danh sách ánh xạ hiện có của môn học để kiểm tra hoặc sao chép sang môi trường khác.</span>
-              <Btn
-                small
-                variant="secondary"
-                onClick={async () => {
-                  try {
-                    const exported = await masterApi.exportCourseKnowledgeMappings(activeCourseId);
-                    const blob = new Blob([JSON.stringify(exported, null, 2)], { type: 'application/json' });
-                    const url = URL.createObjectURL(blob);
-                    const a = document.createElement('a');
-                    a.href = url;
-                    a.download = `knowledge_mappings_${activeCourseId}.json`;
-                    document.body.appendChild(a);
-                    a.click();
-                    a.remove();
-                    setTimeout(() => URL.revokeObjectURL(url), 1000);
-                  } catch (ex) {
-                    toast({ tone: 'error', title: 'Không thể xuất dữ liệu', detail: errMsg(ex) });
-                  }
-                }}
-              >
-                Tải file JSON ánh xạ
-              </Btn>
-            </div>
-            <Field label="Nhập nhanh từ JSON (dán mảng items hoặc toàn bộ file JSON đã xuất)">
-              <textarea
-                className="t-input"
-                rows={6}
-                value={mapImportJson}
-                onChange={(e) => setMapImportJson(e.target.value)}
-                placeholder='[{"target_id":"qb_...","primary_kc_stable_key":"...","dimensions":{}}]'
-              />
-            </Field>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-              <Btn variant="ghost" onClick={() => setMapIoOpen(false)}>Đóng</Btn>
-              <Btn
-                variant="primary"
-                loading={bulkMappingBusy}
-                onClick={async () => {
-                  try {
-                    const parsed = JSON.parse(mapImportJson);
-                    const itemsArr = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.items) ? parsed.items : [];
-                    setBulkMappingBusy(true);
-                    const r = await masterApi.importCourseKnowledgeMappings(activeCourseId, { items: itemsArr });
-                    toast({ tone: 'success', title: `Đã nhập ${r.imported_count} ánh xạ`, detail: r.skipped_count > 0 ? `Bỏ qua ${r.skipped_count} mục.` : undefined });
-                    setMapIoOpen(false);
-                    setMapImportJson('');
-                    onReloadAll();
-                  } catch (ex) {
-                    toast({ tone: 'error', title: 'Dữ liệu JSON không hợp lệ hoặc import thất bại', detail: errMsg(ex) });
-                  } finally {
-                    setBulkMappingBusy(false);
-                  }
-                }}
-              >
-                Nhập ánh xạ
-              </Btn>
-            </div>
-          </div>
-        </Modal>
       )}
     </div>
   );
