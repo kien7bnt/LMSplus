@@ -371,6 +371,9 @@ export const QuestionDesignerModal: React.FC<QuestionDesignerModalProps> = ({
     replacement.prompt = old.prompt;
     replacement.points = nextType === 'SHORT_ANSWER' ? 2 : old.points || 1;
     replacement.explanation = old.explanation;
+    replacement.media_url = old.media_url;
+    replacement.media_type = old.media_type;
+    replacement.media_items = old.media_items || [];
     setDraft((prev) => ({
       ...prev,
       child_questions: prev.child_questions.map((cq, i) => (i === childIdx ? replacement : cq)),
@@ -753,7 +756,17 @@ export const QuestionDesignerModal: React.FC<QuestionDesignerModalProps> = ({
                     allowedTypes={['image', 'audio', 'video']}
                     url={draft.media_url}
                     mediaType={draft.media_type}
+                    items={draft.media_items}
+                    multiple
                     onChange={(url, mediaType) => setDraft((p) => ({ ...p, media_url: url, media_type: mediaType }))}
+                    onItemsChange={(mediaItems) =>
+                      setDraft((p) => ({
+                        ...p,
+                        media_items: mediaItems,
+                        media_url: mediaItems[0]?.url || null,
+                        media_type: mediaItems[0]?.media_type || 'text',
+                      }))
+                    }
                   />
 
                   <div className="qd-group-nextbar">

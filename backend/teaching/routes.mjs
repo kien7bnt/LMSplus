@@ -30,7 +30,7 @@ import { registerResourceCoreAndWorkflowRoutes } from './resourceCoreService.mjs
 import { registerLearningIntelligenceRoutes } from './learningIntelligence/routes.mjs';
 import { signQuestionMediaUrl } from './quizEngine.mjs';
 
-const UNSIGNED_QUESTION_MEDIA_URL_RE = /^\/api\/v1\/teaching\/banks\/question-media\/([A-Za-z0-9_-]+)$/;
+const UNSIGNED_QUESTION_MEDIA_URL_RE = /^\/api\/v1\/teaching\/banks\/question-media\/([A-Za-z0-9_-]+)(?:\?st=[^&\s]+)?$/;
 
 function signUnsignedQuestionMediaInPayload(value, secret, userId, seen = new WeakSet(), depth = 0) {
   if (!secret || !userId || value === null || value === undefined || depth > 24) return value;

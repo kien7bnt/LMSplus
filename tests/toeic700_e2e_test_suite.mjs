@@ -507,6 +507,144 @@ const classR = await db.prepare("SELECT * FROM subject_classes WHERE UPPER(code)
   pass('TEST-17', `Signed lesson quiz PNG+WAV (?st= 200 / unsigned 401) + 100% LI coverage + HV01(${(Number(hv01Cross.metric_value)*100).toFixed(1)}%)>HV02(${(Number(hv02Cross.metric_value)*100).toFixed(1)}%) ENG.READ.CROSS_TEXT + Buổi 17–20 recommendations verified`);
 }
 
+// TEST-18: Model Registry Coverage, Readiness Gate & Router Default Sync
+{
+  const sysAdmin = await db.prepare("SELECT * FROM users WHERE roles_json LIKE '%SUPER_ADMIN%' OR email = 'admin@lmsplus.edu.vn' LIMIT 1").get();
+  assert(sysAdmin?.id, 'Expected a SYSTEM/SUPER_ADMIN user for TEST-18 model registry checks');
+  const sysAdminToken = createJwtToken({
+    id: sysAdmin.id,
+    code: sysAdmin.code,
+    email: sysAdmin.email,
+    roles: JSON.parse(sysAdmin.roles_json || '[]'),
+    department_id: sysAdmin.department_id,
+    token_version: Number(sysAdmin.token_version || 1),
+  });
+
+  const modelsRes = await mustOk('GET', '/api/v1/teaching/learning-intelligence/models?profile_id=mpr_toeic_lr', sysAdminToken);
+  const models = modelsRes.items || [];
+  const bktMod = models.find((m) => m.id === 'mmv_toeic_lr_bkt_v1');
+  const evMod = models.find((m) => m.id === 'mmv_toeic_lr_evidence_v1');
+  assert(bktMod && evMod, 'Expected baseline BKT and EVIDENCE models for mpr_toeic_lr');
+  assert.equal(bktMod.has_full_kc_coverage, true, 'Baseline BKT must report full KC coverage');
+  assert.equal(evMod.has_full_kc_coverage, true, 'Baseline EVIDENCE must report full KC coverage');
+  assert.equal(bktMod.covered_profile_kc_count, bktMod.profile_kc_count, 'BKT covered_profile_kc_count must match profile_kc_count');
+
+  // Verify setting DKT/partial-KC/unhealthy model as default is blocked (422)
+  let dktMod = models.find((m) => m.provider_code === 'DKT' && m.allow_production);
+  let tempModId = null;
+  try {
+    if (!dktMod) {
+      const created = await mustOk('POST', '/api/v1/teaching/learning-intelligence/models', sysAdminToken, {
+        profile_id: 'mpr_toeic_lr',
+        provider_code: 'DKT',
+        model_code: 'DKT_T18_GUARD',
+        name: 'Temp T18 DKT Guard',
+        approval_status: 'APPROVED',
+        license_scope: 'INTERNAL_PROPRIETARY',
+        allow_production: true,
+        supported_kc_stable_keys: ['ENG.GRAM.WORD_CLASS'],
+      });
+      dktMod = created;
+      tempModId = created.id;
+    }
+    const blkRes = await api('PATCH', `/api/v1/teaching/learning-intelligence/models/${dktMod.id}`, sysAdminToken, {
+      is_default_for_profile: true,
+    });
+    assert.equal(blkRes.status, 422, `Expected 422 setting unhealthy/partial DKT as default, got ${blkRes.status}`);
+
+    // Verify setting EVIDENCE as default syncs Model Router route-preview cleanly, then restore BKT
+    try {
+      await mustOk('PATCH', `/api/v1/teaching/learning-intelligence/models/${evMod.id}`, sysAdminToken, {
+        is_default_for_profile: true,
+      });
+      const evPreview = await mustOk('POST', '/api/v1/teaching/learning-intelligence/models/route-preview', sysAdminToken, {
+        profile_id: 'mpr_toeic_lr',
+      });
+      assert.equal(evPreview.selected?.provider_code, 'EVIDENCE', 'Model Router must honor EVIDENCE default without preferred_provider_code');
+      assert.equal(evPreview.fallback_used, false, 'EVIDENCE default should route without fallback');
+    } finally {
+      await mustOk('PATCH', `/api/v1/teaching/learning-intelligence/models/${bktMod.id}`, sysAdminToken, {
+        is_default_for_profile: true,
+      });
+      const bktPreview = await mustOk('POST', '/api/v1/teaching/learning-intelligence/models/route-preview', sysAdminToken, {
+        profile_id: 'mpr_toeic_lr',
+      });
+      assert.equal(bktPreview.selected?.provider_code, 'BKT', 'Model Router must restore BKT default cleanly');
+    }
+  } finally {
+    if (tempModId) {
+      await db.prepare('DELETE FROM mastery_model_versions WHERE id = ?').run(tempModId).catch(() => {});
+    }
+  }
+  pass('TEST-18', `Model Registry KC coverage (${bktMod.covered_profile_kc_count}/${bktMod.profile_kc_count}), DKT/partial-KC default guard (422), and EVIDENCE<->BKT Router sync verified`);
+}
+
+// TEST-19: Multi-media Question Attachments (Image + Audio) + Lesson Studio Signed Media Hydration
+{
+  const studioL = await mustOk('GET', `/api/v1/teaching/studio/courses/${courseL.id}`, gv01Token);
+  const studioGroups = studioL.outline || studioL.units || studioL.modules || studioL.chapters || [];
+  const lessonsStudio = [
+    ...studioGroups.flatMap((u) => u.lessons || []),
+    ...(studioL.lessons || []),
+  ];
+  assert(lessonsStudio.length >= 24, `Expected >=24 lessons in Lesson Studio for TOEIC-L700, got ${lessonsStudio.length}`);
+
+  const targetStudioLesson = lessonsStudio.find((l) => /Buổi 04/i.test(l.title || '')) || lessonsStudio[3];
+  assert(targetStudioLesson, 'Expected Lesson Studio lesson for TOEIC-L700 Buổi 04');
+
+  const sampleDual = await db.prepare("SELECT id, media_url, media_items_json FROM question_bank_items WHERE course_id = ? AND media_items_json IS NOT NULL AND media_items_json LIKE '%audio%' AND deleted_at IS NULL LIMIT 1").get(courseL.id);
+  assert(sampleDual, 'Expected TOEIC-L700 seeded question with dual image+audio media_items');
+  const seededItems = JSON.parse(sampleDual.media_items_json || '[]');
+  assert(seededItems.some((m) => m.media_type === 'image') && seededItems.some((m) => m.media_type === 'audio'), 'Seeded dual-media question must contain both image and audio');
+
+  // Create a question via API with multiple media_items (Image + Audio) and verify hydrated ?st= URLs + GET /question-media response
+  let createdQId = null;
+  try {
+    const created = await mustOk('POST', '/api/v1/teaching/banks/questions', gv01Token, {
+      course_id: courseL.id,
+      lesson_id: targetStudioLesson.id,
+      question_type: 'SINGLE_CHOICE',
+      prompt: 'TEST-19 Dual media question (Image + Audio)',
+      media_url: seededItems[0].url,
+      media_type: seededItems[0].media_type,
+      media_items: seededItems.map((m) => ({ url: m.url, media_type: m.media_type })),
+      options: [
+        { id: 'opt_1', text: 'Option A', is_correct: true },
+        { id: 'opt_2', text: 'Option B', is_correct: false },
+      ],
+      answer_key: { correct_option_ids: ['opt_1'] },
+      points: 1,
+    });
+    createdQId = created.id;
+    assert(Array.isArray(created.media_items) && created.media_items.length >= 2, `Expected >=2 media_items on created question, got ${created.media_items?.length}`);
+    assert(created.media_items.some((m) => m.media_type === 'image'), 'Created question must keep image item');
+    assert(created.media_items.some((m) => m.media_type === 'audio'), 'Created question must keep audio item');
+    for (const mi of created.media_items) {
+      assert(/\?st=/.test(mi.url), `Expected signed ?st= token on ${mi.url}`);
+      const mRes = await api('GET', mi.url, null);
+      assert.equal(mRes.status, 200, `Signed question-media GET ${mi.url} expected 200, got ${mRes.status}`);
+    }
+  } finally {
+    if (createdQId) {
+      await db.prepare('DELETE FROM question_bank_items WHERE id = ?').run(createdQId).catch(() => {});
+    }
+  }
+
+  // Verify Lesson Studio active lesson editor API returns fresh signed ?st= tokens on quiz block questions (Buổi 04)
+  const lessonEditor = await mustOk('GET', `/api/v1/teaching/lessons/${targetStudioLesson.id}`, gv01Token);
+  const targetStudioQuizQs = (lessonEditor.blocks || [])
+    .filter((b) => b.block_type === 'quiz')
+    .flatMap((b) => b.content?.questions || [])
+    .filter((q) => Array.isArray(q.media_items) && q.media_items.length > 0);
+  assert(targetStudioQuizQs.length > 0, 'Expected at least 1 quiz question with media_items in TOEIC-L700 Buổi 04 Studio blocks');
+  for (const mi of targetStudioQuizQs[0].media_items) {
+    assert(/\?st=/.test(mi.url), `Expected fresh ?st= token in Lesson Studio editor response for ${mi.url}`);
+    const mRes = await api('GET', mi.url, null);
+    assert.equal(mRes.status, 200, `Studio signed media GET ${mi.url} expected 200, got ${mRes.status}`);
+  }
+  pass('TEST-19', `Multi-media Question Bank API (Image+Audio) & Lesson Studio ?st= token re-signing verified`);
+}
+
 function deptToeicId() {
   return 'dept_toeic';
 }
@@ -517,7 +655,7 @@ function deptToeicId() {
   const jsonPath = path.resolve(process.cwd(), 'exports/toeic700-demo-dataset.json');
   assert(fs.existsSync(xlsxPath) && fs.statSync(xlsxPath).size > 50_000, 'Missing exports/toeic700-question-bank.xlsx');
   assert(fs.existsSync(jsonPath) && fs.statSync(jsonPath).size > 50_000, 'Missing exports/toeic700-demo-dataset.json');
-  pass('QUALITY-GATE', `All Excel/JSON deliverables present and non-empty; 17/17 E2E suites passed`);
+  pass('QUALITY-GATE', `All Excel/JSON deliverables present and non-empty; 19/19 E2E suites passed`);
 }
 
 console.log(`\nALL TOEIC 700 E2E TESTS PASSED (${results.length} assertions).`);

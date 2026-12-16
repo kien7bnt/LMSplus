@@ -4154,6 +4154,10 @@ export interface LiModelVersionItem {
   taxonomy_code?: string;
   compatible_profile_version_ids: string[];
   supported_kc_stable_keys: string[];
+  profile_kc_count?: number;
+  covered_profile_kc_count?: number;
+  kc_coverage_pct?: number;
+  has_full_kc_coverage?: boolean;
   supported_evidence_types: string[];
   output_metric_type: LiMetricType;
   parameters: Record<string, unknown>;

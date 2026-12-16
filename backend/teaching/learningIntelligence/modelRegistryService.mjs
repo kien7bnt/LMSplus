@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { fail, nowIso, oneOf, text, tx } from '../http.mjs';
 import { safeJson } from '../scope.mjs';
 import { appCache } from '../../common/cache.mjs';
-import { hasProvider } from './providerRegistry.mjs';
+import { getProvider, hasProvider } from './providerRegistry.mjs';
 import { DEFAULT_BKT_PARAMS, validateBktParameters } from './providers/bktProvider.mjs';
 
 const CODE_RE = /^[A-Z0-9][A-Z0-9._-]{1,63}$/;
@@ -73,6 +73,69 @@ function assertCommercialLicenseGate(licenseScope, allowProduction) {
       'LICENSE_BLOCKS_PRODUCTION',
       'Mô hình sử dụng tập dữ liệu nghiên cứu phi thương mại không được phép kích hoạt cho môi trường đào tạo chính thức.'
     );
+  }
+}
+
+async function resolveProfileAssessableKcKeys(db, profileId) {
+  const row = await db
+    .prepare(
+      `SELECT pv.taxonomy_id, pv.included_kc_stable_keys_json
+       FROM mastery_profiles p
+       LEFT JOIN mastery_profile_versions pv ON pv.id = COALESCE(p.published_version_id, p.latest_version_id)
+       WHERE p.id = ?`
+    )
+    .get(profileId);
+  if (!row?.taxonomy_id) return [];
+  const kcRows = await db
+    .prepare("SELECT stable_key FROM knowledge_components WHERE taxonomy_id = ? AND is_assessable = 1 AND status = 'ACTIVE'")
+    .all(row.taxonomy_id);
+  const allAssessable = kcRows.map((k) => k.stable_key);
+  const includedRaw = safeJson(row.included_kc_stable_keys_json, []);
+  if (Array.isArray(includedRaw) && includedRaw.length > 0) {
+    const validSet = new Set(allAssessable);
+    return includedRaw.filter((sk) => validSet.has(sk));
+  }
+  return allAssessable;
+}
+
+function enrichModelCoverage(model, profileKeys = []) {
+  const total = profileKeys.length;
+  const sup = Array.isArray(model.supported_kc_stable_keys) ? model.supported_kc_stable_keys : [];
+  let covered = total;
+  if (sup.length > 0 && total > 0) {
+    const supSet = new Set(sup);
+    covered = profileKeys.filter((k) => supSet.has(k)).length;
+  }
+  const coveragePct = total > 0 ? Math.round((covered / total) * 1000) / 10 : 100;
+  return {
+    ...model,
+    profile_kc_count: total,
+    covered_profile_kc_count: covered,
+    kc_coverage_pct: coveragePct,
+    has_full_kc_coverage: total === 0 || covered >= total,
+  };
+}
+
+async function assertModelEligibleForDefault(db, { providerCode, profileId, supportedKcs }) {
+  const health = await getProvider(providerCode).checkHealth();
+  if (!health?.healthy) {
+    fail(
+      422,
+      'DEFAULT_PROVIDER_UNHEALTHY',
+      'Không thể đặt làm mặc định khi dịch vụ thuật toán chưa kết nối hoặc chưa sẵn sàng.'
+    );
+  }
+  const profileKeys = await resolveProfileAssessableKcKeys(db, profileId);
+  if (Array.isArray(supportedKcs) && supportedKcs.length > 0 && profileKeys.length > 0) {
+    const supSet = new Set(supportedKcs);
+    const covered = profileKeys.filter((k) => supSet.has(k)).length;
+    if (covered < profileKeys.length) {
+      fail(
+        422,
+        'DEFAULT_INCOMPLETE_KC_COVERAGE',
+        `Không thể đặt làm mặc định: mô hình mới bao phủ ${covered}/${profileKeys.length} đơn vị kiến thức của hồ sơ.`
+      );
+    }
   }
 }
 
@@ -201,7 +264,16 @@ export async function listModelVersions(db, scope, { profileId = '', providerCod
   }
   sql += ' ORDER BY p.name ASC, m.is_default_for_profile DESC, m.provider_code ASC, m.version_number DESC';
   const rows = await db.prepare(sql).all(...params);
-  return rows.map(parseModelVersionRow);
+  const kcCache = new Map();
+  const out = [];
+  for (const r of rows) {
+    const parsed = parseModelVersionRow(r);
+    if (!kcCache.has(parsed.profile_id)) {
+      kcCache.set(parsed.profile_id, await resolveProfileAssessableKcKeys(db, parsed.profile_id));
+    }
+    out.push(enrichModelCoverage(parsed, kcCache.get(parsed.profile_id)));
+  }
+  return out;
 }
 
 export async function getModelVersionById(db, scope, modelId) {
@@ -216,7 +288,9 @@ export async function getModelVersionById(db, scope, modelId) {
     )
     .get(modelId, scope.deploymentKey, scope.tenantKey);
   if (!row) fail(404, 'MODEL_VERSION_NOT_FOUND', 'Không tìm thấy phiên bản mô hình dự đoán.');
-  return parseModelVersionRow(row);
+  const parsed = parseModelVersionRow(row);
+  const profileKeys = await resolveProfileAssessableKcKeys(db, parsed.profile_id);
+  return enrichModelCoverage(parsed, profileKeys);
 }
 
 export async function createModelVersion(db, scope, user, body) {
@@ -285,6 +359,9 @@ export async function createModelVersion(db, scope, user, body) {
   const artifactUri = body?.artifact_uri ? text(body, 'artifact_uri', { max: 500 }) : null;
   const evalSummary = body?.evaluation_summary && typeof body.evaluation_summary === 'object' ? body.evaluation_summary : {};
   const isDefault = Boolean(body?.is_default_for_profile) && allowProduction && approvalStatus === 'APPROVED';
+  if (isDefault) {
+    await assertModelEligibleForDefault(db, { providerCode, profileId: prof.id, supportedKcs });
+  }
 
   const id = `mmv_${crypto.randomBytes(5).toString('hex')}`;
   const now = nowIso();
@@ -293,6 +370,17 @@ export async function createModelVersion(db, scope, user, body) {
       await db
         .prepare('UPDATE mastery_model_versions SET is_default_for_profile = 0, updated_at = ? WHERE profile_id = ? AND deployment_key = ? AND owner_tenant_key = ?')
         .run(now, prof.id, scope.deploymentKey, scope.tenantKey);
+      if (prof.owner_tenant_key === scope.tenantKey) {
+        const verIds = [prof.published_version_id, prof.latest_version_id].filter(Boolean);
+        if (verIds.length > 0) {
+          await db
+            .prepare(
+              `UPDATE mastery_profile_versions SET default_provider_code = ?, updated_at = ?
+               WHERE profile_id = ? AND id IN (${verIds.map(() => '?').join(',')})`
+            )
+            .run(providerCode, now, prof.id, ...verIds);
+        }
+      }
     }
     await db
       .prepare(
@@ -379,6 +467,9 @@ export async function updateModelVersion(db, scope, user, modelId, body) {
   const supportedKcs = Array.isArray(body?.supported_kc_stable_keys)
     ? body.supported_kc_stable_keys.map(String)
     : cur.supported_kc_stable_keys;
+  if ('is_default_for_profile' in (body || {}) && Boolean(body.is_default_for_profile)) {
+    await assertModelEligibleForDefault(db, { providerCode: cur.provider_code, profileId: cur.profile_id, supportedKcs });
+  }
   const artifactUri = 'artifact_uri' in (body || {}) ? (body.artifact_uri ? text(body, 'artifact_uri', { max: 500 }) : null) : cur.artifact_uri;
   const evalSummary = 'evaluation_summary' in (body || {}) && body.evaluation_summary && typeof body.evaluation_summary === 'object'
     ? body.evaluation_summary
@@ -396,6 +487,20 @@ export async function updateModelVersion(db, scope, user, modelId, body) {
       await db
         .prepare('UPDATE mastery_model_versions SET is_default_for_profile = 0, updated_at = ? WHERE profile_id = ? AND deployment_key = ? AND owner_tenant_key = ? AND id <> ?')
         .run(now, cur.profile_id, scope.deploymentKey, scope.tenantKey, cur.id);
+      const profRow = await db
+        .prepare('SELECT owner_tenant_key, published_version_id, latest_version_id FROM mastery_profiles WHERE id = ? AND deployment_key = ?')
+        .get(cur.profile_id, scope.deploymentKey);
+      if (profRow && profRow.owner_tenant_key === scope.tenantKey) {
+        const verIds = [profRow.published_version_id, profRow.latest_version_id].filter(Boolean);
+        if (verIds.length > 0) {
+          await db
+            .prepare(
+              `UPDATE mastery_profile_versions SET default_provider_code = ?, updated_at = ?
+               WHERE profile_id = ? AND id IN (${verIds.map(() => '?').join(',')})`
+            )
+            .run(cur.provider_code, now, cur.profile_id, ...verIds);
+        }
+      }
     }
     await db
       .prepare(

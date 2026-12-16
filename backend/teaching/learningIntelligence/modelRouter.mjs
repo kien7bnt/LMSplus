@@ -47,7 +47,9 @@ export async function routeModelForConfig(
   const allModels = rawRows.map(parseModelVersionRow);
 
   const routingTrace = [];
+  const evaluatedIds = new Set();
   const evaluateCandidate = async (mv) => {
+    evaluatedIds.add(mv.id);
     if (!hasProvider(mv.provider_code)) {
       routingTrace.push({ model_id: mv.id, provider_code: mv.provider_code, accepted: false, reason: 'PROVIDER_UNREGISTERED' });
       return null;
@@ -114,14 +116,32 @@ export async function routeModelForConfig(
     }
   }
 
-  const desiredPrimary = preferredProviderCode
+  let desiredPrimary = preferredProviderCode
     ? String(preferredProviderCode).toUpperCase()
     : String(profileVersion.default_provider_code || 'BKT').toUpperCase();
-  const priorityChain = [...new Set([desiredPrimary, 'BKT', 'EVIDENCE'])];
+
+  if (!preferredProviderCode) {
+    const explicitDefault = allModels.find((m) => m.is_default_for_profile);
+    if (explicitDefault) {
+      const matchedDefault = await evaluateCandidate(explicitDefault);
+      if (matchedDefault) {
+        return {
+          selected: matchedDefault,
+          fallback_used: false,
+          fallback_reason: null,
+          requested_provider_code: explicitDefault.provider_code,
+          routing_trace: routingTrace,
+        };
+      }
+      desiredPrimary = explicitDefault.provider_code;
+    }
+  }
+
+  const priorityChain = [...new Set([desiredPrimary, String(profileVersion.default_provider_code || 'BKT').toUpperCase(), 'BKT', 'EVIDENCE'])];
 
   for (const pCode of priorityChain) {
-    const candidates = allModels.filter((m) => m.provider_code === pCode);
-    if (candidates.length === 0 && pCode === desiredPrimary) {
+    const candidates = allModels.filter((m) => m.provider_code === pCode && !evaluatedIds.has(m.id));
+    if (candidates.length === 0 && pCode === desiredPrimary && !routingTrace.some((t) => t.provider_code === pCode)) {
       routingTrace.push({ model_id: null, provider_code: pCode, accepted: false, reason: 'NO_MODEL_REGISTERED_FOR_PROVIDER' });
       continue;
     }

@@ -27,6 +27,7 @@ import { Btn,
   useDebounced,
   useToast, UiSelect } from '../ui';
 import { IconPlus } from '../components/Icons';
+import { QuestionMediaControl, QuestionMediaGallery } from '../components/QuestionMediaControl';
 import {
   SingleQuestionEditorBody,
   createEmptyQuestionDraft,
@@ -140,7 +141,8 @@ export const QuestionForm: React.FC<{
   value: QuestionSpec;
   onChange: (next: QuestionSpec) => void;
   disabled?: boolean;
-}> = ({ value, onChange, disabled }) => {
+  courseId?: string | null;
+}> = ({ value, onChange, disabled, courseId }) => {
   const qType = value.question_type || 'SINGLE_CHOICE';
   const options = value.options || [];
   const answerKey = value.answer_key || {};
@@ -185,6 +187,9 @@ export const QuestionForm: React.FC<{
       explanation: value.explanation || '',
       correct_feedback: value.correct_feedback || '',
       wrong_feedback: value.wrong_feedback || '',
+      media_url: value.media_url ?? null,
+      media_type: value.media_type,
+      media_items: value.media_items || [],
     });
   };
 
@@ -239,30 +244,146 @@ export const QuestionForm: React.FC<{
       </div>
 
       {(qType === 'ORDERING' || qType === 'MATCHING') ? (
-        <SingleQuestionEditorBody
-          draft={draftFromQuestionSpec(value)}
-          hideMediaControl={disabled}
-          onChange={(nextDraft) => {
-            const serialized = serializeQuestionDraft(nextDraft) as unknown as Partial<QuestionSpec>;
-            onChange({ ...value, ...serialized, points: value.points ?? serialized.points ?? 1 });
-          }}
-        />
-      ) : qType === 'QUESTION_GROUP' ? (
-        <Tone tone="info">
-          Câu hỏi chùm gồm nhiều câu hỏi con được biên tập đầy đủ tại màn hình Ngân hàng Học liệu / Kho Đề thi.
-        </Tone>
-      ) : (
-        <Field label="Nội dung câu hỏi" required>
-          <LatexInputControl
-            as="textarea"
-            rows={2}
-            value={value.prompt || ''}
-            disabled={disabled}
-            onChange={(next) => onChange({ ...value, prompt: next })}
-            placeholder="Nhập câu hỏi rõ ràng, ngắn gọn cho học viên… (dùng $...$ cho công thức)"
-            ariaLabel="Nội dung câu hỏi"
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <SingleQuestionEditorBody
+            courseId={courseId || undefined}
+            draft={draftFromQuestionSpec(value)}
+            hideMediaControl={disabled}
+            onChange={(nextDraft) => {
+              const serialized = serializeQuestionDraft(nextDraft) as unknown as Partial<QuestionSpec>;
+              onChange({ ...value, ...serialized, points: value.points ?? serialized.points ?? 1 });
+            }}
           />
-        </Field>
+          {disabled && (
+            <QuestionMediaGallery
+              items={value.media_items}
+              url={value.media_url}
+              mediaType={value.media_type}
+            />
+          )}
+        </div>
+      ) : qType === 'QUESTION_GROUP' ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <Tone tone="info">
+            Câu hỏi chùm ({(value.child_questions || []).length} câu hỏi con). Có thể xem và chỉnh sửa trực tiếp ngữ cảnh, media dùng chung hoặc từng câu con.
+          </Tone>
+          <Field label="Tiêu đề nhóm / Phần (tuỳ chọn)">
+            <input
+              className="t-input"
+              disabled={disabled}
+              value={value.group_title || ''}
+              onChange={(e) => onChange({ ...value, group_title: e.target.value })}
+              placeholder="Ví dụ: Đoạn hội thoại Part 3 / Đoạn văn đọc hiểu…"
+            />
+          </Field>
+          <Field label="Ngữ cảnh / Đoạn văn dùng chung">
+            <LatexInputControl
+              as="textarea"
+              rows={3}
+              value={value.prompt || ''}
+              disabled={disabled}
+              onChange={(next) => onChange({ ...value, prompt: next })}
+              placeholder="Nhập ngữ cảnh dùng chung cho cả chùm câu hỏi…"
+              ariaLabel="Ngữ cảnh dùng chung"
+            />
+          </Field>
+          <QuestionMediaControl
+            courseId={courseId}
+            label="Media dùng chung cho chùm (Ảnh / Audio / Video)"
+            url={value.media_url}
+            mediaType={value.media_type}
+            items={value.media_items}
+            multiple
+            disabled={disabled}
+            onChange={(url, mediaType) =>
+              onChange({
+                ...value,
+                media_url: url,
+                media_type: url ? mediaType : undefined,
+                media_items: url
+                  ? [{ url, media_type: mediaType === 'audio' || mediaType === 'video' ? mediaType : 'image' }]
+                  : [],
+              })
+            }
+            onItemsChange={(mediaItems) =>
+              onChange({
+                ...value,
+                media_items: mediaItems,
+                media_url: mediaItems[0]?.url || null,
+                media_type: mediaItems[0]?.media_type || undefined,
+              })
+            }
+          />
+          {(value.child_questions || []).map((cq, ci) => (
+            <div
+              key={cq.id || ci}
+              style={{
+                padding: 12,
+                border: '1px solid var(--border-subtle)',
+                borderRadius: 'var(--radius-sm)',
+                background: 'var(--bg-surface-subtle)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              <strong style={{ fontSize: 13, color: 'var(--text-primary)' }}>Câu con #{ci + 1}</strong>
+              <QuestionForm
+                value={cq}
+                courseId={courseId}
+                disabled={disabled}
+                onChange={(nextChild) =>
+                  onChange({
+                    ...value,
+                    child_questions: (value.child_questions || []).map((oldChild, idx) =>
+                      idx === ci ? nextChild : oldChild
+                    ),
+                  })
+                }
+              />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <Field label="Nội dung câu hỏi" required>
+            <LatexInputControl
+              as="textarea"
+              rows={2}
+              value={value.prompt || ''}
+              disabled={disabled}
+              onChange={(next) => onChange({ ...value, prompt: next })}
+              placeholder="Nhập câu hỏi rõ ràng, ngắn gọn cho học viên… (dùng $...$ cho công thức)"
+              ariaLabel="Nội dung câu hỏi"
+            />
+          </Field>
+          <QuestionMediaControl
+            courseId={courseId}
+            url={value.media_url}
+            mediaType={value.media_type}
+            items={value.media_items}
+            multiple
+            disabled={disabled}
+            onChange={(url, mediaType) =>
+              onChange({
+                ...value,
+                media_url: url,
+                media_type: url ? mediaType : undefined,
+                media_items: url
+                  ? [{ url, media_type: mediaType === 'audio' || mediaType === 'video' ? mediaType : 'image' }]
+                  : [],
+              })
+            }
+            onItemsChange={(mediaItems) =>
+              onChange({
+                ...value,
+                media_items: mediaItems,
+                media_url: mediaItems[0]?.url || null,
+                media_type: mediaItems[0]?.media_type || undefined,
+              })
+            }
+          />
+        </div>
       )}
 
       {(qType === 'SINGLE_CHOICE' || qType === 'MULTIPLE_CHOICE') && (
@@ -314,6 +435,24 @@ export const QuestionForm: React.FC<{
                     )
                   }
                 />
+                {(opt.media_url || !disabled) && (
+                  <QuestionMediaControl
+                    courseId={courseId}
+                    compact
+                    allowedTypes={['image']}
+                    url={opt.media_url}
+                    mediaType={opt.media_type}
+                    disabled={disabled}
+                    onChange={(url, mediaType) =>
+                      syncChoiceOptions(
+                        options.map((o) =>
+                          o.id === opt.id ? { ...o, media_url: url, media_type: url ? mediaType : undefined } : o
+                        ),
+                        qType === 'SINGLE_CHOICE'
+                      )
+                    }
+                  />
+                )}
                 <button
                   type="button"
                   className="t-icon-btn"
@@ -636,6 +775,7 @@ export const QuestionBankModal: React.FC<{
 
           <QuestionForm
             value={editingItem as QuestionSpec}
+            courseId={courseId}
             onChange={(spec) => setEditingItem({ ...editingItem, ...spec })}
           />
 
@@ -706,6 +846,12 @@ export const QuestionBankModal: React.FC<{
                         <span className="t-sub tabular-nums">{item.points || 1} điểm</span>
                       </div>
                       <strong style={{ fontSize: 15 }}><MathText text={item.prompt} /></strong>
+                      <QuestionMediaGallery
+                        compact
+                        items={item.media_items}
+                        url={item.media_url}
+                        mediaType={item.media_type}
+                      />
                       {item.tags?.length > 0 && (
                         <span className="t-sub">Chủ đề: {item.tags.join(' · ')}</span>
                       )}

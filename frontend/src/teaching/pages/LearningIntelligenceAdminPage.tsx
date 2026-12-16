@@ -1054,118 +1054,159 @@ export const LearningIntelligenceAdminPage: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {(modelsReq.data?.items || []).map((m) => (
-                      <tr key={m.id}>
-                        <td>
-                          <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
-                            {m.name} <span className="tabular-nums t-muted">({m.version_label})</span>
-                          </div>
-                          <div className="t-small t-muted">
-                            Hồ sơ: {m.profile_name || 'Hệ thống'} · {m.description}
-                          </div>
-                        </td>
-                        <td>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
-                            <Badge kind="liProviderCode" value={m.provider_code} />
-                            {m.is_default_for_profile && <Tone tone="success">Mặc định</Tone>}
-                          </div>
-                        </td>
-                        <td>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
-                            <Badge kind="liMetricType" value={m.output_metric_type} />
-                            <Tone tone={m.is_calibrated ? 'success' : 'warning'}>
-                              {m.is_calibrated ? 'Đã hiệu chỉnh thực nghiệm' : 'Giả định khởi tạo (chưa hiệu chỉnh)'}
-                            </Tone>
-                          </div>
-                        </td>
-                        <td className="tabular-nums" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                          {m.provider_code === 'BKT' ? (
-                            <div>
-                              Khởi tạo {Number(m.parameters?.p_init ?? 0.25)} · Học {Number(m.parameters?.p_learn ?? 0.15)}
-                              <br />
-                              Đoán {Number(m.parameters?.p_guess ?? 0.2)} · Trượt {Number(m.parameters?.p_slip ?? 0.1)}
-                            </div>
-                          ) : m.provider_code === 'DKT' ? (() => {
-                            const dktMetrics = (m.evaluation_summary as { dkt?: Record<string, number | null>; dataset_origin?: string } | undefined)?.dkt;
-                            const origin = (m.evaluation_summary as { dataset_origin?: string } | undefined)?.dataset_origin;
-                            return (
-                              <div>
-                                {dktMetrics?.auc !== undefined && dktMetrics?.auc !== null
-                                  ? `AUC ${Number(dktMetrics.auc).toFixed(3)} · LogLoss ${Number(dktMetrics.log_loss ?? 0).toFixed(3)}`
-                                  : 'Chưa có báo cáo đánh giá'}
-                                <br />
-                                <span className="t-muted">
-                                  {origin === 'SYNTHETIC'
-                                    ? 'Nguồn: Dữ liệu giả lập kiểm thử'
-                                    : String(origin || '').startsWith('EDNET')
-                                      ? 'Nguồn: Dữ liệu nghiên cứu EdNet'
-                                      : m.supported_kc_stable_keys?.length
-                                        ? `Bao phủ ${m.supported_kc_stable_keys.length} đơn vị kiến thức`
-                                        : 'Kết nối qua Dịch vụ AI'}
-                                </span>
+                    {(() => {
+                      const providerByCode = new Map((providersReq.data?.items || []).map((p) => [p.provider_code, p]));
+                      return (modelsReq.data?.items || []).map((m) => {
+                        const provInfo = providerByCode.get(m.provider_code);
+                        const isProvHealthy = provInfo ? Boolean(provInfo.health?.healthy) : true;
+                        const hasFullKc = m.has_full_kc_coverage !== undefined
+                          ? m.has_full_kc_coverage
+                          : !(m.supported_kc_stable_keys?.length > 0);
+                        const blockReasons: string[] = [];
+                        if (!isProvHealthy) blockReasons.push('Chưa kết nối dịch vụ AI');
+                        if (!hasFullKc) {
+                          blockReasons.push(
+                            `Phủ ${m.covered_profile_kc_count ?? m.supported_kc_stable_keys?.length ?? 0}/${m.profile_kc_count ?? '?'} KC`
+                          );
+                        }
+                        const isDirectEvidence = m.provider_code === 'EVIDENCE' || m.output_metric_type === 'OBSERVED_SCORE';
+                        const evalSum = (m.evaluation_summary || {}) as Record<string, unknown>;
+                        const dktObj = (evalSum.dkt && typeof evalSum.dkt === 'object' ? evalSum.dkt : evalSum) as Record<string, unknown>;
+                        const aucVal = Number(dktObj.auc);
+                        const logLossVal = Number(dktObj.log_loss);
+                        const rmseVal = Number(dktObj.rmse);
+                        const hasAuc = dktObj.auc !== undefined && dktObj.auc !== null && Number.isFinite(aucVal);
+                        const hasLogLoss = dktObj.log_loss !== undefined && dktObj.log_loss !== null && Number.isFinite(logLossVal);
+                        const hasRmse = dktObj.rmse !== undefined && dktObj.rmse !== null && Number.isFinite(rmseVal);
+                        const metricParts: string[] = [];
+                        if (hasAuc) metricParts.push(`AUC ${aucVal.toFixed(3)}`);
+                        if (hasLogLoss) metricParts.push(`LogLoss ${logLossVal.toFixed(3)}`);
+                        else if (hasRmse) metricParts.push(`RMSE ${rmseVal.toFixed(3)}`);
+                        const rawOrigin = String(evalSum.dataset_origin || evalSum.dataset || '').toUpperCase();
+                        const originText = rawOrigin.startsWith('SYNTHETIC')
+                          ? 'Dữ liệu giả lập'
+                          : rawOrigin.startsWith('EDNET')
+                            ? 'Tập EdNet KT1'
+                            : '';
+                        const covText = m.supported_kc_stable_keys?.length
+                          ? (m.profile_kc_count
+                              ? `Phủ ${m.covered_profile_kc_count ?? m.supported_kc_stable_keys.length}/${m.profile_kc_count} KC`
+                              : `Bao phủ ${m.supported_kc_stable_keys.length} đơn vị kiến thức`)
+                          : 'Phủ toàn bộ KC hồ sơ';
+                        const subText = [originText, covText].filter(Boolean).join(' · ');
+
+                        return (
+                          <tr key={m.id}>
+                            <td>
+                              <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                                {m.name} <span className="tabular-nums t-muted">({m.version_label})</span>
                               </div>
-                            );
-                          })() : (
-                            <span className="t-muted">Tính trực tiếp theo điểm</span>
-                          )}
-                        </td>
-                        <td>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
-                            <Badge kind="liLicenseScope" value={m.license_scope} />
-                            <Badge kind="liModelApprovalStatus" value={m.approval_status} />
-                          </div>
-                        </td>
-                        <td style={{ textAlign: 'right' }}>
-                          <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                            {m.approval_status !== 'APPROVED' && (
-                              <Btn
-                                small
-                                disabled={busy || m.license_scope === 'RESEARCH_NON_COMMERCIAL'}
-                                title={
-                                  m.license_scope === 'RESEARCH_NON_COMMERCIAL'
-                                    ? 'Bản quyền nghiên cứu phi thương mại không thể bật cho đào tạo chính thức'
-                                    : undefined
-                                }
-                                onClick={async () => {
-                                  setBusy(true);
-                                  try {
-                                    await masterApi.updateLiModel(m.id, { approval_status: 'APPROVED', allow_production: true });
-                                    toast({ tone: 'success', title: 'Đã phê duyệt mô hình chạy chính thức' });
-                                    modelsReq.reload();
-                                  } catch (ex) {
-                                    toast({ tone: 'error', title: 'Không thể phê duyệt', detail: errMsg(ex) });
-                                  } finally {
-                                    setBusy(false);
-                                  }
-                                }}
-                              >
-                                Phê duyệt
-                              </Btn>
-                            )}
-                            {m.allow_production && !m.is_default_for_profile && (
-                              <Btn
-                                small
-                                disabled={busy}
-                                onClick={async () => {
-                                  setBusy(true);
-                                  try {
-                                    await masterApi.updateLiModel(m.id, { is_default_for_profile: true });
-                                    toast({ tone: 'success', title: 'Đã đặt làm mô hình mặc định cho hồ sơ' });
-                                    modelsReq.reload();
-                                  } catch (ex) {
-                                    toast({ tone: 'error', title: 'Không thể cập nhật mặc định', detail: errMsg(ex) });
-                                  } finally {
-                                    setBusy(false);
-                                  }
-                                }}
-                              >
-                                Đặt mặc định
-                              </Btn>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
+                              <div className="t-small t-muted">
+                                Hồ sơ: {m.profile_name || 'Hệ thống'} · {m.description}
+                              </div>
+                            </td>
+                            <td>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                                <Badge kind="liProviderCode" value={m.provider_code} />
+                                {m.is_default_for_profile && <Tone tone="success">Mặc định</Tone>}
+                              </div>
+                            </td>
+                            <td>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                                <Badge kind="liMetricType" value={m.output_metric_type} />
+                                {isDirectEvidence ? (
+                                  <Tone tone="neutral">Tính toán trực tiếp (không cần hiệu chỉnh)</Tone>
+                                ) : (
+                                  <Tone tone={m.is_calibrated ? 'success' : 'warning'}>
+                                    {m.is_calibrated ? 'Đã hiệu chỉnh thực nghiệm' : 'Giả định khởi tạo (chưa hiệu chỉnh)'}
+                                  </Tone>
+                                )}
+                              </div>
+                            </td>
+                            <td className="tabular-nums" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                              {m.provider_code === 'BKT' ? (
+                                <div>
+                                  Khởi tạo {Number(m.parameters?.p_init ?? 0.25)} · Học {Number(m.parameters?.p_learn ?? 0.15)}
+                                  <br />
+                                  Đoán {Number(m.parameters?.p_guess ?? 0.2)} · Trượt {Number(m.parameters?.p_slip ?? 0.1)}
+                                </div>
+                              ) : m.provider_code === 'DKT' ? (
+                                <div>
+                                  {metricParts.length > 0 ? metricParts.join(' · ') : 'Chưa có báo cáo đánh giá'}
+                                  <br />
+                                  <span className="t-muted">{subText}</span>
+                                </div>
+                              ) : (
+                                <span className="t-muted">Tính trực tiếp theo điểm</span>
+                              )}
+                            </td>
+                            <td>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                                <Badge kind="liLicenseScope" value={m.license_scope} />
+                                <Badge kind="liModelApprovalStatus" value={m.approval_status} />
+                              </div>
+                            </td>
+                            <td style={{ textAlign: 'right' }}>
+                              <div style={{ display: 'inline-flex', flexDirection: 'column', gap: 4, alignItems: 'flex-end' }}>
+                                <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                                  {m.approval_status !== 'APPROVED' && (
+                                    <Btn
+                                      small
+                                      disabled={busy || m.license_scope === 'RESEARCH_NON_COMMERCIAL'}
+                                      title={
+                                        m.license_scope === 'RESEARCH_NON_COMMERCIAL'
+                                          ? 'Bản quyền nghiên cứu phi thương mại không thể bật cho đào tạo chính thức'
+                                          : undefined
+                                      }
+                                      onClick={async () => {
+                                        setBusy(true);
+                                        try {
+                                          await masterApi.updateLiModel(m.id, { approval_status: 'APPROVED', allow_production: true });
+                                          toast({ tone: 'success', title: 'Đã phê duyệt mô hình chạy chính thức' });
+                                          modelsReq.reload();
+                                        } catch (ex) {
+                                          toast({ tone: 'error', title: 'Không thể phê duyệt', detail: errMsg(ex) });
+                                        } finally {
+                                          setBusy(false);
+                                        }
+                                      }}
+                                    >
+                                      Phê duyệt
+                                    </Btn>
+                                  )}
+                                  {m.allow_production && !m.is_default_for_profile && (
+                                    <Btn
+                                      small
+                                      disabled={busy || blockReasons.length > 0}
+                                      title={blockReasons.length > 0 ? blockReasons.join(' · ') : undefined}
+                                      onClick={async () => {
+                                        setBusy(true);
+                                        try {
+                                          await masterApi.updateLiModel(m.id, { is_default_for_profile: true });
+                                          toast({ tone: 'success', title: 'Đã đặt làm mô hình mặc định cho hồ sơ' });
+                                          modelsReq.reload();
+                                        } catch (ex) {
+                                          toast({ tone: 'error', title: 'Không thể cập nhật mặc định', detail: errMsg(ex) });
+                                        } finally {
+                                          setBusy(false);
+                                        }
+                                      }}
+                                    >
+                                      Đặt mặc định
+                                    </Btn>
+                                  )}
+                                </div>
+                                {m.allow_production && !m.is_default_for_profile && blockReasons.length > 0 && (
+                                  <span style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4 }}>
+                                    {blockReasons.join(' · ')}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      });
+                    })()}
                   </tbody>
                 </table>
               </div>

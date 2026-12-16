@@ -2902,10 +2902,10 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                     ? 'YOUTUBE'
                                     : ((c.source_type || 'YOUTUBE') as 'UPLOAD' | 'YOUTUBE' | 'DIRECT_URL')
                                 }
-                                streamUrl={c.stream_url || pickedRes?.stream_url || null}
+                                streamUrl={pickedRes?.stream_url || c.stream_url || null}
                                 videoId={c.video_id}
                                 directUrl={c.direct_url}
-                                thumbnailUrl={c.thumbnail_url || pickedRes?.thumbnail_url}
+                                thumbnailUrl={pickedRes?.thumbnail_url || c.thumbnail_url}
                                 videoTitle={c.title || pickedRes?.title}
                                 startSeconds={c.start_seconds || 0}
                                 fallbackDuration={Number(c.duration_seconds || pickedRes?.duration_seconds || 0)}
@@ -2997,9 +2997,9 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                   />
                                 </Field>
                               </div>
-                              {(c.stream_url || pickedRes?.stream_url) && (
+                              {(pickedRes?.stream_url || c.stream_url) && (
                                 <iframe
-                                  src={c.stream_url || pickedRes?.stream_url || ''}
+                                  src={pickedRes?.stream_url || c.stream_url || ''}
                                   title={c.title || 'Xem trước PDF'}
                                   className="ls-pdf-frame"
                                 />
@@ -3065,6 +3065,68 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                   />
                                 </Field>
                               </div>
+                              {(() => {
+                                const fileStreamUrl = pickedRes?.stream_url || c.stream_url || '';
+                                if (!fileStreamUrl) return null;
+                                const fileTitle = c.title || pickedRes?.title || pickedRes?.file_name || 'Tệp đính kèm';
+                                const mime = String(pickedRes?.mime_type || '').toLowerCase();
+                                const isImageFile =
+                                  mime.startsWith('image/') ||
+                                  /\.(png|jpe?g|gif|webp|svg)(?:$|\?)/i.test(fileStreamUrl);
+                                const isAudioFile =
+                                  mime.startsWith('audio/') ||
+                                  /\.(mp3|wav|ogg|m4a)(?:$|\?)/i.test(fileStreamUrl);
+                                const isVideoFile =
+                                  mime.startsWith('video/') ||
+                                  /\.(mp4|webm)(?:$|\?)/i.test(fileStreamUrl);
+                                return (
+                                  <div className="ls-file-card">
+                                    {isImageFile && (
+                                      <img
+                                        src={fileStreamUrl}
+                                        alt={fileTitle}
+                                        loading="lazy"
+                                        decoding="async"
+                                        className="qd-media-img"
+                                      />
+                                    )}
+                                    {isAudioFile && (
+                                      <audio controls preload="metadata" src={fileStreamUrl} className="qd-media-audio" />
+                                    )}
+                                    {isVideoFile && (
+                                      <video controls preload="metadata" src={fileStreamUrl} className="qd-media-video" />
+                                    )}
+                                    <div className="ls-file-preview">
+                                      <div className="ls-file-preview__meta">
+                                        <span className="ls-file-preview__title">{fileTitle}</span>
+                                        {pickedRes?.file_name && (
+                                          <span className="t-small t-muted">
+                                            {pickedRes.file_name}
+                                            {pickedRes.mime_type ? ` · ${pickedRes.mime_type}` : ''}
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="ls-file-preview__actions">
+                                        <a
+                                          href={fileStreamUrl}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="t-btn t-btn--small t-btn--secondary"
+                                        >
+                                          Mở tệp
+                                        </a>
+                                        <a
+                                          href={fileStreamUrl}
+                                          download={pickedRes?.file_name || fileTitle}
+                                          className="t-btn t-btn--small t-btn--quiet"
+                                        >
+                                          Tải xuống
+                                        </a>
+                                      </div>
+                                    </div>
+                                  </div>
+                                );
+                              })()}
                             </div>
                           )}
 
@@ -3406,6 +3468,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                   </div>
                                   <QuestionForm
                                     value={q}
+                                    courseId={resolvedCourseId}
                                     disabled={!canEdit}
                                     onChange={(nextQ) =>
                                       updateBlockContent(b.id, {
@@ -4682,10 +4745,28 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                     question_id: item.id,
                     question_type: item.question_type,
                     prompt: item.prompt,
+                    media_url: item.media_url ?? null,
+                    media_type: item.media_type,
+                    media_items: item.media_items ? item.media_items.map((m) => ({ ...m })) : undefined,
+                    group_title: item.group_title,
+                    child_questions: item.child_questions ? item.child_questions.map((cq) => ({ ...cq })) : undefined,
+                    blank_count: item.blank_count,
+                    ordering_items: item.ordering_items ? [...item.ordering_items] : undefined,
+                    matching_data: item.matching_data
+                      ? {
+                          left_items: [...item.matching_data.left_items],
+                          right_items: [...item.matching_data.right_items],
+                          correct_pairs: item.matching_data.correct_pairs
+                            ? [...item.matching_data.correct_pairs]
+                            : undefined,
+                        }
+                      : undefined,
                     options: item.options ? item.options.map((o) => ({ ...o })) : [],
                     answer_key: item.answer_key ? { ...item.answer_key } : {},
                     points: item.points ?? 1,
                     explanation: item.explanation || '',
+                    correct_feedback: item.correct_feedback || '',
+                    wrong_feedback: item.wrong_feedback || '',
                   };
                   updateBlockContent(bankForQuizBlockId, {
                     questions: [...(targetBlock.content.questions || []), nextQ],

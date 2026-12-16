@@ -122,6 +122,22 @@ export const VideoQuizTimelineEditor: React.FC<VideoQuizTimelineEditorProps> = (
           question_id: fromBank.id,
           question_type: fromBank.question_type,
           prompt: fromBank.prompt,
+          media_url: fromBank.media_url ?? null,
+          media_type: fromBank.media_type,
+          media_items: fromBank.media_items ? fromBank.media_items.map((m) => ({ ...m })) : undefined,
+          group_title: fromBank.group_title,
+          child_questions: fromBank.child_questions ? fromBank.child_questions.map((cq) => ({ ...cq })) : undefined,
+          blank_count: fromBank.blank_count,
+          ordering_items: fromBank.ordering_items ? [...fromBank.ordering_items] : undefined,
+          matching_data: fromBank.matching_data
+            ? {
+                left_items: [...fromBank.matching_data.left_items],
+                right_items: [...fromBank.matching_data.right_items],
+                correct_pairs: fromBank.matching_data.correct_pairs
+                  ? [...fromBank.matching_data.correct_pairs]
+                  : undefined,
+              }
+            : undefined,
           options: fromBank.options ? fromBank.options.map((o) => ({ ...o })) : [],
           answer_key: fromBank.answer_key ? { ...fromBank.answer_key } : {},
           points: fromBank.points ?? 1,
@@ -570,6 +586,7 @@ export const VideoQuizTimelineEditor: React.FC<VideoQuizTimelineEditorProps> = (
                 <>
                   <QuestionForm
                     value={selectedMarker.question || createDefaultQuestionSpec('SINGLE_CHOICE')}
+                    courseId={courseId}
                     disabled={!canEdit}
                     onChange={(nextQ) => updateMarker(selectedMarker.id, { question: nextQ })}
                   />

@@ -10,6 +10,7 @@ import type {
   FillBlankItemSpec,
   MatchingItemSpec,
   MatchingPairSpec,
+  QuestionMediaItem,
   QuestionMediaType,
   QuestionOptionSpec,
   QuestionSpec,
@@ -34,7 +35,12 @@ import {
   MathText,
 } from './LatexSupport';
 import { MatchingConnectBoard } from './MatchingConnectBoard';
-import { QuestionMediaControl, QuestionMediaPreview } from './QuestionMediaControl';
+import {
+  QuestionMediaControl,
+  QuestionMediaGallery,
+  QuestionMediaPreview,
+  normalizeEditorMediaItems,
+} from './QuestionMediaControl';
 import { Tone } from '../ui';
 
 export interface QuestionDraft {
@@ -43,6 +49,7 @@ export interface QuestionDraft {
   prompt: string;
   media_url: string | null;
   media_type: QuestionMediaType;
+  media_items?: QuestionMediaItem[];
   options: QuestionOptionSpec[];
   blanks: FillBlankItemSpec[];
   case_sensitive: boolean;
@@ -136,6 +143,7 @@ export function createEmptyQuestionDraft(type: QuestionType = 'SINGLE_CHOICE', i
     prompt: '',
     media_url: null,
     media_type: 'text',
+    media_items: [],
     options,
     blanks: [],
     case_sensitive: false,
@@ -242,6 +250,11 @@ export function draftFromQuestionSpec(spec: Partial<QuestionSpec>): QuestionDraf
     prompt: promptText,
     media_url: spec.media_url || null,
     media_type: spec.media_type || (spec.media_url ? 'image' : 'text'),
+    media_items: normalizeEditorMediaItems(
+      spec.media_items,
+      spec.media_url || null,
+      spec.media_type || (spec.media_url ? 'image' : 'text')
+    ),
     options,
     blanks,
     case_sensitive: Boolean(ak.case_sensitive),
@@ -328,14 +341,17 @@ export function validateQuestionDraft(draft: QuestionDraft, prefix = ''): string
 
 export function serializeQuestionDraft(draft: QuestionDraft): Record<string, unknown> {
   const type = draft.question_type;
+  const normalizedMedia = normalizeEditorMediaItems(draft.media_items, draft.media_url, draft.media_type);
+  const primaryMedia = normalizedMedia[0] || null;
   const base: Record<string, unknown> = {
     id: draft.id,
     question_type: type,
     prompt: draft.prompt.trim(),
     points: Number(draft.points) > 0 ? Number(draft.points) : 1,
     explanation: draft.explanation.trim(),
-    media_url: draft.media_url || null,
-    media_type: draft.media_url ? draft.media_type : null,
+    media_url: primaryMedia ? primaryMedia.url : null,
+    media_type: primaryMedia ? primaryMedia.media_type : null,
+    media_items: normalizedMedia,
   };
 
   if (type === 'QUESTION_GROUP') {
@@ -720,7 +736,16 @@ export const SingleQuestionEditorBody: React.FC<{
           courseId={courseId}
           url={draft.media_url}
           mediaType={draft.media_type}
+          items={draft.media_items}
+          multiple
           onChange={(url, mediaType) => setPatch({ media_url: url, media_type: mediaType })}
+          onItemsChange={(mediaItems) =>
+            setPatch({
+              media_items: mediaItems,
+              media_url: mediaItems[0]?.url || null,
+              media_type: mediaItems[0]?.media_type || 'text',
+            })
+          }
         />
       )}
 
@@ -1285,7 +1310,7 @@ export const QuestionStudentPreview: React.FC<{ draft: QuestionDraft }> = ({ dra
           <div className="m-measure qd-preview-card__stem">
             <MathText text={draft.prompt} />
           </div>
-          {draft.media_url && <QuestionMediaPreview url={draft.media_url} mediaType={draft.media_type} />}
+          <QuestionMediaGallery items={draft.media_items} url={draft.media_url} mediaType={draft.media_type} />
         </div>
 
         <div className="qd-preview-children">
@@ -1327,7 +1352,7 @@ export const QuestionStudentPreview: React.FC<{ draft: QuestionDraft }> = ({ dra
           )}
         </div>
 
-        {draft.media_url && <QuestionMediaPreview url={draft.media_url} mediaType={draft.media_type} />}
+        <QuestionMediaGallery items={draft.media_items} url={draft.media_url} mediaType={draft.media_type} />
 
         {(draft.question_type === 'SINGLE_CHOICE' || draft.question_type === 'TRUE_FALSE') && (
           <div className="qd-preview-opts">
