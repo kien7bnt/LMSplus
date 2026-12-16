@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { SessionSummary, masterApi, teachingApi } from '../../api';
 import { Badge, Card, EmptyState, ErrorState, Loading, fmtDate, fmtDateTime, fmtPct, fmtTime, useAsync } from '../../ui';
 import { SessionRow, attendanceLink } from '../../components/SessionRow';
@@ -67,7 +67,15 @@ export const TeachingDashboard: React.FC = () => {
     () => (me.data?.user?.department_id ? teachingApi.getDepartmentSummary(me.data.user.department_id) : Promise.resolve(null)),
     [me.data?.user?.department_id]
   );
-  const [view, setView] = useState<DashView>('overview');
+  const [sp, setSp] = useSearchParams();
+  const rawView = sp.get('view');
+  const view: DashView = rawView === 'pending' || rawView === 'alerts' ? rawView : 'overview';
+  const setView = (nextView: DashView) => {
+    const next = new URLSearchParams(sp);
+    if (nextView === 'overview') next.delete('view');
+    else next.set('view', nextView);
+    setSp(next, { replace: true });
+  };
   const [feedTab, setFeedTab] = useState<FeedTab>('today');
 
   const roles = me.data?.user?.roles || [];

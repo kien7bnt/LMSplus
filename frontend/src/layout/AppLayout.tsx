@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { AuthenticatedUser } from '../api/elearningClient';
 import { NotificationItem } from '../teaching/api';
 import { ThemeMode, UserRole } from '../types/elearning';
+import { Breadcrumb } from './Breadcrumb';
 import { BreadcrumbProvider } from './BreadcrumbContext';
 import { AiAssistantWidget } from './AiAssistantWidget';
 import { GlobalSearchModal } from './GlobalSearch';
@@ -133,6 +134,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
           />
 
           <div className="saas-content-col">
+            {!isFlushWorkspace && <Breadcrumb roles={roles} />}
             <main className={isFlushWorkspace ? 'app-main app-main--flush' : 'app-main'}>
               {children}
             </main>

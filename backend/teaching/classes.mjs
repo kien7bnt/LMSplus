@@ -409,7 +409,7 @@ export function registerClassRoutes(route) {
                    FROM department_memberships dm
                    JOIN departments d2 ON d2.id = dm.department_id
                    WHERE dm.user_id = u.id AND dm.is_active = 1
-                   ORDER BY dm.is_primary DESC, dm.created_at ASC
+                   ORDER BY CASE WHEN dm.membership_type = 'PRIMARY' THEN 0 ELSE 1 END, dm.id ASC
                    LIMIT 1)
                 ) AS department_name
          FROM users u

@@ -44,3 +44,11 @@ ai-service/artifacts/**/*.pt
 ai-service/artifacts/**/*.pth
 ai-service/.pytest_cache/
 .pytest_cache/
+
+# Graphify local knowledge graph outputs & caches
+.graphify/
+graphify-out/
+.graphify_*.json
+.graphify_python
+scripts/toeic700/.media_cache/
+exports/

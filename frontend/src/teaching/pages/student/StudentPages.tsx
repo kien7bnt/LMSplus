@@ -23,10 +23,17 @@ export const StudentHomePage: React.FC = () => {
   const overviewReq = useAsync(() => masterApi.getStudentOverview(), []);
   const classesReq = useAsync(() => teachingApi.learnClasses(), []);
   const learnOutcomesReq = useAsync(() => masterApi.getLearnOutcomes().catch(() => ({ items: [] })), []);
+  const [sp, setSp] = useSearchParams();
   const [code, setCode] = useState('');
   const [checkInOpen, setCheckInOpen] = useState(false);
   const [checkingIn, setCheckingIn] = useState(false);
-  const [view, setView] = useState<'overview' | 'classes'>('overview');
+  const view: 'overview' | 'classes' = sp.get('view') === 'classes' ? 'classes' : 'overview';
+  const setView = (nextView: 'overview' | 'classes') => {
+    const next = new URLSearchParams(sp);
+    if (nextView === 'overview') next.delete('view');
+    else next.set('view', nextView);
+    setSp(next, { replace: true });
+  };
   const [feedTab, setFeedTab] = useState<'schedule' | 'tasks' | 'grades' | 'forum'>('schedule');
   const [joiningSessionId, setJoiningSessionId] = useState<string | null>(null);
   const [joinResult, setJoinResult] = useState<{
@@ -652,6 +659,18 @@ export const StudentHomePage: React.FC = () => {
 
 type StudentClassTab = 'lessons' | 'attendance' | 'exams' | 'assignments' | 'grades' | 'outcomes' | 'mastery' | 'leave' | 'wiki' | 'forum';
 const VALID_STUDENT_TABS = new Set<StudentClassTab>(['lessons', 'attendance', 'exams', 'assignments', 'grades', 'outcomes', 'mastery', 'leave', 'wiki', 'forum']);
+const STUDENT_CLASS_TAB_LABELS: Record<StudentClassTab, string> = {
+  lessons: 'Chương trình bài học',
+  attendance: 'Chuyên cần',
+  exams: 'Kiểm tra',
+  assignments: 'Bài tập',
+  grades: 'Bảng điểm',
+  outcomes: 'Chuẩn đầu ra',
+  mastery: 'Năng lực học tập',
+  leave: 'Xin nghỉ phép',
+  wiki: 'Wiki',
+  forum: 'Diễn đàn',
+};
 
 export const StudentClassPage: React.FC = () => {
   const { classId = '' } = useParams();
@@ -662,7 +681,14 @@ export const StudentClassPage: React.FC = () => {
   const [joiningSessionId, setJoiningSessionId] = useState<string | null>(null);
 
   const detailReq = useAsync(() => teachingApi.learnClass(classId), [classId]);
-  useBreadcrumbTrail(detailReq.data ? [{ label: `Lớp ${detailReq.data.class.code}` }] : []);
+  useBreadcrumbTrail(
+    detailReq.data
+      ? [
+          { label: `Lớp ${detailReq.data.class.code}`, to: `/learn/classes/${classId}` },
+          { label: STUDENT_CLASS_TAB_LABELS[tab] },
+        ]
+      : []
+  );
   const attReq = useAsync(
     () => (tab === 'attendance' ? teachingApi.myAttendance(classId) : Promise.resolve(null)),
     [classId, tab]

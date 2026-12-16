@@ -34,6 +34,17 @@ import { CurriculumOutcomesPanel } from './CurriculumOutcomesPanel';
 import { IconEdit, IconPlus, IconRocket, IconTrash } from '../../components/Icons';
 import { SearchableSelect, SelectOption } from '../../components/SearchableSelect';
 
+const CURRICULUM_TAB_LABELS: Record<string, string> = {
+  overview: 'Chi tiết khung chương trình',
+  structure: 'Giai đoạn & Tiên quyết',
+  subjects: 'Danh sách môn học',
+  'plo-matrix': 'Chuẩn đầu ra',
+  sessions: 'Chia buổi học',
+  cohorts: 'Khóa học áp dụng',
+  audit: 'Lịch sử',
+  lifecycle: 'Phiên bản & Ban hành',
+};
+
 export const CurriculumDetailPage: React.FC = () => {
   const { curriculumId = '' } = useParams();
   const [sp, setSp] = useSearchParams();
@@ -41,10 +52,17 @@ export const CurriculumDetailPage: React.FC = () => {
   const toast = useToast();
   const push = (title: string, detail = '', tone: 'success' | 'error' | 'info' = 'info') => toast({ title, detail: detail || undefined, tone });
   const detail = useAsync(() => masterApi.getCurriculum(curriculumId), [curriculumId]);
-  useBreadcrumbTrail(detail.data ? [{ label: detail.data.code }] : []);
   const rawTab = sp.get('tab') || 'overview';
   const validTabs = new Set(['overview', 'structure', 'subjects', 'plo-matrix', 'sessions', 'cohorts', 'audit', 'lifecycle']);
   const tab = rawTab === 'outcomes' ? 'plo-matrix' : validTabs.has(rawTab) ? rawTab : 'overview';
+  useBreadcrumbTrail(
+    detail.data
+      ? [
+          { label: detail.data.code, to: `/teaching/curricula/${curriculumId}` },
+          { label: CURRICULUM_TAB_LABELS[tab] || 'Chi tiết khung chương trình' },
+        ]
+      : []
+  );
   const setTab = (nextTab: string) => {
     const next = new URLSearchParams(sp);
     if (nextTab === 'overview') next.delete('tab');

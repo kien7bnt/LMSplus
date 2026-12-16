@@ -1852,6 +1852,7 @@ export interface AssignmentQuestionItem {
   options: Array<{ id: string; text: string; media_url?: string | null; media_type?: QuestionMediaType }>;
   media_url?: string | null;
   media_type?: QuestionMediaType;
+  media_items?: QuestionMediaItem[];
   blank_count?: number;
   ordering_items?: string[];
   matching_data?: {
@@ -2065,6 +2066,7 @@ export interface ExamQuestionAttemptItem {
   options: Array<{ id: string; text: string; is_correct?: boolean; media_url?: string | null; media_type?: QuestionMediaType }>;
   media_url?: string | null;
   media_type?: QuestionMediaType;
+  media_items?: QuestionMediaItem[];
   blank_count?: number;
   ordering_items?: string[];
   matching_data?: {

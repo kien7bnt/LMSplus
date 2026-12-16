@@ -75,7 +75,7 @@ const RULES = [
 ];
 
 const SUPPORTED_EXTS = new Set(['.html', '.css', '.scss', '.jsx', '.tsx', '.vue']);
-const IGNORE_DIRS = new Set(['node_modules', '.git', '.next', 'dist', 'build', '.agents']);
+const IGNORE_DIRS = new Set(['node_modules', '.git', '.next', 'dist', 'build', '.agents', 'graphify-out', '.graphify']);
 
 function collectFiles(targetPath, acc = []) {
   const stat = fs.statSync(targetPath);

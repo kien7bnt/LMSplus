@@ -40,15 +40,34 @@ import {
   EditCohortSubjectClassModal,
 } from './CohortModals';
 
+const COHORT_TAB_LABELS: Record<string, string> = {
+  students: 'Học viên',
+  curriculum: 'Khung chương trình',
+  outcomes: 'Chuẩn đầu ra',
+  classes: 'Lớp môn học',
+  instructors: 'Giảng viên',
+  schedule: 'Lịch học',
+  progress: 'Tiến độ',
+  statistics: 'Thống kê',
+  audit: 'Nhật ký',
+};
+
 export const CohortDetailPage: React.FC = () => {
   const { cohortId = '' } = useParams();
   const [sp, setSp] = useSearchParams();
   const toast = useToast();
   const push = (title: string, detail = '', tone: 'success' | 'error' | 'info' = 'info') => toast({ title, detail: detail || undefined, tone });
   const detail = useAsync(() => masterApi.getCohort(cohortId), [cohortId]);
-  useBreadcrumbTrail(detail.data ? [{ label: detail.data.code }] : []);
   const allCohorts = useAsync(() => masterApi.listCohorts({ page_size: 100 }), []);
   const tab = sp.get('tab') || 'students';
+  useBreadcrumbTrail(
+    detail.data
+      ? [
+          { label: detail.data.code, to: `/teaching/cohorts/${cohortId}` },
+          { label: COHORT_TAB_LABELS[tab] || 'Học viên' },
+        ]
+      : []
+  );
   const setTab = (nextTab: string) => {
     const next = new URLSearchParams(sp);
     if (nextTab === 'students') next.delete('tab');

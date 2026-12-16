@@ -11,6 +11,7 @@ import {
 import { MathText } from '../../components/LatexSupport';
 import {
   StudentQuestionInputItem,
+  StudentQuestionMediaList,
   StudentReadableCorrectAnswer,
   formatReadableStudentCorrectAnswer,
   formatReadableStudentResponse,
@@ -121,7 +122,13 @@ export const AdaptivePracticePage: React.FC = () => {
   useBreadcrumbTrail(
     session && classId
       ? [
-          { label: classReq.data?.class?.title || 'Lớp học', to: `/learn/classes/${classId}?tab=mastery` },
+          {
+            label: classReq.data?.class?.code
+              ? `Lớp ${classReq.data.class.code}`
+              : classReq.data?.class?.title || 'Lớp học',
+            to: `/learn/classes/${classId}`,
+          },
+          { label: 'Năng lực học tập', to: `/learn/classes/${classId}?tab=mastery` },
           { label: session.session_kind === 'DIAGNOSTIC' ? 'Kiểm tra đầu vào' : 'Luyện tập cá nhân hóa' },
         ]
       : []
@@ -460,6 +467,7 @@ export const AdaptivePracticePage: React.FC = () => {
                     <div className="m-measure" style={{ marginBottom: 8 }}>
                       <MathText text={rq.prompt} />
                     </div>
+                    <StudentQuestionMediaList q={rq} style={{ marginBottom: 12 }} />
                     <div className="t-sub" style={{ marginBottom: 6 }}>
                       <strong>Câu trả lời của bạn:</strong>{' '}
                       {it.status === 'PENDING'

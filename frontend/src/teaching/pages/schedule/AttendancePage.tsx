@@ -177,9 +177,15 @@ export const AttendancePage: React.FC = () => {
 
   useBreadcrumbTrail(
     sheet?.class.code
-      ? [{ label: `Lớp ${sheet.class.code}`, to: `/teaching/classes/${classId}` }]
+      ? [
+          { label: `Lớp ${sheet.class.code}`, to: `/teaching/classes/${classId}` },
+          { label: 'Điểm danh', to: `/teaching/classes/${classId}?tab=attendance` },
+        ]
       : classId
-        ? [{ label: 'Chi tiết lớp', to: `/teaching/classes/${classId}` }]
+        ? [
+            { label: 'Chi tiết lớp', to: `/teaching/classes/${classId}` },
+            { label: 'Điểm danh', to: `/teaching/classes/${classId}?tab=attendance` },
+          ]
         : []
   );
 

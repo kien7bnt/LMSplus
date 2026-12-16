@@ -8,6 +8,7 @@ import { MathText } from './LatexSupport';
 import { MatchingConnectBoard } from './MatchingConnectBoard';
 import { evaluateQuestionCalibration } from './questionCalibration';
 import { QuestionMediaPreview } from './QuestionMediaControl';
+import { StudentQuestionMediaList } from './StudentQuestionInputs';
 import {
   EMPTY_KNOWLEDGE_MAPPING,
   KnowledgeMappingFields,
@@ -186,7 +187,7 @@ export const QuestionDetailDrawer: React.FC<QuestionDetailDrawerProps> = ({
                     : question.prompt
                 }
               />
-              {question.media_url && <QuestionMediaPreview url={question.media_url} mediaType={question.media_type} />}
+              <StudentQuestionMediaList q={question} style={{ marginTop: 8 }} />
             </div>
           </div>
 

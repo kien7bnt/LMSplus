@@ -33,6 +33,7 @@ export interface StudentRenderQuestion {
   }>;
   media_url?: string | null;
   media_type?: QuestionMediaType;
+  media_items?: Array<{ url: string; media_type?: QuestionMediaType; caption?: string }>;
   blank_count?: number;
   ordering_items?: string[];
   matching_data?: {
@@ -175,6 +176,49 @@ export function formatReadableStudentCorrectAnswer(
   return '';
 }
 
+function collectQuestionMediaItems(q: Pick<StudentRenderQuestion, 'media_url' | 'media_type' | 'media_items'>) {
+  const items: Array<{ url: string; media_type?: QuestionMediaType; caption?: string }> = [];
+  const seen = new Set<string>();
+  if (Array.isArray(q.media_items)) {
+    for (const m of q.media_items) {
+      const url = typeof m?.url === 'string' ? m.url.trim() : '';
+      if (!url || seen.has(url)) continue;
+      seen.add(url);
+      items.push({ url, media_type: m.media_type, caption: m.caption });
+    }
+  }
+  const primary = typeof q.media_url === 'string' ? q.media_url.trim() : '';
+  if (primary && !seen.has(primary)) {
+    items.unshift({ url: primary, media_type: q.media_type });
+  }
+  return items;
+}
+
+export function StudentQuestionMediaList({
+  q,
+  compact = false,
+  style,
+}: {
+  q: Pick<StudentRenderQuestion, 'media_url' | 'media_type' | 'media_items'>;
+  compact?: boolean;
+  style?: React.CSSProperties;
+}) {
+  const items = collectQuestionMediaItems(q);
+  if (items.length === 0) return null;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: compact ? 8 : 12, ...style }}>
+      {items.map((item, idx) => (
+        <div key={`${item.url}-${idx}`}>
+          <QuestionMediaPreview url={item.url} mediaType={item.media_type} compact={compact} />
+          {item.caption && (
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 4 }}>{item.caption}</div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export const StudentQuestionInputItem: React.FC<{
   q: StudentRenderQuestion;
   value: Record<string, unknown>;
@@ -206,7 +250,7 @@ export const StudentQuestionInputItem: React.FC<{
           <div className="m-measure qd-preview-card__stem">
             <MathText text={q.prompt} />
           </div>
-          {q.media_url && <QuestionMediaPreview url={q.media_url} mediaType={q.media_type} />}
+          <StudentQuestionMediaList q={q} />
         </div>
 
         <div className="qd-preview-children">
@@ -281,7 +325,7 @@ export const StudentQuestionInputItem: React.FC<{
           Sắp xếp các từ / cụm từ sau thành câu hoàn chỉnh:
         </div>
       )}
-      {q.media_url && <QuestionMediaPreview url={q.media_url} mediaType={q.media_type} />}
+      <StudentQuestionMediaList q={q} />
 
       {qType === 'SINGLE_CHOICE' && (
         <div className="t-list" style={{ marginTop: 8 }}>
@@ -511,6 +555,7 @@ export function toStudentRenderQuestion(q: QuestionSpec & { id?: string }): Stud
     })),
     media_url: q.media_url,
     media_type: q.media_type,
+    media_items: q.media_items,
     blank_count: q.blank_count ?? q.answer_key?.blanks?.length,
     ordering_items: q.ordering_items ?? q.answer_key?.ordering_items,
     matching_data: q.matching_data ?? (

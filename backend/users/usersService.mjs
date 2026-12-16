@@ -96,13 +96,19 @@ export function registerUsersRoutes(route) {
       // Giáo vụ / Trưởng bộ môn chỉ thấy nhân sự thuộc đơn vị (chính hoặc kiêm nhiệm) hoặc học viên trong lớp thuộc bộ môn mình
       rows = await db
         .prepare(
-          `SELECT DISTINCT u.id, u.code, u.email, u.full_name, u.roles_json, u.department_id, u.is_active, u.token_version
+          `SELECT u.id, u.code, u.email, u.full_name, u.roles_json, u.department_id, u.is_active, u.token_version
            FROM users u
-           LEFT JOIN department_memberships dm ON dm.user_id = u.id AND dm.is_active = 1
-           LEFT JOIN class_enrollments ce ON ce.student_id = u.id AND ce.status = 'ACTIVE'
-           LEFT JOIN subject_classes sc ON sc.id = ce.subject_class_id
-           LEFT JOIN courses c ON c.id = sc.course_id
-           WHERE u.department_id IN (${ph}) OR dm.department_id IN (${ph}) OR c.department_id IN (${ph})
+           WHERE u.department_id IN (${ph})
+              OR EXISTS (
+                SELECT 1 FROM department_memberships dm
+                WHERE dm.user_id = u.id AND dm.is_active = 1 AND dm.department_id IN (${ph})
+              )
+              OR EXISTS (
+                SELECT 1 FROM class_enrollments ce
+                JOIN subject_classes sc ON sc.id = ce.subject_class_id
+                JOIN courses c ON c.id = sc.course_id
+                WHERE ce.student_id = u.id AND ce.status = 'ACTIVE' AND c.department_id IN (${ph})
+              )
            ORDER BY LOWER(u.full_name) ASC`
         )
         .all(...myDepts, ...myDepts, ...myDepts);

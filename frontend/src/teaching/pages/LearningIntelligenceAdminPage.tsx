@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   LiEvidenceSource,
   LiKcType,
@@ -35,7 +36,16 @@ const EVIDENCE_SOURCES: LiEvidenceSource[] = ['LESSON_QUIZ', 'VIDEO_QUIZ', 'EXAM
 
 export const LearningIntelligenceAdminPage: React.FC = () => {
   const toast = useToast();
-  const [tab, setTab] = useState<AdminLiTab>('profiles');
+  const [sp, setSp] = useSearchParams();
+  const rawTab = sp.get('tab');
+  const tab: AdminLiTab =
+    rawTab === 'taxonomies' || rawTab === 'models' || rawTab === 'config_outbox' ? rawTab : 'profiles';
+  const setTab = (nextTab: AdminLiTab) => {
+    const next = new URLSearchParams(sp);
+    if (nextTab === 'profiles') next.delete('tab');
+    else next.set('tab', nextTab);
+    setSp(next, { replace: true });
+  };
   const [busy, setBusy] = useState(false);
 
   // Profiles & Taxonomies lists

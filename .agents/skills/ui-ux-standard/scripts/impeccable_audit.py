@@ -86,7 +86,7 @@ RULES: List[Tuple[str, str, str, re.Pattern, str]] = [
 ]
 
 SUPPORTED_EXTENSIONS = {".html", ".css", ".scss", ".jsx", ".tsx", ".vue"}
-IGNORE_DIRS = {"node_modules", ".git", ".next", "dist", "build", ".agents"}
+IGNORE_DIRS = {"node_modules", ".git", ".next", "dist", "build", ".agents", "graphify-out", ".graphify"}
 
 
 def scan_file(filepath: Path) -> List[Tuple[int, str, str, str, str]]:

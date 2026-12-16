@@ -60,6 +60,32 @@ function resolveInfoSubTab(raw: string | null): CourseInfoSubTab {
   return 'general';
 }
 
+const COURSE_INFO_SUB_LABELS: Record<CourseInfoSubTab, string> = {
+  general: 'Thông tin môn học',
+  schedule_fee: 'Thời lượng, phòng học, học phí',
+  ownership: 'Đơn vị chủ quản & Phân quyền',
+  prereq: 'Môn tiên quyết',
+  clo: 'Chuẩn đầu ra',
+  assessment: 'Đánh giá & Điều kiện',
+  learning_intelligence: 'Học tập thông minh',
+};
+
+const COURSE_BANK_TAB_LABELS: Record<string, string> = {
+  questions: 'Ngân hàng câu hỏi',
+  assignments: 'Ngân hàng bài tập',
+  exam_templates: 'Ngân hàng bài kiểm tra',
+  resources: 'Ngân hàng tài liệu',
+  assets: 'Kho dùng chung & Độc lập',
+};
+
+const COURSE_EXAM_BANK_TAB_LABELS: Record<string, string> = {
+  questions: 'Câu hỏi Khảo thí',
+  blueprints: 'Ma trận Đề thi',
+  paper_sets: 'Bộ đề gốc & Mã đề',
+  exam_templates: 'Ngân hàng bài kiểm tra',
+  assignments: 'Bài tập đánh giá',
+};
+
 function formatUnofficialCoursePublishError(ex: unknown): string {
   if (ex instanceof ApiHttpError && ex.code === 'COURSE_HAS_UNOFFICIAL_ASSETS') {
     const items = Array.isArray(ex.detail?.unofficial_assets)
@@ -170,6 +196,7 @@ export const CourseDetailPage: React.FC = () => {
   const [params, setParams] = useSearchParams();
   const section = resolveSection(params.get('section'), params.get('scope'));
   const infoSubTab = resolveInfoSubTab(params.get('sub'));
+  const bankSubTab = params.get('tab') || 'questions';
   const navigate = useNavigate();
   const toast = useToast();
 
@@ -177,7 +204,35 @@ export const CourseDetailPage: React.FC = () => {
   const profileReq = useAsync(() => masterApi.getCourseTrainingProfile(courseId), [courseId]);
   const me = useAsync(() => teachingApi.me(), []);
 
-  useBreadcrumbTrail(data ? [{ label: data.code }] : []);
+  useBreadcrumbTrail(
+    (() => {
+      if (!data) return [];
+      const base = [{ label: data.code, to: `/teaching/courses/${courseId}` }];
+      if (section === 'info') {
+        if (infoSubTab === 'general') return [...base, { label: 'Thông tin môn học' }];
+        return [
+          ...base,
+          { label: 'Thông tin môn học', to: `/teaching/courses/${courseId}?section=info` },
+          { label: COURSE_INFO_SUB_LABELS[infoSubTab] },
+        ];
+      }
+      if (section === 'banks') {
+        return [
+          ...base,
+          { label: 'Ngân hàng học liệu', to: `/teaching/courses/${courseId}?section=banks` },
+          { label: COURSE_BANK_TAB_LABELS[bankSubTab] || 'Ngân hàng câu hỏi' },
+        ];
+      }
+      if (section === 'exam-bank') {
+        return [
+          ...base,
+          { label: 'Kho Đề thi', to: `/teaching/courses/${courseId}?section=exam-bank` },
+          { label: COURSE_EXAM_BANK_TAB_LABELS[bankSubTab] || 'Câu hỏi Khảo thí' },
+        ];
+      }
+      return [...base, { label: SECTIONS.find((s) => s.id === section)?.label || 'Thông tin môn học' }];
+    })()
+  );
 
   const [editOpen, setEditOpen] = useState(false);
   const [statusConfirm, setStatusConfirm] = useState<CourseStatus | null>(null);

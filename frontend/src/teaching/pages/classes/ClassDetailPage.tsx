@@ -29,6 +29,23 @@ type ClassTab =
   | 'leave'
   | 'forum';
 
+const CLASS_TAB_LABELS: Record<ClassTab, string> = {
+  overview: 'Tổng quan lớp',
+  students: 'Học viên',
+  content: 'Nội dung',
+  schedule: 'Lịch học',
+  attendance: 'Điểm danh',
+  exams: 'Kiểm tra',
+  assignments: 'Bài tập',
+  gradebook: 'Bảng điểm',
+  outcomes: 'Chuẩn đầu ra',
+  mastery: 'Phân tích năng lực',
+  results: 'Kết quả',
+  log: 'Nhật ký',
+  leave: 'Đơn nghỉ',
+  forum: 'Diễn đàn',
+};
+
 
 // ------------------------------------------------------------------ Main ClassDetailPage
 
@@ -47,7 +64,14 @@ export const ClassDetailPage: React.FC = () => {
 
   const meReq = useAsync(() => teachingApi.me(), []);
   const clsReq = useAsync(() => teachingApi.klass(classId), [classId]);
-  useBreadcrumbTrail(clsReq.data ? [{ label: `Lớp ${clsReq.data.code}` }] : []);
+  useBreadcrumbTrail(
+    clsReq.data
+      ? [
+          { label: `Lớp ${clsReq.data.code}`, to: `/teaching/classes/${classId}` },
+          { label: CLASS_TAB_LABELS[activeTab] || 'Tổng quan lớp' },
+        ]
+      : []
+  );
   const versionsReq = useAsync(
     () => (upgradeOpen && clsReq.data?.course?.id ? masterApi.listCourseVersions(clsReq.data.course.id) : Promise.resolve(null)),
     [upgradeOpen, clsReq.data?.course?.id]

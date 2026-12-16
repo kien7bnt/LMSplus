@@ -22,7 +22,7 @@ import { BankTreeSelectedNode } from './BankFolderTreeSidebar';
 import { MathText } from './LatexSupport';
 import { evaluateQuestionCalibration } from './questionCalibration';
 import { QuestionBankExportReviewModal } from './QuestionBankExportReviewModal';
-import { QuestionMediaPreview } from './QuestionMediaControl';
+import { StudentQuestionMediaList } from './StudentQuestionInputs';
 import {
   EMPTY_KNOWLEDGE_MAPPING,
   KnowledgeMappingFields,
@@ -772,7 +772,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                         : item.prompt
                     }
                   />
-                  {item.media_url && <QuestionMediaPreview url={item.media_url} mediaType={item.media_type} compact />}
+                  <StudentQuestionMediaList q={item} compact style={{ marginTop: 8 }} />
                 </div>
               </article>
             );

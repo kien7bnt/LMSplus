@@ -1832,13 +1832,18 @@ export function registerOutcomeEvaluatorRoutes(route) {
   // 2. TỔNG HỢP, TRUY XUẤT & ĐIỀU KIỆN HOÀN THÀNH TẠI KHÓA HỌC (§10 & §11)
   // =========================================================================
 
+  function assertStaffCohortOutcomeAccess(user, cohort) {
+    const hasStaffRole = isAdmin(user) || isStaff(user) || isHeadOfDepartment(user) || isInstructor(user);
+    if (!hasStaffRole || (!isAdmin(user) && !sameDept(user, cohort.department_id))) {
+      fail(403, 'OUT_OF_SCOPE', 'Bạn không có quyền truy cập dữ liệu chuẩn đầu ra của khóa học này.');
+    }
+  }
+
   route('GET', '/cohorts/:id/outcomes', async ({ db, user, params }) => {
     requireOutcomePermission(user, 'outcomes.view');
     const cohort = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(params.id);
     if (!cohort) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy khóa học.');
-    if (!isAdmin(user) && !sameDept(user, cohort.department_id)) {
-      fail(403, 'OUT_OF_SCOPE', 'Bạn không có quyền truy cập dữ liệu chuẩn đầu ra của khóa học ngoài đơn vị phụ trách.');
-    }
+    assertStaffCohortOutcomeAccess(user, cohort);
     return await computeCohortOutcomesSummaryAndMatrix(db, cohort);
   });
 
@@ -1846,9 +1851,7 @@ export function registerOutcomeEvaluatorRoutes(route) {
     requireOutcomePermission(user, 'outcomes.view');
     const cohort = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(params.id);
     if (!cohort) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy khóa học.');
-    if (!isAdmin(user) && !sameDept(user, cohort.department_id)) {
-      fail(403, 'OUT_OF_SCOPE', 'Bạn không có quyền xem chi tiết học viên ngoài đơn vị phụ trách.');
-    }
+    assertStaffCohortOutcomeAccess(user, cohort);
     const report = await computeCohortOutcomesSummaryAndMatrix(db, cohort);
     const stRow = report.students.find((s) => s.student_id === params.studentId);
     if (!stRow) fail(404, 'STUDENT_NOT_IN_COHORT', 'Không tìm thấy học viên trong khóa học này.');
@@ -1863,9 +1866,7 @@ export function registerOutcomeEvaluatorRoutes(route) {
     requireOutcomePermission(user, 'outcomes.view');
     const cohort = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(params.id);
     if (!cohort) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy khóa học.');
-    if (!isAdmin(user) && !sameDept(user, cohort.department_id)) {
-      fail(403, 'OUT_OF_SCOPE', 'Bạn không có quyền kiểm tra điều kiện chuẩn đầu ra của khóa học ngoài đơn vị phụ trách.');
-    }
+    assertStaffCohortOutcomeAccess(user, cohort);
     const studentId = (url.searchParams.get('student_id') || '').trim() || null;
     return await computeCohortCompletionEligibility(db, cohort, studentId);
   });

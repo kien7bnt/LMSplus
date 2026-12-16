@@ -28,6 +28,7 @@ import {
   normalizeQuestionSpec,
   publicCorrectAnswer,
   stripQuestionForStudent,
+  hydrateQuestionMedia,
 } from './quizEngine.mjs';
 import {
   collectQuizBlockInteractions,
@@ -977,7 +978,7 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
       .all(...sqlParams);
 
     return {
-      items: rows.map(questionBankDto),
+      items: rows.map((r) => hydrateQuestionMedia(questionBankDto(r), jwtSecret, user.id)),
       can_edit: await canEditCourseDraft(db, user, course),
     };
   });
@@ -1058,7 +1059,7 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
         workflowStatus,
       });
     });
-    return [201, questionBankDto(await db.prepare('SELECT * FROM question_bank_items WHERE id = ?').get(id))];
+    return [201, hydrateQuestionMedia(questionBankDto(await db.prepare('SELECT * FROM question_bank_items WHERE id = ?').get(id)), jwtSecret, user.id)];
   });
 
   route('PATCH', '/question-bank/:id', async ({ db, user, body, params }) => {
@@ -1135,7 +1136,7 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
       now,
       row.id
     );
-    return questionBankDto(await db.prepare('SELECT * FROM question_bank_items WHERE id = ?').get(row.id));
+    return hydrateQuestionMedia(questionBankDto(await db.prepare('SELECT * FROM question_bank_items WHERE id = ?').get(row.id)), jwtSecret, user.id);
   });
 
   route('DELETE', '/question-bank/:id', async ({ db, user, params }) => {
@@ -2278,7 +2279,11 @@ export async function buildStudentLessonPayload(db, { user, cls, lesson, chapter
           max_attempts: maxAtt,
           is_required: Boolean(c.is_required),
           questions: (c.questions || []).map((q) =>
-            stripQuestionForStudent(q, { revealAnswer: revealAns, revealExplanation: revealExp })
+            hydrateQuestionMedia(
+              stripQuestionForStudent(q, { revealAnswer: revealAns, revealExplanation: revealExp }),
+              jwtSecret,
+              user.id
+            )
           ),
         },
       };
@@ -2320,7 +2325,11 @@ export async function buildStudentLessonPayload(db, { user, cls, lesson, chapter
       question:
         m.behavior === 'INFO_ONLY' || !m.question
           ? null
-          : stripQuestionForStudent(m.question, { revealAnswer: revealAns, revealExplanation: revealExp }),
+          : hydrateQuestionMedia(
+              stripQuestionForStudent(m.question, { revealAnswer: revealAns, revealExplanation: revealExp }),
+              jwtSecret,
+              user.id
+            ),
       learner_state: {
         completed: isCompleted,
         attempts_used: mSubs.length,

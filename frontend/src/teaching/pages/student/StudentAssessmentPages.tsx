@@ -25,6 +25,7 @@ import {
 } from '../../components/LatexSupport';
 import {
   StudentQuestionInputItem,
+  StudentQuestionMediaList,
   StudentRenderQuestion,
   formatReadableStudentCorrectAnswer,
   formatReadableStudentResponse,
@@ -445,6 +446,7 @@ export const StudentExamAttemptPage: React.FC = () => {
                         </Tone>
                       )}
                     </div>
+                    <StudentQuestionMediaList q={q} style={{ marginTop: 8 }} />
                     <div className="t-small" style={{ marginTop: 8 }}>
                       <strong>Câu trả lời của bạn:</strong> <MathText text={stuText} allowBareLatex />
                     </div>
@@ -1074,6 +1076,7 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
                 <div className="t-list">
                   {submittedResult.item_grades.map((g, gi) => {
                     const correctTxt = formatCorrectAnswerText(g, editing.questions);
+                    const matchedQ = editing.questions?.find((qq) => qq.id === g.question_id);
                     return (
                       <div key={`${g.question_id}_${gi}`} className="ls-block-surface">
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
@@ -1082,6 +1085,7 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
                             {g.grading_status === 'PENDING_REVIEW' ? 'Chờ GV chấm' : `${g.earned_points}/${g.max_points} điểm`}
                           </Tone>
                         </div>
+                        {matchedQ && <StudentQuestionMediaList q={matchedQ} style={{ marginTop: 8 }} />}
                         <div className="t-small" style={{ marginTop: 6 }}>
                           <strong>Câu trả lời của bạn:</strong> <MathText text={formatStudentAnswerText(g, editing.questions)} allowBareLatex />
                         </div>

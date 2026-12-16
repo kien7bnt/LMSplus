@@ -28,6 +28,44 @@ import { registerOutcomesAndMatrixRoutes } from './outcomesService.mjs';
 import { registerOutcomeEvaluatorRoutes } from './outcomeEvaluator.mjs';
 import { registerResourceCoreAndWorkflowRoutes } from './resourceCoreService.mjs';
 import { registerLearningIntelligenceRoutes } from './learningIntelligence/routes.mjs';
+import { signQuestionMediaUrl } from './quizEngine.mjs';
+
+const UNSIGNED_QUESTION_MEDIA_URL_RE = /^\/api\/v1\/teaching\/banks\/question-media\/([A-Za-z0-9_-]+)$/;
+
+function signUnsignedQuestionMediaInPayload(value, secret, userId, seen = new WeakSet(), depth = 0) {
+  if (!secret || !userId || value === null || value === undefined || depth > 24) return value;
+  if (typeof value === 'string') {
+    const m = value.match(UNSIGNED_QUESTION_MEDIA_URL_RE);
+    return m ? signQuestionMediaUrl(secret, decodeURIComponent(m[1]), userId) : value;
+  }
+  if (typeof value !== 'object') return value;
+  if (seen.has(value)) return value;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    let changed = false;
+    const out = value.map((item) => {
+      const next = signUnsignedQuestionMediaInPayload(item, secret, userId, seen, depth + 1);
+      if (next !== item) changed = true;
+      return next;
+    });
+    return changed ? out : value;
+  }
+  if (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) {
+    return value;
+  }
+  let changed = false;
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    if (k === 'canonical_url') {
+      out[k] = v;
+      continue;
+    }
+    const next = signUnsignedQuestionMediaInPayload(v, secret, userId, seen, depth + 1);
+    if (next !== v) changed = true;
+    out[k] = next;
+  }
+  return changed ? out : value;
+}
 
 export const TEACHING_PREFIX = '/api/v1/teaching';
 
@@ -106,10 +144,13 @@ export function createTeachingRouter({
     };
     const finish = (out) => {
       if (sent || res.headersSent) return;
+      const shouldSignMedia = Boolean(user?.id && jwtSecret && !pathname.endsWith('/export'));
       if (Array.isArray(out) && out.length === 2 && typeof out[0] === 'number') {
-        sendJson(res, out[0], { success: true, data: out[1] });
+        const data = shouldSignMedia ? signUnsignedQuestionMediaInPayload(out[1], jwtSecret, user.id) : out[1];
+        sendJson(res, out[0], { success: true, data });
       } else {
-        sendJson(res, 200, { success: true, data: out });
+        const data = shouldSignMedia ? signUnsignedQuestionMediaInPayload(out, jwtSecret, user.id) : out;
+        sendJson(res, 200, { success: true, data });
       }
     };
     const onError = (err) => {

@@ -432,6 +432,45 @@ export function getSearchableActions(roles: UserRole[]): SearchableActionItem[] 
   return items;
 }
 
+export function toCanonicalNavTarget(rawUrl: string): string {
+  const [rawPath = '/', rawQuery = ''] = String(rawUrl || '/').split('?');
+  const path = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : rawPath || '/';
+  const sp = new URLSearchParams(rawQuery);
+
+  if (sp.get('page') === '1') sp.delete('page');
+
+  if (path === '/teaching' || path === '/learn') {
+    if (sp.get('view') === 'overview') sp.delete('view');
+  } else if (/^\/teaching\/courses\/[^/]+$/.test(path)) {
+    if (sp.get('sub') === 'general') sp.delete('sub');
+    const sec = sp.get('section');
+    if (sec === 'info' && !sp.get('sub')) sp.delete('section');
+    if ((sec === 'banks' || sec === 'exam-bank') && sp.get('tab') === 'questions') sp.delete('tab');
+  } else if (/^\/teaching\/classes\/[^/]+$/.test(path)) {
+    if (sp.get('tab') === 'overview') sp.delete('tab');
+  } else if (/^\/teaching\/curricula\/[^/]+$/.test(path)) {
+    if (sp.get('tab') === 'overview') sp.delete('tab');
+  } else if (/^\/teaching\/cohorts\/[^/]+$/.test(path)) {
+    if (sp.get('tab') === 'students') sp.delete('tab');
+  } else if (path === '/teaching/banks' || path === '/teaching/exam-bank') {
+    if (sp.get('tab') === 'questions') sp.delete('tab');
+    if (path === '/teaching/banks' && sp.get('scope') === 'TEACHING_BANK') sp.delete('scope');
+  } else if (path === '/teaching/timetable') {
+    if (sp.get('tab') === 'board') sp.delete('tab');
+    if (sp.get('tab') === 'facilities') sp.set('tab', 'campuses');
+  } else if (path === '/teaching/hours') {
+    if (sp.get('tab') === 'analytics') sp.delete('tab');
+  } else if (path === '/admin/learning-intelligence') {
+    if (sp.get('tab') === 'profiles') sp.delete('tab');
+  } else if (/^\/learn\/classes\/[^/]+$/.test(path)) {
+    if (sp.get('tab') === 'lessons') sp.delete('tab');
+  }
+
+  const entries = Array.from(sp.entries()).sort(([a], [b]) => a.localeCompare(b));
+  const normalizedQuery = new URLSearchParams(entries).toString();
+  return normalizedQuery ? `${path}?${normalizedQuery}` : path;
+}
+
 export function resolveBreadcrumbs(
   pathname: string,
   search: string,
@@ -445,6 +484,7 @@ export function resolveBreadcrumbs(
   const focusAssessment = isFocusAssessmentRoute(pathname, search);
   const sp = new URLSearchParams(search);
   const tab = sp.get('tab') || '';
+  const view = sp.get('view') || '';
 
   const crumbs: BreadcrumbCrumb[] = [
     {
@@ -453,7 +493,27 @@ export function resolveBreadcrumbs(
     },
   ];
 
-  if (pathname === '/teaching' || pathname === '/learn') {
+  const appendExtraTrail = () => {
+    for (const extra of extraTrail) {
+      const prev = crumbs[crumbs.length - 1];
+      if (prev && prev.label === extra.label) {
+        if (extra.to) prev.to = extra.to;
+      } else {
+        crumbs.push({ ...extra });
+      }
+    }
+  };
+
+  if (pathname === '/teaching') {
+    if (view === 'pending') crumbs.push({ label: 'Việc cần xử lý' });
+    else if (view === 'alerts') crumbs.push({ label: 'Cảnh báo' });
+    appendExtraTrail();
+    return crumbs;
+  }
+
+  if (pathname === '/learn') {
+    if (view === 'classes') crumbs.push({ label: 'Lớp học của tôi' });
+    appendExtraTrail();
     return crumbs;
   }
 
@@ -473,27 +533,39 @@ export function resolveBreadcrumbs(
     else if (tab === 'paper_sets') crumbs.push({ label: 'Bộ đề gốc & Mã đề' });
     else if (tab === 'exam_templates') crumbs.push({ label: 'Ngân hàng bài kiểm tra' });
     else if (tab === 'assignments') crumbs.push({ label: 'Bài tập đánh giá' });
-    else if (tab === 'questions') crumbs.push({ label: 'Câu hỏi Khảo thí' });
+    else crumbs.push({ label: 'Câu hỏi Khảo thí' });
   } else if (pathname.startsWith('/teaching/banks')) {
     const scope = sp.get('scope');
     if (scope === 'EXAM_BANK') {
       crumbs.push({ label: 'Kho Đề thi', to: '/teaching/exam-bank' });
+      if (tab === 'blueprints') crumbs.push({ label: 'Ma trận Đề thi' });
+      else if (tab === 'paper_sets') crumbs.push({ label: 'Bộ đề gốc & Mã đề' });
+      else if (tab === 'exam_templates') crumbs.push({ label: 'Ngân hàng bài kiểm tra' });
+      else if (tab === 'assignments') crumbs.push({ label: 'Bài tập đánh giá' });
+      else crumbs.push({ label: 'Câu hỏi Khảo thí' });
     } else {
       crumbs.push({ label: 'Ngân hàng học liệu', to: '/teaching/banks' });
       if (tab === 'assignments') crumbs.push({ label: 'Ngân hàng bài tập' });
       else if (tab === 'exam_templates') crumbs.push({ label: 'Ngân hàng bài kiểm tra' });
       else if (tab === 'resources') crumbs.push({ label: 'Ngân hàng tài liệu' });
-      else if (tab === 'questions') crumbs.push({ label: 'Ngân hàng câu hỏi' });
+      else if (tab === 'assets') crumbs.push({ label: 'Kho dùng chung & Độc lập' });
+      else crumbs.push({ label: 'Ngân hàng câu hỏi' });
     }
   } else if (pathname.startsWith('/teaching/timetable')) {
     crumbs.push({ label: 'Xếp thời khóa biểu', to: '/teaching/timetable' });
-    if (tab === 'facilities') crumbs.push({ label: 'Cơ sở, Phòng & Lịch bận' });
+    if (tab === 'facilities' || tab === 'campuses') crumbs.push({ label: 'Cơ sở' });
+    else if (tab === 'classrooms') crumbs.push({ label: 'Phòng học' });
+    else if (tab === 'shifts') crumbs.push({ label: 'Ca học' });
+    else if (tab === 'holidays') crumbs.push({ label: 'Ngày nghỉ' });
+    else if (tab === 'availability') crumbs.push({ label: 'Lịch bận GV' });
+    else crumbs.push({ label: 'Bảng xếp thời khóa biểu' });
   } else if (pathname.startsWith('/teaching/schedule')) {
     crumbs.push({ label: 'Lịch giảng dạy', to: '/teaching/schedule' });
   } else if (pathname.startsWith('/teaching/hours')) {
     crumbs.push({ label: 'Giờ giảng', to: '/teaching/hours' });
     if (tab === 'timesheets') crumbs.push({ label: 'Chốt bảng giờ giảng' });
     else if (tab === 'quotas') crumbs.push({ label: 'Định mức giờ giảng' });
+    else crumbs.push({ label: 'Thống kê & Ghi nhận buổi dạy' });
   } else if (pathname.startsWith('/teaching/leave-requests')) {
     crumbs.push({ label: 'Đơn xin nghỉ', to: '/teaching/leave-requests' });
   } else if (pathname.startsWith('/admin/departments')) {
@@ -502,6 +574,12 @@ export function resolveBreadcrumbs(
     crumbs.push({ label: accountsLabel, to: '/admin/accounts' });
   } else if (pathname.startsWith('/admin/roles')) {
     crumbs.push({ label: 'Vai trò & Phân quyền', to: '/admin/roles' });
+  } else if (pathname.startsWith('/admin/learning-intelligence')) {
+    crumbs.push({ label: 'Học tập thông minh', to: '/admin/learning-intelligence' });
+    if (tab === 'taxonomies') crumbs.push({ label: 'Danh mục kiến thức' });
+    else if (tab === 'models') crumbs.push({ label: 'Mô hình & Bộ định tuyến' });
+    else if (tab === 'config_outbox') crumbs.push({ label: 'Cấu hình hệ thống & Hàng đợi' });
+    else crumbs.push({ label: 'Hồ sơ đánh giá' });
   } else if (pathname.startsWith('/learn/exams')) {
     crumbs.push({ label: 'Bài kiểm tra', to: '/learn/exams' });
   } else if (pathname.startsWith('/learn/assignments')) {
@@ -514,12 +592,7 @@ export function resolveBreadcrumbs(
     // chi tiết lớp học viên đi từ Trang học tập -> extraTrail
   }
 
-  for (const extra of extraTrail) {
-    const prev = crumbs[crumbs.length - 1];
-    if (!prev || prev.label !== extra.label) {
-      crumbs.push(extra);
-    }
-  }
+  appendExtraTrail();
 
   if (pathname.endsWith('/studio') && crumbs[crumbs.length - 1]?.label !== 'Lesson Studio') {
     crumbs.push({ label: 'Lesson Studio' });
