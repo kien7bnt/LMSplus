@@ -231,7 +231,7 @@ export const CourseTrainingProfileSection: React.FC<{
   const topicsCount = Array.isArray(course.topics) ? course.topics.length : 0;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <div className="t-course-panel-stack">
       {canManage && lifecycleStatus !== 'DRAFT' && (
         <div
           className="t-notice"
@@ -1343,7 +1343,7 @@ export const CourseLifecycleAndDiffPanel: React.FC<{ course: CourseDetail; onCha
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <div className="t-course-panel-stack">
       <Card
         title="Quy trình Phiên bản & Ban hành (Đang biên soạn → Chờ duyệt → Đã ban hành → Ngừng áp dụng)"
         actions={<Badge kind="lifecycleStatus" value={lifecycle_status} />}
@@ -1407,25 +1407,25 @@ export const CourseLifecycleAndDiffPanel: React.FC<{ course: CourseDetail; onCha
         </div>
 
         {!cmpReq.data?.diff ? (
-          <p className="t-sub">Cần ít nhất 1 phiên bản đã ban hành để so sánh sự khác biệt.</p>
+          <p className="t-sub" style={{ margin: 0 }}>Cần ít nhất 1 phiên bản đã ban hành để so sánh sự khác biệt.</p>
         ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
-            <div style={{ padding: 12, borderRadius: 'var(--radius-md)', backgroundColor: 'var(--bg-surface-subtle)', border: '1px solid var(--border-subtle)' }}>
-              <strong>Bài học thay đổi</strong>
-              <p className="t-sub tabular-nums" style={{ margin: '6px 0 0' }}>
+          <div className="t-course-tile-grid t-course-tile-grid--3">
+            <div className="t-course-tile t-course-tile--subtle">
+              <strong className="t-course-tile__title">Bài học thay đổi</strong>
+              <p className="t-sub tabular-nums" style={{ margin: 0 }}>
                 + Thêm mới: <strong>{cmpReq.data.diff.lessons_added.length}</strong> · − Lược bỏ: <strong>{cmpReq.data.diff.lessons_removed.length}</strong> · ✎ Chỉnh sửa: <strong>{cmpReq.data.diff.lessons_modified.length}</strong>
               </p>
             </div>
-            <div style={{ padding: 12, borderRadius: 'var(--radius-md)', backgroundColor: 'var(--bg-surface-subtle)', border: '1px solid var(--border-subtle)' }}>
-              <strong>Thời lượng (LT / TH / Tự học)</strong>
-              <p className="t-sub tabular-nums" style={{ margin: '6px 0 0' }}>
+            <div className="t-course-tile t-course-tile--subtle">
+              <strong className="t-course-tile__title">Thời lượng (LT / TH / Tự học)</strong>
+              <p className="t-sub tabular-nums" style={{ margin: 0 }}>
                 {cmpReq.data.diff.duration_before.theory}/{cmpReq.data.diff.duration_before.practice}/{cmpReq.data.diff.duration_before.self_study} tiết →{' '}
                 <strong>{cmpReq.data.diff.duration_after.theory}/{cmpReq.data.diff.duration_after.practice}/{cmpReq.data.diff.duration_after.self_study} tiết</strong>
               </p>
             </div>
-            <div style={{ padding: 12, borderRadius: 'var(--radius-md)', backgroundColor: 'var(--bg-surface-subtle)', border: '1px solid var(--border-subtle)' }}>
-              <strong>Học phí tham khảo & Đầu điểm</strong>
-              <p className="t-sub tabular-nums" style={{ margin: '6px 0 0' }}>
+            <div className="t-course-tile t-course-tile--subtle">
+              <strong className="t-course-tile__title">Học phí tham khảo &amp; Đầu điểm</strong>
+              <p className="t-sub tabular-nums" style={{ margin: 0 }}>
                 {fmtMoney(cmpReq.data.diff.tuition_before)} → <strong>{fmtMoney(cmpReq.data.diff.tuition_after)}</strong> ({cmpReq.data.diff.assessment_after.length} đầu điểm)
               </p>
             </div>
@@ -1435,9 +1435,9 @@ export const CourseLifecycleAndDiffPanel: React.FC<{ course: CourseDetail; onCha
 
       {/* Tùy chọn đẩy phiên bản mới sang lớp đang học */}
       {can_manage && course.classes.length > 0 && versions.length > 0 && (
-        <Card title="Tùy chọn đẩy phiên bản mới sang lớp đang học" padded={false}>
-          <div className="t-table-wrap">
-            <table className="t-table">
+        <Card title="Tùy chọn đẩy phiên bản mới sang lớp đang học">
+          <div className="t-table-card t-table-wrap">
+            <table className="t-table t-sub-compact">
               <thead>
                 <tr>
                   <th>Lớp môn học</th>

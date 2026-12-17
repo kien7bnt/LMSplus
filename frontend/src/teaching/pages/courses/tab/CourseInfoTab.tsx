@@ -3,17 +3,15 @@ import { CourseDetail, masterApi } from '../../../api';
 import { IconPlus } from '../../../components/Icons';
 import { Btn, ErrorState, Loading, Tabs, errMsg, label, useAsync, useToast } from '../../../ui';
 import { CourseAssessmentPanel } from '../panel/CourseAssessmentPanel';
-import { CourseDurationRoomFeePanel } from '../panel/CourseDurationRoomFeePanel';
 import { CourseGeneralInfoPanel } from '../panel/CourseGeneralInfoPanel';
 import { CourseOutcomesPanel } from '../panel/CourseOutcomesPanel';
 import { CourseOwnershipPanel } from '../panel/CourseOwnershipPanel';
 import { CoursePrerequisitesPanel } from '../panel/CoursePrerequisitesPanel';
 
-export type CourseInfoSubTab = 'general' | 'schedule_fee' | 'ownership' | 'prereq' | 'clo' | 'assessment';
+export type CourseInfoSubTab = 'general' | 'ownership' | 'prereq' | 'clo' | 'assessment';
 
 const INFO_SUB_TABS: Array<{ id: CourseInfoSubTab; label: string }> = [
-  { id: 'general', label: 'Thông tin' },
-  { id: 'schedule_fee', label: 'Thời lượng, phòng học, học phí' },
+  { id: 'general', label: 'Thông tin chung' },
   { id: 'ownership', label: 'Đơn vị chủ quản & Phân quyền liên đơn vị' },
   { id: 'prereq', label: 'Môn tiên quyết' },
   { id: 'clo', label: 'Chuẩn đầu ra' },
@@ -56,7 +54,7 @@ export const CourseInfoTab: React.FC<{
     }
   };
 
-  const needsProfile = activeSubTab === 'schedule_fee' || activeSubTab === 'prereq' || activeSubTab === 'assessment';
+  const needsProfile = activeSubTab === 'prereq' || activeSubTab === 'assessment';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
@@ -89,7 +87,17 @@ export const CourseInfoTab: React.FC<{
         />
 
         <div className="t-subpanel-content">
-          {activeSubTab === 'general' && <CourseGeneralInfoPanel course={course} />}
+          {activeSubTab === 'general' && (
+            <CourseGeneralInfoPanel
+              course={course}
+              profile={profileReq.data}
+              profileLoading={profileReq.loading}
+              profileError={profileReq.error}
+              onRetryProfile={profileReq.reload}
+              isDraftEditable={isDraftEditable}
+              onSaved={handleProfileSaved}
+            />
+          )}
 
           {activeSubTab === 'ownership' && <CourseOwnershipPanel courseId={course.id} onChanged={handleProfileSaved} />}
 
@@ -102,14 +110,6 @@ export const CourseInfoTab: React.FC<{
               <ErrorState error={profileReq.error} onRetry={profileReq.reload} />
             ) : (
               <>
-                {activeSubTab === 'schedule_fee' && (
-                  <CourseDurationRoomFeePanel
-                    courseId={course.id}
-                    profile={profileReq.data}
-                    isDraftEditable={isDraftEditable}
-                    onSaved={handleProfileSaved}
-                  />
-                )}
                 {activeSubTab === 'prereq' && (
                   <CoursePrerequisitesPanel
                     courseId={course.id}

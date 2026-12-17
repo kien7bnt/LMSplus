@@ -56,13 +56,12 @@ function resolveSection(raw: string | null, scope?: string | null): Section {
 }
 
 function resolveInfoSubTab(raw: string | null): CourseInfoSubTab {
-  if (raw === 'schedule_fee' || raw === 'ownership' || raw === 'prereq' || raw === 'clo' || raw === 'assessment') return raw;
+  if (raw === 'ownership' || raw === 'prereq' || raw === 'clo' || raw === 'assessment') return raw;
   return 'general';
 }
 
 const COURSE_INFO_SUB_LABELS: Record<CourseInfoSubTab, string> = {
-  general: 'Thông tin môn học',
-  schedule_fee: 'Thời lượng, phòng học, học phí',
+  general: 'Thông tin chung',
   ownership: 'Đơn vị chủ quản & Phân quyền',
   prereq: 'Môn tiên quyết',
   clo: 'Chuẩn đầu ra',

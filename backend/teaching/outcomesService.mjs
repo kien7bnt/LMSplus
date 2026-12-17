@@ -1274,6 +1274,11 @@ export function registerOutcomesAndMatrixRoutes(route) {
       assertCourseEditable(course, 'khai báo chuẩn đầu ra môn học');
     }
 
+    const rawCode = body?.code !== undefined && body?.code !== null ? String(body.code).trim().toUpperCase() : '';
+    if (rawCode && !/^[A-Z0-9À-ỸĐ][A-Z0-9À-ỸĐ._-]{1,39}$/i.test(rawCode)) {
+      fail(422, 'INVALID_CODE', 'Mã chuẩn đầu ra gồm 2–40 ký tự (chữ, số, dấu chấm, gạch dưới hoặc gạch ngang).');
+    }
+
     const name = text(body, 'name', { max: 200, label: 'tên chuẩn đầu ra' })
       || text(body, 'title', { required: true, min: 2, max: 200, label: 'tên chuẩn đầu ra' });
     const description = text(body, 'description', { max: 1500, label: 'mô tả chi tiết' }) || '';
@@ -1305,7 +1310,18 @@ export function registerOutcomesAndMatrixRoutes(route) {
     let createdRow = null;
 
     await tx(db, async () => {
-      const { code } = await nextCourseOutcomeCode(db, course.id);
+      let code = rawCode;
+      if (code) {
+        const dupCode = await db
+          .prepare('SELECT id FROM course_clos WHERE course_id = ? AND course_version_id IS NULL AND UPPER(code) = UPPER(?)')
+          .get(course.id, code);
+        if (dupCode) {
+          fail(409, 'DUPLICATE', `Mã chuẩn đầu ra "${code}" đã tồn tại trong môn học này.`);
+        }
+      } else {
+        const gen = await nextCourseOutcomeCode(db, course.id);
+        code = gen.code;
+      }
       await db
         .prepare(
           `INSERT INTO course_clos (
@@ -1340,6 +1356,21 @@ export function registerOutcomesAndMatrixRoutes(route) {
     assertCourseEditable(course, 'chỉnh sửa chuẩn đầu ra môn học');
 
     const updates = {};
+    if ('code' in body) {
+      const nextCode = String(body.code ?? '').trim().toUpperCase();
+      if (!nextCode || !/^[A-Z0-9À-ỸĐ][A-Z0-9À-ỸĐ._-]{1,39}$/i.test(nextCode)) {
+        fail(422, 'INVALID_CODE', 'Mã chuẩn đầu ra gồm 2–40 ký tự (chữ, số, dấu chấm, gạch dưới hoặc gạch ngang).');
+      }
+      if (nextCode.toUpperCase() !== String(row.code || '').toUpperCase()) {
+        const dupCode = await db
+          .prepare('SELECT id FROM course_clos WHERE course_id = ? AND course_version_id IS NULL AND id != ? AND UPPER(code) = UPPER(?)')
+          .get(course.id, row.id, nextCode);
+        if (dupCode) {
+          fail(409, 'DUPLICATE', `Mã chuẩn đầu ra "${nextCode}" đã tồn tại trong môn học này.`);
+        }
+        updates.code = nextCode;
+      }
+    }
     if ('name' in body || 'title' in body) {
       const nextName = text(body, 'name', { max: 200, label: 'tên chuẩn đầu ra' })
         || text(body, 'title', { required: true, min: 2, max: 200, label: 'tên chuẩn đầu ra' });

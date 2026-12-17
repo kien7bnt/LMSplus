@@ -1513,6 +1513,7 @@ export const masterApi = {
   createCourseOutcome: (
     courseId: string,
     body: {
+      code?: string;
       name: string;
       description?: string;
       group_id?: string | null;
@@ -1526,6 +1527,7 @@ export const masterApi = {
   updateCourseOutcome: (
     outcomeId: string,
     body: Partial<{
+      code: string;
       name: string;
       description: string;
       group_id: string | null;

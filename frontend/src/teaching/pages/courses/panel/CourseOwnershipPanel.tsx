@@ -176,23 +176,13 @@ export const CourseOwnershipPanel: React.FC<{ courseId: string; onChanged?: () =
           </div>
         }
       >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div
-            style={{
-              padding: 16,
-              borderRadius: 'var(--radius-md)',
-              backgroundColor: 'var(--bg-surface-subtle)',
-              border: '1px solid var(--border-subtle)',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: 12,
-              flexWrap: 'wrap',
-            }}
-          >
+        <div className="t-course-panel-body">
+          <div className="t-course-banner">
             <div>
-              <span className="t-sub" style={{ margin: '0 0 4px', display: 'block' }}>Đơn vị chủ quản hiện hành</span>
-              <strong style={{ fontSize: 16 }}>
+              <span className="t-info-item__label" style={{ display: 'block', marginBottom: 4 }}>
+                Đơn vị chủ quản hiện hành
+              </span>
+              <strong style={{ fontSize: 15 }}>
                 {own.owner?.department_code && <span className="edu-code" style={{ marginRight: 8 }}>{own.owner.department_code}</span>}
                 {own.owner_department_name || 'Chưa gán đơn vị chủ quản'}
               </strong>
@@ -205,8 +195,8 @@ export const CourseOwnershipPanel: React.FC<{ courseId: string; onChanged?: () =
               Chưa có Đơn vị nào khác được cấp quyền phối hợp giảng dạy hoặc sử dụng môn học này.
             </p>
           ) : (
-            <div className="t-table-wrap">
-              <table className="t-table">
+            <div className="t-table-card t-table-wrap">
+              <table className="t-table t-sub-compact">
                 <thead>
                   <tr>
                     <th>Mã ĐV</th>

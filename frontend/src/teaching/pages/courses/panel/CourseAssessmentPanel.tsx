@@ -97,7 +97,7 @@ export const CourseAssessmentPanel: React.FC<{
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+    <div className="t-course-panel-stack">
       <Card
         title="Đầu điểm & Trọng số đánh giá (Tổng bắt buộc = 100%)"
         actions={
@@ -126,10 +126,9 @@ export const CourseAssessmentPanel: React.FC<{
             )}
           </div>
         }
-        padded={false}
       >
-        <div className="t-table-wrap">
-          <table className="t-table">
+        <div className="t-table-card t-table-wrap">
+          <table className="t-table t-sub-compact">
             <thead>
               <tr>
                 <th>Mã</th>
@@ -286,21 +285,9 @@ export const CourseAssessmentPanel: React.FC<{
           )
         }
       >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 12 }}>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 12,
-                padding: '12px 16px',
-                minHeight: 56,
-                borderRadius: 'var(--radius-md)',
-                border: `1px solid ${enableAttendanceCond ? 'var(--brand-primary)' : 'var(--border-subtle)'}`,
-                backgroundColor: enableAttendanceCond ? 'var(--brand-tint)' : 'var(--bg-surface)',
-              }}
-            >
+        <div className="t-course-panel-body">
+          <div className="t-course-tile-grid t-course-tile-grid--2">
+            <div className={`t-course-tile t-course-tile--between${enableAttendanceCond ? ' is-active' : ''}`}>
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 10, cursor: isDraftEditable ? 'pointer' : 'default', flex: 1 }}>
                 <input
                   type="checkbox"
@@ -308,7 +295,7 @@ export const CourseAssessmentPanel: React.FC<{
                   disabled={!isDraftEditable}
                   onChange={(e) => setEnableAttendanceCond(e.target.checked)}
                 />
-                <span style={{ fontWeight: 500, fontSize: 14 }}>Chuyên cần tối thiểu dự thi</span>
+                <span className="t-course-tile__title">Chuyên cần tối thiểu dự thi</span>
               </label>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                 <input
@@ -326,19 +313,7 @@ export const CourseAssessmentPanel: React.FC<{
               </div>
             </div>
 
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 12,
-                padding: '12px 16px',
-                minHeight: 56,
-                borderRadius: 'var(--radius-md)',
-                border: `1px solid ${requireMandatoryAsg ? 'var(--brand-primary)' : 'var(--border-subtle)'}`,
-                backgroundColor: requireMandatoryAsg ? 'var(--brand-tint)' : 'var(--bg-surface)',
-              }}
-            >
+            <div className={`t-course-tile t-course-tile--between${requireMandatoryAsg ? ' is-active' : ''}`}>
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: 10, cursor: isDraftEditable ? 'pointer' : 'default', flex: 1 }}>
                 <input
                   type="checkbox"
@@ -346,7 +321,7 @@ export const CourseAssessmentPanel: React.FC<{
                   disabled={!isDraftEditable}
                   onChange={(e) => setRequireMandatoryAsg(e.target.checked)}
                 />
-                <span style={{ fontWeight: 500, fontSize: 14 }}>Điều kiện % nộp bài tập bắt buộc</span>
+                <span className="t-course-tile__title">Điều kiện % nộp bài tập bắt buộc</span>
               </label>
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                 <input
