@@ -808,7 +808,7 @@ export async function syncLegacyToAssetCore(
   return existing.id;
 }
 
-async function syncAssetToLegacyRecord(db, asset, now) {
+export async function syncAssetToLegacyRecord(db, asset, now) {
   if (!asset.legacy_table || !asset.legacy_id) return;
   if (asset.legacy_table === 'question_bank_items') {
     await db
@@ -887,7 +887,7 @@ async function getUserExplicitAssetRoles(db, user, assetId) {
   return matched;
 }
 
-async function computeAssetCapabilities(db, user, asset, wfConfig) {
+export async function computeAssetCapabilities(db, user, asset, wfConfig) {
   const explicitRoles = await getUserExplicitAssetRoles(db, user, asset.id);
   const course = asset.course_id ? await db.prepare('SELECT * FROM courses WHERE id = ?').get(asset.course_id) : null;
   const deptId = asset.department_id || course?.department_id || null;

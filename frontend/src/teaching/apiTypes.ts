@@ -1695,6 +1695,8 @@ export interface AssignmentBankItem {
   tags: string[];
   rubric?: RubricItem[];
   attachments?: Array<Record<string, unknown>>;
+  question_count?: number;
+  questions?: BankQuestionRow[];
   bank_scope?: BankScope;
   asset_id?: string | null;
   workflow_status?: AssetWorkflowStatus;

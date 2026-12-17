@@ -25,6 +25,7 @@ import { OutcomeMultiSelectField } from '../../components/OutcomeHelpers';
 import { PaperSetVariantsModal } from '../../components/PaperSetVariantsModal';
 import { QuestionBankEduMatePanel } from '../../components/QuestionBankEduMatePanel';
 import { QuestionDetailDrawer } from '../../components/QuestionDetailDrawer';
+import { AssignmentDetailModal, getAssignmentQuestionCount } from '../../components/AssignmentDetailModal';
 import { Badge,
   Btn,
   ConfirmDialog,
@@ -70,10 +71,10 @@ export const ExamBankWorkspace: React.FC<{
   onTabChange?: (next: ExamBankSubTab) => void;
   reloadNonce: number;
   onReload: () => void;
-  onOpenWorkflow: (assetId: string) => void;
-  onOpenShare: (assetId: string) => void;
+  onOpenWorkflow: (assetId: string, onReturn?: () => void) => void;
+  onOpenShare: (assetId: string, onReturn?: () => void) => void;
   onOpenImport: () => void;
-  onOpenScanDuplicates: (prompt?: string, courseId?: string) => void;
+  onOpenScanDuplicates: (prompt?: string, courseId?: string, onReturn?: () => void) => void;
   onOpenCreateQuestion: (courseId?: string) => void;
   onOpenEditQuestion?: (item: BankQuestionRow) => void;
 }> = ({
@@ -115,6 +116,7 @@ export const ExamBankWorkspace: React.FC<{
 
   const [mobileTreeOpen, setMobileTreeOpen] = useState(false);
   const [drawerQuestion, setDrawerQuestion] = useState<BankQuestionRow | null>(null);
+  const [detailAssignment, setDetailAssignment] = useState<AssignmentBankItem | null>(null);
 
   const [createBpOpen, setCreateBpOpen] = useState(false);
   const [editingBp, setEditingBp] = useState<ExamBlueprintItem | null>(null);
@@ -346,8 +348,18 @@ export const ExamBankWorkspace: React.FC<{
                             ? `Bài tập đánh giá môn ${selectedNode.title}`
                             : selectedNode.title}
                   </h2>
-                  <p className="em-qb-subheading">
-                    Kho Đề thi &amp; Khảo thí — Chỉ câu hỏi, ma trận và bộ đề đạt trạng thái Chính thức mới được sinh mã đề hoặc mở kỳ thi lớp
+                  <p className="em-qb-subheading tabular-nums">
+                    {subTab === 'blueprints'
+                      ? blueprintsReq.loading && !blueprintsReq.data
+                        ? 'Đang tải…'
+                        : `Tổng ${blueprintsReq.data?.items.length ?? 0} ma trận đề thi`
+                      : subTab === 'paper_sets'
+                        ? paperSetsReq.loading && !paperSetsReq.data
+                          ? 'Đang tải…'
+                          : `Tổng ${paperSetsReq.data?.items.length ?? 0} bộ đề`
+                        : examAssignmentsReq.loading && !examAssignmentsReq.data
+                          ? 'Đang tải…'
+                          : `Tổng ${examAssignmentsReq.data?.total ?? 0} bài tập đánh giá`}
                   </p>
                 </div>
               </div>
@@ -608,41 +620,58 @@ export const ExamBankWorkspace: React.FC<{
               {examAssignmentsReq.data && examAssignmentsReq.data.items.length > 0 && (
                 <>
                   <div className={`t-table-card t-table-wrap${examAssignmentsReq.loading ? ' em-refreshing' : ''}`}>
-                    <table className="t-table">
+                    <table className="t-table em-assign-table">
+                      <colgroup>
+                        <col style={{ width: '28%' }} />
+                        <col style={{ width: '10%' }} />
+                        <col style={{ width: '10%' }} />
+                        <col style={{ width: '14%' }} />
+                        <col style={{ width: '18%' }} />
+                        <col style={{ width: '20%' }} />
+                      </colgroup>
                       <thead>
                         <tr>
-                          <th>Bài tập đánh giá</th>
-                          <th>Môn học</th>
-                          <th>Hình thức &amp; Điểm</th>
-                          <th>Trạng thái duyệt</th>
+                          <th>Tên bài tập</th>
+                          <th className="em-col-center">Điểm</th>
+                          <th className="em-col-center">Số câu</th>
+                          <th>Tính chất</th>
+                          <th>Trạng thái</th>
                           <th className="actions">Thao tác</th>
                         </tr>
                       </thead>
                       <tbody>
                         {examAssignmentsReq.data.items.map((a: AssignmentBankItem) => (
-                          <tr key={a.id}>
-                            <td style={{ minWidth: 160 }}>
-                              <strong>{a.title}</strong>
-                              <div className="t-small t-muted">
-                                <MathText text={(a.description || a.instructions || '').slice(0, 90)} />
-                              </div>
+                          <tr
+                            key={a.id}
+                            className="em-clickable-row"
+                            onClick={(e) => {
+                              if ((e.target as HTMLElement).closest('button, a, input')) return;
+                              setDetailAssignment(a);
+                            }}
+                          >
+                            <td>{a.title}</td>
+                            <td className="em-col-center tabular-nums" style={{ whiteSpace: 'nowrap' }}>
+                              {a.max_score}
                             </td>
-                            <td className="t-small">{a.course_code ? `${a.course_code} — ${a.course_title}` : '—'}</td>
-                            <td className="t-small">
-                              <div>{label('submissionType', a.submission_type)}</div>
-                              <div className="t-muted tabular-nums" style={{ marginTop: 2 }}>
-                                Tối đa <strong>{a.max_score}</strong> điểm
-                              </div>
-                              {a.due_at && (
-                                <div className="t-muted tabular-nums" style={{ marginTop: 2 }}>
-                                  Hạn nộp: {fmtDateTime(a.due_at)}
-                                </div>
-                              )}
+                            <td className="em-col-center tabular-nums" style={{ whiteSpace: 'nowrap' }}>
+                              {getAssignmentQuestionCount(a)}
                             </td>
-                            <td><Badge kind="assetWorkflow" value={a.workflow_status || 'DRAFT'} /></td>
-                            <td className="t-actions-col">
+                            <td>{a.is_mandatory === false ? 'Tự chọn' : 'Bắt buộc'}</td>
+                            <td>
+                              <Badge kind="assetWorkflow" value={a.workflow_status || 'DRAFT'} />
+                            </td>
+                            <td className="t-actions-col" onClick={(e) => e.stopPropagation()}>
                               <div className="t-course-row-actions">
-                                {a.asset_id ? (
+                                <button
+                                  type="button"
+                                  className="t-icon-action"
+                                  onClick={() => setDetailAssignment(a)}
+                                  aria-label={`Xem chi tiết bài tập ${a.title}`}
+                                  title="Xem chi tiết bài tập"
+                                >
+                                  <IconEye size={15} />
+                                </button>
+                                {a.asset_id && (
                                   <button
                                     type="button"
                                     className="t-icon-action"
@@ -652,8 +681,6 @@ export const ExamBankWorkspace: React.FC<{
                                   >
                                     <IconHistory size={15} />
                                   </button>
-                                ) : (
-                                  <span className="t-sub">—</span>
                                 )}
                               </div>
                             </td>
@@ -702,24 +729,54 @@ export const ExamBankWorkspace: React.FC<{
       )}
 
       <QuestionDetailDrawer
-        question={drawerQuestion}
+        question={
+          drawerQuestion
+            ? questionsReq.data?.items.find((x) => x.id === drawerQuestion.id) || drawerQuestion
+            : null
+        }
         canEdit={Boolean(onOpenEditQuestion && drawerQuestion?.course_id && editableCourseIds.has(drawerQuestion.course_id))}
         onClose={() => setDrawerQuestion(null)}
         onEdit={(qRow) => {
           setDrawerQuestion(null);
           onOpenEditQuestion?.(qRow);
         }}
-        onOpenWorkflow={(assetId) => {
+        onDelete={(qRow) => {
           setDrawerQuestion(null);
-          onOpenWorkflow(assetId);
+          setDeleteTarget(qRow);
+        }}
+        onOpenWorkflow={(assetId) => {
+          const prevQ = drawerQuestion;
+          setDrawerQuestion(null);
+          onOpenWorkflow(assetId, prevQ ? () => setDrawerQuestion(prevQ) : undefined);
         }}
         onOpenShare={(assetId) => {
+          const prevQ = drawerQuestion;
           setDrawerQuestion(null);
-          onOpenShare(assetId);
+          onOpenShare(assetId, prevQ ? () => setDrawerQuestion(prevQ) : undefined);
         }}
         onScanDuplicates={(promptText, cid) => {
+          const prevQ = drawerQuestion;
           setDrawerQuestion(null);
-          onOpenScanDuplicates(promptText, cid);
+          onOpenScanDuplicates(promptText, cid, prevQ ? () => setDrawerQuestion(prevQ) : undefined);
+        }}
+      />
+
+      <AssignmentDetailModal
+        assignment={
+          detailAssignment
+            ? examAssignmentsReq.data?.items.find((x) => x.id === detailAssignment.id) || detailAssignment
+            : null
+        }
+        onClose={() => setDetailAssignment(null)}
+        onOpenWorkflow={(assetId) => {
+          const prevA = detailAssignment;
+          setDetailAssignment(null);
+          onOpenWorkflow(assetId, prevA ? () => setDetailAssignment(prevA) : undefined);
+        }}
+        onOpenShare={(assetId) => {
+          const prevA = detailAssignment;
+          setDetailAssignment(null);
+          onOpenShare(assetId, prevA ? () => setDetailAssignment(prevA) : undefined);
         }}
       />
 

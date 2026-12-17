@@ -66,13 +66,6 @@ const WORKFLOW_OPTIONS: Array<{ value: AssetWorkflowStatus | ''; label: string }
   { value: 'DRAFT', label: 'Bản nháp' },
 ];
 
-function fmtShortDate(iso?: string): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString('vi-VN');
-}
-
 interface QuestionBankEduMatePanelProps {
   bankScope: BankScope;
   treeCourses: BankTreeCourse[];
@@ -254,21 +247,24 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
     }
   };
 
-  const runBulkAction = async (action: 'delete' | 'set_difficulty' | 'submit_review', difficulty?: QuestionDifficulty) => {
+  const runBulkAction = async (action: 'delete' | 'submit_review' | 'approve') => {
     if (selectedIds.size === 0) return;
     setBulkBusy(true);
     try {
       const res = await masterApi.bulkActionQuestions({
         ids: [...selectedIds],
         action,
-        difficulty,
       });
-      const skippedMsg =
-        res.skipped.length > 0
-          ? ` (${res.skipped.length} câu ở trạng thái Khóa/Chính thức được bỏ qua)`
-          : '';
+      const actionDoneLabel =
+        action === 'approve'
+          ? 'Đã duyệt'
+          : action === 'submit_review'
+            ? 'Đã gửi duyệt'
+            : 'Đã xóa';
+      const skippedMsg = res.skipped.length > 0 ? ` (bỏ qua ${res.skipped.length} câu)` : '';
       toast({
-        title: `Đã xử lý ${res.affected_count} câu hỏi${skippedMsg}`,
+        title: `${actionDoneLabel} ${res.affected_count} câu hỏi${skippedMsg}`,
+        detail: res.skipped.length > 0 ? res.skipped[0]?.reason : undefined,
         tone: res.affected_count > 0 ? 'success' : 'info',
       });
       setSelectedIds(new Set());
@@ -349,6 +345,20 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
     [items, selectedIds]
   );
 
+  const hasDraftSelected = useMemo(
+    () =>
+      selectedQuestionObjects.some((q) => ['DRAFT', 'REJECTED'].includes(q.workflow_status || 'DRAFT')) ||
+      (allFilteredSelected && effectiveStats.draft_count > 0),
+    [selectedQuestionObjects, allFilteredSelected, effectiveStats.draft_count]
+  );
+
+  const hasSubmittedSelected = useMemo(
+    () =>
+      selectedQuestionObjects.some((q) => ['REVIEW', 'APPROVED'].includes(q.workflow_status || 'DRAFT')) ||
+      (allFilteredSelected && (effectiveStats.review_count > 0 || effectiveStats.approved_count > 0)),
+    [selectedQuestionObjects, allFilteredSelected, effectiveStats.review_count, effectiveStats.approved_count]
+  );
+
   const showInlineCalibration =
     bankScope === 'EXAM_BANK' && Boolean(onCalibrationFilterChange);
 
@@ -378,10 +388,8 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
           </Btn>
           <div style={{ minWidth: 0 }}>
             <h2 className="em-qb-heading">{scopeHeading}</h2>
-            <p className="em-qb-subheading">
-              {bankScope === 'EXAM_BANK'
-                ? 'Kho Khảo thí bảo mật — Câu hỏi kiểm tra chính thức, phục vụ Ma trận & Đề\u00A0thi'
-                : 'Kho Giảng dạy — Câu hỏi luyện tập & ôn tập gắn trực tiếp vào bài giảng'}
+            <p className="em-qb-subheading tabular-nums">
+              {loading && items.length === 0 ? 'Đang tải…' : `Tổng ${effectiveStats.total_count} câu hỏi`}
             </p>
           </div>
         </div>
@@ -399,12 +407,9 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
         </div>
       </div>
 
-      {/* 2. Thanh thống kê gọn nhẹ theo tổng quan, 4 mức độ khó và trạng thái duyệt */}
+      {/* 2. Thanh thống kê gọn nhẹ theo phân loại, 4 mức độ khó và trạng thái duyệt */}
       <div className="em-stats-strip" aria-label="Thống kê nhanh ngân hàng câu hỏi">
         <div className="em-stats-group em-stats-group--summary">
-          <span className="em-stats-total tabular-nums">
-            {loading && items.length === 0 ? 'Đang tải…' : `Tổng ${effectiveStats.total_count} câu`}
-          </span>
           <span className={`em-stat-item${effectiveStats.mcq_count === 0 ? ' is-zero' : ''}`}>
             <span>Trắc nghiệm</span>
             <strong className="tabular-nums">{effectiveStats.mcq_count}</strong>
@@ -532,36 +537,26 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
 
           {selectedIds.size > 0 && (
             <div className="em-select-bar__actions">
-              <span className="t-small tabular-nums">
+              <span className="em-select-bar__count tabular-nums">
                 Đã chọn <strong>{selectedIds.size}</strong>
               </span>
               <Btn small variant="secondary" onClick={() => openMoveCurriculum(selectedQuestionObjects)}>
                 Chuyển chương/mục
               </Btn>
-              <Btn small variant="secondary" loading={bulkBusy} onClick={() => runBulkAction('submit_review')}>
-                Gửi duyệt
-              </Btn>
-              <UiSelect
-                className="t-input"
-                style={{ minHeight: 34, padding: '4px 10px', width: 'auto' }}
-                defaultValue=""
-                aria-label="Đổi độ khó hàng loạt"
-                onChange={(e) => {
-                  if (!e.target.value) return;
-                  runBulkAction('set_difficulty', e.target.value as QuestionDifficulty);
-                  e.target.value = '';
-                }}
-              >
-                <option value="">Đổi độ khó…</option>
-                <option value="EASY">Dễ</option>
-                <option value="MEDIUM">Trung bình</option>
-                <option value="HARD">Khó</option>
-                <option value="VERY_HARD">Rất khó</option>
-              </UiSelect>
+              {hasDraftSelected && (
+                <Btn small variant="secondary" loading={bulkBusy} onClick={() => runBulkAction('submit_review')}>
+                  Gửi duyệt
+                </Btn>
+              )}
+              {hasSubmittedSelected && (
+                <Btn small variant="primary" loading={bulkBusy} onClick={() => runBulkAction('approve')}>
+                  Duyệt đã chọn
+                </Btn>
+              )}
               <Btn small variant="danger" loading={bulkBusy} onClick={() => runBulkAction('delete')}>
                 Xóa đã chọn
               </Btn>
-              <Btn small variant="ghost" onClick={() => setSelectedIds(new Set())}>
+              <Btn small variant="secondary" onClick={() => setSelectedIds(new Set())}>
                 Bỏ chọn
               </Btn>
             </div>
@@ -607,30 +602,33 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
             const isNeedsReview = (item.workflow_status || 'DRAFT') !== 'OFFICIAL';
 
             return (
-              <article key={item.id} className={`em-qcard ${checked ? 'is-selected' : ''}`}>
+              <article
+                key={item.id}
+                className={`em-qcard ${checked ? 'is-selected' : ''}`}
+                onClick={(e) => {
+                  if ((e.target as HTMLElement).closest('button, input, a, audio, video, label')) return;
+                  onOpenDetailDrawer(item);
+                }}
+              >
                 <div className="em-qcard-top">
                   <div className="em-qcard-badges">
                     <input
                       type="checkbox"
                       className="em-qcard-checkbox"
                       checked={checked}
+                      onClick={(e) => e.stopPropagation()}
                       onChange={() => toggleSelectOne(item.id)}
                       aria-label={item.asset_code ? `Chọn câu hỏi ${item.asset_code}` : 'Chọn câu hỏi'}
                     />
                     <Badge kind="assetWorkflow" value={item.workflow_status || 'DRAFT'} />
-                    <span className="em-qbadge">
+                    <span className="em-qbadge em-qbadge--type">
                       {label('questionType', item.question_type)}
                     </span>
-                    <span className="em-qmeta-group">
-                      <span className="em-diff-dot" data-level={item.difficulty || 'MEDIUM'}>
-                        {label('difficulty', item.difficulty || 'MEDIUM')}
-                      </span>
-                      <span className="em-qmeta-sep" aria-hidden="true">·</span>
-                      <strong className="em-qmeta-score tabular-nums">{item.points}đ</strong>
-                      <span className="em-qmeta-sep" aria-hidden="true">·</span>
-                      <span className="em-qmeta-date tabular-nums">
-                        {fmtShortDate(item.updated_at || item.created_at)}
-                      </span>
+                    <span className="em-qbadge em-qbadge--diff" data-level={item.difficulty || 'MEDIUM'}>
+                      {label('difficulty', item.difficulty || 'MEDIUM')}
+                    </span>
+                    <span className="em-qbadge em-qbadge--points tabular-nums">
+                      {item.points} điểm
                     </span>
                     {calEval.responseCount > 0 && calEval.correctRatePct !== null && (
                       <span
@@ -643,7 +641,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                     )}
                   </div>
 
-                  <div className="em-qcard-actions">
+                  <div className="em-qcard-actions" onClick={(e) => e.stopPropagation()}>
                     {item.asset_id && (
                       <button
                         type="button"
@@ -695,7 +693,6 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                   role="button"
                   tabIndex={0}
                   title="Nhấn để xem chi tiết, đáp án và giải thích"
-                  onClick={() => onOpenDetailDrawer(item)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();

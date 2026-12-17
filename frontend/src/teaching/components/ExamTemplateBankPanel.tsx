@@ -187,10 +187,8 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
           )}
           <div style={{ minWidth: 0 }}>
             <h2 className="em-qb-heading">{scopeHeading}</h2>
-            <p className="em-qb-subheading">
-              {isExamVault
-                ? 'Bài kiểm tra đánh giá chuẩn (gắn Bộ đề gốc, Ma trận đề hoặc Câu hỏi Chính thức) tự kế thừa khi mở Lớp môn học'
-                : 'Bài kiểm tra luyện tập gắn với Môn học / Chủ đề / Chương / Bài học trong Kho Giảng dạy'}
+            <p className="em-qb-subheading tabular-nums">
+              {listReq.loading && items.length === 0 ? 'Đang tải…' : `Tổng ${total} bài kiểm tra`}
             </p>
           </div>
         </div>

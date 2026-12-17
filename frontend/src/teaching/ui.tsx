@@ -769,7 +769,7 @@ export const Pagination: React.FC<{
 
 let openModalCount = 0;
 
-function lockBodyScroll() {
+export function lockBodyScroll() {
   openModalCount += 1;
   if (openModalCount === 1) {
     document.documentElement.classList.add('t-modal-open');
@@ -777,7 +777,7 @@ function lockBodyScroll() {
   }
 }
 
-function unlockBodyScroll() {
+export function unlockBodyScroll() {
   openModalCount = Math.max(0, openModalCount - 1);
   if (openModalCount === 0) {
     document.documentElement.classList.remove('t-modal-open');

@@ -36,11 +36,19 @@ const BANK_ALLOWED_EXT = {
   mp4: 'video/mp4',
   webm: 'video/webm',
 };
-import { canEditCourseDraft, canViewCourse, courseScopeSql, isAdmin, safeJson } from './scope.mjs';
+import { canApproveDepartmentAcademic, canEditCourseDraft, canViewCourse, courseScopeSql, isAdmin, safeJson } from './scope.mjs';
 import { resolveLessonTreeIds } from './masterSchema.mjs';
 import { buildCourseTree } from './contentTreeAndSnapshots.mjs';
 import { normalizeQuestionSpec, hydrateQuestionMedia, signQuestionMediaUrl, QuizValidationError } from './quizEngine.mjs';
-import { BANK_SCOPES, BLOOM_LEVELS, QUESTION_DIFFICULTIES, syncLegacyToAssetCore } from './resourceCoreService.mjs';
+import {
+  BANK_SCOPES,
+  BLOOM_LEVELS,
+  QUESTION_DIFFICULTIES,
+  computeAssetCapabilities,
+  resolveWorkflowConfig,
+  syncAssetToLegacyRecord,
+  syncLegacyToAssetCore,
+} from './resourceCoreService.mjs';
 import { isStaff, isHeadOfDepartment } from './scope.mjs';
 
 function parseBloomLevelInput(rawVal, { strict = true, fallback = null } = {}) {
@@ -902,11 +910,11 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
     };
   });
 
-  // Thao tác hàng loạt cho nhiều câu hỏi (xóa, đổi độ khó, gửi thẩm định, chuyển chương/mục)
+  // Thao tác hàng loạt cho nhiều câu hỏi (xóa, đổi độ khó, gửi thẩm định, phê duyệt, chuyển chương/mục)
   route('POST', '/banks/questions/bulk-action', async ({ db, user, body }) => {
     const ids = Array.isArray(body?.ids) ? [...new Set(body.ids.map((x) => String(x).trim()).filter(Boolean))].slice(0, 100) : [];
     if (!ids.length) fail(422, 'VALIDATION_ERROR', 'Vui lòng chọn ít nhất 1 câu hỏi.');
-    const action = oneOf(body, 'action', ['delete', 'set_difficulty', 'submit_review', 'move_curriculum'], { required: true, label: 'thao tác hàng loạt' });
+    const action = oneOf(body, 'action', ['delete', 'set_difficulty', 'submit_review', 'approve', 'move_curriculum'], { required: true, label: 'thao tác hàng loạt' });
     const difficulty = action === 'set_difficulty'
       ? oneOf(body, 'difficulty', QUESTION_DIFFICULTIES, { required: true, label: 'độ khó' })
       : null;
@@ -926,15 +934,121 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
           continue;
         }
         const crs = row.course_id ? await db.prepare('SELECT * FROM courses WHERE id = ?').get(row.course_id) : null;
-        if (!crs || !await canEditCourseDraft(db, user, crs)) {
-          skipped.push({ id: qid, reason: 'Không có quyền biên tập môn học này.' });
-          continue;
-        }
         let asset = null;
         if (row.asset_id) {
           asset = await db.prepare('SELECT * FROM resource_assets WHERE id = ? AND deleted_at IS NULL').get(row.asset_id);
         }
         const wfStatus = asset?.workflow_status || row.workflow_status || 'DRAFT';
+
+        if (action === 'approve') {
+          if (!['REVIEW', 'APPROVED'].includes(wfStatus)) {
+            skipped.push({
+              id: qid,
+              reason: wfStatus === 'OFFICIAL'
+                ? 'Câu hỏi đã ở trạng thái Chính thức.'
+                : 'Chỉ câu hỏi đã gửi duyệt mới có thể phê duyệt hàng loạt.',
+            });
+            continue;
+          }
+          if (asset) {
+            const wf = await resolveWorkflowConfig(db, {
+              bankScope: asset.bank_scope,
+              assetKind: asset.asset_kind,
+              departmentId: asset.department_id,
+            });
+            const caps = await computeAssetCapabilities(db, user, asset, wf);
+            const curLevel = Number(asset.current_approval_level || 0);
+            const reqLevels = Number(wf.required_levels || asset.required_approval_levels || 1);
+
+            let wfAction = 'APPROVE_STEP';
+            let toStatus = wfStatus;
+            let nextLevel = curLevel;
+            let logComment = 'Phê duyệt hàng loạt';
+
+            if (wfStatus === 'REVIEW') {
+              if (!caps.can_approve_step) {
+                skipped.push({ id: qid, reason: 'Bạn không có quyền phê duyệt câu hỏi này (hoặc không được tự duyệt).' });
+                continue;
+              }
+              nextLevel = curLevel + 1;
+              toStatus = nextLevel >= reqLevels
+                ? (wf.require_official_release ? 'APPROVED' : 'OFFICIAL')
+                : 'REVIEW';
+            } else {
+              if (!caps.can_publish_official) {
+                skipped.push({ id: qid, reason: 'Bạn không có quyền công bố Chính thức cho câu hỏi này.' });
+                continue;
+              }
+              wfAction = 'PUBLISH_OFFICIAL';
+              toStatus = 'OFFICIAL';
+              nextLevel = reqLevels;
+              logComment = 'Công bố Chính thức hàng loạt';
+            }
+
+            await db.prepare(
+              `UPDATE resource_assets
+               SET workflow_status = ?, workflow_config_id = ?, current_approval_level = ?, required_approval_levels = ?,
+                   approved_by = CASE WHEN ? = 'APPROVED' THEN ? ELSE approved_by END,
+                   approved_at = CASE WHEN ? = 'APPROVED' THEN ? ELSE approved_at END,
+                   official_published_by = CASE WHEN ? = 'OFFICIAL' THEN ? ELSE official_published_by END,
+                   official_published_at = CASE WHEN ? = 'OFFICIAL' THEN ? ELSE official_published_at END,
+                   official_version_id = CASE WHEN ? = 'OFFICIAL' THEN latest_version_id ELSE official_version_id END,
+                   updated_at = ?
+               WHERE id = ?`
+            ).run(
+              toStatus, wf.id, nextLevel, reqLevels,
+              toStatus, user.id,
+              toStatus, now,
+              toStatus, user.id,
+              toStatus, now,
+              toStatus,
+              now, asset.id
+            );
+
+            if (asset.latest_version_id) {
+              await db.prepare('UPDATE resource_asset_versions SET workflow_status = ? WHERE id = ?').run(toStatus, asset.latest_version_id);
+            }
+
+            await db.prepare(
+              `INSERT INTO resource_workflow_logs (
+                 id, asset_id, asset_version_number, from_status, to_status, action, approval_level,
+                 comment, actor_id, actor_name, actor_roles_json, created_at
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+            ).run(
+              `rwl_${crypto.randomBytes(5).toString('hex')}`,
+              asset.id,
+              Number(asset.current_version_number || 1),
+              wfStatus,
+              toStatus,
+              wfAction,
+              nextLevel,
+              logComment,
+              user.id,
+              user.full_name || '',
+              JSON.stringify(user.roles || []),
+              now
+            );
+
+            const updated = await db.prepare('SELECT * FROM resource_assets WHERE id = ?').get(asset.id);
+            await syncAssetToLegacyRecord(db, updated, now);
+            affected++;
+            continue;
+          }
+
+          if (!isAdmin(user) && !canApproveDepartmentAcademic(user, crs?.department_id || null)) {
+            skipped.push({ id: qid, reason: 'Bạn không có quyền phê duyệt câu hỏi này.' });
+            continue;
+          }
+          const nextLegacyStatus = wfStatus === 'REVIEW' ? 'APPROVED' : 'OFFICIAL';
+          await db.prepare('UPDATE question_bank_items SET workflow_status = ?, updated_at = ? WHERE id = ?').run(nextLegacyStatus, now, qid);
+          affected++;
+          continue;
+        }
+
+        if (!crs || !await canEditCourseDraft(db, user, crs)) {
+          skipped.push({ id: qid, reason: 'Không có quyền biên tập môn học này.' });
+          continue;
+        }
         if (action === 'move_curriculum') {
           if (['REVIEW', 'APPROVED', 'OFFICIAL'].includes(wfStatus) && !isAdmin(user)) {
             skipped.push({ id: qid, reason: `Câu hỏi đang ở trạng thái ${wfStatus}, chỉ Quản trị viên mới được phân loại lại vị trí đề cương.` });
@@ -1116,13 +1230,19 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
     return {
       items: rows.map((r) => {
         const linkedOutcomes = abOutcomesMap.get(r.id) || [];
+        const attachments = safeJson(r.attachments_json, []);
+        const questionCount = Array.isArray(attachments)
+          ? attachments.filter((att) => att && typeof att === 'object' && (att.kind === 'BANK_QUESTION' || att.kind === 'INLINE_ESSAY' || 'bank_question_id' in att || 'prompt' in att)).length
+          : 0;
         return {
           ...r,
           topic_id: r.resolved_topic_id || r.topic_id || null,
           chapter_id: r.resolved_chapter_id || r.chapter_id || null,
           allow_resubmit: Boolean(r.allow_resubmit),
+          is_mandatory: r.is_mandatory === undefined || r.is_mandatory === null ? true : Boolean(r.is_mandatory),
           rubric: safeJson(r.rubric_json, []),
-          attachments: safeJson(r.attachments_json, []),
+          attachments,
+          question_count: questionCount,
           tags: safeJson(r.tags_json, []),
           bank_scope: r.bank_scope || 'TEACHING_BANK',
           asset_id: r.asset_id || null,
@@ -1136,6 +1256,143 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
       page,
       page_size: size,
       total,
+    };
+  });
+
+  route('GET', '/banks/assignments/:id', async ({ db, user, params }) => {
+    const r = await db
+      .prepare(
+        `SELECT ab.*, c.code AS course_code, c.title AS course_title,
+                t.id AS resolved_topic_id, t.title AS topic_title,
+                ch.id AS resolved_chapter_id, ch.title AS chapter_title,
+                l.title AS lesson_title,
+                ra.workflow_status AS asset_workflow_status,
+                ra.current_version_number AS asset_version_number,
+                (SELECT COUNT(*) FROM lesson_resource_links lrl WHERE lrl.asset_id = ab.asset_id AND lrl.is_active = 1) AS links_count
+         FROM assignment_bank_items ab
+         LEFT JOIN courses c ON c.id = ab.course_id
+         LEFT JOIN lessons l ON l.id = ab.lesson_id
+         LEFT JOIN chapters ch ON ch.id = COALESCE(l.chapter_id, ab.chapter_id)
+         LEFT JOIN course_topics t ON t.id = COALESCE(ch.topic_id, ab.topic_id)
+         LEFT JOIN resource_assets ra ON ra.id = ab.asset_id
+         WHERE ab.id = ? AND ab.deleted_at IS NULL`
+      )
+      .get(params.id);
+    if (!r) fail(404, 'ASSIGNMENT_NOT_FOUND', 'Không tìm thấy bài tập trong ngân hàng.');
+    const crs = r.course_id ? await db.prepare('SELECT * FROM courses WHERE id = ?').get(r.course_id) : null;
+    if (!crs || !await canViewCourse(db, user, crs)) {
+      fail(403, 'BANK_VIEW_FORBIDDEN', 'Bạn không có quyền xem bài tập này.');
+    }
+
+    const attachments = safeJson(r.attachments_json, []);
+    const questionAttachments = Array.isArray(attachments)
+      ? attachments.filter((att) => att && typeof att === 'object' && (att.kind === 'BANK_QUESTION' || att.kind === 'INLINE_ESSAY' || 'bank_question_id' in att || 'prompt' in att))
+      : [];
+    const bankQIds = [...new Set(
+      questionAttachments
+        .filter((att) => att.kind !== 'INLINE_ESSAY')
+        .map((att) => String(att.bank_question_id || '').trim())
+        .filter(Boolean)
+    )];
+    const liveQMap = new Map();
+    if (bankQIds.length > 0) {
+      const placeholders = bankQIds.map(() => '?').join(',');
+      const qRows = await db
+        .prepare(
+          `SELECT qb.*, ra.workflow_status AS asset_workflow_status, ra.current_version_number AS asset_version_number
+           FROM question_bank_items qb
+           LEFT JOIN resource_assets ra ON ra.id = qb.asset_id
+           WHERE qb.id IN (${placeholders}) AND qb.deleted_at IS NULL`
+        )
+        .all(...bankQIds);
+      for (const qr of qRows) {
+        const ak = safeJson(qr.answer_key_json, {});
+        const meta = safeJson(qr.metadata_json, {});
+        const dto = {
+          id: qr.id,
+          course_id: qr.course_id,
+          topic_id: qr.topic_id || null,
+          chapter_id: qr.chapter_id || null,
+          lesson_id: qr.lesson_id || null,
+          subject: qr.subject || '',
+          question_type: qr.question_type,
+          prompt: qr.prompt,
+          options: safeJson(qr.options_json, []),
+          answer_key: ak,
+          points: Number(qr.points || 1),
+          explanation: qr.explanation || '',
+          correct_feedback: qr.correct_feedback || '',
+          wrong_feedback: qr.wrong_feedback || '',
+          difficulty: qr.difficulty || 'MEDIUM',
+          tags: safeJson(qr.tags_json, []),
+          media_url: qr.media_url || null,
+          media_type: qr.media_type || (qr.media_url ? 'image' : 'text'),
+          media_items: safeJson(qr.media_items_json, []),
+          child_questions: safeJson(qr.child_questions_json, []),
+          group_title: meta?.group_title || ak?.group_title || '',
+          bank_scope: qr.bank_scope || 'TEACHING_BANK',
+          asset_id: qr.asset_id || null,
+          workflow_status: qr.asset_workflow_status || qr.workflow_status || 'OFFICIAL',
+          current_version: Number(qr.asset_version_number || qr.current_version || 1),
+          created_at: qr.created_at || qr.updated_at,
+          updated_at: qr.updated_at,
+        };
+        liveQMap.set(qr.id, hydrateQuestionMedia(dto, jwtSecret, user.id));
+      }
+    }
+
+    const hydratedQuestions = questionAttachments.map((att, idx) => {
+      const qid = String(att.bank_question_id || '').trim();
+      const live = qid ? liveQMap.get(qid) : null;
+      if (live) {
+        return {
+          ...live,
+          points: Number(att.points ?? live.points ?? 1),
+        };
+      }
+      const isInlineEssay = att.kind === 'INLINE_ESSAY';
+      const sampleAns = typeof att.sample_answer === 'string' && att.sample_answer.trim() ? att.sample_answer.trim() : '';
+      return {
+        id: qid || `att_${idx + 1}`,
+        course_id: r.course_id,
+        topic_id: r.resolved_topic_id || r.topic_id || null,
+        chapter_id: r.resolved_chapter_id || r.chapter_id || null,
+        lesson_id: r.lesson_id || null,
+        subject: '',
+        question_type: att.question_type || (isInlineEssay ? 'SHORT_ANSWER' : 'SINGLE_CHOICE'),
+        prompt: String(att.prompt || ''),
+        options: Array.isArray(att.options) ? att.options : [],
+        answer_key: sampleAns ? { sample_answer: sampleAns } : {},
+        points: Number(att.points || 1),
+        explanation: '',
+        difficulty: att.difficulty || 'MEDIUM',
+        tags: [],
+        bank_scope: r.bank_scope || 'TEACHING_BANK',
+        workflow_status: r.asset_workflow_status || r.workflow_status || 'OFFICIAL',
+        current_version: 1,
+        updated_at: r.updated_at,
+      };
+    });
+
+    const linkedOutcomes = (await getSourceOutcomeIdsMap(db, 'ASSIGNMENT', [r.id])).get(r.id) || [];
+    return {
+      ...r,
+      topic_id: r.resolved_topic_id || r.topic_id || null,
+      chapter_id: r.resolved_chapter_id || r.chapter_id || null,
+      allow_resubmit: Boolean(r.allow_resubmit),
+      is_mandatory: r.is_mandatory === undefined || r.is_mandatory === null ? true : Boolean(r.is_mandatory),
+      rubric: safeJson(r.rubric_json, []),
+      attachments,
+      question_count: hydratedQuestions.length,
+      questions: hydratedQuestions,
+      tags: safeJson(r.tags_json, []),
+      bank_scope: r.bank_scope || 'TEACHING_BANK',
+      asset_id: r.asset_id || null,
+      workflow_status: r.asset_workflow_status || r.workflow_status || 'OFFICIAL',
+      current_version: Number(r.asset_version_number || r.current_version || 1),
+      links_count: Number(r.links_count || 1),
+      outcomes: linkedOutcomes,
+      outcome_ids: linkedOutcomes.map((o) => o.id),
     };
   });
 
@@ -1160,7 +1417,20 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
     const isMandatory = body.is_mandatory === false ? 0 : 1;
     const workflowStatus = 'DRAFT';
     const rubric = Array.isArray(body.rubric) ? body.rubric.slice(0, 20) : [];
-    const attachments = Array.isArray(body.attachments) ? body.attachments.slice(0, 20) : [];
+    const attachments = Array.isArray(body.attachments) ? body.attachments.slice(0, 100) : [];
+    const attachedQs = attachments.filter(
+      (att) => att && typeof att === 'object' && (att.kind === 'BANK_QUESTION' || att.kind === 'INLINE_ESSAY' || 'bank_question_id' in att || 'prompt' in att)
+    );
+    if (attachedQs.length > 0) {
+      const qTotal = Math.round(attachedQs.reduce((sum, q) => sum + (Number(q.points) || 0), 0) * 100) / 100;
+      if (Math.abs(qTotal - maxScore) > 0.01) {
+        fail(
+          422,
+          'ASSIGNMENT_SCORE_MISMATCH',
+          `Tổng điểm các câu hỏi (${qTotal} điểm) phải bằng Điểm tối đa của bài tập (${maxScore} điểm).`
+        );
+      }
+    }
     const tags = Array.isArray(body.tags) ? body.tags.slice(0, 12) : [];
     const id = `ab_${crypto.randomBytes(5).toString('hex')}`;
     const now = nowIso();
@@ -1307,7 +1577,24 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
         : Math.max(0, Math.min(90, Math.round(Number(body.relative_due_days))));
     }
     if ('is_mandatory' in body) f.is_mandatory = body.is_mandatory ? 1 : 0;
-    if (Array.isArray(body.attachments)) f.attachments_json = JSON.stringify(body.attachments.slice(0, 20));
+    if (Array.isArray(body.attachments)) {
+      const nextAtts = body.attachments.slice(0, 100);
+      const effectiveMaxScore = 'max_score' in f ? f.max_score : Number(row.max_score || 10);
+      const attachedQs = nextAtts.filter(
+        (att) => att && typeof att === 'object' && (att.kind === 'BANK_QUESTION' || att.kind === 'INLINE_ESSAY' || 'bank_question_id' in att || 'prompt' in att)
+      );
+      if (attachedQs.length > 0) {
+        const qTotal = Math.round(attachedQs.reduce((sum, q) => sum + (Number(q.points) || 0), 0) * 100) / 100;
+        if (Math.abs(qTotal - effectiveMaxScore) > 0.01) {
+          fail(
+            422,
+            'ASSIGNMENT_SCORE_MISMATCH',
+            `Tổng điểm các câu hỏi (${qTotal} điểm) phải bằng Điểm tối đa của bài tập (${effectiveMaxScore} điểm).`
+          );
+        }
+      }
+      f.attachments_json = JSON.stringify(nextAtts);
+    }
     if (Array.isArray(body.tags)) f.tags_json = JSON.stringify(body.tags.slice(0, 12));
     const keys = Object.keys(f);
     await db.prepare(`UPDATE assignment_bank_items SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`)

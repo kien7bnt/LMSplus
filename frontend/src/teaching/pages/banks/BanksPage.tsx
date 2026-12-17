@@ -23,7 +23,7 @@ import {
 import {
   BankQuestionAttachment,
   BankQuestionPicker,
-  mergeInstructionsWithQuestions,
+  extractBankQuestionAttachments,
 } from '../../components/BankQuestionPicker';
 import {
   LatexInputControl,
@@ -42,6 +42,7 @@ import { ExamTemplateBankPanel } from '../../components/ExamTemplateBankPanel';
 import { QuestionBankEduMatePanel } from '../../components/QuestionBankEduMatePanel';
 import { QuestionDesignerModal } from '../../components/QuestionDesignerModal';
 import { QuestionDetailDrawer } from '../../components/QuestionDetailDrawer';
+import { AssignmentDetailModal, getAssignmentQuestionCount } from '../../components/AssignmentDetailModal';
 import { DuplicateScannerModal } from '../../components/DuplicateScannerModal';
 import { QuickImportQuestionsModal } from '../../components/QuickImportQuestionsModal';
 import { ExamBankWorkspace } from './ExamBankPanels';
@@ -69,6 +70,7 @@ import { Badge,
 import {
   IconDownload,
   IconEdit,
+  IconEye,
   IconHistory,
   IconLink,
   IconPlus,
@@ -167,6 +169,8 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
 
   const [mobileTreeOpen, setMobileTreeOpen] = useState(false);
   const [drawerQuestion, setDrawerQuestion] = useState<BankQuestionRow | null>(null);
+  const [detailAssignment, setDetailAssignment] = useState<AssignmentBankItem | null>(null);
+  const [detailReturnAction, setDetailReturnAction] = useState<(() => void) | null>(null);
   const [duplicateOpen, setDuplicateOpen] = useState(false);
   const [duplicateDefaultPrompt, setDuplicateDefaultPrompt] = useState('');
 
@@ -505,12 +509,19 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
           }}
           reloadNonce={examReloadNonce}
           onReload={reloadAll}
-          onOpenWorkflow={(assetId) => setWorkflowAssetId(assetId)}
-          onOpenShare={(assetId) => setShareAssetId(assetId)}
+          onOpenWorkflow={(assetId, onReturn) => {
+            setDetailReturnAction(onReturn ? () => onReturn : null);
+            setWorkflowAssetId(assetId);
+          }}
+          onOpenShare={(assetId, onReturn) => {
+            setDetailReturnAction(onReturn ? () => onReturn : null);
+            setShareAssetId(assetId);
+          }}
           onOpenImport={() => setImportQuestionOpen(true)}
-          onOpenScanDuplicates={(promptText, cid) => {
+          onOpenScanDuplicates={(promptText, cid, onReturn) => {
             setDuplicateDefaultPrompt(promptText || '');
             if (cid) setIndependentDefaultCourse(cid);
+            setDetailReturnAction(onReturn ? () => onReturn : null);
             setDuplicateOpen(true);
           }}
           onOpenCreateQuestion={(cid) => {
@@ -638,12 +649,18 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                                 : `Tất cả tài liệu môn ${selected.title}`
                               : selected.title}
                       </h2>
-                      <p className="em-qb-subheading">
+                      <p className="em-qb-subheading tabular-nums">
                         {bankTab === 'assignments'
-                          ? 'Kho Giảng dạy — Bài tập mẫu luyện tập & giao lớp gắn theo đề cương môn học'
+                          ? assignmentsRes.loading && !assignmentsRes.data
+                            ? 'Đang tải…'
+                            : `Tổng ${assignmentsRes.data?.total ?? 0} bài tập`
                           : bankTab === 'resources'
-                            ? 'Kho Giảng dạy — Tài liệu bài giảng, slide, video & tệp tham khảo gắn theo đề cương'
-                            : 'Kho học liệu dùng chung nhiều bài học hoặc độc lập ngoài khung đề cương'}
+                            ? resourcesRes.loading && !resourcesRes.data
+                              ? 'Đang tải…'
+                              : `Tổng ${resourcesRes.data?.total ?? 0} tài liệu`
+                            : assetsRes.loading && !assetsRes.data
+                              ? 'Đang tải…'
+                              : `Tổng ${assetsRes.data?.total ?? 0} học liệu`}
                       </p>
                     </div>
                   </div>
@@ -714,48 +731,53 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                 {assignmentsRes.data && assignmentsRes.data.items.length > 0 && (
                   <>
                     <div className={`t-table-card t-table-wrap${assignmentsRes.loading ? ' em-refreshing' : ''}`}>
-                      <table className="t-table">
+                      <table className="t-table em-assign-table">
+                        <colgroup>
+                          <col style={{ width: '28%' }} />
+                          <col style={{ width: '10%' }} />
+                          <col style={{ width: '10%' }} />
+                          <col style={{ width: '14%' }} />
+                          <col style={{ width: '18%' }} />
+                          <col style={{ width: '20%' }} />
+                        </colgroup>
                         <thead>
                           <tr>
-                            <th>Bài tập mẫu</th>
-                            <th>Hình thức &amp; Điểm</th>
-                            <th>Quy trình &amp; Cập nhật</th>
+                            <th>Tên bài tập</th>
+                            <th className="em-col-center">Điểm</th>
+                            <th className="em-col-center">Số câu</th>
+                            <th>Tính chất</th>
+                            <th>Trạng thái</th>
                             <th className="actions">Thao tác</th>
                           </tr>
                         </thead>
                         <tbody>
                           {assignmentsRes.data.items.map((a) => (
-                            <tr key={a.id}>
-                              <td style={{ minWidth: 165 }}>
-                                <strong>{a.title}</strong>
-                                <div className="t-small t-muted">
-                                  <MathText text={a.description || a.instructions.slice(0, 90)} />
-                                </div>
-                              </td>
-                              <td className="t-small">
-                                <div>{label('submissionType', a.submission_type)}</div>
-                                <div className="t-muted tabular-nums" style={{ marginTop: 2 }}>
-                                  Tối đa <strong>{a.max_score}</strong> điểm
-                                </div>
-                                <div className="t-muted tabular-nums" style={{ marginTop: 2 }}>
-                                  {a.due_at
-                                    ? `Hạn nộp: ${fmtDateTime(a.due_at)}`
-                                    : a.relative_due_days != null
-                                      ? `Hạn +${a.relative_due_days} ngày sau buổi học`
-                                      : 'Không giới hạn hạn nộp'}
-                                </div>
-                              </td>
+                            <tr
+                              key={a.id}
+                              className="em-clickable-row"
+                              onClick={(e) => {
+                                if ((e.target as HTMLElement).closest('button, a, input')) return;
+                                setDetailAssignment(a);
+                              }}
+                            >
+                              <td>{a.title}</td>
+                              <td className="em-col-center tabular-nums" style={{ whiteSpace: 'nowrap' }}>{a.max_score}</td>
+                              <td className="em-col-center tabular-nums" style={{ whiteSpace: 'nowrap' }}>{getAssignmentQuestionCount(a)}</td>
+                              <td>{a.is_mandatory === false ? 'Tự chọn' : 'Bắt buộc'}</td>
                               <td>
-                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                                  <Badge kind="assetWorkflow" value={a.workflow_status || 'OFFICIAL'} />
-                                  <span className="t-code-plain tabular-nums">v{a.current_version || 1}</span>
-                                </div>
-                                <div className="t-sub tabular-nums" style={{ margin: '4px 0 0', fontSize: 11 }}>
-                                  {fmtDateTime(a.updated_at)}
-                                </div>
+                                <Badge kind="assetWorkflow" value={a.workflow_status || 'OFFICIAL'} />
                               </td>
-                              <td className="t-actions-col">
+                              <td className="t-actions-col" onClick={(e) => e.stopPropagation()}>
                                 <div className="t-course-row-actions">
+                                  <button
+                                    type="button"
+                                    className="t-icon-action"
+                                    onClick={() => setDetailAssignment(a)}
+                                    aria-label={`Xem chi tiết bài tập ${a.title}`}
+                                    title="Xem chi tiết bài tập"
+                                  >
+                                    <IconEye size={15} />
+                                  </button>
                                   {a.asset_id && (
                                     <>
                                       <button
@@ -821,19 +843,19 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                           ))}
                         </tbody>
                       </table>
+                      <Pagination
+                        page={page}
+                        pageSize={assignmentsRes.data.page_size}
+                        total={assignmentsRes.data.total}
+                        itemLabel="bài tập"
+                        alwaysShow
+                        onChange={setPage}
+                        onPageSizeChange={(nextSize) => {
+                          setPageSize(nextSize);
+                          setPage(1);
+                        }}
+                      />
                     </div>
-                    <Pagination
-                      page={page}
-                      pageSize={assignmentsRes.data.page_size}
-                      total={assignmentsRes.data.total}
-                      itemLabel="bài tập"
-                      alwaysShow
-                      onChange={setPage}
-                      onPageSizeChange={(nextSize) => {
-                        setPageSize(nextSize);
-                        setPage(1);
-                      }}
-                    />
                   </>
                 )}
               </>
@@ -1159,30 +1181,114 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
         defaultCourseId={selectedCourseIdForModals}
         defaultBankScope={bankScope}
         defaultPrompt={duplicateDefaultPrompt}
-        onClose={() => setDuplicateOpen(false)}
+        onClose={() => {
+          setDuplicateOpen(false);
+          setDetailReturnAction(null);
+        }}
+        onBack={
+          detailReturnAction
+            ? () => {
+                const back = detailReturnAction;
+                setDuplicateOpen(false);
+                setDetailReturnAction(null);
+                back();
+              }
+            : undefined
+        }
         onDeleted={reloadAll}
       />
 
       <QuestionDetailDrawer
-        question={drawerQuestion}
+        question={
+          drawerQuestion
+            ? questionsRes.data?.items.find((x) => x.id === drawerQuestion.id) || drawerQuestion
+            : null
+        }
+        canEdit={Boolean(drawerQuestion?.course_id && editableCourseIds.has(drawerQuestion.course_id))}
         onClose={() => setDrawerQuestion(null)}
         onOpenWorkflow={(assetId) => {
+          const prevQ = drawerQuestion;
           setDrawerQuestion(null);
+          setDetailReturnAction(prevQ ? () => () => setDrawerQuestion(prevQ) : null);
           setWorkflowAssetId(assetId);
         }}
         onOpenShare={(assetId) => {
+          const prevQ = drawerQuestion;
           setDrawerQuestion(null);
+          setDetailReturnAction(prevQ ? () => () => setDrawerQuestion(prevQ) : null);
           setShareAssetId(assetId);
         }}
         onEdit={(qRow) => {
           setDrawerQuestion(null);
           setEditingQuestion(qRow);
         }}
+        onDelete={(qRow) => {
+          setDrawerQuestion(null);
+          setConfirmDelete({
+            title: qRow.asset_code ? `Xóa câu hỏi "${qRow.asset_code}"?` : 'Xóa câu hỏi này?',
+            message: 'Câu hỏi sẽ bị xóa khỏi Ngân hàng Giảng dạy nếu chưa khóa quy trình.',
+            onConfirm: async () => {
+              try {
+                await masterApi.deleteQuestionBankItem(qRow.id);
+                setConfirmDelete(null);
+                push('Đã xóa câu hỏi', '', 'info');
+                reloadAll();
+              } catch (ex) {
+                push('Không xóa được câu hỏi', errMsg(ex), 'error');
+              }
+            },
+          });
+        }}
         onScanDuplicates={(promptText, cid) => {
+          const prevQ = drawerQuestion;
           setDrawerQuestion(null);
           setDuplicateDefaultPrompt(promptText);
           if (cid) setIndependentDefaultCourse(cid);
+          setDetailReturnAction(prevQ ? () => () => setDrawerQuestion(prevQ) : null);
           setDuplicateOpen(true);
+        }}
+      />
+
+      <AssignmentDetailModal
+        assignment={
+          detailAssignment
+            ? assignmentsRes.data?.items.find((x) => x.id === detailAssignment.id) || detailAssignment
+            : null
+        }
+        canEdit={Boolean(detailAssignment?.course_id && editableCourseIds.has(detailAssignment.course_id))}
+        onClose={() => setDetailAssignment(null)}
+        onOpenWorkflow={(assetId) => {
+          const prevA = detailAssignment;
+          setDetailAssignment(null);
+          setDetailReturnAction(prevA ? () => () => setDetailAssignment(prevA) : null);
+          setWorkflowAssetId(assetId);
+        }}
+        onOpenShare={(assetId) => {
+          const prevA = detailAssignment;
+          setDetailAssignment(null);
+          setDetailReturnAction(prevA ? () => () => setDetailAssignment(prevA) : null);
+          setShareAssetId(assetId);
+        }}
+        onEdit={(item) => {
+          setDetailAssignment(null);
+          setEditingAssignment(item);
+        }}
+        onDelete={(item) => {
+          setDetailAssignment(null);
+          setConfirmDelete({
+            title: `Xóa bài tập mẫu "${item.title}"?`,
+            message: 'Bài tập mẫu sẽ bị xóa khỏi ngân hàng môn học.',
+            onConfirm: async () => {
+              try {
+                await masterApi.deleteAssignmentBankItem(item.id);
+                setConfirmDelete(null);
+                push('Đã xóa bài tập mẫu', '', 'info');
+                reloadAll();
+              } catch (ex) {
+                push('Không xóa được bài tập mẫu', errMsg(ex), 'error');
+              }
+            },
+          });
         }}
       />
 
@@ -1251,7 +1357,20 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
       {workflowAssetId && (
         <AssetDetailAndWorkflowModal
           assetId={workflowAssetId}
-          onClose={() => setWorkflowAssetId(null)}
+          onClose={() => {
+            setWorkflowAssetId(null);
+            setDetailReturnAction(null);
+          }}
+          onBack={
+            detailReturnAction
+              ? () => {
+                  const back = detailReturnAction;
+                  setWorkflowAssetId(null);
+                  setDetailReturnAction(null);
+                  back();
+                }
+              : undefined
+          }
           onUpdated={reloadAll}
         />
       )}
@@ -1260,7 +1379,20 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
         <AssetShareAndLinksModal
           assetId={shareAssetId}
           lessonOptions={lessonOptions}
-          onClose={() => setShareAssetId(null)}
+          onClose={() => {
+            setShareAssetId(null);
+            setDetailReturnAction(null);
+          }}
+          onBack={
+            detailReturnAction
+              ? () => {
+                  const back = detailReturnAction;
+                  setShareAssetId(null);
+                  setDetailReturnAction(null);
+                  back();
+                }
+              : undefined
+          }
           onUpdated={reloadAll}
         />
       )}
@@ -1410,12 +1542,10 @@ const CreateBankAssignmentModal: React.FC<{
   onClose: () => void;
   onSaved: () => void;
 }> = ({ options, defaultLessonId, existing, onClose, onSaved }) => {
-  const existingAttachments = useMemo<BankQuestionAttachment[]>(() => {
-    if (!Array.isArray(existing?.attachments)) return [];
-    return existing!.attachments
-      .filter((a): a is Record<string, unknown> => Boolean(a && typeof a === 'object' && 'prompt' in a))
-      .map((a) => a as unknown as BankQuestionAttachment);
-  }, [existing]);
+  const existingAttachments = useMemo<BankQuestionAttachment[]>(
+    () => extractBankQuestionAttachments(existing?.attachments),
+    [existing]
+  );
 
   const [lessonId, setLessonId] = useState(existing?.lesson_id || defaultLessonId || options[0]?.lessonId || '');
   const picked = options.find((o) => o.lessonId === lessonId) || options[0];
@@ -1425,42 +1555,130 @@ const CreateBankAssignmentModal: React.FC<{
   const [maxScore, setMaxScore] = useState(Number(existing?.max_score ?? 10));
   const [dueAt, setDueAt] = useState(toDateTimeLocal(existing?.due_at));
   const [isMandatory, setIsMandatory] = useState(existing ? Boolean(existing.is_mandatory) : true);
-  const [maxScoreTouched, setMaxScoreTouched] = useState(Boolean(existing));
   const [selectedQuestions, setSelectedQuestions] = useState<BankQuestionAttachment[]>(existingAttachments);
+  const [questionTab, setQuestionTab] = useState<'bank' | 'essay'>('bank');
+  const [essayPrompt, setEssayPrompt] = useState('');
+  const [essayPoints, setEssayPoints] = useState('2');
+  const [essaySampleAnswer, setEssaySampleAnswer] = useState('');
+  const [questionNotice, setQuestionNotice] = useState<string | null>(null);
   const [outcomeIds, setOutcomeIds] = useState<string[]>(existing?.outcome_ids || []);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
+  const round2 = (v: number) => Math.round(v * 100) / 100;
+  const targetMaxScore = round2(Number(maxScore) || 0);
+  const selectedPointsTotal = useMemo(
+    () => round2(selectedQuestions.reduce((sum, q) => sum + (Number(q.points) || 0), 0)),
+    [selectedQuestions]
+  );
+  const nonEssayCount = useMemo(
+    () => selectedQuestions.filter((q) => q.question_type !== 'SHORT_ANSWER').length,
+    [selectedQuestions]
+  );
+  const pointsDiff = round2(targetMaxScore - selectedPointsTotal);
+  const pointsMatched = selectedQuestions.length === 0 || Math.abs(pointsDiff) < 0.01;
+
   const handleLessonChange = (nextLessonId: string) => {
     const nextOption = options.find((o) => o.lessonId === nextLessonId);
     if (nextOption && picked && nextOption.courseId !== picked.courseId) {
-      setSelectedQuestions([]);
+      setSelectedQuestions((prev) => prev.filter((q) => q.kind === 'INLINE_ESSAY'));
       setOutcomeIds([]);
     }
     setLessonId(nextLessonId);
   };
 
-  const handleQuestionsChange = (next: BankQuestionAttachment[]) => {
+  const handleBankSelectionChange = (next: BankQuestionAttachment[]) => {
+    setQuestionNotice(null);
     setSelectedQuestions(next);
-    if (!maxScoreTouched) {
-      const total = next.reduce((sum, q) => sum + (Number(q.points) || 0), 0);
-      if (total > 0) setMaxScore(total);
-    }
   };
 
-  const handleInsertPrompt = (text: string, totalPoints: number) => {
-    setInstructions((prev) => (prev.trim() ? `${prev.trim()}\n\n${text}` : text));
-    if (!maxScoreTouched && totalPoints > 0) setMaxScore(totalPoints);
+  const handleAddInlineEssay = () => {
+    const promptText = essayPrompt.trim();
+    const pts = round2(Number(essayPoints));
+    if (!promptText) {
+      setQuestionNotice('Vui lòng nhập nội dung câu hỏi tự luận.');
+      return;
+    }
+    if (!Number.isFinite(pts) || pts <= 0) {
+      setQuestionNotice('Điểm câu hỏi tự luận phải lớn hơn 0.');
+      return;
+    }
+    const newItem: BankQuestionAttachment = {
+      kind: 'INLINE_ESSAY',
+      bank_question_id: `inline_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      prompt: promptText,
+      question_type: 'SHORT_ANSWER',
+      points: pts,
+      options: [],
+      ...(essaySampleAnswer.trim() ? { sample_answer: essaySampleAnswer.trim() } : {}),
+    };
+    setSelectedQuestions((prev) => [...prev, newItem]);
+    setEssayPrompt('');
+    setEssaySampleAnswer('');
+    setQuestionNotice(null);
+  };
+
+  const handleUpdateQuestionPoints = (idx: number, rawVal: string) => {
+    const parsed = Number(rawVal);
+    setQuestionNotice(null);
+    setSelectedQuestions((prev) =>
+      prev.map((q, i) => (i === idx ? { ...q, points: Number.isFinite(parsed) && parsed >= 0 ? round2(parsed) : 0 } : q))
+    );
+  };
+
+  const handleRemoveQuestion = (idx: number) => {
+    setQuestionNotice(null);
+    setSelectedQuestions((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleDistributeNonEssayPoints = () => {
+    setQuestionNotice(null);
+    const nonEssayIndices = selectedQuestions
+      .map((q, idx) => (q.question_type !== 'SHORT_ANSWER' ? idx : -1))
+      .filter((idx) => idx >= 0);
+    if (nonEssayIndices.length === 0) {
+      setQuestionNotice('Chưa có câu hỏi không phải tự luận để chia đều điểm.');
+      return;
+    }
+    const essaySum = round2(
+      selectedQuestions
+        .filter((q) => q.question_type === 'SHORT_ANSWER')
+        .reduce((sum, q) => sum + (Number(q.points) || 0), 0)
+    );
+    const remaining = round2(targetMaxScore - essaySum);
+    if (remaining <= 0) {
+      setQuestionNotice(
+        `Tổng điểm các câu tự luận (${essaySum} điểm) đã lớn hơn hoặc bằng Điểm tối đa (${targetMaxScore} điểm). Hãy giảm điểm tự luận hoặc tăng Điểm tối đa trước khi chia đều.`
+      );
+      return;
+    }
+    const totalCents = Math.round(remaining * 100);
+    const count = nonEssayIndices.length;
+    const baseCents = Math.floor(totalCents / count);
+    const remainder = totalCents - baseCents * count;
+    const distributedByIndex = new Map<number, number>();
+    nonEssayIndices.forEach((qIdx, pos) => {
+      const extra = pos >= count - remainder ? 1 : 0;
+      distributedByIndex.set(qIdx, (baseCents + extra) / 100);
+    });
+    setSelectedQuestions((prev) =>
+      prev.map((q, idx) => (distributedByIndex.has(idx) ? { ...q, points: distributedByIndex.get(idx)! } : q))
+    );
   };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!picked) return;
-    const finalInstructions = existing
-      ? instructions.trim() || mergeInstructionsWithQuestions('', selectedQuestions)
-      : mergeInstructionsWithQuestions(instructions, selectedQuestions);
+    if (selectedQuestions.length > 0 && !pointsMatched) {
+      setErr(
+        `Tổng điểm các câu hỏi (${selectedPointsTotal} điểm) phải khớp với Điểm tối đa của bài tập (${targetMaxScore} điểm) mới có thể lưu bài.`
+      );
+      return;
+    }
+    const finalInstructions =
+      instructions.trim() || (selectedQuestions.length > 0 ? 'Hoàn thành các câu hỏi trong bài tập.' : '');
     if (!finalInstructions) {
-      setErr('Vui lòng nhập hướng dẫn hoặc chọn ít nhất 1 câu hỏi từ ngân hàng.');
+      setErr('Vui lòng nhập hướng dẫn hoặc thêm ít nhất 1 câu hỏi cho bài tập.');
       return;
     }
     setBusy(true);
@@ -1473,7 +1691,7 @@ const CreateBankAssignmentModal: React.FC<{
         title: title.trim(),
         instructions: finalInstructions,
         submission_type: submissionType,
-        max_score: Number(maxScore) || 10,
+        max_score: targetMaxScore || 10,
         due_at: fromDateTimeLocal(dueAt),
         relative_due_days: null,
         is_mandatory: isMandatory,
@@ -1496,11 +1714,22 @@ const CreateBankAssignmentModal: React.FC<{
     <Modal
       title={existing ? 'Chỉnh sửa bài tập mẫu' : 'Thêm bài tập vào ngân hàng'}
       onClose={onClose}
-      width={760}
+      width={800}
       footer={
         <>
           <Btn variant="ghost" onClick={onClose} disabled={busy}>Hủy</Btn>
-          <Btn variant="primary" type="submit" form="ab-create-form" loading={busy}>
+          <Btn
+            variant="primary"
+            type="submit"
+            form="ab-create-form"
+            loading={busy}
+            disabled={selectedQuestions.length > 0 && !pointsMatched}
+            title={
+              selectedQuestions.length > 0 && !pointsMatched
+                ? `Tổng điểm câu hỏi (${selectedPointsTotal}đ) chưa bằng Điểm tối đa (${targetMaxScore}đ)`
+                : undefined
+            }
+          >
             {existing ? 'Cập nhật bài tập' : 'Lưu bài tập'}
           </Btn>
         </>
@@ -1509,11 +1738,17 @@ const CreateBankAssignmentModal: React.FC<{
       <form id="ab-create-form" className="t-form-grid" onSubmit={submit}>
         <LessonTargetSelect options={options} value={lessonId} onChange={handleLessonChange} />
         <Field label="Tên bài tập" required wide>
-          <input className="t-input" value={title} onChange={(e) => setTitle(e.target.value)} required />
+          <input
+            className="t-input"
+            placeholder="Nhập tên bài tập…"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            required
+          />
         </Field>
         <Field label="Hình thức nộp">
           <UiSelect className="t-input" value={submissionType} onChange={(e) => setSubmissionType(e.target.value as AssignmentSubmissionType)}>
-            <option value="ONLINE_DIRECT">Làm trực tiếp trên phần mềm (Nộp & xem kết quả ngay)</option>
+            <option value="ONLINE_DIRECT">Làm trực tiếp trên phần mềm (Nộp &amp; xem kết quả ngay)</option>
             <option value="MIXED">Tổng hợp (Bài viết + Link/Tệp)</option>
             <option value="TEXT">Văn bản trực tuyến</option>
             <option value="LINK">Liên kết (Link)</option>
@@ -1525,12 +1760,10 @@ const CreateBankAssignmentModal: React.FC<{
             type="number"
             min={1}
             max={1000}
+            step="0.5"
             className="t-input tabular-nums"
             value={maxScore}
-            onChange={(e) => {
-              setMaxScoreTouched(true);
-              setMaxScore(Number(e.target.value));
-            }}
+            onChange={(e) => setMaxScore(Number(e.target.value))}
           />
         </Field>
         <Field
@@ -1554,13 +1787,193 @@ const CreateBankAssignmentModal: React.FC<{
             <span>Bài tập bắt buộc (điều kiện dự thi)</span>
           </label>
         </Field>
-        <BankQuestionPicker
-          courseId={picked?.courseId}
-          lessonId={picked?.lessonId}
-          selected={selectedQuestions}
-          onChange={handleQuestionsChange}
-          onInsertPrompt={handleInsertPrompt}
-        />
+
+        {/* Phần câu hỏi: Tab lấy từ Ngân hàng hoặc Tạo trực tiếp câu tự luận + Chia đều điểm & Check tổng điểm */}
+        <div className="t-field t-field--wide em-assign-qbuilder">
+          <div className="em-assign-qbuilder__head">
+            <div>
+              <span className="t-field__label">Câu hỏi bài tập (tùy chọn)</span>
+              <div className="t-sub tabular-nums">
+                {selectedQuestions.length === 0 ? (
+                  'Chọn câu hỏi từ Ngân hàng hoặc tạo trực tiếp câu tự luận'
+                ) : (
+                  <>
+                    Đã chọn <strong>{selectedQuestions.length}</strong> câu · Tổng{' '}
+                    <strong style={{ color: pointsMatched ? 'var(--status-success)' : 'var(--status-danger)' }}>
+                      {selectedPointsTotal} / {targetMaxScore} điểm
+                    </strong>{' '}
+                    ({pointsMatched ? 'Khớp tổng điểm' : pointsDiff > 0 ? `Còn thiếu ${pointsDiff}đ` : `Vượt ${Math.abs(pointsDiff)}đ`})
+                  </>
+                )}
+              </div>
+            </div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              {nonEssayCount > 0 && (
+                <Btn
+                  type="button"
+                  small
+                  variant="secondary"
+                  onClick={handleDistributeNonEssayPoints}
+                  title="Chia đều tổng điểm còn lại cho các câu hỏi không phải tự luận"
+                >
+                  Chia đều điểm ({nonEssayCount} câu)
+                </Btn>
+              )}
+              {selectedQuestions.length > 0 && (
+                <Btn
+                  type="button"
+                  small
+                  variant="ghost"
+                  onClick={() => {
+                    setSelectedQuestions([]);
+                    setQuestionNotice(null);
+                  }}
+                >
+                  Xóa hết ({selectedQuestions.length})
+                </Btn>
+              )}
+            </div>
+          </div>
+
+          <div className="em-assign-qbuilder__tabs" role="tablist" aria-label="Nguồn câu hỏi bài tập">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={questionTab === 'bank'}
+              className={`em-assign-qbuilder__tab${questionTab === 'bank' ? ' is-active' : ''}`}
+              onClick={() => setQuestionTab('bank')}
+            >
+              Lấy từ Ngân hàng câu hỏi
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={questionTab === 'essay'}
+              className={`em-assign-qbuilder__tab${questionTab === 'essay' ? ' is-active' : ''}`}
+              onClick={() => setQuestionTab('essay')}
+            >
+              Tạo trực tiếp
+            </button>
+          </div>
+
+          {questionTab === 'bank' ? (
+            <BankQuestionPicker
+              embedded
+              courseId={picked?.courseId}
+              lessonId={picked?.lessonId}
+              selected={selectedQuestions}
+              onChange={handleBankSelectionChange}
+            />
+          ) : (
+            <div className="em-assign-qbuilder__essay">
+              <LatexInputControl
+                as="textarea"
+                rows={2}
+                placeholder="Nhập nội dung câu hỏi tự luận (hỗ trợ $...$ cho công thức LaTeX)…"
+                value={essayPrompt}
+                onChange={setEssayPrompt}
+                ariaLabel="Nội dung câu hỏi tự luận"
+              />
+              <div className="em-assign-qbuilder__essay-row">
+                <input
+                  type="number"
+                  min={0.25}
+                  max={1000}
+                  step="0.25"
+                  className="t-input tabular-nums"
+                  style={{ width: 120 }}
+                  value={essayPoints}
+                  onChange={(e) => setEssayPoints(e.target.value)}
+                  placeholder="Điểm"
+                  aria-label="Điểm câu tự luận"
+                />
+                <input
+                  type="text"
+                  className="t-input"
+                  style={{ flex: '1 1 220px' }}
+                  value={essaySampleAnswer}
+                  onChange={(e) => setEssaySampleAnswer(e.target.value)}
+                  placeholder="Gợi ý chấm / Đáp án mẫu (tùy chọn)…"
+                  aria-label="Gợi ý chấm hoặc đáp án mẫu"
+                />
+                <Btn type="button" small variant="primary" onClick={handleAddInlineEssay} icon={<IconPlus size={14} />}>
+                  Thêm câu
+                </Btn>
+              </div>
+            </div>
+          )}
+
+          {questionNotice && (
+            <div className="m-semantic-notice" data-tone="warning" style={{ padding: '8px 12px', fontSize: 12.5 }}>
+              {questionNotice}
+            </div>
+          )}
+
+          {selectedQuestions.length > 0 && (
+            <div className="em-assign-qbuilder__selected">
+              <div className="em-assign-qbuilder__selected-head">
+                <span className="t-small" style={{ fontWeight: 700 }}>
+                  Danh sách câu hỏi đã chọn ({selectedQuestions.length})
+                </span>
+                <span
+                  className={`em-qbadge tabular-nums ${pointsMatched ? 'em-qbadge--diff' : 'em-qbadge--clo'}`}
+                  data-level={pointsMatched ? 'EASY' : undefined}
+                >
+                  {selectedPointsTotal} / {targetMaxScore}
+                </span>
+              </div>
+              <div className="em-assign-qbuilder__list">
+                {selectedQuestions.map((qItem, idx) => (
+                  <div key={`${qItem.bank_question_id}-${idx}`} className="em-assign-qbuilder__row">
+                    <span className="em-assign-qbuilder__idx tabular-nums">Câu {idx + 1}</span>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div className="em-assign-qbuilder__prompt">
+                        <MathText text={qItem.prompt} />
+                      </div>
+                      <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
+                        <span className="em-qbadge em-qbadge--type">
+                          {qItem.kind === 'INLINE_ESSAY' ? 'Tự luận trực tiếp' : label('questionType', qItem.question_type)}
+                        </span>
+                        {qItem.sample_answer && (
+                          <span className="t-small t-muted">Gợi ý: {qItem.sample_answer}</span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="em-assign-qbuilder__pts-wrap">
+                      <input
+                        type="number"
+                        min={0}
+                        max={1000}
+                        step="0.25"
+                        className="t-input em-assign-qbuilder__pts tabular-nums"
+                        value={qItem.points}
+                        onChange={(e) => handleUpdateQuestionPoints(idx, e.target.value)}
+                        aria-label={`Điểm Câu ${idx + 1}`}
+                      />
+                      <span className="t-small t-muted">đ</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="t-icon-action t-icon-action--danger"
+                      onClick={() => handleRemoveQuestion(idx)}
+                      aria-label={`Bỏ Câu ${idx + 1}`}
+                      title="Bỏ câu hỏi này"
+                    >
+                      <IconTrash size={14} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              {!pointsMatched && (
+                <div className="m-semantic-notice" data-tone="warning" style={{ padding: '8px 12px', fontSize: 12.5 }}>
+                  Tổng điểm các câu hỏi hiện tại (<strong>{selectedPointsTotal}đ</strong>) chưa khớp với Điểm tối đa (
+                  <strong>{targetMaxScore}đ</strong>). Hãy nhấn <strong>Chia đều điểm</strong> hoặc điều chỉnh điểm từng câu trước khi lưu bài tập.
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
         <div className="t-field--wide" style={{ gridColumn: '1 / -1' }}>
           <OutcomeMultiSelectField
             courseId={picked?.courseId}
@@ -1572,11 +1985,7 @@ const CreateBankAssignmentModal: React.FC<{
           <LatexInputControl
             as="textarea"
             rows={4}
-            placeholder={
-              selectedQuestions.length > 0
-                ? 'Nhập thêm ghi chú cho học viên (nội dung câu hỏi đã chọn sẽ được tự động đính kèm khi lưu; hỗ trợ $...$ cho công thức LaTeX)…'
-                : 'Nhập yêu cầu và hướng dẫn làm bài cho học viên (hỗ trợ $...$ cho công thức LaTeX)…'
-            }
+            placeholder="Nhập yêu cầu và hướng dẫn làm bài cho học viên (hỗ trợ $...$ cho công thức LaTeX)…"
             value={instructions}
             onChange={setInstructions}
             required={selectedQuestions.length === 0}

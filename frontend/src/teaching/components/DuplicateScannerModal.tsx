@@ -6,6 +6,7 @@ import React, { useEffect, useState } from 'react';
 import { BankScope, DuplicateQuestionScanResult, masterApi } from '../api';
 import type { SimpleCourseOption } from '../pages/banks/BankWorkflowAndSharingPanels';
 import { MathText } from './LatexSupport';
+import { IconArrowLeft } from './Icons';
 import { Badge, Btn, ConfirmDialog, Field, Modal, errMsg, label, useToast, UiSelect } from '../ui';
 
 interface DuplicateScannerModalProps {
@@ -15,6 +16,7 @@ interface DuplicateScannerModalProps {
   defaultBankScope?: BankScope | 'ALL';
   defaultPrompt?: string;
   onClose: () => void;
+  onBack?: () => void;
   onDeleted?: () => void;
 }
 
@@ -25,6 +27,7 @@ export const DuplicateScannerModal: React.FC<DuplicateScannerModalProps> = ({
   defaultBankScope = 'ALL',
   defaultPrompt = '',
   onClose,
+  onBack,
   onDeleted,
 }) => {
   const toast = useToast();
@@ -80,6 +83,11 @@ export const DuplicateScannerModal: React.FC<DuplicateScannerModalProps> = ({
         width={780}
         footer={
           <>
+            {onBack && (
+              <Btn variant="secondary" icon={<IconArrowLeft size={14} />} onClick={onBack} disabled={scanning}>
+                Quay lại
+              </Btn>
+            )}
             <Btn variant="ghost" onClick={onClose} disabled={scanning}>
               Đóng
             </Btn>

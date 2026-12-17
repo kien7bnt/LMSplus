@@ -735,7 +735,7 @@ export const masterApi = {
   }) => send<DuplicateQuestionScanResult>('POST', '/banks/questions/check-duplicates', body),
   bulkActionQuestions: (body: {
     ids: string[];
-    action: 'delete' | 'set_difficulty' | 'submit_review' | 'move_curriculum';
+    action: 'delete' | 'set_difficulty' | 'submit_review' | 'approve' | 'move_curriculum';
     difficulty?: 'EASY' | 'MEDIUM' | 'HARD' | 'VERY_HARD';
     topic_id?: string | null;
     chapter_id?: string | null;
@@ -757,6 +757,7 @@ export const masterApi = {
     page_size?: number;
   } = {}) =>
     get<Paged<AssignmentBankItem>>(`/banks/assignments${qs(p)}`),
+  getAssignmentBankItem: (id: string) => get<AssignmentBankItem>(`/banks/assignments/${id}`),
   createAssignmentBankItem: (body: Record<string, unknown> & { bank_scope?: BankScope; lesson_id?: string | null }) =>
     send<AssignmentBankItem>('POST', '/banks/assignments', body),
   updateAssignmentBankItem: (id: string, body: Record<string, unknown>) => send<AssignmentBankItem>('PATCH', `/banks/assignments/${id}`, body),

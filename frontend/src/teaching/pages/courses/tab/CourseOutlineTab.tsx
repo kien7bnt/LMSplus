@@ -7,7 +7,7 @@ import {
   IconBookOpen,
   IconChevronDown,
   IconChevronRight,
-  IconClock,
+  IconFile,
   IconFolderTree,
   IconLayers,
   IconPencil,
@@ -414,11 +414,20 @@ export const CourseOutlineTab: React.FC<{
                   <div className="t-tree-tags">
                     {l.publish_status === 'ARCHIVED' && <Badge kind="lesson" value="ARCHIVED" />}
                     {l.has_unpublished_changes && l.publish_status !== 'ARCHIVED' && <Tone tone="warning">Nháp</Tone>}
-                    <span className="t-tree-meta tabular-nums">
-                      <IconClock size={14} />
-                      <span>{l.duration_minutes}p</span>
-                    </span>
                   </div>
+
+                  {editingLesson?.id !== l.id && !reorderMode && (
+                    <Link
+                      to={`/teaching/lessons/${l.id}`}
+                      className="t-tree-add-btn"
+                      onClick={(e) => e.stopPropagation()}
+                      aria-label={`${course.capabilities.can_edit_draft ? 'Soạn nội dung' : 'Xem nội dung'} bài ${l.title}`}
+                      title={course.capabilities.can_edit_draft ? 'Chuyển sang trình soạn nội dung bài giảng' : 'Xem nội dung bài giảng'}
+                    >
+                      <IconFile size={13} />
+                      <span>{course.capabilities.can_edit_draft ? 'Soạn nội dung' : 'Xem nội dung'}</span>
+                    </Link>
+                  )}
 
                   {editingLesson?.id !== l.id && (canManage || course.capabilities.can_edit_draft) && (
                     <div className="t-tree-actions" onClick={(e) => e.stopPropagation()}>
