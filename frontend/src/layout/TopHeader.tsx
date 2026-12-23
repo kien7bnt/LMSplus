@@ -2,8 +2,10 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { AuthenticatedUser } from '../api/elearningClient';
 import { NotificationItem } from '../teaching/api';
-import { IconHelpCircle, IconMenu, IconMessageSquare } from '../teaching/components/Icons';
-import { ThemeMode, UserRole } from '../types/elearning';
+import { IconMenu } from '../teaching/components/Icons';
+import { UserRole } from '../types/elearning';
+import { GlobalSearchTrigger } from './GlobalSearch';
+import { NavLayoutMode } from './navigationConfig';
 import { NotificationDropdown } from './NotificationDropdown';
 import { TopNavBar } from './TopNavBar';
 import { UserProfileMenu } from './UserProfileMenu';
@@ -12,21 +14,23 @@ interface TopHeaderProps {
   headerRef: React.RefObject<HTMLElement>;
   homePath: string;
   user: AuthenticatedUser;
-  theme: ThemeMode;
   pathname: string;
   search: string;
+  showDesktopNav?: boolean;
+  showLearningIntelligence?: boolean;
+  canSwitchNavLayout?: boolean;
+  navLayout?: NavLayoutMode;
+  onChangeNavLayout?: (next: NavLayoutMode) => void;
+  railCollapsed?: boolean;
+  onToggleRail?: () => void;
   mobileDrawerOpen: boolean;
   onToggleDrawer: () => void;
-  onOpenHelp: () => void;
-  showAiTrigger?: boolean;
-  aiOpen?: boolean;
-  onToggleAi?: () => void;
+  onOpenSearch: () => void;
   notifications: NotificationItem[];
   unreadCount: number;
   onRefreshNotifications: () => void;
   onMarkNotificationRead: (id: string) => Promise<void>;
   onMarkAllNotificationsRead: () => Promise<void>;
-  onChangeTheme: (next: ThemeMode) => void;
   onLogout: () => void;
 }
 
@@ -34,21 +38,23 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   headerRef,
   homePath,
   user,
-  theme,
   pathname,
   search,
+  showDesktopNav = true,
+  showLearningIntelligence,
+  canSwitchNavLayout = false,
+  navLayout = 'vertical',
+  onChangeNavLayout,
+  railCollapsed = false,
+  onToggleRail,
   mobileDrawerOpen,
   onToggleDrawer,
-  onOpenHelp,
-  showAiTrigger = false,
-  aiOpen = false,
-  onToggleAi,
+  onOpenSearch,
   notifications,
   unreadCount,
   onRefreshNotifications,
   onMarkNotificationRead,
   onMarkAllNotificationsRead,
-  onChangeTheme,
   onLogout,
 }) => {
   const roles = ((user.effective_roles && user.effective_roles.length > 0 ? user.effective_roles : user.roles) || []) as UserRole[];
@@ -84,31 +90,33 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
         </div>
 
         <div className="saas-header__center">
-          <TopNavBar roles={roles} pathname={pathname} search={search} />
+          {showDesktopNav ? (
+            <TopNavBar
+              roles={roles}
+              pathname={pathname}
+              search={search}
+              showLearningIntelligence={showLearningIntelligence}
+            />
+          ) : null}
         </div>
 
         <div className="saas-header__right">
-          {showAiTrigger && onToggleAi && (
+          <GlobalSearchTrigger onOpen={onOpenSearch} />
+
+          {showDesktopNav && canSwitchNavLayout && onChangeNavLayout && (
             <button
               type="button"
-              className={`saas-icon-btn${aiOpen ? ' is-active' : ''}`}
-              aria-label={aiOpen ? 'Đóng trợ lý AI' : 'Mở trợ lý AI'}
-              aria-expanded={aiOpen}
-              title={aiOpen ? 'Đóng trợ lý AI' : 'Trợ lý AI'}
-              onClick={onToggleAi}
+              className="saas-icon-btn saas-nav-mode-btn"
+              onClick={() => onChangeNavLayout('vertical')}
+              aria-label="Chuyển sang thanh menu dọc"
+              title="Chuyển sang thanh menu dọc"
             >
-              <IconMessageSquare size={18} />
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="2.5" />
+                <path d="M9 3v18" />
+              </svg>
             </button>
           )}
-
-          <button
-            type="button"
-            className="saas-icon-btn"
-            aria-label="Trung tâm hỗ trợ và phím tắt"
-            onClick={onOpenHelp}
-          >
-            <IconHelpCircle size={19} />
-          </button>
 
           <NotificationDropdown
             notifications={notifications}
@@ -120,8 +128,11 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
 
           <UserProfileMenu
             user={user}
-            theme={theme}
-            onChangeTheme={onChangeTheme}
+            canSwitchNavLayout={canSwitchNavLayout}
+            navLayout={navLayout}
+            onChangeNavLayout={onChangeNavLayout}
+            railCollapsed={railCollapsed}
+            onToggleRail={onToggleRail}
             onLogout={onLogout}
           />
         </div>

@@ -1,27 +1,79 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useBreadcrumbTrail } from '../../../layout/BreadcrumbContext';
-import { LearnLesson, WikiPageItem, masterApi, saveBlob, teachingApi } from '../../api';
+import { LearnLesson, WikiPageItem, learningIntelligenceApi, masterApi, saveBlob, teachingApi } from '../../api';
 import { BlockList } from '../../BlockRenderer';
 import {
-  Badge, Btn, Card, EmptyState, ErrorState, Loading, Modal, PageHeader, ProgressMeter, SmartImage, StatCard, Tabs, Tone,
-  displayClassTitle, errMsg, fmtDate, fmtDateTime, fmtPct, fmtTime, fmtWeekday, label, useAsync, useToast,
+  Badge, Btn, Card, CodeChip, ContentTypeSymbol, EmptyState, ErrorState, Loading, Modal, PageHeader, ProgressMeter, SearchInput, SegmentedControl, StatCard, Tabs, Tone, ViewModeToggle,
+  displayClassTitle, errMsg, fmtDate, fmtDateTime, fmtDecimal, fmtPct, fmtScore, fmtTime, fmtWeekday, label, normalizeViText, useAsync, useToast,
 } from '../../ui';
 import { StudentAssignmentsPage, StudentExamsPage } from './StudentAssessmentPages';
 import { StudentLeaveRequestsPage } from '../schedule/LeaveRequestsPage';
 import { StudentWikiPanel } from '../shared/WikiPanel';
 import { ForumWorkspace } from '../shared/ForumPanel';
 import { WikiAnnotatedText, WikiReaderProvider } from '../../WikiText';
-import { IconCheck, IconMoon, IconSun } from '../../components/Icons';
+import { IconBookOpen, IconCalendar, IconCheck } from '../../components/Icons';
 import { OutcomeStatusPill, formatOutcomeLabel } from '../../components/OutcomeHelpers';
 
 // ------------------------------------------------------------------ /learn — Trang chủ học viên
+
+function formatRelativeVi(iso: string | null | undefined): string {
+  if (!iso) return '—';
+  const ts = new Date(iso).getTime();
+  if (Number.isNaN(ts)) return fmtDate(iso);
+  const diffSec = Math.round((Date.now() - ts) / 1000);
+  if (diffSec < 60) return 'Vừa xong';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin} phút trước`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour} giờ trước`;
+  const diffDay = Math.floor(diffHour / 24);
+  if (diffDay === 1) return 'Hôm qua';
+  if (diffDay < 7) return `${diffDay} ngày trước`;
+  return fmtDate(iso);
+}
+
+function formatDueLabelVi(iso: string | null | undefined, kind: 'due' | 'session'): string {
+  if (!iso) return kind === 'due' ? 'Đang mở' : 'Đang cập nhật';
+  const target = new Date(iso);
+  if (Number.isNaN(target.getTime())) return fmtDate(iso);
+  const now = new Date();
+  const diffMs = target.getTime() - now.getTime();
+  if (kind === 'session') {
+    const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+    const startTarget = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime();
+    const dayDiff = Math.round((startTarget - startToday) / 86400000);
+    if (dayDiff === 0) return `Hôm nay · ${fmtTime(iso)}`;
+    if (dayDiff === 1) return `Ngày mai · ${fmtTime(iso)}`;
+    return `${fmtTime(iso)} · ${fmtDate(iso)}`;
+  }
+  if (diffMs < 0) return 'Đã quá hạn';
+  const diffHours = Math.ceil(diffMs / 3600000);
+  if (diffHours < 24) return `Còn ${diffHours} giờ`;
+  const diffDays = Math.ceil(diffMs / 86400000);
+  return `Còn ${diffDays} ngày`;
+}
+
+function parseDateTile(iso: string | null | undefined): { month: string; day: string } {
+  if (!iso) return { month: 'Mở', day: '•' };
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return { month: 'Mở', day: '•' };
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    month: 'numeric',
+    day: '2-digit',
+    timeZone: 'Asia/Ho_Chi_Minh',
+  }).formatToParts(d);
+  const m = parts.find((p) => p.type === 'month')?.value || '';
+  const day = parts.find((p) => p.type === 'day')?.value || '';
+  return { month: `Th${m}`, day };
+}
 
 export const StudentHomePage: React.FC = () => {
   const toast = useToast();
   const overviewReq = useAsync(() => masterApi.getStudentOverview(), []);
   const classesReq = useAsync(() => teachingApi.learnClasses(), []);
   const learnOutcomesReq = useAsync(() => masterApi.getLearnOutcomes().catch(() => ({ items: [] })), []);
+  const liAccessReq = useAsync(() => learningIntelligenceApi.access().catch(() => ({ visible: false })), []);
   const [sp, setSp] = useSearchParams();
   const [code, setCode] = useState('');
   const [checkInOpen, setCheckInOpen] = useState(false);
@@ -33,8 +85,10 @@ export const StudentHomePage: React.FC = () => {
     else next.set('view', nextView);
     setSp(next, { replace: true });
   };
-  const [feedTab, setFeedTab] = useState<'schedule' | 'tasks' | 'grades' | 'forum'>('schedule');
+  const [classQuery, setClassQuery] = useState('');
+  const [classViewMode, setClassViewMode] = useState<'grid' | 'table'>('grid');
   const [joiningSessionId, setJoiningSessionId] = useState<string | null>(null);
+  const [showAllUpcoming, setShowAllUpcoming] = useState(false);
   const [joinResult, setJoinResult] = useState<{
     sessionTitle: string;
     join_url: string;
@@ -106,66 +160,202 @@ export const StudentHomePage: React.FC = () => {
   };
 
   const ov = overviewReq.data;
-  const tasksTotal = (ov?.pending_assignments_count || 0) + (ov?.pending_exams_count || 0);
-  const progressPct = ov ? Math.min(100, Math.max(0, Math.round(ov.overall_progress_pct || 0))) : 0;
-  const attPct = ov && ov.attendance_summary.rate !== null ? Math.min(100, Math.max(0, Math.round(ov.attendance_summary.rate))) : 100;
-  const taskClearPct = ov
-    ? (tasksTotal === 0 ? 100 : Math.round((ov.completed_lessons / Math.max(1, ov.completed_lessons + tasksTotal)) * 100))
-    : 100;
+  const classesList = classesReq.data?.items || [];
+  const filteredLearnClasses = useMemo(() => {
+    const q = normalizeViText(classQuery);
+    if (!q) return classesList;
+    return classesList.filter((cls) =>
+      normalizeViText(`${cls.code} ${cls.title} ${cls.subject || ''} ${cls.instructor_name || ''}`).includes(q)
+    );
+  }, [classesList, classQuery]);
+
+  const heroTarget = useMemo(() => {
+    if (ov?.continue_learning) {
+      const matched = classesList.find((c) => c.id === ov.continue_learning!.class_id);
+      const completedCount = Number(matched?.progress?.completed ?? 0);
+      const totalCount = Number(matched?.progress?.total ?? 0);
+      const pct = totalCount > 0
+        ? Math.min(100, Math.max(0, Math.round((completedCount / totalCount) * 100)))
+        : Math.min(100, Math.max(0, Math.round(ov.overall_progress_pct || 0)));
+      const classCode = ov.continue_learning.class_code || matched?.code || matched?.subject;
+      return {
+        eyebrow: classCode ? `Đang học · ${classCode}` : 'Đang học',
+        title: matched ? displayClassTitle(matched) : ov.continue_learning.class_title,
+        subtitle: `Bài học hiện tại: ${ov.continue_learning.lesson_title}`,
+        progressLabel: totalCount > 0 ? `${completedCount}/${totalCount} bài · ${pct}%` : `${pct}%`,
+        pct,
+        ctaLabel: 'Tiếp tục bài học',
+        to: `/learn/classes/${ov.continue_learning.class_id}/lessons/${ov.continue_learning.lesson_id}`,
+      };
+    }
+    const firstClass = classesList.find((c) => c.resume_lesson_id) || classesList[0];
+    if (firstClass) {
+      const completedCount = Number(firstClass.progress?.completed ?? 0);
+      const totalCount = Number(firstClass.progress?.total ?? 0);
+      const pct = totalCount > 0
+        ? Math.min(100, Math.max(0, Math.round((completedCount / totalCount) * 100)))
+        : 0;
+      return {
+        eyebrow: `${completedCount > 0 ? 'Đang học' : 'Môn học'} · ${firstClass.code}`,
+        title: displayClassTitle(firstClass),
+        subtitle: firstClass.subject ? `Chuyên đề: ${firstClass.subject}` : `Giảng viên: ${firstClass.instructor_name || 'Đang cập nhật'}`,
+        progressLabel: totalCount > 0 ? `${completedCount}/${totalCount} bài · ${pct}%` : 'Chưa có bài học',
+        pct,
+        ctaLabel: firstClass.resume_lesson_id ? (completedCount > 0 ? 'Tiếp tục học' : 'Bắt đầu học') : 'Vào lớp học',
+        to: firstClass.resume_lesson_id
+          ? `/learn/classes/${firstClass.id}/lessons/${firstClass.resume_lesson_id}`
+          : `/learn/classes/${firstClass.id}`,
+      };
+    }
+    return null;
+  }, [ov, classesList]);
+
+  const upcomingItems = useMemo(() => {
+    if (!ov) return [];
+    const rows: Array<{
+      key: string;
+      title: string;
+      meta: string;
+      dateIso: string | null;
+      sortTs: number;
+      tone: 'danger' | 'warning' | 'info' | 'accent';
+      to: string;
+    }> = [];
+    for (const ex of ov.pending_exams) {
+      const ts = ex.close_at ? new Date(ex.close_at).getTime() : Number.MAX_SAFE_INTEGER - 1;
+      rows.push({
+        key: `exam-${ex.id}`,
+        title: ex.title,
+        meta: `${ex.class_code} · ${formatDueLabelVi(ex.close_at, 'due')}`,
+        dateIso: ex.close_at,
+        sortTs: Number.isNaN(ts) ? Number.MAX_SAFE_INTEGER : ts,
+        tone: 'danger',
+        to: `/learn/classes/${ex.class_id}?tab=exams`,
+      });
+    }
+    for (const asg of ov.pending_assignments) {
+      const ts = asg.due_at ? new Date(asg.due_at).getTime() : Number.MAX_SAFE_INTEGER - 1;
+      rows.push({
+        key: `asg-${asg.id}`,
+        title: asg.title,
+        meta: `${asg.class_code} · ${formatDueLabelVi(asg.due_at, 'due')}`,
+        dateIso: asg.due_at,
+        sortTs: Number.isNaN(ts) ? Number.MAX_SAFE_INTEGER : ts,
+        tone: 'warning',
+        to: `/learn/classes/${asg.class_id}?tab=assignments`,
+      });
+    }
+    for (const s of ov.upcoming_sessions) {
+      const ts = s.scheduled_start_at ? new Date(s.scheduled_start_at).getTime() : Number.MAX_SAFE_INTEGER;
+      rows.push({
+        key: `ses-${s.session_id}`,
+        title: s.session_title,
+        meta: `${s.class_code} · ${formatDueLabelVi(s.scheduled_start_at, 'session')}`,
+        dateIso: s.scheduled_start_at,
+        sortTs: Number.isNaN(ts) ? Number.MAX_SAFE_INTEGER : ts,
+        tone: s.delivery_mode === 'ONLINE' ? 'accent' : 'info',
+        to: `/learn/classes/${s.class_id}`,
+      });
+    }
+    return rows.sort((a, b) => a.sortTs - b.sortTs).slice(0, 5);
+  }, [ov]);
+
+  const activeUpcomingCount = ov
+    ? ov.pending_assignments_count + ov.pending_exams_count + ov.upcoming_sessions.length
+    : 0;
+
+  const recentActivities = useMemo(() => {
+    if (!ov) return [];
+    const rows: Array<{
+      key: string;
+      title: string;
+      time: string;
+      sortTs: number;
+      tone: 'success' | 'warning' | 'danger' | 'info' | 'neutral';
+    }> = [];
+    for (const g of ov.recent_grades) {
+      const ts = new Date(g.updated_at).getTime() || 0;
+      rows.push({
+        key: `grade-${g.id}`,
+        title: `Đã có điểm: ${g.title} (${g.score}/${g.max_score})`,
+        time: formatRelativeVi(g.updated_at),
+        sortTs: ts,
+        tone: 'success',
+      });
+    }
+    for (const f of ov.recent_forum_activity) {
+      const ts = new Date(f.last_activity_at).getTime() || 0;
+      rows.push({
+        key: `forum-${f.id}`,
+        title: `Thảo luận: ${f.title}`,
+        time: formatRelativeVi(f.last_activity_at),
+        sortTs: ts,
+        tone: 'info',
+      });
+    }
+    for (const n of ov.notifications?.items || []) {
+      const ts = new Date(n.created_at).getTime() || 0;
+      rows.push({
+        key: `notif-${n.id}`,
+        title: n.title,
+        time: formatRelativeVi(n.created_at),
+        sortTs: ts,
+        tone: n.is_read ? 'neutral' : 'warning',
+      });
+    }
+    return rows.sort((a, b) => b.sortTs - a.sortTs).slice(0, 5);
+  }, [ov]);
 
   return (
     <div className="t-page bento-page">
-      <div className="bento-context">
-        <div className="bento-context__left">
-          <div className="bento-context__title-row">
-            <h1>Không gian học tập</h1>
-            <span className="bento-live-pill">
-              <span className="bento-live-dot" aria-hidden="true" />
-              Đang học
+      <div className="trn-dash-head">
+        <div className="trn-dash-head__copy">
+          <h1 className="trn-dash-head__title">Không gian học tập</h1>
+          <div className="trn-dash-meta">
+            <span className="trn-dash-meta__item tabular-nums">
+              <IconBookOpen size={14} />
+              <span>{classesList.length || ov?.total_classes || 0} môn đang học</span>
             </span>
+            {activeUpcomingCount > 0 && (
+              <span className="trn-dash-meta__item tabular-nums">
+                <IconCalendar size={14} />
+                <span>{activeUpcomingCount} việc sắp tới</span>
+              </span>
+            )}
           </div>
-          <span className="bento-muted">
-            Theo dõi nhanh tiến độ, lịch học và các đầu việc đến hạn.
-          </span>
         </div>
 
         <div className="bento-context__right">
-          <div className="bento-segmented" role="tablist" aria-label="Chế độ xem học tập">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={view === 'overview'}
-              className={`bento-seg-btn ${view === 'overview' ? 'is-active' : ''}`}
-              onClick={() => setView('overview')}
-            >
-              Tổng quan
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={view === 'classes'}
-              className={`bento-seg-btn ${view === 'classes' ? 'is-active' : ''}`}
-              onClick={() => setView('classes')}
-            >
-              Môn học
-              {(classesReq.data?.items.length ?? ov?.total_classes) !== undefined
-                ? ` (${classesReq.data?.items.length ?? ov?.total_classes})`
-                : ''}
-            </button>
-          </div>
+          <SegmentedControl
+            size="sm"
+            ariaLabel="Chế độ xem học tập"
+            value={view}
+            onChange={setView}
+            options={[
+              { value: 'overview', label: 'Tổng quan' },
+              {
+                value: 'classes',
+                label: 'Môn học',
+                count: classesReq.data?.items.length ?? ov?.total_classes,
+              },
+            ]}
+          />
 
-          <button type="button" className="bento-pill-action" onClick={() => setCheckInOpen(true)}>
+          <Btn variant="secondary" onClick={() => setCheckInOpen(true)}>
             Điểm danh 6 số
-          </button>
+          </Btn>
 
-          {ov?.continue_learning && (
+          {liAccessReq.data?.visible && (
+            <Link className="t-btn t-btn--ghost" to="/learn/intelligence">
+              Phân tích học tập
+            </Link>
+          )}
+
+          {ov?.continue_learning && view === 'classes' && (
             <Link
-              className="bento-pill-action bento-pill-action--primary"
+              className="t-btn t-btn--primary"
               to={`/learn/classes/${ov.continue_learning.class_id}/lessons/${ov.continue_learning.lesson_id}`}
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                <polygon points="6 3 20 12 6 21 6 3" />
-              </svg>
               Tiếp tục học
             </Link>
           )}
@@ -176,320 +366,216 @@ export const StudentHomePage: React.FC = () => {
       {overviewReq.error && !ov && <ErrorState error={overviewReq.error} onRetry={overviewReq.reload} />}
 
       {ov && view === 'overview' && (
-        <>
-          <div className="bento-top-grid">
-            <section
-              className="bento-card"
-              aria-label="Tiến độ học tập tổng thể"
-              style={{
-                background: 'var(--hero-surface-bg, var(--bg-surface))',
-                borderColor: 'var(--hero-surface-border, var(--border-subtle))',
-              }}
-            >
-              <div className="bento-card__head">
-                <span className="bento-card__label">Tiến độ học tập</span>
-                <span className="edu-code tabular-nums">{ov.completed_lessons}/{ov.total_lessons} bài</span>
+        <div className="stu-dash-grid">
+          <div className="stu-dash-main">
+            {/* Tiếp tục học */}
+            <section aria-label="Tiếp tục học">
+              <div className="stu-dash-sec-head">
+                <h2 className="stu-dash-sec-title">Tiếp tục học</h2>
               </div>
-              <div>
-                <div className="bento-hero__num">{fmtPct(ov.overall_progress_pct)}</div>
-                <p className="bento-muted" style={{ margin: '6px 0 0' }}>
-                  {ov.continue_learning ? `Đang học: ${ov.continue_learning.lesson_title}` : 'Hoàn thành đều đặn các bài giảng mỗi ngày'}
-                </p>
-              </div>
-              <div className="bento-pill-actions">
-                <Link className="bento-pill-action" to="/learn/exams">Kiểm tra</Link>
-                <Link className="bento-pill-action" to="/learn/assignments">Bài tập</Link>
-                <Link className="bento-pill-action" to="/learn/leave-requests">Xin nghỉ</Link>
-              </div>
-            </section>
-
-            <div className="bento-kpi-trio">
-              <button type="button" className="bento-kpi-trigger" onClick={() => setView('classes')}>
-                <div className="bento-card bento-kpi-card">
-                  <div className="bento-card__head">
-                    <div className="bento-kpi-title">
-                      <span className="bento-icon-circle bento-icon-circle--learning" aria-hidden="true">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
+              {heroTarget ? (
+                <div className="stu-continue-hero">
+                  <div className="stu-continue-hero__copy">
+                    <span className="stu-continue-hero__eyebrow">{heroTarget.eyebrow}</span>
+                    <h3 className="stu-continue-hero__title">{heroTarget.title}</h3>
+                    <p className="stu-continue-hero__sub">{heroTarget.subtitle}</p>
+                  </div>
+                  <div className="stu-continue-hero__foot">
+                    <div className="stu-continue-hero__progress">
+                      <div className="stu-continue-hero__progress-meta">
+                        <span>Tiến độ khóa học</span>
+                        <span className="tabular-nums">{heroTarget.progressLabel}</span>
+                      </div>
+                      <div className="stu-continue-hero__track" role="progressbar" aria-valuenow={heroTarget.pct} aria-valuemin={0} aria-valuemax={100}>
+                        <div className="stu-continue-hero__fill" style={{ width: `${heroTarget.pct}%` }} />
+                      </div>
+                    </div>
+                    <Link className="stu-continue-hero__cta" to={heroTarget.to}>
+                      <span>{heroTarget.ctaLabel}</span>
+                      <span className="stu-continue-hero__play" aria-hidden="true">
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M8 5v14l11-7z" />
                         </svg>
                       </span>
-                      <span className="bento-muted">Môn học</span>
-                    </div>
-                  </div>
-                  <div>
-                    <div className="bento-kpi__num">{ov.total_classes}</div>
-                    <div className="bento-muted" style={{ marginTop: 4 }}>Đơn nghỉ chờ: {ov.pending_leave_requests}</div>
+                    </Link>
                   </div>
                 </div>
-              </button>
-
-              <button type="button" className="bento-kpi-trigger" onClick={() => setFeedTab('tasks')}>
-                <div className="bento-card bento-kpi-card">
-                  <div className="bento-card__head">
-                    <div className="bento-kpi-title">
-                      <span className="bento-icon-circle bento-icon-circle--streak" aria-hidden="true">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                          <rect width="8" height="4" x="8" y="2" rx="1" ry="1" />
-                          <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
-                          <path d="M9 14h6" />
-                        </svg>
-                      </span>
-                      <span className="bento-muted">Việc cần làm</span>
-                    </div>
-                  </div>
-                  <div>
-                    <div className="bento-kpi__num" style={{ color: tasksTotal > 0 ? 'var(--status-warning)' : undefined }}>
-                      {tasksTotal}
-                    </div>
-                    <div className="bento-muted" style={{ marginTop: 4 }}>
-                      {ov.pending_assignments_count} bài tập · {ov.pending_exams_count} đề thi
-                    </div>
-                  </div>
-                </div>
-              </button>
-
-              <div className="bento-card bento-kpi-card">
-                <div className="bento-card__head">
-                  <div className="bento-kpi-title">
-                    <span className="bento-icon-circle bento-icon-circle--brand" aria-hidden="true">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
-                        <circle cx="12" cy="12" r="9" />
-                        <path d="m9 12 2 2 4-4" />
-                      </svg>
-                    </span>
-                    <span className="bento-muted">Chuyên cần</span>
-                  </div>
-                </div>
-                <div>
-                  <div className="bento-kpi__num">{fmtPct(ov.attendance_summary.rate)}</div>
-                  <div className="bento-muted" style={{ marginTop: 4 }}>
-                    {ov.attendance_summary.present} có mặt · {ov.attendance_summary.absent} vắng
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="bento-split">
-            <section className="bento-card" aria-label="Hoạt động học tập">
-              <div className="bento-card__head">
-                <div className="bento-segmented" role="tablist" aria-label="Chọn mục học tập">
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={feedTab === 'schedule'}
-                    className={`bento-seg-btn ${feedTab === 'schedule' ? 'is-active' : ''}`}
-                    onClick={() => setFeedTab('schedule')}
-                  >
-                    Lịch học ({ov.upcoming_sessions.length})
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={feedTab === 'tasks'}
-                    className={`bento-seg-btn ${feedTab === 'tasks' ? 'is-active' : ''}`}
-                    onClick={() => setFeedTab('tasks')}
-                  >
-                    Cần làm ({tasksTotal})
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={feedTab === 'grades'}
-                    className={`bento-seg-btn ${feedTab === 'grades' ? 'is-active' : ''}`}
-                    onClick={() => setFeedTab('grades')}
-                  >
-                    Điểm mới ({ov.recent_grades.length})
-                  </button>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={feedTab === 'forum'}
-                    className={`bento-seg-btn ${feedTab === 'forum' ? 'is-active' : ''}`}
-                    onClick={() => setFeedTab('forum')}
-                  >
-                    Thảo luận ({ov.recent_forum_activity.length})
-                  </button>
-                </div>
-                <Link className="t-btn t-btn--small t-btn--ghost" to="/learn/schedule">Xem lịch →</Link>
-              </div>
-
-              {feedTab === 'schedule' && (
-                ov.upcoming_sessions.length === 0 ? (
-                  <EmptyState title="Không có buổi học nào sắp tới" />
-                ) : (
-                  <div className="bento-row-list">
-                    {ov.upcoming_sessions.slice(0, 3).map((s) => (
-                      <div key={s.session_id} className="bento-row">
-                        <div>
-                          <Link className="t-row-link" to={`/learn/classes/${s.class_id}`}>{s.session_title}</Link>
-                          <span className="t-sub">{s.class_code} · {s.room_or_link || label('delivery', s.delivery_mode)}</span>
-                        </div>
-                        <span className="t-sub tabular-nums" style={{ whiteSpace: 'nowrap' }}>{fmtDateTime(s.scheduled_start_at)}</span>
-                      </div>
-                    ))}
-                  </div>
-                )
-              )}
-
-              {feedTab === 'tasks' && (
-                ov.pending_exams.length === 0 && ov.pending_assignments.length === 0 ? (
-                  <EmptyState title="Bạn đã hoàn tất các bài kiểm tra & bài tập đến hạn" />
-                ) : (
-                  <div className="bento-row-list">
-                    {ov.pending_exams.slice(0, 2).map((ex) => (
-                      <div key={ex.id} className="bento-row">
-                        <div>
-                          <Tone tone="warning">Kiểm tra</Tone>{' '}
-                          <Link className="t-row-link" to={`/learn/classes/${ex.class_id}?tab=exams`}>{ex.title}</Link>
-                          <span className="t-sub tabular-nums">{ex.class_code} · {ex.time_limit_minutes} phút</span>
-                        </div>
-                        <span className="t-sub tabular-nums">{ex.close_at ? fmtDate(ex.close_at) : 'Đang mở'}</span>
-                      </div>
-                    ))}
-                    {ov.pending_assignments.slice(0, 2).map((asg) => (
-                      <div key={asg.id} className="bento-row">
-                        <div>
-                          <Tone tone="info">Bài tập</Tone>{' '}
-                          <Link className="t-row-link" to={`/learn/classes/${asg.class_id}?tab=assignments`}>{asg.title}</Link>
-                          <span className="t-sub tabular-nums">{asg.class_code} · Tối đa {asg.max_score}đ</span>
-                        </div>
-                        <span className="t-sub tabular-nums">{asg.due_at ? fmtDate(asg.due_at) : 'Không hạn'}</span>
-                      </div>
-                    ))}
-                  </div>
-                )
-              )}
-
-              {feedTab === 'grades' && (
-                ov.recent_grades.length === 0 ? (
-                  <EmptyState title="Chưa có điểm mới" />
-                ) : (
-                  <div className="bento-row-list">
-                    {ov.recent_grades.slice(0, 3).map((g) => (
-                      <div key={g.id} className="bento-row">
-                        <div>
-                          <Link className="t-row-link" to={`/learn/classes/${g.class_id}?tab=grades`}>{g.title}</Link>
-                          <span className="t-sub">{g.class_code}</span>
-                        </div>
-                        <strong className="tabular-nums">{g.score}/{g.max_score}</strong>
-                      </div>
-                    ))}
-                  </div>
-                )
-              )}
-
-              {feedTab === 'forum' && (
-                ov.recent_forum_activity.length === 0 ? (
-                  <EmptyState title="Chưa có thảo luận mới" />
-                ) : (
-                  <div className="bento-row-list">
-                    {ov.recent_forum_activity.slice(0, 3).map((f) => (
-                      <div key={f.id} className="bento-row">
-                        <div>
-                          <strong>{f.title}</strong>
-                          <span className="t-sub">{f.forum_title} · {f.author_name}</span>
-                        </div>
-                        <span className="t-sub tabular-nums">{f.reply_count} trả lời</span>
-                      </div>
-                    ))}
-                  </div>
-                )
+              ) : (
+                <Card>
+                  <EmptyState
+                    title="Chưa có môn học nào đang theo học"
+                    text="Khi được xếp vào lớp môn học, bài học gần nhất của bạn sẽ xuất hiện tại đây."
+                  />
+                </Card>
               )}
             </section>
 
-            <section className="bento-card" aria-label="Mục tiêu học kỳ">
-              <div className="bento-card__head">
-                <h2>Mục tiêu học kỳ</h2>
-                <button
-                  type="button"
-                  className="bento-pill-action bento-pill-action--light"
-                  style={{ minHeight: 34, padding: '0 12px', fontSize: 13 }}
-                  onClick={() => setView('classes')}
-                >
-                  Xem môn học →
-                </button>
-              </div>
-
-              <div className="bento-goal-list">
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                    <strong>Hoàn thành bài giảng</strong>
-                    <span className="bento-muted tabular-nums">{ov.completed_lessons}/{ov.total_lessons} ({progressPct}%)</span>
-                  </div>
-                  <div className="bento-goal-track">
-                    <div className="bento-goal-fill" style={{ width: `${progressPct}%`, backgroundColor: 'var(--accent-learning)' }} />
-                  </div>
-                </div>
-
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                    <strong>Chuyên cần</strong>
-                    <span className="bento-muted tabular-nums">{fmtPct(ov.attendance_summary.rate)}</span>
-                  </div>
-                  <div className="bento-goal-track">
-                    <div className="bento-goal-fill" style={{ width: `${attPct}%`, backgroundColor: 'var(--brand-primary)' }} />
-                  </div>
-                </div>
-
-                <div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                    <strong>Bài tập & Kiểm tra</strong>
-                    <span className="bento-muted tabular-nums">{tasksTotal} đang chờ</span>
-                  </div>
-                  <div className="bento-goal-track">
-                    <div className="bento-goal-fill" style={{ width: `${taskClearPct}%`, backgroundColor: 'var(--accent-streak)' }} />
-                  </div>
-                </div>
-              </div>
-            </section>
-          </div>
-        </>
-      )}
-
-      {/* Chuẩn đầu ra Khóa học của tôi (§12.1 — tự động ẩn nếu khóa học không dùng chuẩn đầu ra) */}
-      {(learnOutcomesReq.data?.items || []).length > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {(learnOutcomesReq.data?.items || []).map((cohOut) => (
-            <Card
-              key={cohOut.cohort_id}
-              title={`Chuẩn đầu ra khóa học: ${cohOut.cohort_title}`}
-              actions={
-                <span className="t-sub tabular-nums" style={{ margin: 0, fontWeight: 600 }}>
-                  Đã đạt {cohOut.passed_count}/{cohOut.total_outcomes} ({fmtPct(cohOut.completion_pct)})
-                </span>
-              }
-            >
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <ProgressMeter value={cohOut.passed_count} total={Math.max(1, cohOut.total_outcomes)} label="Tiến độ chuẩn đầu ra" />
-                {cohOut.missing_mandatory_outcomes.length > 0 && (
-                  <div className="m-semantic-notice" data-tone="warning">
-                    <strong>Chuẩn đầu ra bắt buộc còn thiếu:</strong>{' '}
-                    {cohOut.missing_mandatory_outcomes.map((m) => formatOutcomeLabel(m.name)).join(' · ')}
-                  </div>
+            {/* Môn học đã đăng ký */}
+            <section aria-label="Môn học đã đăng ký">
+              <div className="stu-dash-sec-head">
+                <h2 className="stu-dash-sec-title">Môn học đã đăng ký</h2>
+                {classesList.length > 0 && (
+                  <Btn small variant="ghost" onClick={() => setView('classes')}>
+                    Xem tất cả ({classesList.length})
+                  </Btn>
                 )}
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 8 }}>
-                  {cohOut.outcomes.map((o) => (
-                    <div
-                      key={o.id}
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        gap: 8,
-                        padding: '8px 10px',
-                        borderRadius: 'var(--radius-sm)',
-                        border: '1px solid var(--border-subtle)',
-                      }}
-                    >
-                      <span style={{ fontSize: 13 }}>{formatOutcomeLabel(o.name)}</span>
-                      <OutcomeStatusPill status={o.status} />
-                    </div>
-                  ))}
-                </div>
               </div>
-            </Card>
-          ))}
+              {classesReq.loading && classesList.length === 0 ? (
+                <Loading rows={3} />
+              ) : classesList.length === 0 ? (
+                <Card>
+                  <EmptyState
+                    title="Bạn chưa được xếp vào môn học nào"
+                    text="Khi giáo vụ hoặc giảng viên thêm bạn vào lớp, danh sách môn học sẽ hiển thị tại đây."
+                  />
+                </Card>
+              ) : (
+                <div className="stu-enrolled-grid">
+                  {classesList.slice(0, 6).map((cls, idx) => {
+                    const completedCount = Number(cls.progress?.completed ?? 0);
+                    const totalCount = Number(cls.progress?.total ?? 0);
+                    const hasLessons = totalCount > 0;
+                    const pct = hasLessons
+                      ? Math.min(100, Math.max(0, Math.round((completedCount / totalCount) * 100)))
+                      : 0;
+                    const thumb = cls.course?.thumbnail_url || '';
+                    const hasThumb = Boolean(thumb && (/^https?:\/\//i.test(thumb) || thumb.startsWith('/')));
+                    const target = cls.resume_lesson_id
+                      ? `/learn/classes/${cls.id}/lessons/${cls.resume_lesson_id}`
+                      : `/learn/classes/${cls.id}`;
+                    return (
+                      <Link key={cls.id} to={target} className="stu-enrolled-card">
+                        <div className="stu-enrolled-card__cover" data-variant={String(idx % 3)}>
+                          {hasThumb && (
+                            <img src={thumb} alt="" loading="lazy" decoding="async" />
+                          )}
+                          <span className="stu-enrolled-card__tag">{cls.subject || cls.code}</span>
+                        </div>
+                        <div className="stu-enrolled-card__body">
+                          <h3 className="stu-enrolled-card__title">{displayClassTitle(cls)}</h3>
+                          <span className="stu-enrolled-card__instructor">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ flexShrink: 0 }}>
+                              <circle cx="12" cy="8" r="4" />
+                              <path d="M5 20a7 7 0 0 1 14 0" />
+                            </svg>
+                            <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {cls.instructor_name || 'Đang cập nhật'}
+                            </span>
+                          </span>
+                          <div className="stu-enrolled-card__progress">
+                            {hasLessons ? (
+                              <>
+                                <div className="stu-enrolled-card__track" aria-hidden="true">
+                                  <div className="stu-enrolled-card__fill" style={{ width: `${pct}%` }} />
+                                </div>
+                                <span className="stu-enrolled-card__pct">
+                                  {completedCount}/{totalCount} bài · {pct}%
+                                </span>
+                              </>
+                            ) : (
+                              <span className="t-muted t-small">Chưa có bài học</span>
+                            )}
+                          </div>
+                        </div>
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* Chuẩn đầu ra Khóa học của tôi (§12.1) */}
+            {(learnOutcomesReq.data?.items || []).length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                {(learnOutcomesReq.data?.items || []).map((cohOut) => (
+                  <Card
+                    key={cohOut.cohort_id}
+                    title={`Chuẩn đầu ra khóa học: ${cohOut.cohort_title}`}
+                    actions={
+                      <span className="t-sub tabular-nums" style={{ margin: 0, fontWeight: 600 }}>
+                        Đã đạt {cohOut.passed_count}/{cohOut.total_outcomes} ({fmtPct(cohOut.completion_pct)})
+                      </span>
+                    }
+                  >
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                      <ProgressMeter value={cohOut.passed_count} total={Math.max(1, cohOut.total_outcomes)} label="Tiến độ chuẩn đầu ra" />
+                      {cohOut.missing_mandatory_outcomes.length > 0 && (
+                        <div className="m-semantic-notice" data-tone="warning">
+                          <strong>Chuẩn đầu ra bắt buộc còn thiếu:</strong>{' '}
+                          {cohOut.missing_mandatory_outcomes.map((m) => formatOutcomeLabel(m.name)).join(' · ')}
+                        </div>
+                      )}
+                      <div className="t-outcome-inline-list">
+                        {cohOut.outcomes.map((o) => (
+                          <div key={o.id} className="t-outcome-inline-row">
+                            <span style={{ fontSize: 13 }}>{formatOutcomeLabel(o.name)}</span>
+                            <OutcomeStatusPill status={o.status} />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <aside className="stu-dash-rail" aria-label="Sắp tới và hoạt động gần đây">
+            {/* Sắp tới */}
+            <section aria-label="Sắp tới">
+              <div className="stu-dash-sec-head">
+                <h2 className="stu-dash-sec-title">Sắp tới</h2>
+                <span className="stu-dash-count">{activeUpcomingCount} mục</span>
+              </div>
+              {upcomingItems.length === 0 ? (
+                <div className="stu-activity-card">
+                  <span className="t-muted t-small">Không có bài tập hay buổi học nào sắp tới.</span>
+                </div>
+              ) : (
+                <div className="stu-upcoming-list">
+                  {upcomingItems.map((item) => {
+                    const tile = parseDateTile(item.dateIso);
+                    return (
+                      <Link key={item.key} to={item.to} className="stu-upcoming-card">
+                        <span className="stu-date-tile" data-tone={item.tone} aria-hidden="true">
+                          <span className="stu-date-tile__month">{tile.month}</span>
+                          <span className="stu-date-tile__day">{tile.day}</span>
+                        </span>
+                        <span className="stu-upcoming-card__copy">
+                          <span className="stu-upcoming-card__title" title={item.title}>{item.title}</span>
+                          <span className="stu-upcoming-card__meta">{item.meta}</span>
+                        </span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* Hoạt động gần đây */}
+            <section aria-label="Hoạt động gần đây">
+              <div className="stu-dash-sec-head">
+                <h2 className="stu-dash-sec-title">Hoạt động gần đây</h2>
+              </div>
+              <div className="stu-activity-card">
+                {recentActivities.length === 0 ? (
+                  <span className="t-muted t-small">Chưa có hoạt động gần đây.</span>
+                ) : (
+                  <ul className="stu-timeline">
+                    {recentActivities.map((act) => (
+                      <li key={act.key} className="stu-timeline-item">
+                        <span className="stu-timeline-dot" data-tone={act.tone} aria-hidden="true" />
+                        <div className="stu-timeline-body">
+                          <span className="stu-timeline-title">{act.title}</span>
+                          <span className="stu-timeline-time">{act.time}</span>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </section>
+          </aside>
         </div>
       )}
 
@@ -505,61 +591,188 @@ export const StudentHomePage: React.FC = () => {
             />
           </Card>
         ) : (
-          <div className="t-grid-cards">
-            {(classesReq.data?.items || []).map((cls) => (
-              <article
-                key={cls.id}
-                className="t-course-card"
-                style={{ cursor: 'default', justifyContent: 'space-between', gap: 12 }}
-              >
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div className="t-course-thumb">
-                    <SmartImage src={cls.course?.thumbnail_url} alt="" fallback={<strong>{cls.code}</strong>} />
-                    <span className="t-badge">{cls.subject || cls.code}</span>
-                  </div>
-                  <div>
-                    <h3>{displayClassTitle(cls)}</h3>
-                    <span className="t-sub">Giảng viên: {cls.instructor_name || 'Đang cập nhật'}</span>
-                  </div>
-                  {cls.progress.total > 0 ? (
-                    <ProgressMeter value={cls.progress.completed} total={cls.progress.total} label={`Tiến độ ${cls.title}`} />
-                  ) : (
-                    <span className="t-sub">Giáo trình đang được giảng viên cập nhật</span>
-                  )}
-                  {cls.next_session && (
-                    <div className="bento-row" style={{ fontSize: 13, alignItems: 'flex-start', flexDirection: 'column', gap: 6 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, width: '100%', flexWrap: 'wrap' }}>
-                        <strong>{cls.next_session.session_title}</strong>
-                        {cls.next_session.virtual_room && (
-                          <Badge kind="virtualProvider" value={cls.next_session.virtual_room.provider} />
-                        )}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
+              <div style={{ flex: '1 1 240px', maxWidth: 380 }}>
+                <SearchInput
+                  value={classQuery}
+                  onChange={setClassQuery}
+                  placeholder="Tìm theo mã lớp, tên môn học, giảng viên..."
+                  label="Tìm môn học đang theo học"
+                />
+              </div>
+              <ViewModeToggle mode={classViewMode} onChange={setClassViewMode} />
+            </div>
+
+            {filteredLearnClasses.length === 0 ? (
+              <Card>
+                <EmptyState
+                  title="Không tìm thấy môn học phù hợp"
+                  action={
+                    <Btn small variant="secondary" onClick={() => setClassQuery('')}>
+                      Đặt lại tìm kiếm
+                    </Btn>
+                  }
+                />
+              </Card>
+            ) : classViewMode === 'grid' ? (
+              <div className="stu-class-grid">
+                {filteredLearnClasses.map((cls) => (
+                  <article key={cls.id} className="trn-entity-card edu-card-hover">
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                      <div className="trn-entity-card__top">
+                        <div className="trn-entity-card__head-left">
+                          <ContentTypeSymbol kind="course" size="md" />
+                          <CodeChip>{cls.code}</CodeChip>
+                          {cls.subject && <span className="t-muted t-small">· {cls.subject}</span>}
+                        </div>
+                        <Tone tone={cls.progress.completed > 0 ? 'info' : 'neutral'}>
+                          <span className="tabular-nums">{cls.progress.completed}/{cls.progress.total} bài</span>
+                        </Tone>
                       </div>
-                      <span className="t-sub tabular-nums">{fmtDateTime(cls.next_session.scheduled_start_at)}</span>
-                      {cls.next_session.virtual_room && (
-                        <Btn
-                          small
-                          variant="primary"
-                          loading={joiningSessionId === cls.next_session.session_id}
-                          onClick={() => handleJoinOnline(cls.next_session!.session_id, cls.next_session!.session_title)}
-                        >
-                          Vào phòng trực tuyến
-                        </Btn>
+
+                      <div>
+                        <h3 className="trn-entity-card__title">
+                          <Link to={`/learn/classes/${cls.id}`} className="t-row-link">
+                            {displayClassTitle(cls)}
+                          </Link>
+                        </h3>
+                        <p className="trn-entity-card__desc" style={{ marginTop: 4 }}>
+                          Giảng viên: {cls.instructor_name || 'Đang cập nhật'}
+                        </p>
+                      </div>
+
+                      {cls.progress.total > 0 ? (
+                        <ProgressMeter value={cls.progress.completed} total={cls.progress.total} label={`Tiến độ ${cls.title}`} />
+                      ) : (
+                        <span className="t-muted t-small">Giáo trình đang được giảng viên cập nhật</span>
+                      )}
+
+                      {cls.next_session && (
+                        <div className="stu-next-session">
+                          <div style={{ minWidth: 0, flex: '1 1 180px', display: 'flex', flexDirection: 'column', gap: 3 }}>
+                            <strong style={{ fontSize: 13, lineHeight: 1.35 }}>{cls.next_session.session_title}</strong>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              <span className="t-muted t-small tabular-nums">{fmtDateTime(cls.next_session.scheduled_start_at)}</span>
+                              {cls.next_session.virtual_room && (
+                                <Badge kind="virtualProvider" value={cls.next_session.virtual_room.provider} />
+                              )}
+                            </div>
+                          </div>
+                          {cls.next_session.virtual_room && (
+                            <Btn
+                              small
+                              variant="primary"
+                              loading={joiningSessionId === cls.next_session.session_id}
+                              onClick={() => handleJoinOnline(cls.next_session!.session_id, cls.next_session!.session_title)}
+                            >
+                              Vào lớp
+                            </Btn>
+                          )}
+                        </div>
                       )}
                     </div>
-                  )}
+
+                    <div className="t-actions" style={{ paddingTop: 10, borderTop: '1px solid var(--border-subtle)' }}>
+                      {cls.resume_lesson_id && (
+                        <Link
+                          className="t-btn t-btn--primary"
+                          style={{ flex: 1 }}
+                          to={`/learn/classes/${cls.id}/lessons/${cls.resume_lesson_id}`}
+                        >
+                          {cls.progress.completed > 0 ? 'Tiếp tục học' : 'Bắt đầu học'}
+                        </Link>
+                      )}
+                      <Link
+                        className="t-btn t-btn--secondary"
+                        style={{ flex: cls.resume_lesson_id ? undefined : 1 }}
+                        to={`/learn/classes/${cls.id}`}
+                      >
+                        Chi tiết lớp
+                      </Link>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <div className="t-table-card">
+                <div className="t-table-wrap">
+                  <table className="t-table t-sub-compact">
+                    <thead>
+                      <tr>
+                        <th className="t-code-col">Mã lớp</th>
+                        <th>Lớp &amp; Môn học</th>
+                        <th>Giảng viên</th>
+                        <th>Tiến độ bài học</th>
+                        <th>Buổi học sắp tới</th>
+                        <th className="t-actions-col">Thao tác</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredLearnClasses.map((cls) => (
+                        <tr key={cls.id}>
+                          <td className="t-code-col">{cls.code}</td>
+                          <td>
+                            <div className="trn-cell-stack">
+                              <Link to={`/learn/classes/${cls.id}`} className="t-course-table__link">
+                                <strong>{displayClassTitle(cls)}</strong>
+                              </Link>
+                              {cls.subject && <span className="t-muted t-small">{cls.subject}</span>}
+                            </div>
+                          </td>
+                          <td>{cls.instructor_name || 'Đang cập nhật'}</td>
+                          <td style={{ minWidth: 130 }}>
+                            {cls.progress.total > 0 ? (
+                              <ProgressMeter value={cls.progress.completed} total={cls.progress.total} />
+                            ) : (
+                              <span className="t-muted t-small">Chưa có bài học</span>
+                            )}
+                          </td>
+                          <td>
+                            {cls.next_session ? (
+                              <div className="trn-cell-stack">
+                                <span>{cls.next_session.session_title}</span>
+                                <span className="t-muted t-small tabular-nums">
+                                  {fmtDateTime(cls.next_session.scheduled_start_at)}
+                                </span>
+                              </div>
+                            ) : (
+                              <span className="t-muted t-small">—</span>
+                            )}
+                          </td>
+                          <td className="t-actions-col">
+                            <div className="t-actions" style={{ justifyContent: 'flex-end' }}>
+                              {cls.next_session?.virtual_room && (
+                                <Btn
+                                  small
+                                  variant="secondary"
+                                  loading={joiningSessionId === cls.next_session.session_id}
+                                  onClick={() => handleJoinOnline(cls.next_session!.session_id, cls.next_session!.session_title)}
+                                >
+                                  Vào lớp
+                                </Btn>
+                              )}
+                              {cls.resume_lesson_id ? (
+                                <Link
+                                  className="t-btn t-btn--small t-btn--primary"
+                                  to={`/learn/classes/${cls.id}/lessons/${cls.resume_lesson_id}`}
+                                >
+                                  {cls.progress.completed > 0 ? 'Học tiếp' : 'Bắt đầu'}
+                                </Link>
+                              ) : (
+                                <Link className="t-btn t-btn--small" to={`/learn/classes/${cls.id}`}>
+                                  Chi tiết
+                                </Link>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-                <div className="t-actions" style={{ paddingTop: 4 }}>
-                  {cls.resume_lesson_id ? (
-                    <Link className="t-btn t-btn--primary" style={{ flex: 1 }} to={`/learn/classes/${cls.id}/lessons/${cls.resume_lesson_id}`}>
-                      {cls.progress.completed > 0 ? 'Tiếp tục học' : 'Bắt đầu học'}
-                    </Link>
-                  ) : null}
-                  <Link className="t-btn" style={{ flex: cls.resume_lesson_id ? undefined : 1 }} to={`/learn/classes/${cls.id}`}>
-                    Chi tiết
-                  </Link>
-                </div>
-              </article>
-            ))}
+              </div>
+            )}
           </div>
         )
       )}
@@ -584,7 +797,7 @@ export const StudentHomePage: React.FC = () => {
             </span>
             <input
               className="t-input tabular-nums"
-              style={{ width: '100%', fontFamily: 'var(--font-mono)', fontSize: 22, letterSpacing: '0.2em', textAlign: 'center' }}
+              style={{ width: '100%', fontFamily: 'var(--font-sans)', fontSize: 22, letterSpacing: '0.2em', textAlign: 'center' }}
               inputMode="numeric"
               maxLength={6}
               value={code}
@@ -633,13 +846,13 @@ export const StudentHomePage: React.FC = () => {
               <dt>Nền tảng</dt>
               <dd><Badge kind="virtualProvider" value={joinResult.provider} /></dd>
               <dt>Mã phòng (Meeting ID)</dt>
-              <dd className="tabular-nums" style={{ fontFamily: 'var(--font-mono)', fontWeight: 700 }}>{joinResult.meeting_code || '—'}</dd>
+              <dd className="tabular-nums" style={{ fontFamily: 'var(--font-sans)', fontWeight: 700 }}>{joinResult.meeting_code || '—'}</dd>
               <dt>Mật khẩu (Passcode)</dt>
-              <dd className="tabular-nums" style={{ fontFamily: 'var(--font-mono)', fontWeight: 700 }}>{joinResult.passcode || 'Không yêu cầu'}</dd>
+              <dd className="tabular-nums" style={{ fontFamily: 'var(--font-sans)', fontWeight: 700 }}>{joinResult.passcode || 'Không yêu cầu'}</dd>
               <dt>Link tham gia</dt>
               <dd style={{ wordBreak: 'break-all' }}>
                 {joinResult.is_sandbox_room ? (
-                  <code style={{ fontFamily: 'var(--font-mono)', fontSize: 13 }}>{joinResult.join_url}</code>
+                  <code style={{ fontFamily: 'var(--font-sans)', fontSize: 13 }}>{joinResult.join_url}</code>
                 ) : (
                   <a href={joinResult.join_url} target="_blank" rel="noopener noreferrer" className="t-row-link">
                     {joinResult.join_url}
@@ -657,6 +870,7 @@ export const StudentHomePage: React.FC = () => {
 // ------------------------------------------------------------------ /learn/classes/:classId
 
 type StudentClassTab = 'lessons' | 'attendance' | 'exams' | 'assignments' | 'grades' | 'outcomes' | 'leave' | 'wiki' | 'forum';
+type StudentClassTopTab = 'lessons' | 'assessments' | 'grades_outcomes' | 'attendance_leave' | 'community';
 const VALID_STUDENT_TABS = new Set<StudentClassTab>(['lessons', 'attendance', 'exams', 'assignments', 'grades', 'outcomes', 'leave', 'wiki', 'forum']);
 const STUDENT_CLASS_TAB_LABELS: Record<StudentClassTab, string> = {
   lessons: 'Chương trình bài học',
@@ -670,6 +884,14 @@ const STUDENT_CLASS_TAB_LABELS: Record<StudentClassTab, string> = {
   forum: 'Diễn đàn',
 };
 
+function resolveStudentClassTopTab(tab: StudentClassTab): StudentClassTopTab {
+  if (tab === 'lessons') return 'lessons';
+  if (tab === 'exams' || tab === 'assignments') return 'assessments';
+  if (tab === 'grades' || tab === 'outcomes') return 'grades_outcomes';
+  if (tab === 'attendance' || tab === 'leave') return 'attendance_leave';
+  return 'community';
+}
+
 export const StudentClassPage: React.FC = () => {
   const { classId = '' } = useParams();
   const [sp, setSp] = useSearchParams();
@@ -677,6 +899,7 @@ export const StudentClassPage: React.FC = () => {
   const rawTab = sp.get('tab') as StudentClassTab | null;
   const tab: StudentClassTab = rawTab && VALID_STUDENT_TABS.has(rawTab) ? rawTab : 'lessons';
   const [joiningSessionId, setJoiningSessionId] = useState<string | null>(null);
+  const [showAllUpcoming, setShowAllUpcoming] = useState(false);
 
   const detailReq = useAsync(() => teachingApi.learnClass(classId), [classId]);
   useBreadcrumbTrail(
@@ -700,10 +923,12 @@ export const StudentClassPage: React.FC = () => {
     [classId]
   );
 
-  if (detailReq.loading) return <Loading rows={5} />;
-  if (detailReq.error || !detailReq.data) return <ErrorState error={detailReq.error} onRetry={detailReq.reload} />;
+  if (detailReq.loading) return <div className="t-page"><Loading rows={5} /></div>;
+  if (detailReq.error || !detailReq.data) return <div className="t-page"><ErrorState error={detailReq.error} onRetry={detailReq.reload} /></div>;
 
   const d = detailReq.data;
+  const allLessons = (d.chapters || []).flatMap((ch) => ch.lessons || []);
+  const nextLesson = allLessons.find((l) => l.progress_status !== 'COMPLETED') || allLessons[0] || null;
 
   const handleJoinClassSession = async (sessionId: string) => {
     setJoiningSessionId(sessionId);
@@ -746,27 +971,41 @@ export const StudentClassPage: React.FC = () => {
             {d.class.enrollment_source ? <Badge kind="enrollmentSource" value={d.class.enrollment_source} /> : null}
           </span>
         }
+        actions={
+          nextLesson ? (
+            <Link className="t-btn t-btn--primary" to={`/learn/classes/${classId}/lessons/${nextLesson.id}`}>
+              {d.progress.completed > 0 ? 'Tiếp tục học' : 'Bắt đầu học'}
+            </Link>
+          ) : undefined
+        }
       />
 
       {d.upcoming_sessions && d.upcoming_sessions.length > 0 && (
-        <Card title="Buổi học sắp tới & Phòng học trực tuyến">
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {d.upcoming_sessions.map((s) => (
+        <Card
+          title={`Buổi học sắp tới & Phòng học trực tuyến (${d.upcoming_sessions.length})`}
+          actions={
+            d.upcoming_sessions.length > 2 ? (
+              <Btn small variant="ghost" onClick={() => setShowAllUpcoming((v) => !v)}>
+                {showAllUpcoming ? 'Thu gọn' : `Xem tất cả (${d.upcoming_sessions.length})`}
+              </Btn>
+            ) : undefined
+          }
+        >
+          <div style={{ display: 'flex', flexDirection: 'column' }}>
+            {(showAllUpcoming ? d.upcoming_sessions : d.upcoming_sessions.slice(0, 2)).map((s, si) => (
               <div
                 key={s.id}
                 style={{
                   display: 'flex',
                   justifyContent: 'space-between',
                   alignItems: 'center',
-                  gap: 16,
+                  gap: 12,
                   flexWrap: 'wrap',
-                  padding: '12px 16px',
-                  borderRadius: 'var(--radius-md)',
-                  border: '1px solid var(--border-subtle)',
-                  backgroundColor: 'var(--bg-surface-subtle)',
+                  padding: '10px 0',
+                  borderTop: si > 0 ? '1px solid var(--border-subtle)' : undefined,
                 }}
               >
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: '1 1 240px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <strong>{s.title}</strong>
                     {s.virtual_room && <Badge kind="virtualProvider" value={s.virtual_room.provider} />}
@@ -784,7 +1023,7 @@ export const StudentClassPage: React.FC = () => {
                     loading={joiningSessionId === s.id}
                     onClick={() => handleJoinClassSession(s.id)}
                   >
-                    Tham gia lớp học trực tuyến
+                    Vào phòng học
                   </Btn>
                 )}
               </div>
@@ -808,25 +1047,102 @@ export const StudentClassPage: React.FC = () => {
       )}
 
       <Tabs
-        active={tab}
-        onChange={(next) => {
+        active={resolveStudentClassTopTab(tab)}
+        onChange={(nextTop) => {
           const p = new URLSearchParams(sp);
-          if (next === 'lessons') p.delete('tab');
-          else p.set('tab', next);
+          let nextTab: StudentClassTab = 'lessons';
+          if (nextTop === 'assessments') nextTab = 'exams';
+          else if (nextTop === 'grades_outcomes') nextTab = 'grades';
+          else if (nextTop === 'attendance_leave') nextTab = 'attendance';
+          else if (nextTop === 'community') nextTab = 'wiki';
+          if (nextTab === 'lessons') p.delete('tab');
+          else p.set('tab', nextTab);
           setSp(p, { replace: true });
         }}
         tabs={[
           { id: 'lessons', label: 'Chương trình bài học', badge: d.progress.total || undefined },
-          { id: 'attendance', label: 'Chuyên cần' },
-          { id: 'exams', label: 'Kiểm tra' },
-          { id: 'assignments', label: 'Bài tập' },
-          { id: 'grades', label: 'Bảng điểm' },
-          ...(classOutcomesReq.data?.has_outcomes ? [{ id: 'outcomes', label: 'Chuẩn đầu ra', badge: `${classOutcomesReq.data.passed_count}/${classOutcomesReq.data.total_outcomes}` }] : []),
-          { id: 'leave', label: 'Xin nghỉ phép' },
-          { id: 'wiki', label: 'Wiki' },
-          { id: 'forum', label: 'Diễn đàn' },
+          { id: 'assessments', label: 'Kiểm tra & Bài tập' },
+          {
+            id: 'grades_outcomes',
+            label: 'Bảng điểm & Chuẩn đầu ra',
+            badge: classOutcomesReq.data?.has_outcomes ? `${classOutcomesReq.data.passed_count}/${classOutcomesReq.data.total_outcomes}` : undefined,
+          },
+          { id: 'attendance_leave', label: 'Chuyên cần & Nghỉ phép' },
+          { id: 'community', label: 'Wiki & Diễn đàn' },
         ]}
       />
+
+      {resolveStudentClassTopTab(tab) === 'assessments' && (
+        <div>
+          <SegmentedControl
+            ariaLabel="Chọn kiểm tra hoặc bài tập"
+            value={tab === 'assignments' ? 'assignments' : 'exams'}
+            onChange={(next) => {
+              const p = new URLSearchParams(sp);
+              p.set('tab', next);
+              setSp(p, { replace: true });
+            }}
+            options={[
+              { value: 'exams', label: 'Bài kiểm tra' },
+              { value: 'assignments', label: 'Bài tập' },
+            ]}
+          />
+        </div>
+      )}
+
+      {resolveStudentClassTopTab(tab) === 'grades_outcomes' && (
+        <div>
+          <SegmentedControl
+            ariaLabel="Chọn bảng điểm hoặc chuẩn đầu ra"
+            value={tab === 'outcomes' && classOutcomesReq.data?.has_outcomes ? 'outcomes' : 'grades'}
+            onChange={(next) => {
+              const p = new URLSearchParams(sp);
+              p.set('tab', next);
+              setSp(p, { replace: true });
+            }}
+            options={[
+              { value: 'grades', label: 'Bảng điểm' },
+              ...(classOutcomesReq.data?.has_outcomes ? [{ value: 'outcomes', label: 'Chuẩn đầu ra' }] : []),
+            ]}
+          />
+        </div>
+      )}
+
+      {resolveStudentClassTopTab(tab) === 'attendance_leave' && (
+        <div>
+          <SegmentedControl
+            ariaLabel="Chọn chuyên cần hoặc xin nghỉ phép"
+            value={tab === 'leave' ? 'leave' : 'attendance'}
+            onChange={(next) => {
+              const p = new URLSearchParams(sp);
+              p.set('tab', next);
+              setSp(p, { replace: true });
+            }}
+            options={[
+              { value: 'attendance', label: 'Chuyên cần' },
+              { value: 'leave', label: 'Xin nghỉ phép' },
+            ]}
+          />
+        </div>
+      )}
+
+      {resolveStudentClassTopTab(tab) === 'community' && (
+        <div>
+          <SegmentedControl
+            ariaLabel="Chọn Wiki hoặc Diễn đàn"
+            value={tab === 'forum' ? 'forum' : 'wiki'}
+            onChange={(next) => {
+              const p = new URLSearchParams(sp);
+              p.set('tab', next);
+              setSp(p, { replace: true });
+            }}
+            options={[
+              { value: 'wiki', label: 'Wiki bài học' },
+              { value: 'forum', label: 'Diễn đàn lớp' },
+            ]}
+          />
+        </div>
+      )}
 
       {tab === 'lessons' && (
         !d.content_available || d.chapters.length === 0 ? (
@@ -837,7 +1153,7 @@ export const StudentClassPage: React.FC = () => {
             />
           </Card>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             {d.chapters.map((ch, ci) => (
               <div key={ch.id} className="t-chapter">
                 <div className="t-chapter__head">
@@ -852,16 +1168,18 @@ export const StudentClassPage: React.FC = () => {
                       </Link>
                       <span className="t-sub tabular-nums">{l.duration_minutes} phút</span>
                     </div>
-                    {l.progress_status === 'COMPLETED' ? (
-                      <Tone tone="success">Đã hoàn thành</Tone>
-                    ) : l.progress_status === 'IN_PROGRESS' ? (
-                      <Tone tone="info">Đang học</Tone>
-                    ) : (
-                      <Tone tone="neutral">Chưa học</Tone>
-                    )}
-                    <Link className="t-btn t-btn--small t-btn--primary" to={`/learn/classes/${classId}/lessons/${l.id}`}>
-                      {l.progress_status === 'COMPLETED' ? 'Ôn lại' : 'Vào học'}
-                    </Link>
+                    <div className="t-lesson-row__meta">
+                      {l.progress_status === 'COMPLETED' ? (
+                        <Tone tone="success">Đã hoàn thành</Tone>
+                      ) : l.progress_status === 'IN_PROGRESS' ? (
+                        <Tone tone="info">Đang học</Tone>
+                      ) : (
+                        <Tone tone="neutral">Chưa học</Tone>
+                      )}
+                      <Link className="t-btn t-btn--small t-btn--primary" to={`/learn/classes/${classId}/lessons/${l.id}`}>
+                        {l.progress_status === 'COMPLETED' ? 'Ôn lại' : 'Vào học'}
+                      </Link>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -893,9 +1211,9 @@ export const StudentClassPage: React.FC = () => {
                     <thead>
                       <tr>
                         <th>Buổi học</th>
-                        <th>Ngày & Giờ</th>
+                        <th className="t-date-col">Ngày &amp; Giờ</th>
                         <th>Trạng thái điểm danh</th>
-                        <th>Giờ ghi nhận</th>
+                        <th className="t-date-col">Giờ ghi nhận</th>
                         <th>Ghi chú</th>
                       </tr>
                     </thead>
@@ -903,7 +1221,7 @@ export const StudentClassPage: React.FC = () => {
                       {attReq.data.items.map((item) => (
                         <tr key={item.session_id}>
                           <td><strong>{item.session_title}</strong></td>
-                          <td className="tabular-nums">{fmtWeekday(item.scheduled_start_at)}, {fmtDate(item.scheduled_start_at)} · {fmtTime(item.scheduled_start_at)}</td>
+                          <td className="t-date-col">{fmtWeekday(item.scheduled_start_at)}, {fmtDate(item.scheduled_start_at)} · {fmtTime(item.scheduled_start_at)}</td>
                           <td>
                             {item.session_status === 'CANCELLED' ? (
                               <Badge kind="attendanceState" value="CANCELLED" />
@@ -913,7 +1231,7 @@ export const StudentClassPage: React.FC = () => {
                               <Badge kind="attendance" value="NOT_MARKED" />
                             )}
                           </td>
-                          <td className="tabular-nums">{item.check_in_at ? fmtTime(item.check_in_at) : '—'}</td>
+                          <td className="t-date-col">{item.check_in_at ? fmtTime(item.check_in_at) : '—'}</td>
                           <td>{item.note || '—'}</td>
                         </tr>
                       ))}
@@ -953,9 +1271,9 @@ export const StudentClassPage: React.FC = () => {
                       <tr>
                         <th>Đầu điểm</th>
                         <th>Loại</th>
-                        <th className="num">Điểm đạt</th>
-                        <th className="num">Hệ số</th>
-                        <th>Cập nhật</th>
+                        <th className="t-num-col">Điểm đạt</th>
+                        <th className="t-num-col">Hệ số</th>
+                        <th className="t-date-col">Cập nhật</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -963,9 +1281,9 @@ export const StudentClassPage: React.FC = () => {
                         <tr key={entry.id}>
                           <td><strong>{entry.title}</strong></td>
                           <td>{entry.source_type === 'EXAM' ? 'Kiểm tra' : 'Bài tập'}</td>
-                          <td className="num tabular-nums"><strong>{entry.score}/{entry.max_score}</strong></td>
-                          <td className="num tabular-nums">{entry.weight}</td>
-                          <td className="tabular-nums">{fmtDateTime(entry.updated_at)}</td>
+                          <td className="t-num-col tabular-nums"><strong>{fmtScore(entry.score)}/{fmtScore(entry.max_score)}</strong></td>
+                          <td className="t-num-col tabular-nums">{fmtDecimal(entry.weight, 1)}</td>
+                          <td className="t-date-col">{fmtDateTime(entry.updated_at)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1053,9 +1371,9 @@ export const StudentLessonPage: React.FC = () => {
   const [error, setError] = useState<unknown>(null);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [completing, setCompleting] = useState(false);
-  const [leftOpen, setLeftOpen] = useState(true);
-  const [rightTab, setRightTab] = useState<'wiki' | 'forum' | 'hidden'>('wiki');
-  const [cinemaFocus, setCinemaFocus] = useState(true);
+  const [drawerOpen, setDrawerOpen] = useState(true);
+  const [drawerTab, setDrawerTab] = useState<'outline' | 'forum' | 'wiki'>('outline');
+  const [outlineQuery, setOutlineQuery] = useState('');
 
   const outlineReq = useAsync(() => teachingApi.learnClass(classId), [classId]);
   const classWikiReq = useAsync(() => masterApi.listStudentClassWiki(classId), [classId]);
@@ -1127,8 +1445,8 @@ export const StudentLessonPage: React.FC = () => {
     [classId, targetLessonId]
   );
 
-  if (loading) return <Loading label="Đang mở bài học…" rows={5} />;
-  if (error || !lesson) return <ErrorState error={error} onRetry={loadLesson} />;
+  if (loading) return <div className="t-page"><Loading label="Đang mở bài học…" rows={5} /></div>;
+  if (error || !lesson) return <div className="t-page"><ErrorState error={error} onRetry={loadLesson} /></div>;
 
   const handleComplete = async () => {
     setCompleting(true);
@@ -1157,16 +1475,12 @@ export const StudentLessonPage: React.FC = () => {
     }
   };
 
-  const isCinemaActive = cinemaFocus && lesson.blocks.some((b) => b.block_type === 'video' || b.block_type === 'youtube');
   const visibleLinkedAssets = (lesson.linked_assets || []).filter(
     (a) => !a.question_id && !a.paper_set_id && a.legacy_table !== 'question_bank_items' && a.legacy_table !== 'exam_paper_sets' && a.legacy_table !== 'assignment_bank_items'
   );
 
   return (
-    <div
-      className={`t-page${isCinemaActive ? ' m-cinema-workspace' : ''}`}
-      data-theme={isCinemaActive ? 'cinema-dark' : undefined}
-    >
+    <div className="t-page">
       <PageHeader
         title={lesson.title}
         subtitle={
@@ -1180,69 +1494,22 @@ export const StudentLessonPage: React.FC = () => {
           <div className="t-actions">
             <Btn
               small
-              variant={cinemaFocus ? 'primary' : 'ghost'}
-              aria-pressed={cinemaFocus}
-              onClick={() => setCinemaFocus((v) => !v)}
+              variant="secondary"
+              aria-expanded={drawerOpen}
+              onClick={() => setDrawerOpen((v) => !v)}
             >
-              {cinemaFocus ? <><IconMoon size={14} /> Rạp chiếu: Bật</> : <><IconSun size={14} /> Rạp chiếu: Tắt</>}
-            </Btn>
-            <Btn small onClick={() => setLeftOpen((v) => !v)}>
-              {leftOpen ? 'Thu gọn mục lục' : 'Hiện mục lục'}
-            </Btn>
-            <Btn small variant={rightTab === 'wiki' ? 'primary' : 'ghost'} onClick={() => setRightTab((t) => (t === 'wiki' ? 'hidden' : 'wiki'))}>
-              Wiki bài học
-            </Btn>
-            <Btn small variant={rightTab === 'forum' ? 'primary' : 'ghost'} onClick={() => setRightTab((t) => (t === 'forum' ? 'hidden' : 'forum'))}>
-              Hỏi đáp bài học
+              {drawerOpen ? 'Ẩn ngăn nội dung' : 'Hiện ngăn nội dung'}
             </Btn>
           </div>
         }
       />
 
-      <div
-        className={`m-player-shell ${!leftOpen ? 'is-left-collapsed' : ''}`}
-        style={
-          rightTab === 'hidden'
-            ? { gridTemplateColumns: leftOpen ? '280px minmax(0, 1fr)' : 'minmax(0, 1fr)' }
-            : undefined
-        }
-      >
-        {leftOpen && (
-          <aside className="m-player-sidebar" aria-label="Mục lục khóa học">
-            <strong style={{ display: 'block', fontSize: 15, marginBottom: 12 }}>Mục lục khóa học</strong>
-            {outlineReq.error ? (
-              <ErrorState error={outlineReq.error} onRetry={outlineReq.reload} />
-            ) : (
-              <nav className="t-learn-outline" aria-label="Danh sách bài học">
-                {(outlineReq.data?.chapters || []).map((ch, ci) => (
-                  <div key={ch.id} style={{ marginBottom: 12 }}>
-                    <strong style={{ display: 'block', fontSize: 13, color: 'var(--text-secondary)', padding: '4px 12px' }}>
-                      Chương {ci + 1}. {ch.title.replace(/^Chương\s*\d+\s*[:.\-–]?\s*/i, '').trim() || ch.title}
-                    </strong>
-                    {ch.lessons.map((l, li) => (
-                      <Link
-                        key={l.id}
-                        to={`/learn/classes/${classId}/lessons/${l.id}`}
-                        aria-current={l.id === lesson.id ? 'page' : undefined}
-                      >
-                        <span>{ci + 1}.{li + 1}. {l.title.replace(/^Bài\s*\d+(?:\.\d+)?\s*[:.\-–]?\s*/i, '').trim() || l.title}</span>
-                        <span aria-label={l.progress_status === 'COMPLETED' ? 'Đã hoàn thành' : undefined} style={{ display: 'inline-flex', alignItems: 'center' }}>
-                          {l.progress_status === 'COMPLETED' ? <IconCheck size={14} /> : null}
-                        </span>
-                      </Link>
-                    ))}
-                  </div>
-                ))}
-              </nav>
-            )}
-          </aside>
-        )}
-
+      <div className={`trn-player-shell${!drawerOpen ? ' is-drawer-closed' : ''}`}>
         <div className="m-player-center m-cinema-player-stage">
           <Card>
             <WikiReaderProvider wikiPages={effectiveWikiPages}>
               {lesson.class_custom_note?.instructor_note && (
-                <div className="t-callout m-measure" style={{ marginBottom: 16 }}>
+                <div className="t-callout" style={{ marginBottom: 16 }}>
                   <strong>Dặn dò từ giảng viên lớp học</strong>
                   <span style={{ whiteSpace: 'pre-wrap' }}>
                     <WikiAnnotatedText text={lesson.class_custom_note.instructor_note} wikiPages={effectiveWikiPages} />
@@ -1251,7 +1518,7 @@ export const StudentLessonPage: React.FC = () => {
               )}
 
               {(lesson.class_custom_note?.custom_objectives || lesson.objectives) && (
-                <div className="t-callout m-measure" style={{ marginBottom: 24 }}>
+                <div className="t-callout" style={{ marginBottom: 24 }}>
                   <strong>Mục tiêu bài học</strong>
                   <span style={{ whiteSpace: 'pre-wrap' }}>
                     <WikiAnnotatedText
@@ -1353,112 +1620,77 @@ export const StudentLessonPage: React.FC = () => {
           {(visibleLinkedAssets.length > 0 ||
             (lesson.lesson_assignments?.length || 0) > 0 ||
             (lesson.lesson_exams?.length || 0) > 0) && (
-            <div style={{ marginTop: 24 }}>
-            <Card title="Tài liệu bổ trợ, Bài tập & Kiểm tra của bài học">
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                {visibleLinkedAssets.length > 0 && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <div className="t-small" style={{ fontWeight: 600 }}>Tài liệu bổ trợ gắn bài học</div>
-                    {visibleLinkedAssets.map((a) => (
-                      <div
-                        key={a.link_id}
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          gap: 8,
-                          padding: '8px 12px',
-                          borderRadius: 'var(--radius-sm)',
-                          border: '1px solid var(--border-subtle)',
-                          background: 'var(--bg-surface)',
-                        }}
-                      >
-                        <div>
-                          <strong>{a.title}</strong>
-                          {a.description && <div className="t-small t-muted">{a.description}</div>}
-                        </div>
-                        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                          {a.usage_type && <Badge kind="resourceUsage" value={a.usage_type} />}
-                          {a.url && (
-                            <a className="t-btn t-btn--small" href={a.url} target="_blank" rel="noopener noreferrer">
-                              Mở tài liệu
-                            </a>
-                          )}
-                          {a.resource_id && !a.url && (
-                            <Btn small onClick={() => teachingApi.downloadResource(a.resource_id!).then(saveBlob)}>
-                              Tải xuống
-                            </Btn>
-                          )}
+            <section className="t-lesson-extras" aria-label="Tài liệu bổ trợ, Bài tập và Kiểm tra của bài học">
+              <h2 className="t-lesson-extras__title">Tài liệu bổ trợ, Bài tập &amp; Kiểm tra của bài học</h2>
+              {visibleLinkedAssets.length > 0 && (
+                <div className="t-lesson-extras__group">
+                  <div className="t-small" style={{ fontWeight: 600 }}>Tài liệu bổ trợ gắn bài học</div>
+                  {visibleLinkedAssets.map((a) => (
+                    <div key={a.link_id} className="t-lesson-extras__row">
+                      <div>
+                        <strong>{a.title}</strong>
+                        {a.description && <div className="t-small t-muted">{a.description}</div>}
+                      </div>
+                      <div className="t-lesson-extras__actions">
+                        {a.usage_type && <Badge kind="resourceUsage" value={a.usage_type} />}
+                        {a.url && (
+                          <a className="t-btn t-btn--small" href={a.url} target="_blank" rel="noopener noreferrer">
+                            Mở tài liệu
+                          </a>
+                        )}
+                        {a.resource_id && !a.url && (
+                          <Btn small onClick={() => teachingApi.downloadResource(a.resource_id!).then(saveBlob)}>
+                            Tải xuống
+                          </Btn>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {(lesson.lesson_assignments || []).length > 0 && (
+                <div className="t-lesson-extras__group">
+                  <div className="t-small" style={{ fontWeight: 600 }}>Bài tập thực hành của bài học</div>
+                  {(lesson.lesson_assignments || []).map((asg) => (
+                    <div key={asg.id} className="t-lesson-extras__row">
+                      <div>
+                        <strong>{asg.title}</strong>
+                        <div className="t-small t-muted tabular-nums">
+                          {asg.max_score} điểm · {asg.due_at ? `Hạn nộp: ${fmtDateTime(asg.due_at)}` : 'Không giới hạn hạn nộp'}
                         </div>
                       </div>
-                    ))}
-                  </div>
-                )}
-
-                {(lesson.lesson_assignments || []).length > 0 && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <div className="t-small" style={{ fontWeight: 600 }}>Bài tập thực hành của bài học</div>
-                    {(lesson.lesson_assignments || []).map((asg) => (
-                      <div
-                        key={asg.id}
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          gap: 8,
-                          padding: '8px 12px',
-                          borderRadius: 'var(--radius-sm)',
-                          border: '1px solid var(--border-subtle)',
-                          background: 'var(--bg-surface)',
-                        }}
-                      >
-                        <div>
-                          <strong>{asg.title}</strong>
-                          <div className="t-small t-muted tabular-nums">
-                            {asg.max_score} điểm · {asg.due_at ? `Hạn nộp: ${fmtDateTime(asg.due_at)}` : 'Không giới hạn hạn nộp'}
-                          </div>
-                        </div>
+                      <div className="t-lesson-extras__actions">
                         <Link className="t-btn t-btn--small t-btn--primary" to={`/learn/assignments?class_id=${classId}`}>
                           Làm bài tập
                         </Link>
                       </div>
-                    ))}
-                  </div>
-                )}
+                    </div>
+                  ))}
+                </div>
+              )}
 
-                {(lesson.lesson_exams || []).length > 0 && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <div className="t-small" style={{ fontWeight: 600 }}>Bài kiểm tra của bài học</div>
-                    {(lesson.lesson_exams || []).map((ex) => (
-                      <div
-                        key={ex.id}
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          gap: 8,
-                          padding: '8px 12px',
-                          borderRadius: 'var(--radius-sm)',
-                          border: '1px solid var(--border-subtle)',
-                          background: 'var(--bg-surface)',
-                        }}
-                      >
-                        <div>
-                          <strong>{ex.title}</strong>
-                          <div className="t-small t-muted tabular-nums">
-                            {ex.question_count} câu · {ex.time_limit_minutes} phút · Đạt ≥ {ex.pass_score_pct}%
-                          </div>
+              {(lesson.lesson_exams || []).length > 0 && (
+                <div className="t-lesson-extras__group">
+                  <div className="t-small" style={{ fontWeight: 600 }}>Bài kiểm tra của bài học</div>
+                  {(lesson.lesson_exams || []).map((ex) => (
+                    <div key={ex.id} className="t-lesson-extras__row">
+                      <div>
+                        <strong>{ex.title}</strong>
+                        <div className="t-small t-muted tabular-nums">
+                          {ex.question_count} câu · {ex.time_limit_minutes} phút · Đạt ≥ {ex.pass_score_pct}%
                         </div>
+                      </div>
+                      <div className="t-lesson-extras__actions">
                         <Link className="t-btn t-btn--small t-btn--primary" to={`/learn/exams?class_id=${classId}`}>
                           Vào thi / Làm bài
                         </Link>
                       </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </Card>
-            </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
           )}
 
           <div className="t-lesson-nav" style={{ marginTop: 32 }}>
@@ -1488,13 +1720,70 @@ export const StudentLessonPage: React.FC = () => {
           </Card>
         </div>
 
-        {rightTab !== 'hidden' && (
-          <aside className="m-player-sidebar" aria-label="Ngữ cảnh bài học">
-            {rightTab === 'wiki' ? (
-              <StudentWikiPanel classId={classId} lessonId={lesson.id} />
-            ) : (
-              <ForumWorkspace mode="student_class" targetId={classId} lessonIdFilter={lesson.id} compact />
+        {drawerOpen && (
+          <aside className="trn-player-drawer" aria-label="Ngữ cảnh bài học">
+            <SegmentedControl
+              ariaLabel="Chuyển ngăn nội dung bài học"
+              value={drawerTab}
+              onChange={setDrawerTab}
+              fullWidth
+              options={[
+                { value: 'outline', label: 'Mục lục' },
+                { value: 'forum', label: 'Hỏi đáp' },
+                { value: 'wiki', label: 'Wiki' },
+              ]}
+            />
+
+            {drawerTab === 'outline' && (
+              <>
+                <SearchInput
+                  value={outlineQuery}
+                  onChange={setOutlineQuery}
+                  placeholder="Tìm bài học trong lớp..."
+                  label="Tìm bài học"
+                />
+                {outlineReq.error ? (
+                  <ErrorState error={outlineReq.error} onRetry={outlineReq.reload} />
+                ) : (
+                  <nav className="t-learn-outline" aria-label="Danh sách bài học">
+                    {(outlineReq.data?.chapters || []).map((ch, ci) => {
+                      const nq = normalizeViText(outlineQuery);
+                      const matchingLessons = ch.lessons.filter((l) =>
+                        !nq || normalizeViText(`${ch.title} ${l.title}`).includes(nq)
+                      );
+                      if (matchingLessons.length === 0) return null;
+                      return (
+                        <div key={ch.id} className="t-learn-outline__chapter">
+                          <strong className="t-learn-outline__chapter-title">
+                            Chương {ci + 1}. {ch.title.replace(/^Chương\s*\d+\s*[:.\-–]?\s*/i, '').trim() || ch.title}
+                          </strong>
+                          {matchingLessons.map((l) => {
+                            const li = ch.lessons.findIndex((x) => x.id === l.id);
+                            return (
+                              <Link
+                                key={l.id}
+                                to={`/learn/classes/${classId}/lessons/${l.id}`}
+                                aria-current={l.id === lesson.id ? 'page' : undefined}
+                              >
+                                <span>{ci + 1}.{li + 1}. {l.title.replace(/^Bài\s*\d+(?:\.\d+)?\s*[:.\-–]?\s*/i, '').trim() || l.title}</span>
+                                {l.progress_status === 'COMPLETED' && (
+                                  <span className="t-learn-outline__check" aria-label="Đã hoàn thành">
+                                    <IconCheck size={14} />
+                                  </span>
+                                )}
+                              </Link>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </nav>
+                )}
+              </>
             )}
+
+            {drawerTab === 'wiki' && <StudentWikiPanel classId={classId} lessonId={lesson.id} />}
+            {drawerTab === 'forum' && <ForumWorkspace mode="student_class" targetId={classId} lessonIdFilter={lesson.id} compact />}
           </aside>
         )}
       </div>

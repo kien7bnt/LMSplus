@@ -1050,8 +1050,60 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quizOverlayOpen, activeMarker, activeRt, reviewingOnly, submitResult]);
 
+  const stageAnchorRef = useRef<HTMLDivElement>(null);
+  const [stageOutOfView, setStageOutOfView] = useState(false);
+  const [miniActive, setMiniActive] = useState(false);
+  const [miniDismissed, setMiniDismissed] = useState(false);
+
+  // Theo dõi khi khung video cuộn khuất khỏi màn hình (chỉ bật ở chế độ học viên)
+  useEffect(() => {
+    if (mode !== 'LEARNER') return;
+    const anchor = stageAnchorRef.current;
+    if (!anchor || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setStageOutOfView(!entry.isIntersecting);
+      },
+      { threshold: 0.15, rootMargin: '-64px 0px 0px 0px' }
+    );
+    observer.observe(anchor);
+    return () => observer.disconnect();
+  }, [mode]);
+
+  // Thu nhỏ video xuống góc phải khi đang phát và cuộn xuống; giữ nguyên DOM để không ngắt phát
+  useEffect(() => {
+    if (mode !== 'LEARNER') {
+      setMiniActive(false);
+      return;
+    }
+    if (!stageOutOfView) {
+      setMiniActive(false);
+      setMiniDismissed(false);
+      return;
+    }
+    if (quizOverlayOpen) {
+      setMiniActive(false);
+      stageAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+    if (pb.playing && !miniDismissed) {
+      setMiniActive(true);
+    }
+  }, [mode, stageOutOfView, pb.playing, miniDismissed, quizOverlayOpen]);
+
+  const scrollBackToVideo = useCallback(() => {
+    setMiniActive(false);
+    setMiniDismissed(false);
+    stageAnchorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, []);
+
+  const dismissMiniPlayer = useCallback(() => {
+    setMiniDismissed(true);
+    setMiniActive(false);
+  }, []);
+
   return (
-    <div className="ls-player-wrap">
+    <div className={`ls-player-wrap${miniActive ? ' is-mini-active' : ''}`}>
       {title && (
         <div className="ls-player-head">
           <strong>{title}</strong>
@@ -1088,7 +1140,71 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
         </div>
       )}
 
-      <div className={`ls-player-stage ${quizOverlayOpen ? 'is-quiz-active' : ''}`}>
+      <div
+        ref={stageAnchorRef}
+        className={`ls-player-stage-anchor${miniActive ? ' is-placeholder-open' : ''}`}
+      >
+        {miniActive && (
+          <div className="ls-mini-placeholder" role="status">
+            <span>Video đang phát thu nhỏ ở góc phải bên dưới</span>
+            <Btn small variant="secondary" onClick={scrollBackToVideo}>
+              Đưa video về đây
+            </Btn>
+          </div>
+        )}
+        <div
+          className={`ls-player-stage${quizOverlayOpen ? ' is-quiz-active' : ''}${miniActive ? ' is-mini-floating' : ''}`}
+        >
+          {miniActive && (
+            <div className="ls-mini-bar">
+              <div className="ls-mini-bar__left">
+                <button
+                  type="button"
+                  className="ls-mini-btn"
+                  onClick={togglePlay}
+                  aria-label={pb.playing ? 'Tạm dừng video' : 'Phát video'}
+                  title={pb.playing ? 'Tạm dừng' : 'Phát tiếp'}
+                >
+                  {pb.playing ? <IconPause size={14} /> : <IconPlay size={14} />}
+                </button>
+                <button
+                  type="button"
+                  className="ls-mini-btn"
+                  onClick={() => adapterRef.current?.setMuted(!pb.muted)}
+                  aria-label={pb.muted ? 'Bật âm thanh' : 'Tắt âm thanh'}
+                  title={pb.muted ? 'Bật âm thanh' : 'Tắt âm thanh'}
+                >
+                  {pb.muted ? <IconVolumeX size={14} /> : <IconVolume2 size={14} />}
+                </button>
+                <span className="ls-mini-time tabular-nums">
+                  {formatTimestamp(pb.currentTime)} / {formatTimestamp(effectiveDuration)}
+                </span>
+              </div>
+              <div className="ls-mini-bar__right">
+                <button
+                  type="button"
+                  className="ls-mini-btn"
+                  onClick={scrollBackToVideo}
+                  aria-label="Quay lại vị trí video"
+                  title="Quay lại video"
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M15 3H3v12" />
+                    <path d="M3 3l18 18" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className="ls-mini-btn"
+                  onClick={dismissMiniPlayer}
+                  aria-label="Đóng trình phát thu nhỏ"
+                  title="Đóng thu nhỏ"
+                >
+                  <IconX size={14} />
+                </button>
+              </div>
+            </div>
+          )}
         {(sourceType === 'UPLOAD' || sourceType === 'DIRECT_URL') && (
           <video
             ref={videoElRef}
@@ -1460,6 +1576,7 @@ export const InteractiveVideoPlayer: React.FC<InteractiveVideoPlayerProps> = ({
             </div>
           );
         })()}
+      </div>
       </div>
 
       {/* Accessible Transport & Interactive Marker Timeline */}

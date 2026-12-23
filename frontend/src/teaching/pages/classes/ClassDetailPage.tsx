@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useBreadcrumbTrail } from '../../../layout/BreadcrumbContext';
 import { masterApi, teachingApi } from '../../api';
-import { Btn, Badge, Card, EmptyState, ErrorState, Field, Loading, Modal, PageHeader, StatCard, Tabs, Tone, displayClassTitle, errMsg, fmtDate, fmtDateTime, fmtPct, label, useAsync, useToast, UiSelect } from '../../ui';
+import { ActionMenu, Btn, Badge, Card, CodeChip, EmptyState, ErrorState, Field, Loading, Modal, PageHeader, SegmentedControl, StatCard, Tabs, Tone, displayClassTitle, errMsg, fmtDate, fmtDateTime, fmtPct, label, useAsync, useToast, UiSelect } from '../../ui';
+import { IconEdit, IconHistory } from '../../components/Icons';
 import { SessionRow } from '../../components/SessionRow';
 import { EditClassModal } from './ClassFormModal';
 import { ClassLeaveRequestsPanel } from '../schedule/LeaveRequestsPage';
@@ -27,6 +28,8 @@ type ClassTab =
   | 'leave'
   | 'forum';
 
+type ClassTopTab = 'overview_schedule' | 'content' | 'roster_attendance' | 'assessments_grades' | 'forum';
+
 const CLASS_TAB_LABELS: Record<ClassTab, string> = {
   overview: 'Tổng quan lớp',
   students: 'Học viên',
@@ -42,6 +45,14 @@ const CLASS_TAB_LABELS: Record<ClassTab, string> = {
   leave: 'Đơn nghỉ',
   forum: 'Diễn đàn',
 };
+
+function resolveClassTopTab(tab: ClassTab): ClassTopTab {
+  if (tab === 'overview' || tab === 'schedule') return 'overview_schedule';
+  if (tab === 'content') return 'content';
+  if (tab === 'students' || tab === 'attendance' || tab === 'log' || tab === 'leave') return 'roster_attendance';
+  if (tab === 'exams' || tab === 'assignments' || tab === 'gradebook' || tab === 'results' || tab === 'outcomes') return 'assessments_grades';
+  return 'forum';
+}
 
 
 // ------------------------------------------------------------------ Main ClassDetailPage
@@ -130,12 +141,46 @@ export const ClassDetailPage: React.FC = () => {
     }
   };
 
+  const topTab = resolveClassTopTab(activeTab);
+
+  const setTopTab = (next: ClassTopTab) => {
+    if (next === 'overview_schedule') setTab('overview');
+    else if (next === 'content') setTab('content');
+    else if (next === 'roster_attendance') setTab('students');
+    else if (next === 'assessments_grades') setTab('exams');
+    else setTab('forum');
+  };
+
+  const overflowActions = [
+    ...(cls.capabilities.can_manage_class
+      ? [
+          {
+            id: 'edit-class',
+            label: 'Chỉnh sửa thông tin lớp',
+            icon: <IconEdit size={15} />,
+            onClick: () => setEditing(true),
+          },
+        ]
+      : []),
+    ...(cls.capabilities.can_manage_class && cls.course
+      ? [
+          {
+            id: 'upgrade-version',
+            label: 'Nâng cấp phiên bản giáo trình',
+            icon: <IconHistory size={15} />,
+            onClick: () => setUpgradeOpen(true),
+          },
+        ]
+      : []),
+  ];
+
   return (
     <div className="t-page">
       <PageHeader
         title={displayClassTitle(cls)}
         subtitle={
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px 12px', flexWrap: 'wrap' }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px 10px', flexWrap: 'wrap' }}>
+            <CodeChip>{cls.code}</CodeChip>
             <Badge kind="class" value={cls.status} />
             {cls.course_version && (
               <Tone tone="info">{cls.course_version.version_label}</Tone>
@@ -144,16 +189,10 @@ export const ClassDetailPage: React.FC = () => {
         }
         actions={
           <>
-            {cls.capabilities.can_manage_class && cls.course && (
-              <Btn onClick={() => setUpgradeOpen(true)}>Nâng cấp phiên bản</Btn>
-            )}
-            {cls.capabilities.can_manage_class && (
-              <Btn onClick={() => setEditing(true)}>Chỉnh sửa lớp</Btn>
-            )}
             {isDraft ? (
               cls.capabilities.can_manage_class && (
                 <Btn variant="primary" loading={openingClass} onClick={handleOpenClass}>
-                  Mở lớp (Đang học)
+                  Mở lớp học
                 </Btn>
               )
             ) : (
@@ -163,6 +202,7 @@ export const ClassDetailPage: React.FC = () => {
                 </Link>
               )
             )}
+            <ActionMenu items={overflowActions} />
           </>
         }
       />
@@ -174,7 +214,7 @@ export const ClassDetailPage: React.FC = () => {
           </span>
           {cls.capabilities.can_manage_class && (
             <Btn small variant="primary" loading={openingClass} onClick={handleOpenClass}>
-              Chuyển sang Đang học
+              Mở lớp học
             </Btn>
           )}
         </div>
@@ -205,24 +245,71 @@ export const ClassDetailPage: React.FC = () => {
       </div>
 
       <Tabs
-        active={activeTab}
-        onChange={setTab}
+        active={topTab}
+        onChange={(id) => setTopTab(id as ClassTopTab)}
         tabs={[
-          { id: 'overview', label: 'Tổng quan' },
-          { id: 'students', label: 'Học viên', badge: cls.student_count },
-          { id: 'content', label: 'Nội dung' },
-          { id: 'schedule', label: 'Lịch học', badge: cls.sessions_total },
-          { id: 'attendance', label: 'Điểm danh', badge: cls.sessions_unmarked || undefined },
-          { id: 'exams', label: 'Kiểm tra' },
-          { id: 'assignments', label: 'Bài tập' },
-          { id: 'gradebook', label: 'Bảng điểm' },
-          { id: 'outcomes', label: 'Chuẩn đầu ra' },
-          { id: 'results', label: 'Kết quả' },
-          { id: 'log', label: 'Nhật ký', badge: cls.logs_unconfirmed.length || undefined },
-          { id: 'leave', label: 'Đơn nghỉ' },
+          { id: 'overview_schedule', label: 'Tổng quan & Lịch dạy', badge: cls.sessions_total },
+          { id: 'content', label: 'Nội dung bài học' },
+          {
+            id: 'roster_attendance',
+            label: 'Học viên & Chuyên cần',
+            badge: (cls.sessions_unmarked + cls.logs_unconfirmed.length) || cls.student_count,
+          },
+          { id: 'assessments_grades', label: 'Kiểm tra & Điểm số' },
           { id: 'forum', label: 'Diễn đàn' },
         ]}
       />
+
+      {topTab === 'overview_schedule' && (
+        <div>
+          <SegmentedControl
+            ariaLabel="Chọn chế độ tổng quan hoặc lịch học"
+            value={activeTab === 'schedule' ? 'schedule' : 'overview'}
+            onChange={setTab}
+            options={[
+              { value: 'overview', label: 'Thông tin tổng quan' },
+              { value: 'schedule', label: 'Lịch học & Buổi học', count: cls.sessions_total },
+            ]}
+          />
+        </div>
+      )}
+
+      {topTab === 'roster_attendance' && (
+        <div>
+          <SegmentedControl
+            ariaLabel="Chọn mục học viên hoặc chuyên cần"
+            value={activeTab === 'attendance' || activeTab === 'log' || activeTab === 'leave' ? activeTab : 'students'}
+            onChange={setTab}
+            options={[
+              { value: 'students', label: 'Học viên', count: cls.student_count },
+              { value: 'attendance', label: 'Điểm danh', count: cls.sessions_unmarked || undefined },
+              { value: 'log', label: 'Nhật ký giảng dạy', count: cls.logs_unconfirmed.length || undefined },
+              { value: 'leave', label: 'Đơn xin nghỉ' },
+            ]}
+          />
+        </div>
+      )}
+
+      {topTab === 'assessments_grades' && (
+        <div>
+          <SegmentedControl
+            ariaLabel="Chọn mục kiểm tra hoặc bảng điểm"
+            value={
+              activeTab === 'assignments' || activeTab === 'gradebook' || activeTab === 'results' || activeTab === 'outcomes'
+                ? activeTab
+                : 'exams'
+            }
+            onChange={setTab}
+            options={[
+              { value: 'exams', label: 'Kiểm tra' },
+              { value: 'assignments', label: 'Bài tập' },
+              { value: 'gradebook', label: 'Bảng điểm' },
+              { value: 'results', label: 'Kết quả tổng hợp' },
+              { value: 'outcomes', label: 'Chuẩn đầu ra' },
+            ]}
+          />
+        </div>
+      )}
 
       {activeTab === 'overview' && (
         <div className="t-grid-2">
@@ -254,9 +341,11 @@ export const ClassDetailPage: React.FC = () => {
               <dt>Hình thức đào tạo</dt>
               <dd>{label('delivery', cls.delivery_mode)}</dd>
               <dt>Phòng học</dt>
-              <dd>{cls.room ? <span className="t-nowrap">{cls.room}</span> : null}</dd>
+              <dd>{cls.room ? <span>{cls.room}</span> : <span className="t-muted">Chưa xếp phòng</span>}</dd>
               <dt>Lịch học</dt>
-              <dd>{cls.schedule_text ? <span className="t-nowrap">{cls.schedule_text}</span> : null}</dd>
+              <dd style={{ overflowWrap: 'break-word' }}>
+                {cls.schedule_text ? <span>{cls.schedule_text}</span> : <span className="t-muted">Chưa xếp lịch</span>}
+              </dd>
               <dt>Phiên bản áp dụng</dt>
               <dd>
                 {cls.course_version ? (
@@ -281,25 +370,67 @@ export const ClassDetailPage: React.FC = () => {
             )}
           </Card>
 
-          <Card title="Việc cần xử lý & Buổi học sắp tới">
+          <Card
+            title="Việc cần xử lý & Buổi học sắp tới"
+            actions={
+              cls.sessions_total > 0 ? (
+                <Btn small variant="ghost" onClick={() => setTab('schedule')}>
+                  Xem lịch ({cls.sessions_total}) →
+                </Btn>
+              ) : undefined
+            }
+          >
             {cls.sessions_need_attendance.length > 0 && (
               <div style={{ marginBottom: 16 }}>
-                <strong style={{ fontSize: 14, display: 'block', marginBottom: 8 }}>Buổi học chưa điểm danh</strong>
-                {cls.sessions_need_attendance.map((s) => (
+                <strong style={{ fontSize: 13.5, display: 'block', marginBottom: 8 }}>
+                  Buổi học chưa điểm danh ({cls.sessions_need_attendance.length})
+                </strong>
+                {cls.sessions_need_attendance.slice(0, 4).map((s) => (
                   <SessionRow key={s.id} s={s} showClass={false} showDate />
+                ))}
+              </div>
+            )}
+            {cls.logs_unconfirmed.length > 0 && (
+              <div style={{ marginBottom: 16 }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+                  <strong style={{ fontSize: 13.5 }}>
+                    Nhật ký chưa xác nhận ({cls.logs_unconfirmed.length})
+                  </strong>
+                  <Btn small variant="ghost" onClick={() => setTab('log')}>
+                    Mở nhật ký →
+                  </Btn>
+                </div>
+                {cls.logs_unconfirmed.slice(0, 3).map((s) => (
+                  <SessionRow
+                    key={`log-${s.id}`}
+                    s={s}
+                    showClass={false}
+                    showDate
+                    actions={
+                      <Btn small variant="secondary" onClick={() => setTab('log')}>
+                        Xác nhận sổ
+                      </Btn>
+                    }
+                  />
                 ))}
               </div>
             )}
             {cls.upcoming_sessions.length > 0 ? (
               <div>
-                <strong style={{ fontSize: 14, display: 'block', marginBottom: 8 }}>Buổi học sắp diễn ra</strong>
-                {cls.upcoming_sessions.map((s) => (
+                <strong style={{ fontSize: 13.5, display: 'block', marginBottom: 8 }}>
+                  Buổi học sắp diễn ra ({cls.upcoming_sessions.length})
+                </strong>
+                {cls.upcoming_sessions.slice(0, 4).map((s) => (
                   <SessionRow key={s.id} s={s} showClass={false} showDate />
                 ))}
               </div>
             ) : (
-              cls.sessions_need_attendance.length === 0 && (
-                <EmptyState title="Không có công việc tồn đọng" text="Lớp đã hoàn tất điểm danh các buổi trước và chưa có lịch buổi mới." />
+              cls.sessions_need_attendance.length === 0 &&
+              cls.logs_unconfirmed.length === 0 && (
+                <EmptyState
+                  title="Không có công việc tồn đọng"
+                  text="Lớp đã hoàn tất điểm danh, xác nhận nhật ký và chưa có lịch buổi mới."
+                />
               )
             )}
           </Card>

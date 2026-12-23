@@ -9,8 +9,8 @@ description: >-
 This skill enforces a production-grade UI/UX workflow for **LMS E-Learning**, combining:
 1. **UI/UX Pro Max:** Design-system-first architecture (`design-system/lms-elearning/MASTER.md`) and the 10-Pillar Priority Checklist.
 2. **Impeccable:** Deterministic anti-"AI slop" rules and action commands (`critique`, `audit`, `polish`, `typeset`, `colorize`, `animate`, `distill`, `bolder`, `quieter`).
-3. **Airbnb DLS:** Warm, human-centric, content-first marketplace & learning experience (`#FF385C` Rausch, `#00A699` Babu, `#222222` Hof, 4px/8px grid, Pill Search, Zero-chrome Course Cards).
-4. **3-Tier Multi-Theme Engine:** Semantic tokens supporting `airbnb-light`, `cinema-dark` (for distraction-free video study), and `babu-academy`.
+3. **Enterprise Light Design System:** High-contrast crisp slate & cobalt palette (`--brand-primary: #0057C2`, `--text-primary: #0F172A`, `--bg-shell-canvas: #F1F5F9`, `--border-control: #64748B`, solid semantic status tokens `--status-*-bg`/`--status-*`, font `Inter`).
+4. **3-Tier Token Engine:** Primitive (`--p-*`) → Semantic (`--bg-*`, `--text-*`, `--border-*`, `--brand-*`, `--status-*`, `--chart-*`) → Component (`--shadow-*`, `--overlay-*`). Runtime uses single light theme (`airbnb-light`; dark/cinema/babu were removed). Run `npm --prefix frontend run audit:color` alongside `audit:ui` on every UI change.
 
 ---
 

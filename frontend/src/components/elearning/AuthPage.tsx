@@ -43,11 +43,11 @@ const SHOW_DEMO_ACCOUNTS = !import.meta.env.PROD || import.meta.env.VITE_SHOW_DE
 /** Tài khoản dùng thử — chỉ hiển thị ở môi trường phát triển cục bộ hoặc staging được cấu hình. */
 const DEMO_ACCOUNTS: Array<{ name: string; email: string }> = SHOW_DEMO_ACCOUNTS
   ? [
-      { name: 'Cô Lê Thu Hà (Giảng viên)', email: 'thuha.gv@lmsplus.edu.vn' },
-      { name: 'Thầy Đỗ Văn Khoa (Giảng viên)', email: 'vankhoa.gv@lmsplus.edu.vn' },
-      { name: 'Thầy Phạm Minh Quân (Trợ giảng)', email: 'minhquan.tg@lmsplus.edu.vn' },
-      { name: 'Cô Nguyễn Thu Trang (Giáo vụ)', email: 'giaovu@lmsplus.edu.vn' },
-      { name: 'Nguyễn Minh Anh (Học viên)', email: 'minhanh.hs@lmsplus.edu.vn' },
+      { name: 'Trần Quang Hưng (GV Listening)', email: 'eng.hungtq@example.com' },
+      { name: 'Bùi Ngọc Mai (GV Reading)', email: 'eng.maibn@example.com' },
+      { name: 'Phạm Quốc Huy (Trưởng BM TOEIC)', email: 'eng.huypq@example.com' },
+      { name: 'Nguyễn Minh Anh (HV · ~600/990)', email: 'toeic.hv01@example.com' },
+      { name: 'Trần Gia Huy (HV · ~750/990)', email: 'toeic.hv02@example.com' },
       { name: 'Quản trị Hệ thống', email: 'admin@lmsplus.edu.vn' },
     ]
   : [];
@@ -306,7 +306,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess }) => {
                   }}
                 >
                   <span style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>
-                    Tài khoản dùng thử (môi trường phát triển) — bấm để điền nhanh email:
+                    Chọn nhanh tài khoản mẫu:
                   </span>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
                     {DEMO_ACCOUNTS.map((acc) => (
@@ -315,7 +315,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess }) => {
                         type="button"
                         onClick={() => {
                           setIdentifier(acc.email);
-                          setPassword('123456');
+                          setPassword('Demo@123456');
                           setErrorMsg(null);
                         }}
                         style={{
@@ -346,7 +346,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess }) => {
                 <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="vd: khoi@lmsplus.edu.vn" style={inputStyle} />
               </Field>
               <Field label="Mã số sinh viên (không bắt buộc)">
-                <input type="text" value={studentCode} onChange={(e) => setStudentCode(e.target.value)} placeholder="Để trống để hệ thống tự cấp" style={inputStyle} />
+                <input type="text" value={studentCode} onChange={(e) => setStudentCode(e.target.value)} placeholder="Để trống nếu chưa có mã" style={inputStyle} />
               </Field>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', gap: '16px' }}>
                 <Field label="Mật khẩu">
@@ -356,7 +356,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess }) => {
                   <input type="password" autoComplete="new-password" value={regConfirm} onChange={(e) => setRegConfirm(e.target.value)} placeholder="Nhập lại" style={inputStyle} />
                 </Field>
               </div>
-              <Btn type="submit" variant="primary" loading={submitting} style={{ width: '100%', minHeight: '40px' }}>
+              <Btn type="submit" variant="primary" loading={submitting} style={{ width: '100%', minHeight: '48px' }}>
                 Tạo tài khoản
               </Btn>
               <p style={{ margin: 0, fontSize: '14px', color: 'var(--text-secondary)', textAlign: 'center' }}>

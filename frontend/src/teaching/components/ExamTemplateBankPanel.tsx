@@ -3,6 +3,7 @@ import {
   BankQuestionRow,
   BankScope,
   BankTreeCourse,
+  CourseExamTemplateDetail,
   CourseExamTemplateItem,
   ExamBlueprintItem,
   ExamPaperSetItem,
@@ -10,7 +11,9 @@ import {
   ScoringPolicy,
   masterApi,
 } from '../api';
-import { Btn,
+import {
+  Badge,
+  Btn,
   ConfirmDialog,
   EmptyState,
   ErrorState,
@@ -19,15 +22,19 @@ import { Btn,
   Modal,
   Pagination,
   SearchInput,
+  SegmentedControl,
   Tone,
+  UiSelect,
   errMsg,
   fmtDateTime,
+  label,
   useAsync,
   useDebounced,
-  useToast, UiSelect } from '../ui';
+  useToast,
+} from '../ui';
 import { BankTreeSelectedNode } from './BankFolderTreeSidebar';
 import { MathText } from './LatexSupport';
-import { IconEdit, IconPlus, IconTrash } from './Icons';
+import { IconCheck, IconEdit, IconEye, IconPlus, IconTrash } from './Icons';
 import { OutcomeMultiSelectField } from './OutcomeHelpers';
 
 const SCOPE_LABELS: Record<ExamScopeType, string> = {
@@ -66,7 +73,7 @@ function getSourceSummary(item: CourseExamTemplateItem) {
   if (item.paper_set_id) {
     return {
       kindLabel: 'Bộ đề chuẩn',
-      code: item.paper_set_code || 'Bộ đề chuẩn',
+      code: item.paper_set_code || '',
       title: item.paper_set_title || 'Bộ đề đã liên kết',
       status: item.paper_set_status || null,
     };
@@ -74,18 +81,24 @@ function getSourceSummary(item: CourseExamTemplateItem) {
   if (item.blueprint_id) {
     return {
       kindLabel: 'Ma trận đề',
-      code: item.blueprint_code || 'Ma trận đề',
+      code: item.blueprint_code || '',
       title: item.blueprint_title || 'Ma trận sinh đề',
       status: item.blueprint_status || null,
     };
   }
-  const count = Array.isArray(item.question_ids) ? item.question_ids.length : 0;
   return {
     kindLabel: 'Câu hỏi chọn lọc',
-    code: `${count} câu`,
-    title: 'Bộ câu hỏi từ ngân hàng',
+    code: '',
+    title: 'Câu hỏi từ ngân hàng',
     status: null,
   };
+}
+
+function getQuestionsCount(item: CourseExamTemplateItem): number {
+  if (typeof item.questions_count === 'number') return item.questions_count;
+  if (item.paper_set_id) return Number(item.paper_set_total_questions || 0);
+  if (item.blueprint_id) return Number(item.blueprint_total_questions || 0);
+  return Array.isArray(item.question_ids) ? item.question_ids.length : 0;
 }
 
 export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
@@ -105,7 +118,13 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
   const [pageSizeState, setPageSizeState] = useState(20);
   const [reloadNonce, setReloadNonce] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
+  const [detailItem, setDetailItem] = useState<CourseExamTemplateItem | null>(null);
   const [editingItem, setEditingItem] = useState<CourseExamTemplateItem | null>(null);
+  const [approveTarget, setApproveTarget] = useState<{
+    item: CourseExamTemplateItem;
+    action: 'SUBMIT_REVIEW' | 'APPROVE' | 'RETURN_DRAFT';
+  } | null>(null);
+  const [approving, setApproving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<CourseExamTemplateItem | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -176,6 +195,33 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
     }
   };
 
+  const confirmWorkflowAction = async () => {
+    if (!approveTarget) return;
+    setApproving(true);
+    try {
+      const updated = await masterApi.approveCourseExamTemplate(
+        approveTarget.item.course_id,
+        approveTarget.item.id,
+        approveTarget.action
+      );
+      const labelMsg =
+        approveTarget.action === 'APPROVE'
+          ? 'Đã phê duyệt bài kiểm tra'
+          : approveTarget.action === 'SUBMIT_REVIEW'
+            ? 'Đã gửi duyệt bài kiểm tra'
+            : 'Đã trả bài kiểm tra về bản nháp';
+      toast({ tone: 'success', title: labelMsg, detail: updated.title });
+      setApproveTarget(null);
+      setDetailItem(null);
+      setReloadNonce((n) => n + 1);
+      onChanged?.();
+    } catch (ex) {
+      toast({ tone: 'error', title: 'Không thực hiện được phê duyệt', detail: errMsg(ex) });
+    } finally {
+      setApproving(false);
+    }
+  };
+
   return (
     <div className="em-qb-main-card">
       <div className="em-qb-header">
@@ -187,10 +233,8 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
           )}
           <div style={{ minWidth: 0 }}>
             <h2 className="em-qb-heading">{scopeHeading}</h2>
-            <p className="em-qb-subheading">
-              {isExamVault
-                ? 'Bài kiểm tra đánh giá chuẩn (gắn Bộ đề gốc, Ma trận đề hoặc Câu hỏi Chính thức) tự kế thừa khi mở Lớp môn học'
-                : 'Bài kiểm tra luyện tập gắn với Môn học / Chủ đề / Chương / Bài học trong Kho Giảng dạy'}
+            <p className="em-qb-subheading tabular-nums">
+              {listReq.loading && items.length === 0 ? 'Đang tải…' : `Tổng ${total} bài kiểm tra`}
             </p>
           </div>
         </div>
@@ -253,59 +297,113 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
       {!listReq.error && items.length > 0 && (
         <div className={listReq.loading ? 'em-refreshing' : undefined}>
           <div className="t-table-card t-table-wrap">
-            <table className="t-table">
+            <table
+              className="t-table t-sub-compact"
+              style={{ tableLayout: 'fixed', width: '100%', minWidth: 1040 }}
+            >
+              <colgroup>
+                <col style={{ width: '20%' }} />
+                <col style={{ width: '20%' }} />
+                <col style={{ width: '8%' }} />
+                <col style={{ width: '6%' }} />
+                <col style={{ width: '6%' }} />
+                <col style={{ width: '8%' }} />
+                <col style={{ width: '8%' }} />
+                <col style={{ width: '11%' }} />
+                <col style={{ width: '13%' }} />
+              </colgroup>
               <thead>
                 <tr>
-                  <th>Bài kiểm tra</th>
-                  <th>Nguồn đề</th>
-                  <th>Cấu hình &amp; Chế độ</th>
-                  <th className="actions">Thao tác</th>
+                  <th>Tên bài kiểm tra</th>
+                  <th>Nguồn câu hỏi / cấu trúc đề</th>
+                  <th className="t-num-col">Thời lượng (phút)</th>
+                  <th className="t-num-col">Số câu</th>
+                  <th className="t-num-col">Số lượt</th>
+                  <th className="t-num-col">Điểm đạt (%)</th>
+                  <th>Tính chất</th>
+                  <th>Trạng thái</th>
+                  <th className="t-actions-col">Thao tác</th>
                 </tr>
               </thead>
               <tbody>
                 {items.map((tpl) => {
                   const src = getSourceSummary(tpl);
+                  const wfStatus = tpl.workflow_status || 'DRAFT';
+                  const qCount = getQuestionsCount(tpl);
                   return (
-                    <tr key={tpl.id}>
-                      <td style={{ minWidth: 165 }}>
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
-                          <Tone tone={isExamVault ? 'info' : 'neutral'}>
-                            {isExamVault ? 'Khảo thí' : 'Luyện tập'}
-                          </Tone>
-                          <Tone tone="muted">{SCOPE_LABELS[tpl.scope_type] || 'Bài kiểm tra'}</Tone>
-                          {tpl.is_mandatory && <Tone tone="warning">Bắt buộc</Tone>}
+                    <tr
+                      key={tpl.id}
+                      className="em-clickable-row"
+                      onClick={(e) => {
+                        if ((e.target as HTMLElement).closest('button, a, input')) return;
+                        setDetailItem(tpl);
+                      }}
+                    >
+                      <td style={{ fontSize: 13 }}>
+                        <div className="trn-cell-stack" style={{ gap: 2 }}>
+                          <strong style={{ fontSize: 13 }}>
+                            <MathText text={tpl.title} />
+                          </strong>
+                          <span className="t-muted" style={{ fontSize: 11 }}>
+                            {SCOPE_LABELS[tpl.scope_type] || 'Bài kiểm tra'}
+                          </span>
                         </div>
-                        <strong><MathText text={tpl.title} /></strong>
-                        {tpl.description && (
-                          <div className="t-small t-muted" style={{ marginTop: 2 }}>
-                            <MathText text={tpl.description.slice(0, 90)} />
-                          </div>
-                        )}
                       </td>
-                      <td className="t-small" style={{ minWidth: 130 }}>
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                          <span className="t-code-plain tabular-nums">{src.kindLabel}</span>
-                          <span className="t-code-plain tabular-nums">{src.code}</span>
+                      <td style={{ fontSize: 13 }}>
+                        <div className="trn-cell-stack" style={{ gap: 2 }}>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', fontSize: 13 }}>
+                            <span>{src.title}</span>
+                          </div>
                           {src.status && (
-                            <Tone tone={src.status === 'OFFICIAL' ? 'success' : 'warning'}>
-                              {src.status === 'OFFICIAL' ? 'Chính thức' : 'Chưa chính thức'}
-                            </Tone>
+                            <div style={{ marginTop: 2 }}>
+                              <Tone tone={src.status === 'OFFICIAL' ? 'success' : 'warning'}>
+                                {src.status === 'OFFICIAL' ? 'Chính thức' : 'Chưa chính thức'}
+                              </Tone>
+                            </div>
                           )}
                         </div>
-                        <div className="t-muted" style={{ marginTop: 4 }}>{src.title}</div>
                       </td>
-                      <td className="t-small tabular-nums" style={{ minWidth: 125 }}>
-                        <div><strong>{tpl.time_limit_minutes}</strong> phút · {tpl.max_attempts} lượt · Đạt &ge; {tpl.pass_score_pct}%</div>
-                        <div className="t-muted" style={{ marginTop: 2 }}>
-                          {SCORING_LABELS[tpl.scoring_policy] || 'Điểm cao nhất'} · {tpl.shuffle_questions ? 'Có trộn câu' : 'Cố định'}
-                        </div>
-                        <div className="t-muted" style={{ marginTop: 2 }}>
-                          {fmtDateTime(tpl.updated_at)}
-                        </div>
+                      <td className="t-num-col tabular-nums" style={{ fontSize: 13 }}>
+                        {tpl.time_limit_minutes}
                       </td>
-                      <td className="t-actions-col">
+                      <td className="t-num-col tabular-nums" style={{ fontSize: 13 }}>
+                        {qCount}
+                      </td>
+                      <td className="t-num-col tabular-nums" style={{ fontSize: 13 }}>
+                        {tpl.max_attempts}
+                      </td>
+                      <td className="t-num-col tabular-nums" style={{ fontSize: 13 }}>
+                        {tpl.pass_score_pct}
+                      </td>
+                      <td style={{ fontSize: 13 }}>
+                        {tpl.is_mandatory ? 'Bắt buộc' : 'Tự chọn'}
+                      </td>
+                      <td>
+                        <Badge kind="assetWorkflow" value={wfStatus} />
+                      </td>
+                      <td className="t-actions-col" onClick={(e) => e.stopPropagation()}>
                         <div className="t-course-row-actions">
-                          {tpl.can_edit ? (
+                          <button
+                            type="button"
+                            className="t-icon-action"
+                            onClick={() => setDetailItem(tpl)}
+                            aria-label={`Xem chi tiết bài kiểm tra ${tpl.title}`}
+                            title="Xem chi tiết đề kiểm tra"
+                          >
+                            <IconEye size={15} />
+                          </button>
+                          {wfStatus !== 'OFFICIAL' && tpl.can_approve && (
+                            <button
+                              type="button"
+                              className="t-icon-action t-icon-action--success"
+                              onClick={() => setApproveTarget({ item: tpl, action: 'APPROVE' })}
+                              aria-label={`Phê duyệt bài kiểm tra ${tpl.title}`}
+                              title="Phê duyệt bài kiểm tra"
+                            >
+                              <IconCheck size={15} />
+                            </button>
+                          )}
+                          {tpl.can_edit && (
                             <>
                               <button
                                 type="button"
@@ -326,8 +424,6 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
                                 <IconTrash size={15} />
                               </button>
                             </>
-                          ) : (
-                            <span className="t-small t-muted">Chỉ xem</span>
                           )}
                         </div>
                       </td>
@@ -350,6 +446,21 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
             }}
           />
         </div>
+      )}
+
+      {detailItem && (
+        <ExamTemplateDetailModal
+          item={detailItem}
+          onClose={() => setDetailItem(null)}
+          onEdit={() => {
+            const target = detailItem;
+            setDetailItem(null);
+            setEditingItem(target);
+          }}
+          onWorkflowAction={(action) => {
+            setApproveTarget({ item: detailItem, action });
+          }}
+        />
       )}
 
       {(createOpen || editingItem) && (
@@ -376,6 +487,36 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
         />
       )}
 
+      {approveTarget && (
+        <ConfirmDialog
+          title={
+            approveTarget.action === 'APPROVE'
+              ? `Phê duyệt bài kiểm tra "${approveTarget.item.title}"?`
+              : approveTarget.action === 'SUBMIT_REVIEW'
+                ? `Gửi duyệt bài kiểm tra "${approveTarget.item.title}"?`
+                : `Trả bài kiểm tra "${approveTarget.item.title}" về bản nháp?`
+          }
+          message={
+            approveTarget.action === 'APPROVE'
+              ? 'Bài kiểm tra sẽ chuyển sang trạng thái Chính thức để sẵn sàng áp dụng cho các lớp môn học.'
+              : approveTarget.action === 'SUBMIT_REVIEW'
+                ? 'Bài kiểm tra sẽ chuyển sang trạng thái Chờ duyệt để bộ phận chuyên môn thẩm định.'
+                : 'Bài kiểm tra sẽ chuyển về trạng thái Bản nháp để tiếp tục chỉnh sửa.'
+          }
+          confirmLabel={
+            approving
+              ? 'Đang xử lý…'
+              : approveTarget.action === 'APPROVE'
+                ? 'Phê duyệt'
+                : approveTarget.action === 'SUBMIT_REVIEW'
+                  ? 'Gửi duyệt'
+                  : 'Trả về nháp'
+          }
+          onCancel={() => !approving && setApproveTarget(null)}
+          onConfirm={() => void confirmWorkflowAction()}
+        />
+      )}
+
       {deleteTarget && (
         <ConfirmDialog
           title={`Xóa bài kiểm tra "${deleteTarget.title}"?`}
@@ -387,6 +528,220 @@ export const ExamTemplateBankPanel: React.FC<ExamTemplateBankPanelProps> = ({
         />
       )}
     </div>
+  );
+};
+
+const ExamTemplateDetailModal: React.FC<{
+  item: CourseExamTemplateItem;
+  onClose: () => void;
+  onEdit: () => void;
+  onWorkflowAction: (action: 'SUBMIT_REVIEW' | 'APPROVE' | 'RETURN_DRAFT') => void;
+}> = ({ item, onClose, onEdit, onWorkflowAction }) => {
+  const detailReq = useAsync(
+    () => masterApi.getCourseExamTemplateDetail(item.course_id, item.id),
+    [item.course_id, item.id]
+  );
+  const data: CourseExamTemplateDetail = detailReq.data || item;
+  const src = getSourceSummary(data);
+  const wfStatus = data.workflow_status || 'DRAFT';
+  const qCount = getQuestionsCount(data);
+  const questions = Array.isArray(detailReq.data?.questions) ? detailReq.data!.questions! : [];
+  const blueprintRules = Array.isArray(detailReq.data?.blueprint_rules) ? detailReq.data!.blueprint_rules! : [];
+
+  return (
+    <Modal
+      title={`Chi tiết đề kiểm tra: ${data.title}`}
+      onClose={onClose}
+      width={760}
+      footer={
+        <>
+          <Btn variant="secondary" onClick={onClose}>
+            Đóng
+          </Btn>
+          <div style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap' }}>
+            {data.can_edit && wfStatus === 'DRAFT' && (
+              <Btn variant="secondary" onClick={() => onWorkflowAction('SUBMIT_REVIEW')}>
+                Gửi duyệt
+              </Btn>
+            )}
+            {data.can_approve && wfStatus === 'OFFICIAL' && (
+              <Btn variant="secondary" onClick={() => onWorkflowAction('RETURN_DRAFT')}>
+                Trả về nháp
+              </Btn>
+            )}
+            {data.can_approve && wfStatus !== 'OFFICIAL' && (
+              <Btn variant="primary" icon={<IconCheck size={14} />} onClick={() => onWorkflowAction('APPROVE')}>
+                Phê duyệt
+              </Btn>
+            )}
+            {data.can_edit && (
+              <Btn variant="secondary" icon={<IconEdit size={14} />} onClick={onEdit}>
+                Chỉnh sửa
+              </Btn>
+            )}
+          </div>
+        </>
+      }
+    >
+      <div className="t-info-grid t-info-grid--3">
+        <div className="t-info-item">
+          <span className="t-info-item__label">Trạng thái duyệt</span>
+          <span className="t-info-item__value">
+            <Badge kind="assetWorkflow" value={wfStatus} />
+          </span>
+        </div>
+        <div className="t-info-item">
+          <span className="t-info-item__label">Nguồn câu hỏi / cấu trúc đề</span>
+          <span className="t-info-item__value" style={{ fontSize: 13 }}>
+            {src.kindLabel}
+            {src.code ? ` · ${src.code}` : ''}
+          </span>
+        </div>
+        <div className="t-info-item">
+          <span className="t-info-item__label">Phạm vi áp dụng</span>
+          <span className="t-info-item__value" style={{ fontSize: 13 }}>
+            {SCOPE_LABELS[data.scope_type] || 'Bài kiểm tra'}
+          </span>
+        </div>
+        <div className="t-info-item">
+          <span className="t-info-item__label">Thời lượng</span>
+          <span className="t-info-item__value tabular-nums" style={{ fontSize: 13 }}>
+            {data.time_limit_minutes} phút
+          </span>
+        </div>
+        <div className="t-info-item">
+          <span className="t-info-item__label">Số câu hỏi</span>
+          <span className="t-info-item__value tabular-nums" style={{ fontSize: 13 }}>
+            {qCount} câu
+          </span>
+        </div>
+        <div className="t-info-item">
+          <span className="t-info-item__label">Số lượt làm tối đa</span>
+          <span className="t-info-item__value tabular-nums" style={{ fontSize: 13 }}>
+            {data.max_attempts} lượt
+          </span>
+        </div>
+        <div className="t-info-item">
+          <span className="t-info-item__label">Điểm đạt</span>
+          <span className="t-info-item__value tabular-nums" style={{ fontSize: 13 }}>
+            {data.pass_score_pct}%
+          </span>
+        </div>
+        <div className="t-info-item">
+          <span className="t-info-item__label">Tính chất</span>
+          <span className="t-info-item__value" style={{ fontSize: 13 }}>
+            {data.is_mandatory ? 'Bắt buộc' : 'Tự chọn'}
+          </span>
+        </div>
+        <div className="t-info-item">
+          <span className="t-info-item__label">Cách tính điểm</span>
+          <span className="t-info-item__value" style={{ fontSize: 13 }}>
+            {SCORING_LABELS[data.scoring_policy] || 'Điểm cao nhất'}
+          </span>
+        </div>
+      </div>
+
+      {data.approved_by_name && data.approved_at && (
+        <div className="t-muted" style={{ fontSize: 12 }}>
+          Phê duyệt bởi <strong>{data.approved_by_name}</strong> lúc {fmtDateTime(data.approved_at)}
+        </div>
+      )}
+
+      {data.description && (
+        <div className="t-info-section">
+          <strong style={{ fontSize: 13 }}>Mô tả / Hướng dẫn</strong>
+          <div style={{ fontSize: 13, color: 'var(--text-secondary)', whiteSpace: 'pre-wrap' }}>
+            <MathText text={data.description} />
+          </div>
+        </div>
+      )}
+
+      <div className="t-info-section">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <strong style={{ fontSize: 13 }}>
+            {data.blueprint_id ? 'Cấu trúc ma trận đề' : `Danh sách câu hỏi (${questions.length})`}
+          </strong>
+          <span className="t-muted" style={{ fontSize: 11 }}>
+            {data.shuffle_questions ? 'Có xáo trộn câu hỏi' : 'Giữ nguyên thứ tự câu'}
+          </span>
+        </div>
+
+        {detailReq.loading && !detailReq.data ? (
+          <Loading rows={3} />
+        ) : detailReq.error ? (
+          <ErrorState error={detailReq.error} onRetry={detailReq.reload} />
+        ) : data.blueprint_id ? (
+          blueprintRules.length === 0 ? (
+            <p className="t-muted" style={{ margin: 0, fontSize: 12 }}>
+              Liên kết ma trận <strong>{data.blueprint_title || data.blueprint_code}</strong> ({qCount} câu).
+            </p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {blueprintRules.map((rule, idx) => (
+                <div
+                  key={idx}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 10,
+                    padding: '8px 12px',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--border-subtle)',
+                    background: 'var(--bg-surface-subtle)',
+                    fontSize: 13,
+                  }}
+                >
+                  <span>
+                    Quy tắc {idx + 1}: {rule.question_type ? label('questionType', rule.question_type) : 'Mọi dạng câu'}
+                    {rule.difficulty ? ` · ${DIFFICULTY_LABELS[rule.difficulty] || rule.difficulty}` : ''}
+                  </span>
+                  <span className="tabular-nums t-muted" style={{ fontSize: 12 }}>
+                    {rule.count || 0} câu {rule.points_each ? `× ${rule.points_each}đ` : ''}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )
+        ) : questions.length === 0 ? (
+          <p className="t-muted" style={{ margin: 0, fontSize: 12 }}>
+            Chưa có câu hỏi hiển thị chi tiết.
+          </p>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, maxHeight: 320, overflowY: 'auto' }}>
+            {questions.map((qItem, idx) => (
+              <div
+                key={`${qItem.id}-${idx}`}
+                style={{
+                  display: 'flex',
+                  alignItems: 'flex-start',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  padding: '10px 12px',
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-surface-subtle)',
+                }}
+              >
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ fontSize: 13, fontWeight: 500 }}>
+                    <strong className="tabular-nums">Câu {idx + 1}:</strong> <MathText text={qItem.prompt} />
+                  </div>
+                  <div className="t-muted" style={{ display: 'flex', gap: 8, marginTop: 4, fontSize: 11 }}>
+                    <span>{label('questionType', qItem.question_type)}</span>
+                    <span>·</span>
+                    <span>{DIFFICULTY_LABELS[qItem.difficulty] || qItem.difficulty}</span>
+                  </div>
+                </div>
+                <span className="tabular-nums" style={{ fontSize: 12, fontWeight: 600, flexShrink: 0 }}>
+                  {qItem.points}đ
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </Modal>
   );
 };
 
@@ -630,7 +985,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
       width={720}
       footer={
         <>
-          <Btn variant="ghost" onClick={onClose}>Hủy</Btn>
+          <Btn variant="secondary" onClick={onClose} disabled={saving}>Hủy</Btn>
           <Btn
             type="submit"
             form="exam-template-bank-form"
@@ -645,7 +1000,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
       <form id="exam-template-bank-form" className="t-form-grid" onSubmit={(e) => void handleSubmit(e)}>
         <Field label="Môn học" required wide={!isEditing}>
           <UiSelect
-            className="t-select"
+            className="t-input"
             value={courseId}
             disabled={isEditing}
             onChange={(e) => handleCourseChange(e.target.value)}
@@ -660,7 +1015,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
 
         <Field label="Phạm vi gắn kết" required>
           <UiSelect
-            className="t-select"
+            className="t-input"
             value={scopeType}
             onChange={(e) => setScopeType(e.target.value as ExamScopeType)}
           >
@@ -674,7 +1029,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
         {scopeType !== 'COURSE' && (
           <Field label="Chủ đề" required={scopeType === 'TOPIC'}>
             <UiSelect
-              className="t-select"
+              className="t-input"
               value={topicId}
               onChange={(e) => {
                 setTopicId(e.target.value);
@@ -693,7 +1048,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
         {(scopeType === 'CHAPTER' || scopeType === 'LESSON') && (
           <Field label="Chương" required={scopeType === 'CHAPTER' || scopeType === 'LESSON'}>
             <UiSelect
-              className="t-select"
+              className="t-input"
               value={chapterId}
               onChange={(e) => {
                 setChapterId(e.target.value);
@@ -711,7 +1066,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
         {scopeType === 'LESSON' && (
           <Field label="Bài học" required>
             <UiSelect
-              className="t-select"
+              className="t-input"
               value={lessonId}
               onChange={(e) => setLessonId(e.target.value)}
             >
@@ -735,7 +1090,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
 
         <Field label="Mô tả / Hướng dẫn" wide>
           <textarea
-            className="t-textarea"
+            className="t-input"
             rows={2}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
@@ -743,43 +1098,24 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
           />
         </Field>
 
-        <div className="t-field t-field--wide">
+        <div className="t-field t-field--wide" style={{ gap: 8 }}>
           <span className="t-field__label">Nguồn câu hỏi / cấu trúc đề</span>
-          <div className="em-segmented" role="tablist" aria-label="Chọn nguồn bài kiểm tra">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={sourceMode === 'PAPER_SET'}
-              className={`em-seg-pill ${sourceMode === 'PAPER_SET' ? 'is-active' : ''}`}
-              onClick={() => setSourceMode('PAPER_SET')}
-            >
-              Bộ đề kiểm tra
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={sourceMode === 'BLUEPRINT'}
-              className={`em-seg-pill ${sourceMode === 'BLUEPRINT' ? 'is-active' : ''}`}
-              onClick={() => setSourceMode('BLUEPRINT')}
-            >
-              Ma trận đề thi
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={sourceMode === 'QUESTIONS'}
-              className={`em-seg-pill ${sourceMode === 'QUESTIONS' ? 'is-active' : ''}`}
-              onClick={() => setSourceMode('QUESTIONS')}
-            >
-              Chọn từ Ngân hàng câu hỏi
-            </button>
-          </div>
+          <SegmentedControl<SourceMode>
+            ariaLabel="Chọn nguồn bài kiểm tra"
+            value={sourceMode}
+            onChange={setSourceMode}
+            options={[
+              { value: 'PAPER_SET', label: 'Bộ đề kiểm tra' },
+              { value: 'BLUEPRINT', label: 'Ma trận đề thi' },
+              { value: 'QUESTIONS', label: 'Chọn từ Ngân hàng câu hỏi' },
+            ]}
+          />
         </div>
 
         {sourceMode === 'PAPER_SET' && (
           <Field label="Chọn Bộ đề kiểm tra" required wide>
             <UiSelect
-              className="t-select"
+              className="t-input"
               value={paperSetId}
               onChange={(e) => setPaperSetId(e.target.value)}
             >
@@ -796,7 +1132,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
         {sourceMode === 'BLUEPRINT' && (
           <Field label="Chọn Ma trận đề thi" required wide>
             <UiSelect
-              className="t-select"
+              className="t-input"
               value={blueprintId}
               onChange={(e) => setBlueprintId(e.target.value)}
             >
@@ -854,7 +1190,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
                         gap: 8,
                         padding: '8px 10px',
                         borderRadius: 'var(--radius-sm)',
-                        background: checked ? 'var(--edu-tint-primary)' : 'var(--bg-surface-subtle)',
+                        background: checked ? 'var(--brand-tint)' : 'var(--bg-surface-subtle)',
                         cursor: 'pointer',
                       }}
                     >
@@ -865,10 +1201,10 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
                         style={{ marginTop: 3 }}
                       />
                       <div style={{ flex: 1, minWidth: 0 }}>
-                        <div className="t-small">
+                        <div style={{ fontSize: 13 }}>
                           <strong><MathText text={qItem.prompt.slice(0, 140)} /></strong>
                         </div>
-                        <div className="t-small t-muted" style={{ display: 'flex', gap: 8, marginTop: 2 }}>
+                        <div className="t-muted" style={{ display: 'flex', gap: 8, marginTop: 2, fontSize: 11 }}>
                           <span>{DIFFICULTY_LABELS[qItem.difficulty] || 'Trung bình'}</span>
                           <span>·</span>
                           <span className="tabular-nums">{qItem.points || 1}đ</span>
@@ -887,7 +1223,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
             type="number"
             min={1}
             max={300}
-            className="t-input"
+            className="t-input tabular-nums"
             value={timeLimitMinutes}
             onChange={(e) => setTimeLimitMinutes(e.target.value)}
           />
@@ -898,7 +1234,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
             type="number"
             min={1}
             max={20}
-            className="t-input"
+            className="t-input tabular-nums"
             value={maxAttempts}
             onChange={(e) => setMaxAttempts(e.target.value)}
           />
@@ -906,7 +1242,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
 
         <Field label="Cách tính điểm">
           <UiSelect
-            className="t-select"
+            className="t-input"
             value={scoringPolicy}
             onChange={(e) => setScoringPolicy(e.target.value as ScoringPolicy)}
           >
@@ -921,14 +1257,14 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
             type="number"
             min={0}
             max={100}
-            className="t-input"
+            className="t-input tabular-nums"
             value={passScorePct}
             onChange={(e) => setPassScorePct(e.target.value)}
           />
         </Field>
 
         <div className="t-field t-field--wide" style={{ flexDirection: 'row', gap: 20, flexWrap: 'wrap', paddingTop: 4 }}>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 32, cursor: 'pointer' }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 32, cursor: 'pointer', fontSize: 13 }}>
             <input
               type="checkbox"
               checked={shuffleQuestions}
@@ -936,7 +1272,7 @@ const ExamTemplateFormModal: React.FC<ExamTemplateFormModalProps> = ({
             />
             <span>Xáo trộn thứ tự câu hỏi mỗi lần thi</span>
           </label>
-          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 32, cursor: 'pointer' }}>
+          <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 32, cursor: 'pointer', fontSize: 13 }}>
             <input
               type="checkbox"
               checked={isMandatory}

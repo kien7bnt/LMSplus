@@ -496,14 +496,14 @@ export const VirtualSessionPage: React.FC = () => {
                   {room.external_platform_name ? ` (${room.external_platform_name})` : ''}
                 </dd>
                 <dt>Mã phòng (Meeting ID)</dt>
-                <dd className="tabular-nums" style={{ fontFamily: 'var(--font-mono)', fontWeight: 700 }}>
+                <dd className="tabular-nums" style={{ fontFamily: 'var(--font-sans)', fontWeight: 700 }}>
                   {room.external_meeting_id || room.raw_meeting_id || '—'}
                 </dd>
                 <dt>Mật khẩu (Passcode)</dt>
                 <dd className="tabular-nums" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   {room.passcode ? (
                     <>
-                      <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>
+                      <span style={{ fontFamily: 'var(--font-sans)', fontWeight: 600 }}>
                         {showPasscode ? room.passcode : '••••••'}
                       </span>
                       <Btn small variant="quiet" onClick={() => setShowPasscode((v) => !v)}>
@@ -518,7 +518,7 @@ export const VirtualSessionPage: React.FC = () => {
                 <dd style={{ wordBreak: 'break-all' }}>
                   {room.is_sandbox_room ? (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                      <code style={{ fontFamily: 'var(--font-mono)', fontSize: 13 }}>{room.join_url}</code>
+                      <code style={{ fontFamily: 'var(--font-sans)', fontSize: 13 }}>{room.join_url}</code>
                       <span className="t-sub">
                         Link mô phỏng Sandbox ({label('virtualProvider', room.provider)}
                         {room.provider === 'ZOOM' ? ' — mở trực tiếp trên Zoom sẽ báo lỗi 3.001' : ''}; cần thay bằng link thật khi dạy trực tiếp).
@@ -894,12 +894,12 @@ export const VirtualSessionPage: React.FC = () => {
                   <thead>
                     <tr>
                       <th className="num">STT</th>
-                      <th>Mã SV</th>
+                      <th className="t-code-col">Mã SV</th>
                       <th>Họ tên</th>
-                      <th>Thời gian vào</th>
-                      <th>Thời gian ra</th>
+                      <th className="t-date-col">Thời gian vào</th>
+                      <th className="t-date-col">Thời gian ra</th>
                       <th className="num">Tổng thời gian</th>
-                      <th className="num">Tỷ lệ</th>
+                      <th className="num">Tỷ lệ (%)</th>
                       <th>Trạng thái</th>
                       <th className="t-actions-col">Thao tác</th>
                     </tr>
@@ -908,24 +908,26 @@ export const VirtualSessionPage: React.FC = () => {
                     {filteredAttendanceRows.map((row) => (
                       <tr key={row.student_id}>
                         <td className="num tabular-nums">{row.index}</td>
-                        <td className="tabular-nums">{row.code}</td>
+                        <td className="t-code-col">{row.code}</td>
                         <td>
-                          <strong>{row.full_name}</strong>
-                          <span className="t-sub">{row.email}</span>
-                          {row.adjustment_reason && (
-                            <span className="t-sub">
-                              <Tone tone="info">Đã điều chỉnh ({row.adjusted_by_name}): {row.adjustment_reason}</Tone>
-                            </span>
-                          )}
+                          <div className="trn-cell-stack">
+                            <strong>{row.full_name}</strong>
+                            <span className="t-sub">{row.email}</span>
+                            {row.adjustment_reason && (
+                              <span className="t-sub">
+                                <Tone tone="info">Đã điều chỉnh ({row.adjusted_by_name}): {row.adjustment_reason}</Tone>
+                              </span>
+                            )}
+                          </div>
                         </td>
-                        <td className="tabular-nums">{row.first_join_at ? fmtTime(row.first_join_at) : '—'}</td>
-                        <td className="tabular-nums">{row.last_leave_at ? fmtTime(row.last_leave_at) : row.first_join_at ? 'Đang tham gia' : '—'}</td>
+                        <td className="t-date-col">{row.first_join_at ? fmtTime(row.first_join_at) : '—'}</td>
+                        <td className="t-date-col">{row.last_leave_at ? fmtTime(row.last_leave_at) : row.first_join_at ? 'Đang tham gia' : '—'}</td>
                         <td className="num tabular-nums">
                           <strong>{fmtDurationSec(row.total_duration_sec)}</strong>
                           <span className="t-sub">{row.raw_sessions_count} lần vào/ra</span>
                         </td>
                         <td className="num tabular-nums">
-                          <strong>{row.attendance_ratio_pct.toFixed(1)}%</strong>
+                          <strong>{row.attendance_ratio_pct.toLocaleString('vi-VN', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</strong>
                         </td>
                         <td>
                           <Badge kind="virtualAttendance" value={row.final_status} />

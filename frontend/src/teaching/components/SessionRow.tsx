@@ -18,7 +18,7 @@ export const SessionRow: React.FC<{ s: SessionSummary; showClass?: boolean; show
   classLink = true,
 }) => (
   <div className="t-session-item">
-    <div style={{ display: 'flex', gap: 16, alignItems: 'center', flex: '1 1 320px', minWidth: 0 }}>
+    <div style={{ display: 'flex', gap: 12, alignItems: 'center', flex: '1 1 220px', minWidth: 0 }}>
       <span className="t-session-time">
         {fmtTime(s.start_at)}–{fmtTime(s.end_at)}
         {showDate && <span className="t-sub">{fmtWeekday(s.start_at)}, {fmtDate(s.start_at)}</span>}

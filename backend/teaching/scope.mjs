@@ -17,6 +17,17 @@ import { fail, someAsync } from './http.mjs';
 /** Chính sách nghiệp vụ: mặc định chỉ Giáo vụ/Quản trị được thêm/bớt học viên. */
 export const INSTRUCTOR_CAN_MANAGE_ROSTER = process.env.LMSPLUS_INSTRUCTOR_CAN_MANAGE_ROSTER === 'true';
 
+export const DEFAULT_TENANT_ID = 'ten_default';
+
+export function userTenantId(user) {
+  return String(user?.tenant_id || DEFAULT_TENANT_ID);
+}
+
+export function sameTenant(user, row) {
+  if (!row) return false;
+  return String(row.tenant_id || DEFAULT_TENANT_ID) === userTenantId(user);
+}
+
 export const has = (user, role) => {
   const roleList = Array.isArray(user?.effective_roles)
     ? user.effective_roles
@@ -209,14 +220,14 @@ export function canCreateCourse(user) {
 }
 
 export function canDeleteCourse(user, course) {
-  if (!course) return false;
+  if (!course || !sameTenant(user, course)) return false;
   if (isAdmin(user)) return true;
   if ((isStaff(user) || isHeadOfDepartment(user)) && sameDept(user, course.department_id)) return true;
   return isInstructor(user) && String(course.instructor_id || '') === String(user?.id || '');
 }
 
 export function canManageCourse(db, user, course) {
-  if (!course) return false;
+  if (!course || !sameTenant(user, course)) return false;
   if (isAdmin(user)) return true;
   if ((isStaff(user) || isHeadOfDepartment(user)) && sameDept(user, course.department_id)) return true;
   if (isInstructor(user) && isCourseAuthor(user, course)) return true;
@@ -225,8 +236,8 @@ export function canManageCourse(db, user, course) {
 
 /** Trợ giảng được cấp quyền hoặc giảng viên/cán bộ đơn vị CO_TEACHING → chỉ sửa bản nháp. */
 export async function canEditCourseDraft(db, user, course) {
+  if (!course || !sameTenant(user, course)) return false;
   if (canManageCourse(db, user, course)) return true;
-  if (!course) return false;
   const userDepts = userDepartmentIds(user);
   if (userDepts.length > 0 && !isStudent(user) && !isTA(user)) {
     try {
@@ -251,7 +262,7 @@ export async function canEditCourseDraft(db, user, course) {
 }
 
 export async function canViewCourse(db, user, course) {
-  if (!course) return false;
+  if (!course || !sameTenant(user, course)) return false;
   if (canManageCourse(db, user, course)) return true;
   const userDepts = userDepartmentIds(user);
   if (userDepts.length > 0 && !isStudent(user)) {
@@ -276,33 +287,35 @@ export async function canViewCourse(db, user, course) {
 }
 
 /** SQL WHERE cho danh sách khóa học theo phạm vi dữ liệu (đơn vị chính/kiêm nhiệm & sở hữu/phối hợp/sử dụng). */
-export function courseScopeSql(user) {
-  if (isAdmin(user)) return { sql: '1 = 1', params: [] };
+export function courseScopeSql(user, alias = 'c') {
+  const tenantId = userTenantId(user);
+  const tenantCond = `COALESCE(${alias}.tenant_id, '${DEFAULT_TENANT_ID}') = ?`;
+  if (isAdmin(user)) return { sql: tenantCond, params: [tenantId] };
   const clauses = [];
   const params = [];
   const depts = userDepartmentIds(user);
   if (depts.length > 0 && !isStudent(user)) {
     const ph = depts.map(() => '?').join(',');
     if (isStaff(user) || isHeadOfDepartment(user)) {
-      clauses.push(`c.department_id IN (${ph})`);
+      clauses.push(`${alias}.department_id IN (${ph})`);
       params.push(...depts);
-      clauses.push(`c.id IN (SELECT cdr.course_id FROM course_department_relations cdr WHERE cdr.department_id IN (${ph}) AND cdr.is_active = 1)`);
+      clauses.push(`${alias}.id IN (SELECT cdr.course_id FROM course_department_relations cdr WHERE cdr.department_id IN (${ph}) AND cdr.is_active = 1)`);
       params.push(...depts);
     } else if (isInstructor(user)) {
-      clauses.push(`c.id IN (SELECT cdr.course_id FROM course_department_relations cdr WHERE cdr.department_id IN (${ph}) AND cdr.relation_type IN ('CO_TEACHING', 'CONSUMER') AND cdr.is_active = 1)`);
+      clauses.push(`${alias}.id IN (SELECT cdr.course_id FROM course_department_relations cdr WHERE cdr.department_id IN (${ph}) AND cdr.relation_type IN ('CO_TEACHING', 'CONSUMER') AND cdr.is_active = 1)`);
       params.push(...depts);
     }
   }
   if (isInstructor(user)) {
     const safeUid = String(user.id || '').replace(/"/g, '');
-    clauses.push("(c.instructor_id = ? OR COALESCE(c.co_instructor_ids_json, '[]') LIKE ?)");
+    clauses.push(`(${alias}.instructor_id = ? OR COALESCE(${alias}.co_instructor_ids_json, '[]') LIKE ?)`);
     params.push(user.id, `%"${safeUid}"%`);
   }
-  clauses.push(`c.id IN (SELECT sc.course_id FROM subject_classes sc
+  clauses.push(`${alias}.id IN (SELECT sc.course_id FROM subject_classes sc
                  JOIN teaching_staff_assignments t ON t.subject_class_id = sc.id
                  WHERE t.user_id = ? AND t.is_active = 1)`);
   params.push(user.id);
-  return { sql: `(${clauses.join(' OR ')})`, params };
+  return { sql: `(${tenantCond} AND (${clauses.join(' OR ')}))`, params: [tenantId, ...params] };
 }
 
 // ----------------------------------------------------------------- Classes
@@ -312,7 +325,7 @@ export function canCreateClass(user) {
 }
 
 export async function classRole(db, user, cls) {
-  if (!cls) return null;
+  if (!cls || !sameTenant(user, cls)) return null;
   if (isAdmin(user)) return 'ADMIN';
   if (isStaff(user) && sameDept(user, cls.department_id)) return 'ACADEMIC_STAFF';
   if (isHeadOfDepartment(user) && sameDept(user, cls.department_id)) return 'HEAD_OF_DEPARTMENT';
@@ -355,17 +368,19 @@ export async function classCapabilities(db, user, cls) {
   };
 }
 
-export function classScopeSql(user) {
-  if (isAdmin(user)) return { sql: '1 = 1', params: [] };
+export function classScopeSql(user, alias = 'sc') {
+  const tenantId = userTenantId(user);
+  const tenantCond = `COALESCE(${alias}.tenant_id, '${DEFAULT_TENANT_ID}') = ?`;
+  if (isAdmin(user)) return { sql: tenantCond, params: [tenantId] };
   const clauses = [];
   const params = [];
   const depts = userDepartmentIds(user);
   if ((isStaff(user) || isHeadOfDepartment(user)) && depts.length > 0) {
     const ph = depts.map(() => '?').join(',');
-    clauses.push(`sc.department_id IN (${ph})`);
+    clauses.push(`${alias}.department_id IN (${ph})`);
     params.push(...depts);
   }
-  clauses.push(`sc.id IN (SELECT subject_class_id FROM teaching_staff_assignments WHERE user_id = ? AND is_active = 1)`);
+  clauses.push(`${alias}.id IN (SELECT subject_class_id FROM teaching_staff_assignments WHERE user_id = ? AND is_active = 1)`);
   params.push(user.id);
-  return { sql: `(${clauses.join(' OR ')})`, params };
+  return { sql: `(${tenantCond} AND (${clauses.join(' OR ')}))`, params: [tenantId, ...params] };
 }

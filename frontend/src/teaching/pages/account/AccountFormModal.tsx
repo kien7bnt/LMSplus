@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { DepartmentItem, ManagedUserItem, teachingApi } from '../../api';
-import { IconRestore } from '../../components/Icons';
+import { IconEye, IconEyeOff, IconRestore } from '../../components/Icons';
 import { SearchableSelect, SelectOption } from '../../components/SearchableSelect';
 import { Btn, Field, Modal, errMsg, useToast } from '../../ui';
 
@@ -244,23 +244,33 @@ export const AccountFormModal: React.FC<AccountFormModalProps> = ({
           label={isNew ? 'Mật khẩu khởi tạo' : 'Đặt lại mật khẩu mới (tùy chọn)'}
           required={isNew}
           wide
+          asDiv
         >
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <input
-              className="t-input"
-              style={{ flex: '1 1 220px' }}
-              type={passwordRevealed ? 'text' : 'password'}
-              value={password}
-              onChange={(e) => {
-                setPassword(e.target.value);
-                if (passwordRevealed) setPasswordRevealed(false);
-              }}
-              placeholder={
-                isNew
-                  ? 'Nhập mật khẩu tối thiểu 6 ký tự (hoặc bấm Reset mật khẩu)'
-                  : 'Để trống nếu giữ nguyên mật khẩu hiện tại'
-              }
-            />
+            <div className="t-password-input-wrap">
+              <input
+                className="t-input"
+                type={passwordRevealed ? 'text' : 'password'}
+                aria-label={isNew ? 'Mật khẩu khởi tạo' : 'Đặt lại mật khẩu mới'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={
+                  isNew
+                    ? 'Nhập mật khẩu tối thiểu 6 ký tự (hoặc bấm Reset mật khẩu)'
+                    : 'Để trống nếu giữ nguyên mật khẩu hiện tại'
+                }
+              />
+              <button
+                type="button"
+                className="t-password-toggle"
+                onClick={() => setPasswordRevealed((v) => !v)}
+                aria-label={passwordRevealed ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                title={passwordRevealed ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                disabled={busy}
+              >
+                {passwordRevealed ? <IconEyeOff size={16} /> : <IconEye size={16} />}
+              </button>
+            </div>
             <Btn
               variant="secondary"
               icon={<IconRestore size={15} />}

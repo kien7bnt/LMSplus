@@ -10,7 +10,7 @@ export const Breadcrumb: React.FC<{ roles: UserRole[] }> = ({ roles }) => {
   const { trail } = useBreadcrumbContext();
   const crumbs = resolveBreadcrumbs(location.pathname, location.search, roles, trail);
 
-  if (crumbs.length === 0) {
+  if (crumbs.length <= 1) {
     return null;
   }
 

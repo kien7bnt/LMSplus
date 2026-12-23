@@ -17,6 +17,7 @@ import {
   Loading,
   Modal,
   SearchInput,
+  SearchableSelect,
   StatCard,
   Tone,
   UiSelect,
@@ -471,23 +472,22 @@ export const ClassOutcomesTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                         <td key={o.id}>
                           {o.eval_method === 'INSTRUCTOR' && caps.can_evaluate && !cell?.is_finalized ? (
                             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                              <select
-                                className="t-input t-input--sm"
-                                style={{
-                                  minWidth: 120,
-                                  borderColor: draftChoice ? 'var(--brand-primary)' : undefined,
-                                }}
-                                aria-label={`Đánh giá ${o.code} cho ${row.full_name}`}
+                              <SearchableSelect
+                                size="sm"
+                                searchable={false}
+                                className={draftChoice ? 'is-highlighted' : ''}
+                                ariaLabel={`Đánh giá ${o.code} cho ${row.full_name}`}
                                 value={currentManualVal === 'PASSED' || currentManualVal === 'FAILED' ? currentManualVal : 'NOT_EVALUATED'}
-                                onChange={(e) => {
-                                  const nextVal = e.target.value as ManualChoice;
+                                onChange={(val) => {
+                                  const nextVal = val as ManualChoice;
                                   setPendingManual((prev) => ({ ...prev, [pendingKey]: nextVal }));
                                 }}
-                              >
-                                <option value="NOT_EVALUATED">Chưa đánh giá</option>
-                                <option value="PASSED">Đạt</option>
-                                <option value="FAILED">Chưa đạt</option>
-                              </select>
+                                options={[
+                                  { value: 'NOT_EVALUATED', label: 'Chưa đánh giá' },
+                                  { value: 'PASSED', label: 'Đạt' },
+                                  { value: 'FAILED', label: 'Chưa đạt' },
+                                ]}
+                              />
                               <Btn small variant="ghost" onClick={() => openCellDetail(row, o, cell)} title="Nhận xét / Minh chứng">
                                 Ghi chú
                               </Btn>

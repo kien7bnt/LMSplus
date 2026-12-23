@@ -1,19 +1,37 @@
 import React, { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ClassStatus, ClassSummary, masterApi, teachingApi } from '../../api';
+import { ClassSummary, masterApi, teachingApi } from '../../api';
 import { IconEdit, IconEye, IconPlus, IconTrash } from '../../components/Icons';
 import { SearchableSelect, SelectOption } from '../../components/SearchableSelect';
 import {
-  Badge, ConfirmDialog, EmptyState, ErrorState, Loading, PageHeader, Pagination, SearchInput,
-  errMsg, fmtDate, label, useAsync, useDebounced, useToast,
+  ActionMenu,
+  Badge,
+  Btn,
+  CodeChip,
+  ConfirmDialog,
+  ContentTypeSymbol,
+  EmptyState,
+  ErrorState,
+  FilterChipBar,
+  Loading,
+  PageHeader,
+  Pagination,
+  SearchInput,
+  ViewModeToggle,
+  errMsg,
+  fmtDate,
+  useAsync,
+  useDebounced,
+  useToast,
 } from '../../ui';
 import { EditClassModal } from './ClassFormModal';
 
-const ALL_STATUSES: ClassStatus[] = ['DRAFT', 'UPCOMING', 'ACTIVE', 'COMPLETED', 'CANCELLED', 'ARCHIVED'];
-
-const STATUS_FILTER_OPTIONS: SelectOption[] = [
+const CLASS_STATUS_SEGMENTS: SelectOption[] = [
   { value: '', label: 'Tất cả trạng thái' },
-  ...ALL_STATUSES.map((s) => ({ value: s, label: label('class', s) })),
+  { value: 'ACTIVE', label: 'Đang học' },
+  { value: 'UPCOMING', label: 'Sắp diễn ra' },
+  { value: 'DRAFT', label: 'Bản nháp' },
+  { value: 'COMPLETED', label: 'Đã kết thúc' },
 ];
 
 export const ClassListPage: React.FC = () => {
@@ -29,6 +47,11 @@ export const ClassListPage: React.FC = () => {
   const [editing, setEditing] = useState<ClassSummary | null>(null);
   const [deleting, setDeleting] = useState<ClassSummary | null>(null);
   const [pageSize, setPageSize] = useState(12);
+  const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
+
+  const changeViewMode = (next: 'table' | 'grid') => {
+    setViewMode(next);
+  };
 
   const meReq = useAsync(() => teachingApi.me(), []);
   const coursesReq = useAsync(() => teachingApi.courses({ page_size: 100 }), []);
@@ -51,6 +74,17 @@ export const ClassListPage: React.FC = () => {
     if (val) next.set(key, val);
     else next.delete(key);
     if (key !== 'page') next.delete('page');
+    setSp(next, { replace: true });
+  };
+
+  const resetFilters = () => {
+    setQ('');
+    const next = new URLSearchParams(sp);
+    next.delete('q');
+    next.delete('status');
+    next.delete('course_id');
+    next.delete('cohort_id');
+    next.delete('page');
     setSp(next, { replace: true });
   };
 
@@ -82,49 +116,83 @@ export const ClassListPage: React.FC = () => {
     }
   };
 
-  const hasFilters = Boolean(q || status || courseId || cohortId);
+  const activeChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; valueLabel: string; onRemove: () => void }> = [];
+    if (dq.trim()) chips.push({ key: 'q', label: 'Từ khóa', valueLabel: dq.trim(), onRemove: () => { setQ(''); updateParam('q', ''); } });
+    if (cohortId) {
+      const opt = cohortFilterOptions.find((o) => o.value === cohortId);
+      chips.push({ key: 'cohort', label: 'Khóa học', valueLabel: opt?.label || cohortId, onRemove: () => updateParam('cohort_id', '') });
+    }
+    if (courseId) {
+      const opt = courseFilterOptions.find((o) => o.value === courseId);
+      chips.push({ key: 'course', label: 'Môn học', valueLabel: opt?.label || courseId, onRemove: () => updateParam('course_id', '') });
+    }
+    if (status) {
+      const lbl = CLASS_STATUS_SEGMENTS.find((s) => s.value === status)?.label || status;
+      chips.push({ key: 'status', label: 'Trạng thái', valueLabel: lbl, onRemove: () => updateParam('status', '') });
+    }
+    return chips;
+  }, [dq, cohortId, courseId, status, cohortFilterOptions, courseFilterOptions]);
+
+  const hasFilters = activeChips.length > 0;
 
   return (
     <div className="t-page">
       <PageHeader
         title={focusAssessment ? 'Kiểm tra, Bài tập & Bảng điểm' : 'Quản lý lớp môn học'}
-        subtitle={listReq.data ? `Tổng ${listReq.data.total.toLocaleString('vi-VN')} lớp môn học` : undefined}
+        subtitle={listReq.data ? `Tổng ${listReq.data.total.toLocaleString('vi-VN')} lớp môn` : undefined}
       />
 
-      <div className="t-cohort-toolbar">
-        <SearchInput
-          value={q}
-          onChange={(v) => {
-            setQ(v);
-            updateParam('q', v);
-          }}
-          placeholder="Tìm theo mã lớp, tên lớp, môn học…"
-          label="Tìm kiếm theo mã lớp, tên lớp hoặc môn học"
-        />
-        <SearchableSelect
-          value={cohortId}
-          onChange={(val) => updateParam('cohort_id', val)}
-          options={cohortFilterOptions}
-          placeholder="Khóa học"
-          searchPlaceholder="Tìm khóa học theo mã hoặc tên..."
-          ariaLabel="Lọc theo khóa học"
-        />
-        <SearchableSelect
-          value={courseId}
-          onChange={(val) => updateParam('course_id', val)}
-          options={courseFilterOptions}
-          placeholder="Môn học"
-          searchPlaceholder="Tìm môn học theo mã hoặc tên..."
-          ariaLabel="Lọc theo môn học"
-        />
-        <SearchableSelect
-          value={status}
-          onChange={(val) => updateParam('status', val)}
-          options={STATUS_FILTER_OPTIONS}
-          searchable={false}
-          placeholder="Trạng thái"
-          ariaLabel="Lọc theo trạng thái lớp"
-        />
+      <div className="trn-filter-row">
+        <div className="trn-filter-row__search">
+          <SearchInput
+            value={q}
+            onChange={(v) => {
+              setQ(v);
+              updateParam('q', v);
+            }}
+            placeholder="Tìm theo mã lớp, tên lớp, môn học…"
+            label="Tìm kiếm theo mã lớp, tên lớp hoặc môn học"
+          />
+        </div>
+        <div className="trn-filter-row__select">
+          <SearchableSelect
+            value={status}
+            onChange={(val) => updateParam('status', val)}
+            options={CLASS_STATUS_SEGMENTS}
+            searchable={false}
+            placeholder="Trạng thái"
+            ariaLabel="Lọc theo trạng thái lớp môn học"
+          />
+        </div>
+        <div className="trn-filter-row__select">
+          <SearchableSelect
+            value={cohortId}
+            onChange={(val) => updateParam('cohort_id', val)}
+            options={cohortFilterOptions}
+            placeholder="Khóa học"
+            searchPlaceholder="Tìm khóa học theo mã hoặc tên..."
+            ariaLabel="Lọc theo khóa học"
+          />
+        </div>
+        <div className="trn-filter-row__select">
+          <SearchableSelect
+            value={courseId}
+            onChange={(val) => updateParam('course_id', val)}
+            options={courseFilterOptions}
+            placeholder="Môn học"
+            searchPlaceholder="Tìm môn học theo mã hoặc tên..."
+            ariaLabel="Lọc theo môn học"
+          />
+        </div>
+        <div className="trn-filter-row__end">
+          <FilterChipBar
+            inline
+            chips={activeChips}
+            onResetAll={resetFilters}
+          />
+          {!focusAssessment && <ViewModeToggle mode={viewMode} onChange={changeViewMode} />}
+        </div>
       </div>
 
       {listReq.loading && !listReq.data && <Loading rows={4} />}
@@ -136,33 +204,116 @@ export const ClassListPage: React.FC = () => {
               title={hasFilters ? 'Không có lớp môn học phù hợp bộ lọc' : 'Chưa có lớp môn học nào'}
               text={
                 hasFilters
-                  ? 'Thử đổi từ khóa hoặc điều chỉnh các bộ lọc phía trên.'
+                  ? 'Thử đổi từ khóa hoặc đặt lại bộ lọc phía trên.'
                   : 'Lớp môn học được tự động sinh tương ứng từng môn khi khởi tạo Khóa học từ Khung chương trình đã ban hành.'
               }
               action={
-                !focusAssessment && !hasFilters ? (
+                hasFilters ? (
+                  <Btn variant="secondary" onClick={resetFilters}>Đặt lại bộ lọc</Btn>
+                ) : !focusAssessment ? (
                   <Link className="t-btn t-btn--primary" to="/teaching/cohorts">
                     <IconPlus size={16} /> Đi tới Tạo khóa học
                   </Link>
                 ) : undefined
               }
             />
-          ) : (
+          ) : !focusAssessment && viewMode === 'grid' ? (
             <>
-              <div className="t-table-card" aria-busy={listReq.loading}>
-                <div className="t-table-wrap t-class-list-wrap">
-                  <table className="t-table t-course-table t-sub-compact t-class-list-table">
+              <div className="trn-card-grid" aria-busy={listReq.loading}>
+                {listReq.data.items.map((cls) => {
+                  const primary = cls.staff.find((s) => s.staff_role === 'PRIMARY_INSTRUCTOR');
+                  const canManage = cls.capabilities ? cls.capabilities.can_manage_class : Boolean(meReq.data?.can_create_class);
+                  const isUnused = cls.status === 'DRAFT' || (cls.student_count === 0 && cls.sessions_total === 0);
+                  const isCohortLinked = Boolean(cls.cohort_id || cls.cohort?.id);
+                  const canDelete = canManage && isUnused && !isCohortLinked;
+
+                  return (
+                    <article key={cls.id} className="trn-entity-card edu-card-hover">
+                      <div>
+                        <div className="trn-entity-card__top" style={{ marginBottom: 12 }}>
+                          <div className="trn-entity-card__head-left">
+                            <ContentTypeSymbol kind="class" size="md" />
+                            <CodeChip>{cls.code}</CodeChip>
+                          </div>
+                          <div className="trn-card-front-action" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <Badge kind="class" value={cls.status} />
+                            {canManage && (
+                              <ActionMenu
+                                label={`Tùy chọn cho ${cls.code}`}
+                                items={[
+                                  {
+                                    id: 'edit',
+                                    label: 'Chỉnh sửa lớp',
+                                    icon: <IconEdit size={15} />,
+                                    onClick: () => setEditing(cls),
+                                  },
+                                  {
+                                    id: 'delete',
+                                    label: 'Xóa lớp môn học',
+                                    icon: <IconTrash size={15} />,
+                                    tone: 'danger',
+                                    disabled: !canDelete,
+                                    title: isCohortLinked ? 'Lớp đồng bộ từ Khóa học' : 'Xóa lớp',
+                                    onClick: () => setDeleting(cls),
+                                  },
+                                ]}
+                              />
+                            )}
+                          </div>
+                        </div>
+
+                        <h3 className="trn-entity-card__title">
+                          <Link to={`/teaching/classes/${cls.id}`} className="trn-stretched-link">
+                            {cls.title}
+                          </Link>
+                        </h3>
+                        <p className="trn-entity-card__desc">
+                          {cls.course ? `${cls.course.code} · ${cls.course.title}` : 'Chưa gắn môn học'}
+                          {primary?.full_name ? ` · GV: ${primary.full_name}` : ''}
+                        </p>
+                      </div>
+
+                      <div className="trn-entity-card__meta">
+                        <div className="trn-entity-card__stats">
+                          <span><strong>{cls.student_count}</strong>{cls.max_students ? `/${cls.max_students}` : ''} HV</span>
+                          <span>·</span>
+                          <span><strong>{cls.sessions_done}/{cls.sessions_total}</strong> buổi</span>
+                        </div>
+                        {cls.cohort && <CodeChip>{cls.cohort.code}</CodeChip>}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+              <div style={{ marginTop: 16 }}>
+                <Pagination
+                  page={listReq.data.page}
+                  pageSize={listReq.data.page_size}
+                  total={listReq.data.total}
+                  itemLabel="lớp môn học"
+                  alwaysShow
+                  onChange={(p) => updateParam('page', String(p))}
+                  onPageSizeChange={(nextSize) => {
+                    setPageSize(nextSize);
+                    updateParam('page', '1');
+                  }}
+                />
+              </div>
+            </>
+          ) : (
+            <div className="t-table-card" aria-busy={listReq.loading}>
+              <div className="t-table-wrap t-class-list-wrap">
+                <table className="t-table t-course-table t-sub-compact t-class-list-table">
                   <thead>
                     <tr>
-                      <th>Mã lớp</th>
-                      <th>Tên lớp</th>
-                      <th>Môn học liên kết</th>
-                      <th>Khóa học</th>
-                      <th>Giảng viên giảng dạy</th>
-                      <th>Ngày bắt đầu - Ngày kết thúc</th>
+                      <th className="t-code-col">Mã lớp</th>
+                      <th>Tên lớp &amp; Môn học</th>
+                      <th className="t-code-col">Khóa học</th>
+                      <th>Giảng viên</th>
+                      <th className="t-date-col">Thời gian</th>
                       <th className="t-num-col">Học viên</th>
-                      <th className="t-num-col">Buổi đã học</th>
-                      <th className='center'>Trạng thái</th>
+                      <th className="t-num-col">Buổi học</th>
+                      <th>Trạng thái</th>
                       <th className="t-actions-col t-padding-actions">Thao tác</th>
                     </tr>
                   </thead>
@@ -173,49 +324,64 @@ export const ClassListPage: React.FC = () => {
                       const isUnused = cls.status === 'DRAFT' || (cls.student_count === 0 && cls.sessions_total === 0);
                       const isCohortLinked = Boolean(cls.cohort_id || cls.cohort?.id);
                       const canDelete = canManage && isUnused && !isCohortLinked;
-                      const dateRange = [cls.start_date ? fmtDate(cls.start_date) : '', cls.end_date ? fmtDate(cls.end_date) : '']
-                        .filter(Boolean)
-                        .join(' - ');
                       return (
                         <tr key={cls.id}>
+                          <td className="t-code-col">{cls.code}</td>
                           <td>
-                            <span className="t-code-plain tabular-nums">{cls.code}</span>
-                          </td>
-                          <td>
-                            <Link to={`/teaching/classes/${cls.id}`} className="t-course-table__link">
-                              {cls.title}
-                            </Link>
-                          </td>
-                          <td>
-                            {cls.course ? (
-                              <Link className="t-course-table__link" to={`/teaching/courses/${cls.course.id}`}>
-                                <span style={{ color: 'var(--text-primary)' }}>{cls.course.title}</span> - {cls.course.code}
+                            <div className="trn-cell-stack">
+                              <Link to={`/teaching/classes/${cls.id}`} className="t-course-table__link">
+                                <strong>{cls.title}</strong>
                               </Link>
-                            ) : (
-                              <span className="t-muted t-small">Chưa gắn môn học</span>
-                            )}
+                              {cls.course && (
+                                <div className="t-muted t-small">
+                                  {cls.course.code} · {cls.course.title}
+                                </div>
+                              )}
+                            </div>
                           </td>
-                          <td>
+                          <td className="t-code-col">
                             {cls.cohort ? (
-                              <Link className="t-course-table__link" to={`/teaching/cohorts/${cls.cohort.id}`}>
-                                <span style={{ color: 'var(--text-primary)' }}>{cls.cohort.title}</span> - {cls.cohort.code}
+                              <Link
+                                className="t-course-table__link"
+                                to={`/teaching/cohorts/${cls.cohort.id}`}
+                              >
+                                {cls.cohort.code}
                               </Link>
                             ) : (
-                              <span className="t-muted t-small">—</span>
+                              '—'
                             )}
                           </td>
                           <td>{primary?.full_name || '—'}</td>
-                          <td className="tabular-nums t-nowrap">{dateRange || '—'}</td>
+                          <td className="t-date-col">
+                            {cls.start_date || cls.end_date ? (
+                              <div className="trn-cell-dates">
+                                {cls.start_date && <span>{fmtDate(cls.start_date)}</span>}
+                                {cls.end_date && <span className="t-muted t-small">{fmtDate(cls.end_date)}</span>}
+                              </div>
+                            ) : (
+                              '—'
+                            )}
+                          </td>
                           <td className="t-num-col tabular-nums">
                             {cls.student_count}
                             {cls.max_students ? `/${cls.max_students}` : ''}
                           </td>
-                          <td className="t-num-col tabular-nums">{cls.sessions_done}/{cls.sessions_total}</td>
-                          <td className='center'><Badge kind="class" value={cls.status} /></td>
+                          <td className="t-num-col tabular-nums">
+                            {cls.sessions_done}/{cls.sessions_total}
+                          </td>
+                          <td><Badge kind="class" value={cls.status} /></td>
                           <td className="t-actions-col">
                             <div className="t-course-row-actions">
                               {focusAssessment ? (
                                 <>
+                                  <Link
+                                    to={`/teaching/classes/${cls.id}`}
+                                    className="t-icon-action"
+                                    aria-label={`Xem chi tiết lớp ${cls.code}`}
+                                    title="Xem chi tiết lớp môn học"
+                                  >
+                                    <IconEye size={16} />
+                                  </Link>
                                   <Link className="t-btn t-btn--small t-btn--primary" to={`/teaching/classes/${cls.id}?tab=exams`}>
                                     Kiểm tra
                                   </Link>
@@ -229,10 +395,10 @@ export const ClassListPage: React.FC = () => {
                               ) : (
                                 <>
                                   <Link
-                                    className="t-icon-action"
                                     to={`/teaching/classes/${cls.id}`}
+                                    className="t-icon-action"
                                     aria-label={`Xem chi tiết lớp ${cls.code}`}
-                                    title="Mở chi tiết lớp"
+                                    title="Xem chi tiết lớp môn học"
                                   >
                                     <IconEye size={16} />
                                   </Link>
@@ -273,21 +439,20 @@ export const ClassListPage: React.FC = () => {
                     })}
                   </tbody>
                 </table>
-                </div>
-                <Pagination
-                  page={listReq.data.page}
-                  pageSize={listReq.data.page_size}
-                  total={listReq.data.total}
-                  itemLabel="lớp môn học"
-                  alwaysShow
-                  onChange={(p) => updateParam('page', String(p))}
-                  onPageSizeChange={(nextSize) => {
-                    setPageSize(nextSize);
-                    updateParam('page', '1');
-                  }}
-                />
               </div>
-            </>
+              <Pagination
+                page={listReq.data.page}
+                pageSize={listReq.data.page_size}
+                total={listReq.data.total}
+                itemLabel="lớp môn học"
+                alwaysShow
+                onChange={(p) => updateParam('page', String(p))}
+                onPageSizeChange={(nextSize) => {
+                  setPageSize(nextSize);
+                  updateParam('page', '1');
+                }}
+              />
+            </div>
           )}
         </>
       )}

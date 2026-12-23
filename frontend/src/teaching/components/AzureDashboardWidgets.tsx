@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Dashboard, DashboardCalendarSession, SessionSummary } from '../api';
-import { EmptyState, fmtDate, fmtTime } from '../ui';
+import { EmptyState, CodeChip, SegmentedControl, fmtDate, fmtTime } from '../ui';
 import { IconCalendar, IconChart, IconCheck, IconChevronRight, NavIcon } from './Icons';
 
 const DAY_NAMES = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
@@ -81,14 +81,40 @@ export const AzureWelcomeHero: React.FC<{
 export const AzureKpiStrip: React.FC<{
   data: Dashboard;
   pendingLeavesCount: number;
+  academicPendingCount?: number;
   studentAlertPct: number;
   onOpenPending: () => void;
-}> = ({ data, pendingLeavesCount, studentAlertPct, onOpenPending }) => {
+  onOpenAlerts?: () => void;
+}> = ({ data, pendingLeavesCount, academicPendingCount = 0, studentAlertPct, onOpenPending, onOpenAlerts }) => {
   const hoursSummary = data.teaching_hours_summary;
   const hoursValue = hoursSummary ? `${hoursSummary.actual_hours}h` : `${data.counts.sessions_today}`;
   const hoursSubPill = hoursSummary ? `${hoursSummary.planned_periods} tiết` : 'hôm nay';
   const totalPending =
-    data.sessions_need_attendance.length + data.logs_unconfirmed.length + pendingLeavesCount;
+    data.sessions_need_attendance.length +
+    data.logs_unconfirmed.length +
+    pendingLeavesCount +
+    academicPendingCount;
+
+  const classSub =
+    data.today_sessions.length > 0
+      ? `${data.today_sessions.length} buổi học hôm nay`
+      : data.upcoming_sessions.length > 0
+        ? `${data.upcoming_sessions.length} buổi học sắp tới`
+        : 'Chưa có lịch sắp tới';
+
+  const studentSub =
+    data.low_attendance.length > 0
+      ? `${data.low_attendance.length} học viên dưới ngưỡng chuyên cần`
+      : 'Tất cả đạt ngưỡng chuyên cần';
+
+  const hoursSub = hoursSummary
+    ? `${hoursSummary.confirmed_sessions}/${hoursSummary.total_sessions} buổi đã xác nhận sổ`
+    : 'Theo dõi khối lượng giảng dạy';
+
+  const pendingSub =
+    totalPending > 0
+      ? `${data.sessions_need_attendance.length} điểm danh · ${data.logs_unconfirmed.length} nhật ký · ${pendingLeavesCount + academicPendingCount} duyệt`
+      : 'Không có đầu việc tồn đọng';
 
   return (
     <div className="azure-kpi-grid" aria-label="Chỉ số điều hành cốt lõi">
@@ -97,43 +123,69 @@ export const AzureKpiStrip: React.FC<{
           <span className="edu-symbol edu-symbol--sky" aria-hidden="true">
             <NavIcon name="classes" size={20} />
           </span>
-          <span className="azure-kpi-card__pill azure-kpi-card__pill--info">
+          <span className="azure-kpi-card__pill azure-kpi-card__pill--info tabular-nums">
             {data.counts.courses} môn
           </span>
         </div>
         <div>
           <div className="azure-kpi-card__label">Lớp học phụ trách</div>
           <div className="azure-kpi-card__value">{data.counts.classes}</div>
+          <div className="azure-kpi-card__sub tabular-nums">{classSub}</div>
         </div>
       </Link>
 
-      <Link className="azure-kpi-card" to="/teaching/courses">
-        <div className="azure-kpi-card__top">
-          <span className="edu-symbol edu-symbol--info" aria-hidden="true">
-            <NavIcon name="accounts" size={20} />
-          </span>
-          <span className="azure-kpi-card__pill azure-kpi-card__pill--success">
-            {studentAlertPct}% đạt
-          </span>
-        </div>
-        <div>
-          <div className="azure-kpi-card__label">Học viên ghi danh</div>
-          <div className="azure-kpi-card__value">{data.counts.students}</div>
-        </div>
-      </Link>
+      {data.low_attendance.length > 0 && onOpenAlerts ? (
+        <button
+          type="button"
+          className="azure-kpi-card"
+          style={{ textAlign: 'left', cursor: 'pointer' }}
+          onClick={onOpenAlerts}
+        >
+          <div className="azure-kpi-card__top">
+            <span className="edu-symbol edu-symbol--info" aria-hidden="true">
+              <NavIcon name="accounts" size={20} />
+            </span>
+            <span className="azure-kpi-card__pill azure-kpi-card__pill--warning tabular-nums">
+              {studentAlertPct}% đạt
+            </span>
+          </div>
+          <div>
+            <div className="azure-kpi-card__label">Học viên theo học</div>
+            <div className="azure-kpi-card__value">{data.counts.students}</div>
+            <div className="azure-kpi-card__sub tabular-nums">{studentSub}</div>
+          </div>
+        </button>
+      ) : (
+        <Link className="azure-kpi-card" to="/teaching/classes">
+          <div className="azure-kpi-card__top">
+            <span className="edu-symbol edu-symbol--info" aria-hidden="true">
+              <NavIcon name="accounts" size={20} />
+            </span>
+            <span className="azure-kpi-card__pill azure-kpi-card__pill--success tabular-nums">
+              {studentAlertPct}% đạt
+            </span>
+          </div>
+          <div>
+            <div className="azure-kpi-card__label">Học viên theo học</div>
+            <div className="azure-kpi-card__value">{data.counts.students}</div>
+            <div className="azure-kpi-card__sub tabular-nums">{studentSub}</div>
+          </div>
+        </Link>
+      )}
 
       <Link className="azure-kpi-card" to="/teaching/hours">
         <div className="azure-kpi-card__top">
           <span className="edu-symbol edu-symbol--warning" aria-hidden="true">
             <NavIcon name="hours" size={20} />
           </span>
-          <span className="azure-kpi-card__pill azure-kpi-card__pill--warning">
+          <span className="azure-kpi-card__pill azure-kpi-card__pill--warning tabular-nums">
             {hoursSubPill}
           </span>
         </div>
         <div>
-          <div className="azure-kpi-card__label">Giờ giảng tháng</div>
+          <div className="azure-kpi-card__label">Giờ giảng trong tháng</div>
           <div className="azure-kpi-card__value">{hoursValue}</div>
+          <div className="azure-kpi-card__sub tabular-nums">{hoursSub}</div>
         </div>
       </Link>
 
@@ -151,16 +203,17 @@ export const AzureKpiStrip: React.FC<{
             <IconCheck size={20} />
           </span>
           <span
-            className={`azure-kpi-card__pill ${
+            className={`azure-kpi-card__pill tabular-nums ${
               totalPending > 0 ? 'azure-kpi-card__pill--danger' : 'azure-kpi-card__pill--success'
             }`}
           >
-            {pendingLeavesCount > 0 ? `${pendingLeavesCount} đơn` : totalPending > 0 ? 'Cần duyệt' : 'Ổn định'}
+            {totalPending > 0 ? 'Cần xử lý' : 'Ổn định'}
           </span>
         </div>
         <div>
           <div className="azure-kpi-card__label">Đầu việc chờ xử lý</div>
           <div className="azure-kpi-card__value">{totalPending}</div>
+          <div className="azure-kpi-card__sub tabular-nums">{pendingSub}</div>
         </div>
       </button>
     </div>
@@ -173,15 +226,15 @@ export const DeliveryDonutCard: React.FC<{
   const dist = data.delivery_mode_distribution || {};
   const slices = useMemo(() => {
     const raw = [
-      { key: 'OFFLINE', label: 'Trực tiếp tại lớp', value: Number(dist.OFFLINE || 0), color: 'var(--accent-azure)' },
-      { key: 'ONLINE', label: 'Học trực tuyến', value: Number(dist.ONLINE || 0), color: 'var(--accent-learning)' },
-      { key: 'HYBRID', label: 'Kết hợp (Hybrid)', value: Number(dist.HYBRID || 0), color: 'var(--accent-streak)' },
+      { key: 'OFFLINE', label: 'Trực tiếp tại lớp', value: Number(dist.OFFLINE || 0), color: 'var(--chart-1)' },
+      { key: 'ONLINE', label: 'Học trực tuyến', value: Number(dist.ONLINE || 0), color: 'var(--chart-2)' },
+      { key: 'HYBRID', label: 'Kết hợp (Hybrid)', value: Number(dist.HYBRID || 0), color: 'var(--chart-3)' },
     ];
     const sum = raw.reduce((acc, s) => acc + s.value, 0);
     return { items: raw, total: sum > 0 ? sum : data.counts.classes };
   }, [dist, data.counts.classes]);
 
-  const radius = 62;
+  const radius = 52;
   const circumference = 2 * Math.PI * radius;
 
   const arcSegments = useMemo(() => {
@@ -200,7 +253,16 @@ export const DeliveryDonutCard: React.FC<{
     });
   }, [slices.items, circumference]);
 
-  const hasData = slices.items.some((s) => s.value > 0);
+  const activeSliceCount = useMemo(
+    () => slices.items.filter((s) => s.value > 0).length,
+    [slices.items]
+  );
+  const hasData = activeSliceCount > 0;
+  const hoursSummary = data.teaching_hours_summary;
+  const monthLogPct =
+    hoursSummary && hoursSummary.total_sessions > 0
+      ? Math.round((hoursSummary.confirmed_sessions / hoursSummary.total_sessions) * 100)
+      : 100;
 
   return (
     <section className="azure-panel" aria-label="Phân bố hình thức tổ chức lớp">
@@ -209,34 +271,34 @@ export const DeliveryDonutCard: React.FC<{
           <h3 className="azure-panel__title">Hình thức tổ chức lớp</h3>
           <p className="azure-panel__sub">Phân bổ theo dữ liệu lớp học thực tế</p>
         </div>
-        <Link className="bento-pill-action" to="/teaching/classes">Xem lớp</Link>
+        <Link className="bento-pill-action" to="/teaching/classes">Xem lớp →</Link>
       </div>
 
-      <div className="azure-donut-wrap">
-        <div className="azure-donut-svg-box">
-          <svg width="172" height="172" viewBox="0 0 172 172" role="img" aria-label="Biểu đồ hình thức giảng dạy">
+      <div className="azure-donut-wrap azure-donut-wrap--split">
+        <div className="azure-donut-svg-box azure-donut-svg-box--compact">
+          <svg width="144" height="144" viewBox="0 0 144 144" role="img" aria-label="Biểu đồ hình thức giảng dạy">
             <circle
-              cx="86"
-              cy="86"
+              cx="72"
+              cy="72"
               r={radius}
               fill="none"
               stroke="var(--bg-surface-subtle)"
-              strokeWidth="20"
+              strokeWidth="16"
             />
             {hasData &&
               arcSegments.map((seg) =>
                 seg.value > 0 ? (
                   <circle
                     key={seg.key}
-                    cx="86"
-                    cy="86"
+                    cx="72"
+                    cy="72"
                     r={radius}
                     fill="none"
                     stroke={seg.color}
-                    strokeWidth="20"
-                    strokeDasharray={seg.dashArray}
-                    strokeDashoffset={seg.dashOffset}
-                    transform="rotate(-90 86 86)"
+                    strokeWidth="16"
+                    strokeDasharray={activeSliceCount === 1 ? undefined : seg.dashArray}
+                    strokeDashoffset={activeSliceCount === 1 ? 0 : seg.dashOffset}
+                    transform="rotate(-90 72 72)"
                   />
                 ) : null
               )}
@@ -262,6 +324,26 @@ export const DeliveryDonutCard: React.FC<{
           ))}
         </div>
       </div>
+
+      <div className="azure-panel__foot tabular-nums">
+        <span>
+          Sổ đầu bài tháng:{' '}
+          <strong>
+            {hoursSummary
+              ? `${hoursSummary.confirmed_sessions}/${hoursSummary.total_sessions} buổi (${monthLogPct}%)`
+              : 'Đang đồng bộ'}
+          </strong>
+        </span>
+        {typeof data.assignments_to_grade === 'number' && data.assignments_to_grade > 0 ? (
+          <Link className="t-row-link" to="/teaching/classes">
+            {data.assignments_to_grade} bài tập chờ chấm →
+          </Link>
+        ) : (
+          <Link className="t-row-link" to="/teaching/hours">
+            Xem giờ giảng →
+          </Link>
+        )}
+      </div>
     </section>
   );
 };
@@ -269,13 +351,15 @@ export const DeliveryDonutCard: React.FC<{
 export const CourseBarCard: React.FC<{
   data: Dashboard;
 }> = ({ data }) => {
-  const [metric, setMetric] = useState<'students' | 'sessions'>('students');
+  const [metric, setMetric] = useState<'students' | 'progress' | 'sessions'>('students');
   const rows = data.course_student_distribution || [];
+  const topRows = useMemo(() => rows.slice(0, 6), [rows]);
 
   const maxVal = useMemo(() => {
-    const vals = rows.map((r) => (metric === 'students' ? r.active_students : r.total_sessions));
+    if (metric === 'progress') return 100;
+    const vals = topRows.map((r) => (metric === 'students' ? r.active_students : r.total_sessions));
     return Math.max(1, ...vals);
-  }, [rows, metric]);
+  }, [topRows, metric]);
 
   return (
     <section className="azure-panel" aria-label="Quy mô lớp học theo học phần">
@@ -283,60 +367,78 @@ export const CourseBarCard: React.FC<{
         <div>
           <h3 className="azure-panel__title">Quy mô theo lớp học phần</h3>
           <p className="azure-panel__sub">
-            {metric === 'students' ? 'Sĩ số đang theo học (Top\u00A06)' : 'Tổng số buổi học đã lên lịch'}
+            {metric === 'students'
+              ? 'Sĩ số đang theo học (Top\u00A06)'
+              : metric === 'progress'
+                ? 'Tỷ lệ xác nhận sổ đầu bài theo lớp'
+                : 'Tổng số buổi học đã lên lịch'}
           </p>
         </div>
 
-        <div className="bento-segmented" role="tablist" aria-label="Chỉ số biểu đồ cột">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={metric === 'students'}
-            className={`bento-seg-btn ${metric === 'students' ? 'is-active' : ''}`}
-            onClick={() => setMetric('students')}
-          >
-            Học viên
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={metric === 'sessions'}
-            className={`bento-seg-btn ${metric === 'sessions' ? 'is-active' : ''}`}
-            onClick={() => setMetric('sessions')}
-          >
-            Buổi học
-          </button>
-        </div>
+        <SegmentedControl
+          size="sm"
+          ariaLabel="Chỉ số biểu đồ cột"
+          value={metric}
+          onChange={setMetric}
+          options={[
+            { value: 'students', label: 'Học viên' },
+            { value: 'progress', label: 'Tiến độ sổ' },
+            { value: 'sessions', label: 'Buổi học' },
+          ]}
+        />
       </div>
 
-      {rows.length === 0 ? (
+      {topRows.length === 0 ? (
         <EmptyState title="Chưa có dữ liệu lớp học trong phạm vi" />
       ) : (
-        <div className="azure-bars-list">
-          {rows.map((r) => {
-            const val = metric === 'students' ? r.active_students : r.total_sessions;
-            const widthPct = Math.max(val > 0 ? 6 : 0, Math.round((val / maxVal) * 100));
-            const insideLabel = widthPct >= 18;
-            return (
-              <Link
-                key={r.class_id}
-                to={`/teaching/classes/${r.class_id}`}
-                className="azure-bar-row"
-                title={`${r.class_code} · ${r.course_title} (${val})`}
-              >
-                <span className="azure-bar-row__label">
-                  {r.class_code ? `${r.class_code} · ${r.course_title || r.class_title}` : r.course_title}
-                </span>
-                <div className="azure-bar-row__track">
-                  <div className="azure-bar-row__fill" style={{ width: `${widthPct}%` }}>
-                    {insideLabel ? val : ''}
+        <>
+          <div className="trn-bar-list">
+            {topRows.map((r) => {
+              const progressPct =
+                r.total_sessions > 0 ? Math.round((r.confirmed_sessions / r.total_sessions) * 100) : 0;
+              const val =
+                metric === 'students'
+                  ? r.active_students
+                  : metric === 'progress'
+                    ? progressPct
+                    : r.total_sessions;
+              const widthPct = metric === 'progress' ? Math.min(100, Math.max(val > 0 ? 4 : 0, val)) : Math.max(val > 0 ? 6 : 0, Math.round((val / maxVal) * 100));
+              const rightLabel =
+                metric === 'students'
+                  ? `${r.active_students} HV`
+                  : metric === 'progress'
+                    ? `${progressPct}% (${r.confirmed_sessions}/${r.total_sessions})`
+                    : `${r.total_sessions} buổi`;
+              const displayTitle = r.course_title || r.class_title;
+              return (
+                <Link
+                  key={r.class_id}
+                  to={`/teaching/classes/${r.class_id}`}
+                  className="trn-bar-item"
+                  title={`${r.class_code} · ${displayTitle} — ${rightLabel}`}
+                >
+                  <div className="trn-bar-item__head">
+                    <div className="trn-bar-item__title-wrap">
+                      {r.class_code && <CodeChip>{r.class_code}</CodeChip>}
+                      <span className="trn-bar-item__title">{displayTitle}</span>
+                    </div>
+                    <span className="trn-bar-item__val">{rightLabel}</span>
                   </div>
-                  {!insideLabel && <span className="azure-bar-row__ext-val">{val}</span>}
-                </div>
-              </Link>
-            );
-          })}
-        </div>
+                  <div className="trn-bar-item__track" aria-hidden="true">
+                    <div className="trn-bar-item__fill" style={{ width: `${widthPct}%` }} />
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+
+          <div className="azure-panel__foot tabular-nums">
+            <span>Hiển thị {topRows.length} / {rows.length} lớp học phần</span>
+            <Link className="t-row-link" to="/teaching/classes">
+              Xem toàn bộ lớp →
+            </Link>
+          </div>
+        </>
       )}
     </section>
   );
@@ -480,7 +582,12 @@ export const WorkCalendarRail: React.FC<{
               {selectedDate === todayStr ? 'Lịch hôm nay' : `Lịch ngày ${formatViDateLabel(selectedDate)}`}
             </h3>
           </div>
-          <span className="azure-kpi-card__pill azure-kpi-card__pill--info">{agendaItems.length} lịch</span>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <span className="azure-kpi-card__pill azure-kpi-card__pill--info">{agendaItems.length} lịch</span>
+            <Link className="t-btn t-btn--small t-btn--ghost" to="/teaching/schedule">
+              Lịch tuần →
+            </Link>
+          </div>
         </div>
 
         {agendaItems.length === 0 ? (
@@ -505,7 +612,7 @@ export const WorkCalendarRail: React.FC<{
                   <div className="azure-agenda-card__top">
                     <span className="azure-agenda-card__dept">
                       <span className="azure-legend-row__dot" style={{ backgroundColor: dotColor }} aria-hidden="true" />
-                      {item.class_code}
+                      <CodeChip>{item.class_code}</CodeChip>
                     </span>
                     <span className="azure-agenda-card__time">
                       {fmtTime(item.start_at)} – {fmtTime(item.end_at)}

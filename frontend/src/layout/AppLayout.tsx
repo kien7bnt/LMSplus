@@ -1,20 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { AuthenticatedUser } from '../api/elearningClient';
-import { NotificationItem } from '../teaching/api';
-import { ThemeMode, UserRole } from '../types/elearning';
+import { NotificationItem, learningIntelligenceApi } from '../teaching/api';
+import { UserRole } from '../types/elearning';
 import { Breadcrumb } from './Breadcrumb';
 import { BreadcrumbProvider } from './BreadcrumbContext';
-import { AiAssistantWidget } from './AiAssistantWidget';
 import { GlobalSearchModal } from './GlobalSearch';
-import { HelpCenterModal } from './HelpCenterModal';
+import { NavLayoutMode } from './navigationConfig';
 import { Sidebar } from './Sidebar';
 import { TopHeader } from './TopHeader';
 
 interface AppLayoutProps {
   user: AuthenticatedUser;
-  theme: ThemeMode;
-  onChangeTheme: (next: ThemeMode) => void;
   onLogout: () => void;
   notifications: NotificationItem[];
   unreadCount: number;
@@ -24,10 +21,28 @@ interface AppLayoutProps {
   children: React.ReactNode;
 }
 
+const RAIL_STORAGE_KEY = 'lmsplus_sidebar_rail_v1';
+const NAV_LAYOUT_STORAGE_KEY = 'lmsplus_nav_layout_v1';
+
+function readInitialRail(): boolean {
+  try {
+    return localStorage.getItem(RAIL_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function readInitialNavLayout(): NavLayoutMode | null {
+  try {
+    const val = localStorage.getItem(NAV_LAYOUT_STORAGE_KEY);
+    return val === 'vertical' || val === 'horizontal' ? val : null;
+  } catch {
+    return null;
+  }
+}
+
 export const AppLayout: React.FC<AppLayoutProps> = ({
   user,
-  theme,
-  onChangeTheme,
   onLogout,
   notifications,
   unreadCount,
@@ -39,11 +54,33 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   const location = useLocation();
   const headerRef = useRef<HTMLElement>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [railCollapsed, setRailCollapsed] = useState<boolean>(readInitialRail);
+  const [navLayout, setNavLayout] = useState<NavLayoutMode | null>(readInitialNavLayout);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [helpOpen, setHelpOpen] = useState(false);
-  const [aiOpen, setAiOpen] = useState(false);
 
   const roles = ((user.effective_roles && user.effective_roles.length > 0 ? user.effective_roles : user.roles) || []) as UserRole[];
+  const isAdminRole = roles.includes('ADMIN') || roles.includes('SUPER_ADMIN');
+  const [showLearningIntelligence, setShowLearningIntelligence] = useState<boolean>(isAdminRole);
+
+  useEffect(() => {
+    let alive = true;
+    const checkAccess = () => {
+      learningIntelligenceApi
+        .access()
+        .then((res) => {
+          if (alive) setShowLearningIntelligence(Boolean(res.visible));
+        })
+        .catch(() => {
+          if (alive) setShowLearningIntelligence(isAdminRole);
+        });
+    };
+    checkAccess();
+    window.addEventListener('lmsplus:li-access-changed', checkAccess);
+    return () => {
+      alive = false;
+      window.removeEventListener('lmsplus:li-access-changed', checkAccess);
+    };
+  }, [user.id, isAdminRole]);
   const displayRoles = (user.roles || []) as UserRole[];
   const isStudentOnly = roles.includes('STUDENT') && roles.every((r) => r === 'STUDENT');
   const homePath = isStudentOnly ? '/learn' : '/teaching';
@@ -51,6 +88,27 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
     location.pathname.endsWith('/studio') || location.pathname.startsWith('/teaching/lessons/');
   const isExamTakeMode =
     location.pathname.startsWith('/learn/exams/') && location.pathname.endsWith('/take');
+  const isActiveNavShell = !isFlushWorkspace && !isExamTakeMode;
+  const effectiveNavLayout: NavLayoutMode = navLayout ?? (isStudentOnly ? 'horizontal' : 'vertical');
+  const isDesktopVertical = isActiveNavShell && effectiveNavLayout === 'vertical';
+  const isDesktopHorizontal = isActiveNavShell && effectiveNavLayout === 'horizontal';
+
+  const handleChangeNavLayout = (next: NavLayoutMode) => {
+    setNavLayout(next);
+    try {
+      localStorage.setItem(NAV_LAYOUT_STORAGE_KEY, next);
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(RAIL_STORAGE_KEY, railCollapsed ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }, [railCollapsed]);
 
   useEffect(() => {
     const el = headerRef.current;
@@ -67,7 +125,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
       ro?.disconnect();
       window.removeEventListener('resize', syncHeaderHeight);
     };
-  }, [user.id, isFlushWorkspace]);
+  }, [user.id, isFlushWorkspace, isExamTakeMode, effectiveNavLayout]);
 
   useEffect(() => {
     setMobileOpen(false);
@@ -97,41 +155,60 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
     return () => window.removeEventListener('keydown', onGlobalKey);
   }, [mobileOpen]);
 
+  const shellClass = [
+    'saas-app-shell',
+    isDesktopVertical ? 'has-desktop-sidebar' : '',
+    isDesktopVertical && railCollapsed ? 'is-sidebar-rail' : '',
+    isDesktopHorizontal ? 'has-horizontal-nav' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
   return (
     <BreadcrumbProvider>
-      <div className="saas-app-shell">
+      <div className={shellClass}>
         <TopHeader
           headerRef={headerRef}
           homePath={homePath}
           user={user}
-          theme={theme}
           pathname={location.pathname}
           search={location.search}
+          showDesktopNav={isDesktopHorizontal}
+          showLearningIntelligence={showLearningIntelligence}
+          canSwitchNavLayout={isActiveNavShell}
+          navLayout={effectiveNavLayout}
+          onChangeNavLayout={handleChangeNavLayout}
+          railCollapsed={railCollapsed}
+          onToggleRail={() => setRailCollapsed((v) => !v)}
           mobileDrawerOpen={mobileOpen}
           onToggleDrawer={() => setMobileOpen((v) => !v)}
-          onOpenHelp={() => setHelpOpen(true)}
-          showAiTrigger={!isExamTakeMode}
-          aiOpen={aiOpen}
-          onToggleAi={() => setAiOpen((v) => !v)}
+          onOpenSearch={() => setSearchOpen(true)}
           notifications={notifications}
           unreadCount={unreadCount}
           onRefreshNotifications={onRefreshNotifications}
           onMarkNotificationRead={onMarkNotificationRead}
           onMarkAllNotificationsRead={onMarkAllNotificationsRead}
-          onChangeTheme={onChangeTheme}
           onLogout={onLogout}
         />
 
         <div className="saas-shell-body">
-          <Sidebar
-            roles={roles}
-            displayRoles={displayRoles}
-            roleLabels={user.role_labels}
-            pathname={location.pathname}
-            search={location.search}
-            mobileOpen={mobileOpen}
-            onCloseMobile={() => setMobileOpen(false)}
-          />
+          {!isExamTakeMode && (
+            <Sidebar
+              roles={roles}
+              displayRoles={displayRoles}
+              roleLabels={user.role_labels}
+              tenantName={user.tenant?.short_name || user.tenant?.name || ''}
+              pathname={location.pathname}
+              search={location.search}
+              showLearningIntelligence={showLearningIntelligence}
+              desktopPersistent={isDesktopVertical}
+              isRail={isDesktopVertical && railCollapsed}
+              onToggleRail={isDesktopVertical ? () => setRailCollapsed((v) => !v) : undefined}
+              onSwitchToHorizontal={isDesktopVertical ? () => handleChangeNavLayout('horizontal') : undefined}
+              mobileOpen={mobileOpen}
+              onCloseMobile={() => setMobileOpen(false)}
+            />
+          )}
 
           <div className="saas-content-col">
             {!isFlushWorkspace && <Breadcrumb roles={roles} />}
@@ -141,9 +218,12 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
           </div>
         </div>
 
-        <GlobalSearchModal open={searchOpen} onClose={() => setSearchOpen(false)} roles={roles} />
-        <HelpCenterModal open={helpOpen} onClose={() => setHelpOpen(false)} roles={roles} />
-        {!isExamTakeMode && <AiAssistantWidget open={aiOpen} onOpenChange={setAiOpen} />}
+        <GlobalSearchModal
+          open={searchOpen}
+          onClose={() => setSearchOpen(false)}
+          roles={roles}
+          showLearningIntelligence={showLearningIntelligence}
+        />
       </div>
     </BreadcrumbProvider>
   );

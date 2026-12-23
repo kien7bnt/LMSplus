@@ -3284,7 +3284,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                               </Field>
                               <textarea
                                 className="t-input"
-                                style={{ fontFamily: 'var(--font-mono)' }}
+                                style={{ fontFamily: 'var(--font-sans)' }}
                                 rows={5}
                                 disabled={!canEdit}
                                 value={c.code || ''}
@@ -3930,7 +3930,10 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                 >
                                   <span><strong>{ex.title}</strong></span>
                                   <span className="t-small tabular-nums">
-                                    {ex.question_count} câu · {ex.time_limit_minutes} phút
+                                    {[
+                                      ex.question_count != null ? `${ex.question_count} câu` : null,
+                                      ex.time_limit_minutes != null ? `${ex.time_limit_minutes} phút` : null,
+                                    ].filter(Boolean).join(' · ') || 'Chưa cấu hình'}
                                   </span>
                                 </div>
                               ))}

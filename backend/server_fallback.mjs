@@ -34,10 +34,11 @@ import {
   TEACHING_PREFIX,
 } from './teaching/routes.mjs';
 import { buildUserRoleContext } from './users/rbacService.mjs';
+import { DEFAULT_TENANT_ID, ensureDefaultTenantSeed, parseTenantSettings } from './organization/tenantSchema.mjs';
 import { mapAsync } from './teaching/http.mjs';
 import { createStorageAdapter } from './storage/adapter.mjs';
 import { verifyMediaStreamTokenSafe, isProductionRuntime, resolveJwtSecret, hashPasswordScrypt, verifyPassword, validatePasswordStrength, createJwtToken as signJwtWithSecret, verifyJwtToken as verifyJwtWithSecret, generateRefreshTokenPair, hashOpaqueToken, buildSecurityAndCorsHeaders, checkRateLimit, extractClientIp } from './common/security.mjs';
-import { canManageCourse, assertDepartmentScope, isAdmin, isStaff, isHeadOfDepartment, isInstructor } from './teaching/scope.mjs';
+import { canManageCourse, assertDepartmentScope, isAdmin, isStaff, isHeadOfDepartment, isInstructor, userTenantId } from './teaching/scope.mjs';
 
 const currentFilePath = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(currentFilePath);
@@ -101,6 +102,7 @@ function sanitizeUserRecord(row) {
     full_name: row.full_name,
     roles: JSON.parse(row.roles_json || '["STUDENT"]'),
     department_id: row.department_id,
+    tenant_id: row.tenant_id || DEFAULT_TENANT_ID,
     is_active: row.is_active === undefined ? true : Boolean(row.is_active),
   };
 }
@@ -158,19 +160,22 @@ export async function initSchemaAndSeed(forceReset = false) {
     await db.exec(`
     CREATE TABLE IF NOT EXISTS users (
       id TEXT PRIMARY KEY,
-      code TEXT NOT NULL UNIQUE,
+      tenant_id TEXT NOT NULL DEFAULT 'ten_default',
+      code TEXT NOT NULL,
       email TEXT NOT NULL UNIQUE,
       full_name TEXT NOT NULL,
       password_hash TEXT NOT NULL DEFAULT '',
       roles_json TEXT NOT NULL,
       department_id TEXT,
       assigned_course_ids_json TEXT NOT NULL DEFAULT '[]',
-      enrolled_subject_class_ids_json TEXT NOT NULL DEFAULT '[]'
+      enrolled_subject_class_ids_json TEXT NOT NULL DEFAULT '[]',
+      UNIQUE(tenant_id, code)
     );
 
     CREATE TABLE IF NOT EXISTS courses (
       id TEXT PRIMARY KEY,
-      code TEXT NOT NULL UNIQUE,
+      tenant_id TEXT NOT NULL DEFAULT 'ten_default',
+      code TEXT NOT NULL,
       title TEXT NOT NULL,
       instructor_id TEXT NOT NULL,
       instructor_name TEXT NOT NULL,
@@ -182,7 +187,8 @@ export async function initSchemaAndSeed(forceReset = false) {
       enrollment_policy TEXT NOT NULL CHECK (enrollment_policy IN ('ASSIGNED_ONLY', 'REQUEST_APPROVAL', 'SELF_ENROLL')),
       enrollment_status TEXT NOT NULL DEFAULT 'NOT_ENROLLED',
       is_assigned_to_student INTEGER NOT NULL DEFAULT 0,
-      updated_at TEXT NOT NULL
+      updated_at TEXT NOT NULL,
+      UNIQUE(tenant_id, code)
     );
 
     CREATE TABLE IF NOT EXISTS enrollment_requests (
@@ -327,8 +333,12 @@ export async function initSchemaAndSeed(forceReset = false) {
 
   const userCount = (await db.prepare('SELECT COUNT(*) AS cnt FROM users').get()).cnt;
   const wikiCount = (await db.prepare('SELECT COUNT(*) AS cnt FROM wiki_terms').get()).cnt;
+  const toeicDatasetMeta = await db
+    .prepare("SELECT value FROM app_meta WHERE key = 'toeic700_dataset_v1'")
+    .get()
+    .catch(() => null);
 
-  if (!forceReset && userCount > 0 && wikiCount > 0) {
+  if (!forceReset && userCount > 0 && (wikiCount > 0 || Boolean(toeicDatasetMeta))) {
     if (!IS_PRODUCTION) {
       await seedTeachingData(db, { seed: JSON.parse(fs.readFileSync(SEED_PATH, 'utf8')), hashPassword });
       await seedMasterLmsStarterData(db);
@@ -376,6 +386,7 @@ export async function initSchemaAndSeed(forceReset = false) {
         ('dept_se', 'DEPT-SE', 'Khoa Công nghệ Phần mềm', 'org_root', 'FACULTY', 'Khoa Kỹ thuật & Công nghệ Phần mềm', 1, '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z')
       ON CONFLICT (id) DO NOTHING;
     `);
+    await ensureDefaultTenantSeed(db);
   } else {
     await clearTeachingData(db);
     await db.exec(`
@@ -389,10 +400,13 @@ export async function initSchemaAndSeed(forceReset = false) {
     DELETE FROM lesson_blocks;
     DELETE FROM lessons;
     DELETE FROM chapters;
+    DELETE FROM user_tenant_memberships;
     DELETE FROM enrollment_requests;
     DELETE FROM courses;
     DELETE FROM users;
+    DELETE FROM tenants WHERE id <> 'ten_default';
   `);
+    await ensureDefaultTenantSeed(db);
   }
 
   const defaultPassHash = hashPassword(process.env.LMSPLUS_SEED_PASSWORD || '123456');
@@ -601,9 +615,99 @@ const storageAdapter = createStorageAdapter({ baseDir: UPLOADS_DIR, log: writeLo
 export const MAX_BODY_BYTES = 24 * 1024 * 1024;
 const handleTeaching = createTeachingRouter({ db, uploadsDir: UPLOADS_DIR, storage: storageAdapter, jwtSecret: JWT_SECRET, log: writeLog });
 
-async function enrichUserMemberships(userObj) {
+function formatTenantSummary(t) {
+  if (!t) return null;
+  return {
+    id: t.id,
+    code: t.code,
+    name: t.name,
+    short_name: t.short_name || t.code,
+    center_type: t.center_type || 'SHORT_TERM',
+    contact_email: t.contact_email || '',
+    contact_phone: t.contact_phone || '',
+    address: t.address || '',
+    timezone: t.timezone || 'Asia/Ho_Chi_Minh',
+    max_active_students: Number(t.max_active_students || 2000),
+    is_active: Number(t.is_active ?? 1) === 1,
+    settings: parseTenantSettings(t.settings_json),
+  };
+}
+
+async function enrichUserMemberships(userObj, requestedTenantId = null) {
   if (!userObj || !userObj.id) return userObj;
-  const deptIds = new Set(userObj.department_id ? [userObj.department_id] : []);
+  const homeTenantId = userObj.tenant_id || DEFAULT_TENANT_ID;
+  const isPlatformSuperAdmin = Array.isArray(userObj.roles) && userObj.roles.includes('SUPER_ADMIN');
+  let availableTenants = [];
+  let membershipByTenant = new Map();
+  let tenantAccessDenied = false;
+
+  try {
+    const utmRows = await db
+      .prepare(
+        `SELECT utm.tenant_id, utm.roles_json, utm.is_primary, t.*
+         FROM user_tenant_memberships utm
+         JOIN tenants t ON t.id = utm.tenant_id
+         WHERE utm.user_id = ? AND utm.is_active = 1 AND t.is_active = 1`
+      )
+      .all(userObj.id);
+    for (const r of utmRows) {
+      let mRoles = [];
+      try { mRoles = JSON.parse(r.roles_json || '[]'); } catch { mRoles = []; }
+      membershipByTenant.set(r.tenant_id, Array.isArray(mRoles) ? mRoles.filter((x) => x !== 'SUPER_ADMIN') : []);
+    }
+
+    if (isPlatformSuperAdmin) {
+      availableTenants = (await db
+        .prepare(`SELECT * FROM tenants WHERE is_active = 1 ORDER BY CASE WHEN id = 'ten_default' THEN 0 ELSE 1 END, LOWER(name) ASC`)
+        .all()).map(formatTenantSummary);
+    } else {
+      const homeRow = await db.prepare('SELECT * FROM tenants WHERE id = ? AND is_active = 1').get(homeTenantId);
+      const map = new Map();
+      if (homeRow) map.set(homeRow.id, formatTenantSummary(homeRow));
+      for (const r of utmRows) {
+        if (!map.has(r.tenant_id)) map.set(r.tenant_id, formatTenantSummary(r));
+      }
+      availableTenants = [...map.values()];
+    }
+  } catch {
+    availableTenants = [];
+  }
+
+  let effectiveTenantId = homeTenantId;
+  const reqTid = requestedTenantId ? String(requestedTenantId).trim() : '';
+  if (reqTid && reqTid !== homeTenantId) {
+    if (isPlatformSuperAdmin) {
+      const exists = await db.prepare('SELECT * FROM tenants WHERE id = ? AND is_active = 1').get(reqTid);
+      if (!exists) {
+        tenantAccessDenied = true;
+      } else {
+        effectiveTenantId = reqTid;
+      }
+    } else if (membershipByTenant.has(reqTid) && availableTenants.some((t) => t.id === reqTid)) {
+      effectiveTenantId = reqTid;
+    } else {
+      tenantAccessDenied = true;
+    }
+  }
+
+  let activeRoles = Array.isArray(userObj.roles) ? [...userObj.roles] : ['STUDENT'];
+  if (!isPlatformSuperAdmin && effectiveTenantId !== homeTenantId && membershipByTenant.has(effectiveTenantId)) {
+    const scopedRoles = membershipByTenant.get(effectiveTenantId);
+    if (scopedRoles && scopedRoles.length > 0) activeRoles = scopedRoles;
+  }
+
+  const activeTenant = availableTenants.find((t) => t.id === effectiveTenantId) || availableTenants[0] || {
+    id: effectiveTenantId,
+    code: effectiveTenantId === DEFAULT_TENANT_ID ? 'DEFAULT' : effectiveTenantId,
+    name: 'Trung tâm Đào tạo LMSPLUS',
+    short_name: 'LMSPLUS',
+    center_type: 'SHORT_TERM',
+    settings: parseTenantSettings({}),
+    is_active: true,
+  };
+
+  let primaryDeptId = effectiveTenantId === homeTenantId ? userObj.department_id : null;
+  const deptIds = new Set(primaryDeptId ? [primaryDeptId] : []);
   let memberships = [];
   try {
     const today = new Date().toISOString().slice(0, 10);
@@ -614,26 +718,37 @@ async function enrichUserMemberships(userObj) {
          FROM department_memberships dm
          JOIN departments d ON d.id = dm.department_id
          WHERE dm.user_id = ? AND dm.is_active = 1 AND d.is_active = 1
+           AND COALESCE(d.tenant_id, 'ten_default') = ?
          ORDER BY CASE WHEN dm.membership_type = 'PRIMARY' THEN 0 ELSE 1 END, LOWER(d.name) ASC`
       )
-      .all(userObj.id);
+      .all(userObj.id, effectiveTenantId);
     memberships = rows.filter((r) => {
       if (r.effective_from && String(r.effective_from).slice(0, 10) > today) return false;
       if (r.effective_to && String(r.effective_to).slice(0, 10) < today) return false;
       return true;
     });
     for (const m of memberships) deptIds.add(m.department_id);
+    if (!primaryDeptId && memberships[0]?.department_id) {
+      primaryDeptId = memberships[0].department_id;
+    }
   } catch {
     memberships = [];
   }
-  let roleCtx = { effective_roles: userObj.roles, role_labels: {}, permissions: [] };
+  let roleCtx = { effective_roles: activeRoles, role_labels: {}, permissions: [] };
   try {
-    roleCtx = await buildUserRoleContext(db, userObj.roles);
+    roleCtx = await buildUserRoleContext(db, activeRoles, effectiveTenantId);
   } catch {
-    roleCtx = { effective_roles: userObj.roles, role_labels: {}, permissions: [] };
+    roleCtx = { effective_roles: activeRoles, role_labels: {}, permissions: [] };
   }
   return {
     ...userObj,
+    roles: activeRoles,
+    department_id: primaryDeptId,
+    tenant_id: effectiveTenantId,
+    home_tenant_id: homeTenantId,
+    tenant: activeTenant,
+    available_tenants: availableTenants,
+    ...(tenantAccessDenied ? { __tenantAccessDenied: true } : {}),
     ...roleCtx,
     department_ids: [...deptIds],
     memberships,
@@ -661,17 +776,18 @@ async function issueSessionTokensForUser(dbClient, userRow, userAgent = '') {
 }
 
 async function resolveUser(req, url = null, pathname = '', method = 'GET') {
+  const reqTenantId = req?.headers?.['x-tenant-id'] ? String(req.headers['x-tenant-id']).trim() : null;
   const auth = req.headers['authorization'];
   if (auth && auth.startsWith('Bearer ')) {
     const claims = verifyJwtToken(auth.slice(7).trim());
     if (!claims) return null;
     // Đối chiếu trạng thái sống & token_version trong DB để thu hồi ngay khi logout / đổi quyền / khóa tài khoản
     const row = await db
-      .prepare('SELECT id, code, email, full_name, roles_json, department_id, token_version, is_active FROM users WHERE id = ?')
+      .prepare('SELECT id, code, email, full_name, roles_json, department_id, tenant_id, token_version, is_active FROM users WHERE id = ?')
       .get(claims.sub);
     if (!row || Number(row.is_active ?? 1) !== 1) return null;
     if (Number(claims.tv ?? 1) !== Number(row.token_version ?? 1)) return null;
-    return await enrichUserMemberships(sanitizeUserRecord(row));
+    return await enrichUserMemberships(sanitizeUserRecord(row), reqTenantId);
   }
   // Cho phép thẻ <video> / <object> / <img> / <audio> phát trực tiếp qua token HMAC giới hạn theo đúng tài nguyên (?st=...)
   if ((method === 'GET' || method === 'HEAD') && url) {
@@ -686,9 +802,9 @@ async function resolveUser(req, url = null, pathname = '', method = 'GET') {
     if (targetRid && st) {
       const verified = verifyMediaStreamTokenSafe(JWT_SECRET, st, targetRid);
       if (verified && verified.uid) {
-        const row = await db.prepare('SELECT id, code, email, full_name, roles_json, department_id, is_active FROM users WHERE id = ?').get(verified.uid);
+        const row = await db.prepare('SELECT id, code, email, full_name, roles_json, department_id, tenant_id, is_active FROM users WHERE id = ?').get(verified.uid);
         if (!row || Number(row.is_active ?? 1) !== 1) return null;
-        return await enrichUserMemberships(sanitizeUserRecord(row));
+        return await enrichUserMemberships(sanitizeUserRecord(row), reqTenantId);
       }
     }
   }
@@ -997,31 +1113,54 @@ async function handleApiRequestInner(req, res, bodyData) {
       return;
     }
 
+    const requestedTenantCode = String(body.tenant_code || '').trim();
+    let targetTenantId = DEFAULT_TENANT_ID;
+    if (requestedTenantCode) {
+      const tenantRow = await db
+        .prepare('SELECT id, settings_json, is_active FROM tenants WHERE UPPER(code) = UPPER(?)')
+        .get(requestedTenantCode);
+      if (!tenantRow || Number(tenantRow.is_active ?? 1) !== 1) {
+        sendJson(res, 404, {
+          detail: { code: 'TENANT_NOT_FOUND', message: `Không tìm thấy trung tâm đào tạo "${requestedTenantCode}" đang hoạt động.` },
+        });
+        return;
+      }
+      targetTenantId = tenantRow.id;
+    }
+
     const prefix = assignedRole === 'INSTRUCTOR' ? 'GV' : assignedRole === 'STUDENT' ? 'HS' : 'CB';
     const userCode =
       String(body.code || '').trim().toUpperCase() ||
       `${prefix}${Math.floor(100000 + Math.random() * 900000)}`;
-    const existingCode = await db.prepare('SELECT id FROM users WHERE UPPER(code) = ?').get(userCode);
+    const existingCode = await db
+      .prepare(`SELECT id FROM users WHERE UPPER(code) = ? AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?`)
+      .get(userCode, targetTenantId);
     if (existingCode) {
       sendJson(res, 409, {
         detail: {
           code: 'CODE_ALREADY_EXISTS',
-          message: `Mã định danh "${userCode}" đã tồn tại trong hệ thống.`,
+          message: `Mã định danh "${userCode}" đã tồn tại trong trung tâm.`,
         },
       });
       return;
     }
     const defaultDeptRow = await db
-      .prepare("SELECT department_id FROM courses WHERE department_id IS NOT NULL AND department_id <> '' ORDER BY CASE WHEN department_id = 'khoi_5' THEN 0 ELSE 1 END LIMIT 1")
-      .get();
-    const resolvedDept = String(body.department_id || '').trim() || defaultDeptRow?.department_id || 'khoi_5';
+      .prepare(
+        `SELECT id AS department_id FROM departments
+         WHERE is_active = 1 AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?
+         ORDER BY CASE WHEN id = 'khoi_5' THEN 0 WHEN org_type = 'ORGANIZATION' THEN 2 ELSE 1 END, created_at ASC LIMIT 1`
+      )
+      .get(targetTenantId);
+    const resolvedDept = String(body.department_id || '').trim() || defaultDeptRow?.department_id || null;
     const newId = `usr_${crypto.randomBytes(4).toString('hex')}`;
+    const regNow = new Date().toISOString();
 
     await db.prepare(
-      `INSERT INTO users (id, code, email, full_name, password_hash, roles_json, department_id, assigned_course_ids_json, enrolled_subject_class_ids_json, token_version, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, '[]', '[]', 1, 1)`
+      `INSERT INTO users (id, tenant_id, code, email, full_name, password_hash, roles_json, department_id, assigned_course_ids_json, enrolled_subject_class_ids_json, token_version, is_active)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', 1, 1)`
     ).run(
       newId,
+      targetTenantId,
       userCode,
       email,
       fullName,
@@ -1029,6 +1168,11 @@ async function handleApiRequestInner(req, res, bodyData) {
       JSON.stringify([assignedRole]),
       resolvedDept
     );
+    await db.prepare(
+      `INSERT INTO user_tenant_memberships (id, user_id, tenant_id, roles_json, is_primary, is_active, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 1, 1, ?, ?)
+       ON CONFLICT (user_id, tenant_id) DO NOTHING`
+    ).run(`utm_${crypto.randomBytes(5).toString('hex')}`, newId, targetTenantId, JSON.stringify([assignedRole]), regNow, regNow);
 
     const createdRow = await db.prepare('SELECT * FROM users WHERE id = ?').get(newId);
     const tokensData = await issueSessionTokensForUser(db, createdRow, req.headers['user-agent']);
@@ -1097,6 +1241,12 @@ async function handleApiRequestInner(req, res, bodyData) {
     });
     return;
   }
+  if (user.__tenantAccessDenied) {
+    sendJson(res, 403, {
+      detail: { code: 'TENANT_ACCESS_DENIED', message: 'Bạn không có quyền truy cập dữ liệu của trung tâm đào tạo này.' },
+    });
+    return;
+  }
 
   // Module giảng dạy: khóa học, lớp học, bài giảng, điểm danh (/api/v1/teaching/*)
   if (pathname.startsWith(`${TEACHING_PREFIX}/`)) {
@@ -1105,7 +1255,10 @@ async function handleApiRequestInner(req, res, bodyData) {
 
   // 1. Workspace Bootstrap (SQL-backed)
   if (pathname === '/api/v1/elearning/workspace/bootstrap' && method === 'GET') {
-    const allCoursesRaw = await db.prepare('SELECT * FROM courses ORDER BY id').all();
+    const tenantId = userTenantId(user);
+    const allCoursesRaw = await db
+      .prepare(`SELECT * FROM courses WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? ORDER BY id`)
+      .all(tenantId);
     const mapCourse = (c) => ({
       id: c.id,
       code: c.code,
@@ -1132,28 +1285,39 @@ async function handleApiRequestInner(req, res, bodyData) {
     const all_courses = allCoursesRaw.map(mapCourse);
 
     // Màn hình học bài cũ chỉ hiển thị chương gắn với lớp; chương của khóa học mới nằm trong module giảng dạy.
-    const chapters = await mapAsync(await db.prepare("SELECT * FROM chapters WHERE subject_class_id <> '' ORDER BY id").all(), async (ch) => ({
-      id: ch.id,
-      code: ch.code,
-      title: ch.title,
-      progress_pct: ch.progress_pct,
-      lessons: (await db
-        .prepare('SELECT * FROM lessons WHERE chapter_id = ? ORDER BY code')
-        .all(ch.id))
-        .map((l) => ({
-          id: l.id,
-          code: l.code,
-          title: l.title,
-          duration_minutes: l.duration_minutes,
-          status: l.status,
-          unlock_condition_text: l.unlock_condition_text,
-          last_video_position_sec: l.last_video_position_sec,
-          total_video_seconds: l.total_video_seconds,
-          quick_check_passed: Boolean(l.quick_check_passed),
-          working_draft_revision: l.working_draft_revision,
-          published_version: l.published_version,
-        })),
-    }));
+    const chapters = await mapAsync(
+      await db
+        .prepare(
+          `SELECT ch.* FROM chapters ch
+           LEFT JOIN subject_classes sc ON sc.id = ch.subject_class_id
+           WHERE ch.subject_class_id <> ''
+             AND COALESCE(sc.tenant_id, '${DEFAULT_TENANT_ID}') = ?
+           ORDER BY ch.id`
+        )
+        .all(tenantId),
+      async (ch) => ({
+        id: ch.id,
+        code: ch.code,
+        title: ch.title,
+        progress_pct: ch.progress_pct,
+        lessons: (await db
+          .prepare('SELECT * FROM lessons WHERE chapter_id = ? ORDER BY code')
+          .all(ch.id))
+          .map((l) => ({
+            id: l.id,
+            code: l.code,
+            title: l.title,
+            duration_minutes: l.duration_minutes,
+            status: l.status,
+            unlock_condition_text: l.unlock_condition_text,
+            last_video_position_sec: l.last_video_position_sec,
+            total_video_seconds: l.total_video_seconds,
+            quick_check_passed: Boolean(l.quick_check_passed),
+            working_draft_revision: l.working_draft_revision,
+            published_version: l.published_version,
+          })),
+      })
+    );
 
     const blocks = (await db
       .prepare("SELECT * FROM lesson_blocks WHERE lesson_id = 'les_302' ORDER BY sort_order")
@@ -1168,7 +1332,9 @@ async function handleApiRequestInner(req, res, bodyData) {
         content: JSON.parse(b.content_json),
       }));
 
-    const wiki_terms = (await db.prepare('SELECT * FROM wiki_terms ORDER BY id').all()).map((wt) => ({
+    const wiki_terms = (
+      await db.prepare(`SELECT * FROM wiki_terms WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? ORDER BY id`).all(tenantId)
+    ).map((wt) => ({
       id: wt.id,
       canonical_name: wt.canonical_name,
       aliases: JSON.parse(wt.aliases_json || '[]'),
@@ -1178,11 +1344,33 @@ async function handleApiRequestInner(req, res, bodyData) {
     }));
 
     const users_list = isAdmin(user)
-      ? (await db.prepare('SELECT * FROM users ORDER BY id').all()).map(sanitizeUserRecord)
+      ? (await db
+          .prepare(
+            `SELECT u.* FROM users u
+             LEFT JOIN user_tenant_memberships utm ON utm.user_id = u.id AND utm.tenant_id = ? AND utm.is_active = 1
+             WHERE COALESCE(u.tenant_id, '${DEFAULT_TENANT_ID}') = ? OR utm.user_id IS NOT NULL
+             ORDER BY u.id`
+          )
+          .all(tenantId, tenantId)
+        ).map(sanitizeUserRecord)
       : [];
 
-    let sessionRows = await db.prepare('SELECT * FROM sessions ORDER BY session_id DESC').all();
-    let leaveRows = await db.prepare('SELECT * FROM leave_requests ORDER BY id').all();
+    let sessionRows = await db
+      .prepare(
+        `SELECT s.* FROM sessions s
+         LEFT JOIN subject_classes sc ON sc.id = s.subject_class_id
+         WHERE COALESCE(sc.tenant_id, '${DEFAULT_TENANT_ID}') = ?
+         ORDER BY s.session_id DESC`
+      )
+      .all(tenantId);
+    let leaveRows = await db
+      .prepare(
+        `SELECT lv.* FROM leave_requests lv
+         LEFT JOIN subject_classes sc ON sc.id = lv.subject_class_id
+         WHERE COALESCE(sc.tenant_id, '${DEFAULT_TENANT_ID}') = ?
+         ORDER BY lv.id`
+      )
+      .all(tenantId);
     const onlyStudent = user.roles.includes('STUDENT') && !isAdmin(user) && !isStaff(user) && !isHeadOfDepartment(user) && !isInstructor(user);
     if (onlyStudent) {
       const enrolledClassIds = new Set(
@@ -1276,15 +1464,20 @@ async function handleApiRequestInner(req, res, bodyData) {
 
   // CRUD 1: Create Course
   if (pathname === '/api/v1/elearning/crud/courses' && method === 'POST') {
+    const tenantId = userTenantId(user);
     const newId = `crs_${crypto.randomBytes(3).toString('hex')}`;
     const code = String(body.code || `CRS-${Math.floor(100 + Math.random() * 900)}`).trim().toUpperCase();
     const title = String(body.title || 'Khóa học mới').trim();
     const instructorName = String(body.instructor_name || user.full_name).trim();
     const fallbackDeptRow = await db
-      .prepare("SELECT department_id FROM courses WHERE department_id IS NOT NULL AND department_id <> '' ORDER BY CASE WHEN department_id = 'khoi_5' THEN 0 ELSE 1 END LIMIT 1")
-      .get();
-    const departmentId = String(body.department_id || user.department_id || fallbackDeptRow?.department_id || 'khoi_5').trim();
-    const deptMeta = await db.prepare('SELECT name FROM departments WHERE id = ?').get(departmentId);
+      .prepare(
+        `SELECT id AS department_id FROM departments
+         WHERE is_active = 1 AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?
+         ORDER BY CASE WHEN org_type = 'ORGANIZATION' THEN 1 ELSE 0 END, created_at ASC LIMIT 1`
+      )
+      .get(tenantId);
+    const departmentId = String(body.department_id || user.department_id || fallbackDeptRow?.department_id || '').trim() || null;
+    const deptMeta = departmentId ? await db.prepare('SELECT name FROM departments WHERE id = ?').get(departmentId) : null;
     const departmentName = String(body.department_name || deptMeta?.name || 'Tổ chuyên môn').trim();
     const chaptersCount = Number(body.chapters_count || 6);
     const lessonsCount = Number(body.lessons_count || 24);
@@ -1295,12 +1488,13 @@ async function handleApiRequestInner(req, res, bodyData) {
     const nowIso = new Date().toISOString();
 
     await db.prepare(
-      `INSERT INTO courses (id, code, title, instructor_id, instructor_name, department_id, department_name,
+      `INSERT INTO courses (id, tenant_id, code, title, instructor_id, instructor_name, department_id, department_name,
                             chapters_count, lessons_count, progress_pct, enrollment_policy, enrollment_status,
                             is_assigned_to_student, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`
     ).run(
       newId,
+      tenantId,
       code,
       title,
       user.id,
@@ -1526,6 +1720,7 @@ async function handleApiRequestInner(req, res, bodyData) {
 
   // CRUD 5: Create / Update / Delete Wiki Term
   if (pathname === '/api/v1/elearning/crud/wiki-terms' && method === 'POST') {
+    const tenantId = userTenantId(user);
     const newId = `wt_${crypto.randomBytes(3).toString('hex')}`;
     const canonicalName = String(body.canonical_name || 'Thuật ngữ mới').trim();
     const aliases = Array.isArray(body.aliases)
@@ -1539,10 +1734,11 @@ async function handleApiRequestInner(req, res, bodyData) {
     const formulaOrExample = body.formula_or_example ? String(body.formula_or_example).trim() : null;
 
     await db.prepare(
-      `INSERT INTO wiki_terms (id, canonical_name, aliases_json, subject_context, short_definition, formula_or_example, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO wiki_terms (id, tenant_id, canonical_name, aliases_json, subject_context, short_definition, formula_or_example, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(
       newId,
+      tenantId,
       canonicalName,
       JSON.stringify(aliases),
       subjectContext,
@@ -1568,6 +1764,15 @@ async function handleApiRequestInner(req, res, bodyData) {
   const crudWikiMatch = pathname.match(/^\/api\/v1\/elearning\/crud\/wiki-terms\/([^/]+)$/);
   if (crudWikiMatch && method === 'PUT') {
     const wtId = crudWikiMatch[1];
+    const existingWt = await db.prepare('SELECT id, tenant_id FROM wiki_terms WHERE id = ?').get(wtId);
+    if (!existingWt) {
+      sendJson(res, 404, { detail: { code: 'WIKI_TERM_NOT_FOUND', message: 'Không tìm thấy thuật ngữ.' } });
+      return;
+    }
+    if ((existingWt.tenant_id || DEFAULT_TENANT_ID) !== userTenantId(user)) {
+      sendJson(res, 403, { detail: { code: 'TENANT_ACCESS_DENIED', message: 'Thuật ngữ thuộc trung tâm đào tạo khác.' } });
+      return;
+    }
     const aliases = Array.isArray(body.aliases)
       ? body.aliases
       : String(body.aliases || '')
@@ -1602,6 +1807,15 @@ async function handleApiRequestInner(req, res, bodyData) {
   }
 
   if (crudWikiMatch && method === 'DELETE') {
+    const existingWt = await db.prepare('SELECT id, tenant_id FROM wiki_terms WHERE id = ?').get(crudWikiMatch[1]);
+    if (!existingWt) {
+      sendJson(res, 404, { detail: { code: 'WIKI_TERM_NOT_FOUND', message: 'Không tìm thấy thuật ngữ.' } });
+      return;
+    }
+    if ((existingWt.tenant_id || DEFAULT_TENANT_ID) !== userTenantId(user)) {
+      sendJson(res, 403, { detail: { code: 'TENANT_ACCESS_DENIED', message: 'Thuật ngữ thuộc trung tâm đào tạo khác.' } });
+      return;
+    }
     await db.prepare('DELETE FROM wiki_terms WHERE id = ?').run(crudWikiMatch[1]);
     sendJson(res, 200, { success: true, data: { deleted_id: crudWikiMatch[1] } });
     return;
@@ -1611,9 +1825,14 @@ async function handleApiRequestInner(req, res, bodyData) {
   const crudUserMatch = pathname.match(/^\/api\/v1\/elearning\/crud\/users\/([^/]+)$/);
   if (crudUserMatch && method === 'PUT') {
     const usrId = crudUserMatch[1];
+    const tenantId = userTenantId(user);
     const existing = await db.prepare('SELECT * FROM users WHERE id = ?').get(usrId);
     if (!existing) {
       sendJson(res, 404, { detail: { code: 'USER_NOT_FOUND', message: 'Không tìm thấy người dùng.' } });
+      return;
+    }
+    if ((existing.tenant_id || DEFAULT_TENANT_ID) !== tenantId) {
+      sendJson(res, 403, { detail: { code: 'TENANT_ACCESS_DENIED', message: 'Tài khoản thuộc trung tâm đào tạo khác.' } });
       return;
     }
     const fullName = String(body.full_name || existing.full_name).trim();
@@ -1638,9 +1857,11 @@ async function handleApiRequestInner(req, res, bodyData) {
       sendJson(res, 409, { detail: { code: 'EMAIL_ALREADY_EXISTS', message: 'Địa chỉ Email này đã được dùng bởi tài khoản khác.' } });
       return;
     }
-    const dupCode = await db.prepare('SELECT id FROM users WHERE UPPER(code) = ? AND id <> ?').get(code, usrId);
+    const dupCode = await db
+      .prepare(`SELECT id FROM users WHERE UPPER(code) = ? AND id <> ? AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?`)
+      .get(code, usrId, tenantId);
     if (dupCode) {
-      sendJson(res, 409, { detail: { code: 'CODE_ALREADY_EXISTS', message: `Mã định danh "${code}" đã được dùng bởi tài khoản khác.` } });
+      sendJson(res, 409, { detail: { code: 'CODE_ALREADY_EXISTS', message: `Mã định danh "${code}" đã được dùng bởi tài khoản khác trong trung tâm.` } });
       return;
     }
 
@@ -1659,6 +1880,11 @@ async function handleApiRequestInner(req, res, bodyData) {
     const usrId = crudUserMatch[1];
     if (usrId === user.id) {
       sendJson(res, 409, { detail: { code: 'CANNOT_DELETE_SELF', message: 'Bạn không thể tự xóa tài khoản đang đăng nhập.' } });
+      return;
+    }
+    const existingUser = await db.prepare('SELECT id, tenant_id FROM users WHERE id = ?').get(usrId);
+    if (existingUser && (existingUser.tenant_id || DEFAULT_TENANT_ID) !== userTenantId(user)) {
+      sendJson(res, 403, { detail: { code: 'TENANT_ACCESS_DENIED', message: 'Tài khoản thuộc trung tâm đào tạo khác.' } });
       return;
     }
     try {

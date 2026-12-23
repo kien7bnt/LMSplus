@@ -1,0 +1,283 @@
+/* ============================================================================
+ * 1. CUSTOMIZABLE VERTICAL SIDEBAR / HORIZONTAL NAV SHELL, QUICK-CREATE & AI
+ * 100% Semantic CSS Tokens from theme/tokens.css — Zero Hex Colors
+ * ============================================================================ */
+
+.saas-header {
+  background-color: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.saas-header__right {
+  flex-shrink: 0;
+}
+
+.saas-sidebar-desktop-head__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.saas-nav-settings-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.saas-nav-mode-btn {
+  display: inline-flex;
+}
+
+@media (min-width: 769px) {
+  .saas-header__center {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding: 0 12px;
+  }
+}
+
+@media (max-width: 1024px) {
+
+  .saas-nav-mode-btn,
+  .saas-nav-settings-block {
+    display: none;
+  }
+}
+
+@media (min-width: 1025px) {
+  .saas-app-shell.has-horizontal-nav .saas-header__inner {
+    max-width: 1680px;
+    padding: 0 24px;
+    display: grid;
+    grid-template-columns: minmax(auto, 1fr) minmax(0, auto) minmax(auto, 1fr);
+    align-items: center;
+    gap: 16px;
+  }
+
+  .saas-app-shell.has-horizontal-nav .saas-header__left {
+    justify-self: start;
+    min-width: max-content;
+    flex-shrink: 0;
+    gap: 10px;
+  }
+
+  .saas-app-shell.has-horizontal-nav .saas-header__center {
+    justify-self: center;
+    width: 100%;
+    padding: 0;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .saas-app-shell.has-horizontal-nav .saas-header__right {
+    justify-self: end;
+    min-width: max-content;
+    flex-shrink: 0;
+    gap: 8px;
+  }
+
+  .saas-app-shell.has-horizontal-nav .saas-topnav {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .saas-app-shell.has-horizontal-nav .saas-topnav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .saas-app-shell.has-horizontal-nav .saas-topnav__inner {
+    width: max-content;
+    margin: 0 auto;
+    padding: 0 2px;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .saas-app-shell.has-horizontal-nav .saas-topnav__link,
+  .saas-app-shell.has-horizontal-nav .saas-topnav__trigger {
+    min-height: 38px;
+    padding: 0 12px;
+    gap: 6px;
+    font-size: 14px;
+    border-radius: var(--radius-pill);
+    flex-shrink: 0;
+  }
+
+  .saas-app-shell.has-horizontal-nav .saas-breadcrumb,
+  .saas-app-shell.has-horizontal-nav .app-main:not(.app-main--flush) {
+    max-width: 1680px;
+  }
+
+  .saas-topnav__dropdown--portal {
+    position: fixed;
+    z-index: 210;
+    max-height: min(420px, calc(100dvh - 24px));
+    overflow-y: auto;
+  }
+
+  .saas-app-shell.has-desktop-sidebar .saas-header__inner {
+    max-width: none;
+    padding: 0 24px;
+  }
+
+  .saas-app-shell.has-desktop-sidebar .saas-sidebar,
+  .saas-app-shell.has-desktop-sidebar .saas-sidebar--drawer {
+    display: flex;
+    position: sticky;
+    top: var(--app-header-h, 60px);
+    height: calc(100dvh - var(--app-header-h, 60px));
+    width: 244px;
+    transform: none;
+    pointer-events: auto;
+    visibility: visible;
+    box-shadow: none;
+    z-index: 30;
+    transition: width var(--duration-base) var(--ease-standard);
+  }
+
+  .saas-app-shell.has-desktop-sidebar .saas-sidebar.is-rail {
+    width: 68px;
+  }
+
+  .saas-app-shell.has-desktop-sidebar .saas-sidebar.is-rail .saas-sidebar-desktop-head__actions {
+    flex-direction: column;
+  }
+
+  .saas-app-shell.has-desktop-sidebar .saas-sidebar-mobile-head {
+    display: none;
+  }
+
+  .saas-app-shell.has-desktop-sidebar .saas-breadcrumb {
+    max-width: 1440px;
+    padding: 14px 28px 0;
+  }
+
+  .saas-app-shell.has-desktop-sidebar .saas-sidebar-backdrop {
+    display: none;
+  }
+}
+
+@media (min-width: 1025px) and (max-width: 1480px) {
+  .saas-app-shell.has-horizontal-nav .saas-user-meta {
+    display: none;
+  }
+
+  .saas-app-shell.has-horizontal-nav .user-menu-trigger {
+    padding: 4px 8px 4px 4px;
+    gap: 4px;
+  }
+}
+
+@media (min-width: 1025px) and (max-width: 1200px) {
+  .saas-app-shell.has-horizontal-nav .saas-header__inner {
+    padding: 0 16px;
+    gap: 8px;
+  }
+
+  .saas-app-shell.has-horizontal-nav .saas-topnav__inner {
+    gap: 4px;
+  }
+
+  .saas-app-shell.has-horizontal-nav .saas-topnav__link,
+  .saas-app-shell.has-horizontal-nav .saas-topnav__trigger {
+    min-height: 36px;
+    padding: 0 10px;
+    gap: 5px;
+    font-size: 13.5px;
+  }
+}
+
+.saas-sidebar-desktop-head {
+  display: none;
+}
+
+@media (min-width: 1025px) {
+  .saas-app-shell.has-desktop-sidebar .saas-sidebar-desktop-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 12px 12px 8px;
+    border-bottom: 1px solid var(--border-subtle);
+    flex-shrink: 0;
+  }
+
+  .saas-app-shell.has-desktop-sidebar .saas-sidebar.is-rail .saas-sidebar-desktop-head {
+    justify-content: center;
+    padding: 12px 8px 8px;
+  }
+
+  .saas-sidebar-desktop-head__title {
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .saas-sidebar.is-rail .saas-sidebar-desktop-head__title,
+  .saas-sidebar.is-rail .saas-sidebar-footer__label {
+    display: none;
+  }
+
+  .saas-sidebar.is-rail .saas-sidebar-footer {
+    align-items: center;
+    padding: 10px 4px;
+  }
+
+  .saas-sidebar.is-rail .saas-sidebar-footer__value {
+    font-size: 10px;
+    max-width: 60px;
+    letter-spacing: -0.02em;
+    text-align: center;
+  }
+}
+
+.saas-tenant-select {
+  height: 30px;
+  max-width: 170px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--brand-tint);
+  color: var(--brand-ink);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.saas-tenant-select--full {
+  width: 100%;
+  max-width: 100%;
+  height: 34px;
+}
+
+.saas-tenant-select:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+}
+
+.saas-sidebar-footer__sub {
+  display: block;
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.saas-sidebar.is-rail .saas-sidebar-footer__sub {
+  display: none;
+}

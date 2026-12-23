@@ -15,6 +15,7 @@
 import crypto from 'node:crypto';
 import { encryptSecret, encryptJsonCredentials } from './virtualProviders.mjs';
 import { ensureMasterLmsSchema, clearMasterLmsData, seedMasterLmsStarterData } from './masterSchema.mjs';
+import { ensureMultiTenantSchema } from '../organization/tenantSchema.mjs';
 
 export const TEACHING_SEED_MARKER = 'teaching_seed_v1';
 export const STUDIO_SEED_MARKER = 'studio_seed_v1';
@@ -51,8 +52,9 @@ async function addColumn(db, table, column, definition) {
 const SUBJECT_CLASSES_DDL = (name) => `
   CREATE TABLE ${name} (
     id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL DEFAULT 'ten_default',
     course_id TEXT NULL REFERENCES courses(id) ON DELETE SET NULL,
-    code TEXT NOT NULL UNIQUE,
+    code TEXT NOT NULL,
     title TEXT NOT NULL,
     subject TEXT,
     description TEXT,
@@ -120,7 +122,8 @@ export async function ensureTeachingSchema(db) {
     );
     CREATE TABLE IF NOT EXISTS departments (
       id TEXT PRIMARY KEY,
-      code TEXT NOT NULL UNIQUE,
+      tenant_id TEXT NOT NULL DEFAULT 'ten_default',
+      code TEXT NOT NULL,
       name TEXT NOT NULL,
       parent_id TEXT NULL REFERENCES departments(id) ON DELETE SET NULL,
       org_type TEXT NOT NULL DEFAULT 'DEPARTMENT'
@@ -175,14 +178,21 @@ export async function ensureTeachingSchema(db) {
   await addColumn(db, 'users', 'failed_login_count', 'INTEGER NOT NULL DEFAULT 0');
   await addColumn(db, 'users', 'locked_until', 'TEXT');
 
-  await db.exec(`
-    INSERT INTO departments (id, code, name, parent_id, org_type, description, is_active, created_at, updated_at)
-    VALUES
-      ('org_root', 'LMSPLUS', 'Hệ thống Đào tạo LMSPLUS', NULL, 'ORGANIZATION', 'Đơn vị chủ quản toàn hệ thống', 1, '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z'),
-      ('khoi_5', 'KHOI5', 'Tổ Toán – Khối 5', 'org_root', 'DEPARTMENT', 'Tổ chuyên môn khối 5', 1, '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z'),
-      ('dept_se', 'DEPT-SE', 'Khoa Công nghệ Phần mềm', 'org_root', 'FACULTY', 'Khoa Kỹ thuật & Công nghệ Phần mềm', 1, '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z')
-    ON CONFLICT DO NOTHING;
-  `);
+  const hasCustomToeic = await db
+    .prepare("SELECT 1 FROM app_meta WHERE key = 'toeic700_dataset_v1'")
+    .get()
+    .catch(() => null);
+  const deptCountRow = await db.prepare('SELECT COUNT(*) AS cnt FROM departments').get().catch(() => ({ cnt: 0 }));
+  if (!hasCustomToeic && Number(deptCountRow?.cnt || 0) === 0) {
+    await db.exec(`
+      INSERT INTO departments (id, code, name, parent_id, org_type, description, is_active, created_at, updated_at)
+      VALUES
+        ('org_root', 'LMSPLUS', 'Hệ thống Đào tạo LMSPLUS', NULL, 'ORGANIZATION', 'Đơn vị chủ quản toàn hệ thống', 1, '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z'),
+        ('khoi_5', 'KHOI5', 'Tổ Toán – Khối 5', 'org_root', 'DEPARTMENT', 'Tổ chuyên môn khối 5', 1, '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z'),
+        ('dept_se', 'DEPT-SE', 'Khoa Công nghệ Phần mềm', 'org_root', 'FACULTY', 'Khoa Kỹ thuật & Công nghệ Phần mềm', 1, '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z')
+      ON CONFLICT DO NOTHING;
+    `);
+  }
 
   // ---- Khóa học (mở rộng bảng courses hiện có) ----
   await addColumn(db, 'courses', 'description', 'TEXT');
@@ -829,6 +839,7 @@ export async function ensureTeachingSchema(db) {
   `);
   await addColumn(db, 'class_lesson_customs', 'published_snapshot_json', 'TEXT');
   await ensureMasterLmsSchema(db);
+  await ensureMultiTenantSchema(db);
 }
 
 /** Xóa dữ liệu module giảng dạy (chỉ dùng khi reset seed cho môi trường phát triển/kiểm thử). */

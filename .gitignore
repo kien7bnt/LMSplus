@@ -34,10 +34,6 @@ tests/.tmp/
 .DS_Store
 Thumbs.db
 
-.vercel
-.env*
-
-
 # AI Service datasets & binary checkpoints (manifests & source scripts are tracked)
 ai-service/datasets/
 ai-service/artifacts/**/*.pt
@@ -52,3 +48,6 @@ graphify-out/
 .graphify_python
 scripts/toeic700/.media_cache/
 exports/
+
+.vercel
+.env*

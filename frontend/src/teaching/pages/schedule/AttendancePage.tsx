@@ -4,9 +4,9 @@ import { useBreadcrumbTrail } from '../../../layout/BreadcrumbContext';
 import {
   AttendanceHistoryItem, AttendanceRow, AttendanceSheet, AttendanceStatus, QrState, SessionSummary, teachingApi,
 } from '../../api';
-import { Badge, Btn, Card, ConfirmDialog, EmptyState, ErrorState, Field, Loading, Modal, PageHeader,
-  SearchInput, StatCard, Tone,
-  errMsg, fmtDate, fmtDateTime, fmtTime, fmtWeekday, label, todayVn, useToast, useUnsavedWarning, UiSelect } from '../../ui';
+import { Badge, Btn, Card, CodeChip, ConfirmDialog, EmptyState, ErrorState, Field, Loading, Modal, PageHeader,
+  SearchInput, SearchableSelect, StatCard, Tone,
+  errMsg, fmtDate, fmtDateTime, fmtTime, fmtWeekday, label, normalizeViText, todayVn, useToast, useUnsavedWarning, UiSelect } from '../../ui';
 
 const STATUS_OPTIONS: Array<{ value: AttendanceStatus; shortLabel: string }> = [
   { value: 'PRESENT', shortLabel: 'Có mặt' },
@@ -167,7 +167,7 @@ export const AttendancePage: React.FC = () => {
   const [saving, setSaving] = useState(false);
 
   const [q, setQ] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'ALL' | 'NOT_MARKED' | AttendanceStatus>('ALL');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'NOT_MARKED' | 'PRESENT' | 'LATE' | 'ABSENT'>('ALL');
   const [reasonModalOpen, setReasonModalOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -263,12 +263,18 @@ export const AttendancePage: React.FC = () => {
 
   const filteredRows: AttendanceRow[] = useMemo(() => {
     if (!sheet) return [];
-    const kw = q.trim().toLowerCase();
+    const kwNorm = normalizeViText(q);
+    const tokens = kwNorm ? kwNorm.split(/\s+/).filter(Boolean) : [];
     return sheet.items.filter((r) => {
       const st = drafts[r.student_id]?.status ?? r.status;
       if (statusFilter === 'NOT_MARKED' && st !== null) return false;
-      if (statusFilter !== 'ALL' && statusFilter !== 'NOT_MARKED' && st !== statusFilter) return false;
-      if (kw && !`${r.code} ${r.full_name}`.toLowerCase().includes(kw)) return false;
+      if (statusFilter === 'PRESENT' && st !== 'PRESENT') return false;
+      if (statusFilter === 'LATE' && st !== 'LATE') return false;
+      if (statusFilter === 'ABSENT' && st !== 'EXCUSED_ABSENCE' && st !== 'UNEXCUSED_ABSENCE') return false;
+      if (tokens.length > 0) {
+        const hay = normalizeViText(`${r.code} ${r.full_name}`);
+        if (!tokens.every((tk) => hay.includes(tk))) return false;
+      }
       return true;
     });
   }, [sheet, drafts, q, statusFilter]);
@@ -532,21 +538,24 @@ export const AttendancePage: React.FC = () => {
 
           <Card padded={false}>
             <div className="t-toolbar" style={{ padding: '16px 24px', borderBottom: '1px solid var(--border-subtle)', justifyContent: 'space-between' }}>
-              <div className="t-actions" style={{ flex: '1 1 380px' }}>
+              <div className="t-actions" style={{ flex: '1 1 380px', flexWrap: 'wrap' }}>
                 <SearchInput value={q} onChange={setQ} placeholder="Tìm nhanh theo tên hoặc mã số…" />
-                <UiSelect
-                  className="t-input"
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value as 'ALL' | 'NOT_MARKED' | AttendanceStatus)}
-                  aria-label="Lọc trạng thái điểm danh"
-                >
-                  <option value="ALL">Tất cả học viên ({liveCounts.total})</option>
-                  <option value="NOT_MARKED">Chưa điểm danh ({liveCounts.NOT_MARKED})</option>
-                  <option value="PRESENT">Có mặt ({liveCounts.PRESENT})</option>
-                  <option value="LATE">Đi muộn ({liveCounts.LATE})</option>
-                  <option value="EXCUSED_ABSENCE">Vắng có phép ({liveCounts.EXCUSED_ABSENCE})</option>
-                  <option value="UNEXCUSED_ABSENCE">Vắng không phép ({liveCounts.UNEXCUSED_ABSENCE})</option>
-                </UiSelect>
+                <div style={{ minWidth: 195 }}>
+                  <SearchableSelect
+                    size="sm"
+                    searchable={false}
+                    ariaLabel="Lọc trạng thái điểm danh"
+                    value={statusFilter}
+                    onChange={(v) => setStatusFilter(v as 'ALL' | 'NOT_MARKED' | 'PRESENT' | 'LATE' | 'ABSENT')}
+                    options={[
+                      { value: 'ALL', label: `Tất cả trạng thái (${liveCounts.total})` },
+                      { value: 'NOT_MARKED', label: `Chưa đánh dấu (${liveCounts.NOT_MARKED})` },
+                      { value: 'PRESENT', label: `Có mặt (${liveCounts.PRESENT})` },
+                      { value: 'LATE', label: `Đi muộn (${liveCounts.LATE})` },
+                      { value: 'ABSENT', label: `Vắng (${liveCounts.EXCUSED_ABSENCE + liveCounts.UNEXCUSED_ABSENCE})` },
+                    ]}
+                  />
+                </div>
               </div>
               {canEdit && (
                 <div className="t-actions">
@@ -571,10 +580,10 @@ export const AttendancePage: React.FC = () => {
                   <thead>
                     <tr>
                       <th className="num">STT</th>
-                      <th>Mã số</th>
+                      <th className="t-code-col">Mã số</th>
                       <th>Họ và tên</th>
                       <th>Trạng thái điểm danh</th>
-                      <th>Ghi nhận</th>
+                      <th className="t-date-col">Ghi nhận</th>
                       <th>Ghi chú</th>
                     </tr>
                   </thead>
@@ -584,8 +593,8 @@ export const AttendancePage: React.FC = () => {
                       const changed = changedIds.has(row.student_id);
                       return (
                         <tr key={row.student_id} className="t-att-row" data-changed={changed}>
-                          <td className="num">{row.index}</td>
-                          <td className="tabular-nums">{row.code}</td>
+                          <td className="num tabular-nums">{row.index}</td>
+                          <td className="t-code-col">{row.code}</td>
                           <td>
                             <strong>{row.full_name}</strong>
                           </td>

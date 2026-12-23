@@ -134,7 +134,8 @@ export async function ensureMasterLmsSchema(db) {
   await db.exec(`
     CREATE TABLE IF NOT EXISTS curricula (
       id TEXT PRIMARY KEY,
-      code TEXT NOT NULL UNIQUE,
+      tenant_id TEXT NOT NULL DEFAULT 'ten_default',
+      code TEXT NOT NULL,
       title TEXT NOT NULL,
       description TEXT,
       version TEXT NOT NULL DEFAULT '1.0',
@@ -173,8 +174,9 @@ export async function ensureMasterLmsSchema(db) {
 
     CREATE TABLE IF NOT EXISTS program_cohorts (
       id TEXT PRIMARY KEY,
+      tenant_id TEXT NOT NULL DEFAULT 'ten_default',
       curriculum_id TEXT NOT NULL REFERENCES curricula(id) ON DELETE RESTRICT,
-      code TEXT NOT NULL UNIQUE,
+      code TEXT NOT NULL,
       title TEXT NOT NULL,
       academic_year TEXT,
       semester TEXT,
@@ -608,6 +610,8 @@ export async function ensureMasterLmsSchema(db) {
   await addColumn(db, 'class_assignment_submissions', 'item_grades_json', "TEXT NOT NULL DEFAULT '[]'");
   await addColumn(db, 'class_assignment_submissions', 'auto_score', 'REAL NULL');
   await addColumn(db, 'lesson_quiz_submissions', 'content_version_key', "TEXT NOT NULL DEFAULT 'v0'");
+  await addColumn(db, 'teaching_forum_helpful', 'reaction_type', "TEXT NOT NULL DEFAULT 'LIKE'");
+  await addColumn(db, 'teaching_forum_threads', 'image_url', 'TEXT NULL');
 
   await addColumn(db, 'leave_requests', 'class_session_id', 'TEXT NULL');
   await addColumn(db, 'leave_requests', 'student_id', 'TEXT NULL');

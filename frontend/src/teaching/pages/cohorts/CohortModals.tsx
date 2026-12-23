@@ -16,7 +16,10 @@ import {
   Field,
   Loading,
   Modal,
+  PickerCandidateItem,
+  SegmentedControl,
   Tabs,
+  TwoPanePickerModal,
   errMsg,
   fmtDate,
   useAsync,
@@ -399,42 +402,41 @@ export const AddCohortStudentsModal: React.FC<{
     [cohort.students]
   );
 
-  const studentOptions = useMemo<SelectOption[]>(() => {
+  const studentOptions = useMemo<PickerCandidateItem[]>(() => {
     const rows = studentsReq.data?.items || [];
     return rows
       .filter((u) => !activeStudentIds.has(u.id))
       .map((u) => ({
-        value: u.id,
+        id: u.id,
         code: u.code,
-        label: `${u.full_name} (${u.email})`,
+        title: u.full_name,
+        subtitle: u.email,
       }));
   }, [studentsReq.data?.items, activeStudentIds]);
 
-  const submit = async (e: React.FormEvent) => {
+  const handleConfirmPicker = async () => {
+    if (selectedIds.length === 0) return;
+    setBusy(true);
+    setErr(null);
+    try {
+      const res = await masterApi.addCohortStudents(cohort.id, selectedIds, true);
+      push(
+        'Đã thêm học viên vào khóa học',
+        `Thêm ${res.added.length}, kích hoạt lại ${res.reactivated.length}, đã có ${res.already_enrolled.length}.`,
+        'success'
+      );
+      onAdded();
+    } catch (ex) {
+      const msg = errMsg(ex);
+      setErr(msg);
+      push('Không thêm được học viên', msg, 'error');
+      setBusy(false);
+    }
+  };
+
+  const submitImport = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr(null);
-    if (mode === 'list') {
-      if (selectedIds.length === 0) {
-        setErr('Vui lòng chọn ít nhất 1 học viên từ danh sách.');
-        return;
-      }
-      setBusy(true);
-      try {
-        const res = await masterApi.addCohortStudents(cohort.id, selectedIds, true);
-        push(
-          'Đã thêm học viên vào khóa học',
-          `Thêm ${res.added.length}, kích hoạt lại ${res.reactivated.length}, đã có ${res.already_enrolled.length}.`,
-          'success'
-        );
-        onAdded();
-      } catch (ex) {
-        setErr(errMsg(ex));
-        push('Không thêm được học viên', errMsg(ex), 'error');
-        setBusy(false);
-      }
-      return;
-    }
-
     if (!importText.trim()) {
       setErr('Vui lòng nhập ít nhất 1 mã học viên hoặc email.');
       return;
@@ -455,11 +457,62 @@ export const AddCohortStudentsModal: React.FC<{
     }
   };
 
+  const modeSwitcher = (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div className="m-semantic-notice">
+        Học viên được thêm vào đây sẽ tự động cập nhật dùng chung cho tất cả Lớp môn học trực thuộc khóa <strong>{cohort.code}</strong>.
+      </div>
+      <div>
+        <SegmentedControl
+          ariaLabel="Phương thức thêm học viên"
+          value={mode}
+          onChange={(id) => {
+            setMode(id);
+            setErr(null);
+          }}
+          options={[
+            { value: 'list', label: 'Chọn từ danh sách học viên', count: selectedIds.length },
+            { value: 'import', label: 'Nhập mã / email hàng loạt' },
+          ]}
+        />
+      </div>
+      {err && <p className="t-field__error" role="alert">{err}</p>}
+    </div>
+  );
+
+  if (mode === 'list') {
+    if (studentsReq.loading && !studentsReq.data) {
+      return (
+        <Modal title="Ghi danh học viên vào khóa học" onClose={onClose} width={720}>
+          {modeSwitcher}
+          <Loading rows={4} />
+        </Modal>
+      );
+    }
+    return (
+      <TwoPanePickerModal
+        title="Ghi danh học viên vào khóa học"
+        items={studentOptions}
+        selectedIds={selectedIds}
+        onChangeSelectedIds={setSelectedIds}
+        onClose={onClose}
+        onConfirm={handleConfirmPicker}
+        confirmLabel="Thêm vào khóa"
+        layout="card"
+        searchPlaceholder="Tìm học viên theo mã HV, họ tên hoặc email..."
+        emptyText="Tất cả học viên khả dụng đều đã tham gia khóa học này hoặc không khớp từ khóa."
+        busy={busy}
+        topNotice={modeSwitcher}
+        width={900}
+      />
+    );
+  }
+
   return (
     <Modal
-      title="Thêm học viên vào khóa học"
+      title="Nhập danh sách học viên hàng loạt"
       onClose={onClose}
-      width={600}
+      width={620}
       footer={
         <>
           <Btn variant="ghost" onClick={onClose} disabled={busy}>Hủy</Btn>
@@ -468,69 +521,25 @@ export const AddCohortStudentsModal: React.FC<{
             type="submit"
             form="cohort-add-students-form"
             loading={busy}
-            disabled={mode === 'list' ? selectedIds.length === 0 : !importText.trim()}
+            disabled={!importText.trim()}
           >
-            {mode === 'list' && selectedIds.length > 0 ? `Thêm ${selectedIds.length} học viên` : 'Thêm vào khóa'}
+            Nhập danh sách vào khóa
           </Btn>
         </>
       }
     >
-      <form id="cohort-add-students-form" onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <div className="m-semantic-notice">
-          Học viên được thêm vào đây sẽ tự động cập nhật dùng chung cho tất cả Lớp môn học trực thuộc khóa <strong>{cohort.code}</strong>.
-        </div>
-
-        <Tabs
-          active={mode}
-          onChange={(id) => {
-            setMode(id as 'list' | 'import');
-            setErr(null);
-          }}
-          tabs={[
-            { id: 'list', label: 'Chọn từ danh sách học viên', badge: selectedIds.length || undefined },
-            { id: 'import', label: 'Nhập mã / email hàng loạt' },
-          ]}
-        />
-
-        {mode === 'list' ? (
-          studentsReq.loading && !studentsReq.data ? (
-            <Loading rows={2} />
-          ) : (
-            <Field
-              label="Danh sách học viên trong hệ thống"
-              required
-              asDiv
-              hint={
-                studentOptions.length > 0
-                  ? `Còn ${studentOptions.length} học viên chưa tham gia khóa học này. Có thể tìm theo mã HV, họ tên hoặc email.`
-                  : 'Tất cả học viên trong phạm vi đều đã tham gia khóa học này.'
-              }
-            >
-              <MultiSearchSelect
-                values={selectedIds}
-                onChange={setSelectedIds}
-                options={studentOptions}
-                placeholder="Chọn học viên từ danh sách..."
-                searchPlaceholder="Tìm theo mã HV, họ tên hoặc email..."
-                emptyText="Không có học viên phù hợp"
-                ariaLabel="Chọn học viên từ danh sách"
-              />
-            </Field>
-          )
-        ) : (
-          <Field label="Danh sách mã học viên hoặc email (cách nhau bởi xuống dòng hoặc dấu phẩy)" required>
-            <textarea
-              className="t-input"
-              rows={6}
-              value={importText}
-              onChange={(e) => setImportText(e.target.value)}
-              placeholder={'HV001\nHV002\nstudent3@example.com'}
-              required
-            />
-          </Field>
-        )}
-
-        {err && <p className="t-field__error" role="alert">{err}</p>}
+      <form id="cohort-add-students-form" onSubmit={submitImport} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        {modeSwitcher}
+        <Field label="Danh sách mã học viên hoặc email (cách nhau bởi xuống dòng hoặc dấu phẩy)" required>
+          <textarea
+            className="t-input"
+            rows={6}
+            value={importText}
+            onChange={(e) => setImportText(e.target.value)}
+            placeholder={'HV001\nHV002\nstudent3@example.com'}
+            required
+          />
+        </Field>
       </form>
     </Modal>
   );

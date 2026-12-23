@@ -1,8 +1,19 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { extractImageUrlCandidates, isSafeImageDataUrl, normalizeImageUrl } from '../../../shared/imageUrl.mjs';
 import { ApiHttpError } from '../api/elearningClient';
-import { ThemeMode } from '../types/elearning';
-import { IconGraduation, IconMoon, IconSun, IconX } from './components/Icons';
+import {
+  IconBookOpen,
+  IconCheck,
+  IconClipboard,
+  IconFile,
+  IconFolderTree,
+  IconLayers,
+  IconPlus,
+  IconSearch,
+  IconX,
+  NavIcon,
+} from './components/Icons';
 import { MultiSearchSelect, SearchableSelect, UiSelect } from './components/SearchableSelect';
 export { MultiSearchSelect, SearchableSelect, UiSelect };
 export type { SelectOption, UiSelectChangeEvent, UiSelectProps } from './components/SearchableSelect';
@@ -20,6 +31,15 @@ export const fmtWeekday = (iso: string) =>
 export const fmtBytes = (n?: number | null) =>
   !n ? '' : n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1)} MB`;
 export const fmtPct = (n: number | null | undefined) => (n === null || n === undefined ? '—' : `${n.toLocaleString('vi-VN')}%`);
+export const fmtDecimal = (n: number | null | undefined, decimals = 1) =>
+  n === null || n === undefined || Number.isNaN(Number(n))
+    ? '—'
+    : Number(n).toLocaleString('vi-VN', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+export const fmtScore = (n: number | null | undefined, decimals = 2) => fmtDecimal(n, decimals);
+export const fmtInt = (n: number | null | undefined) =>
+  n === null || n === undefined || Number.isNaN(Number(n)) ? '—' : Math.round(Number(n)).toLocaleString('vi-VN');
+export const fmtMoneyNumber = (n: number | null | undefined) =>
+  n === null || n === undefined || Number.isNaN(Number(n)) ? '—' : Math.round(Number(n)).toLocaleString('vi-VN');
 export const fmtMoney = (n: number | null | undefined) =>
   n === null || n === undefined ? '0 ₫' : `${Math.round(Number(n) || 0).toLocaleString('vi-VN')} ₫`;
 /** Ngày hôm nay theo giờ Việt Nam (YYYY-MM-DD). */
@@ -196,7 +216,7 @@ export const PageHeader: React.FC<{
     <div>
       {breadcrumb && <nav className="t-breadcrumb" aria-label="Vị trí">{breadcrumb}</nav>}
       <h1>{title}</h1>
-      <p>{subtitle}</p>
+      {subtitle && <p>{subtitle}</p>}
     </div>
     {actions && <div className="t-actions">{actions}</div>}
   </header>
@@ -291,24 +311,24 @@ const LABELS: Record<string, Record<string, [string, string]>> = {
   course: {
     DRAFT: ['Bản nháp', 'warning'],
     PUBLISHED: ['Đã xuất bản', 'success'],
-    ARCHIVED: ['Đã lưu trữ', 'muted'],
+    ARCHIVED: ['Đã lưu trữ', 'info'],
     INACTIVE: ['Ngừng hoạt động', 'danger'],
   },
   lesson: {
-    DRAFT: ['Bản nháp', 'neutral'],
+    DRAFT: ['Bản nháp', 'warning'],
     PUBLISHED: ['Đã xuất bản', 'success'],
-    ARCHIVED: ['Đã lưu trữ', 'muted'],
+    ARCHIVED: ['Đã lưu trữ', 'info'],
   },
   class: {
     DRAFT: ['Bản nháp', 'warning'],
     UPCOMING: ['Sắp diễn ra', 'info'],
     ACTIVE: ['Đang học', 'success'],
-    COMPLETED: ['Đã kết thúc', 'accent'],
+    COMPLETED: ['Đã kết thúc', 'info'],
     CANCELLED: ['Đã hủy', 'danger'],
-    ARCHIVED: ['Đã lưu trữ', 'muted'],
+    ARCHIVED: ['Đã lưu trữ', 'info'],
   },
   attendanceState: {
-    NOT_STARTED: ['Chưa diễn ra', 'neutral'],
+    NOT_STARTED: ['Chưa diễn ra', 'info'],
     NEEDS_ATTENDANCE: ['Chưa điểm danh', 'warning'],
     SAVED: ['Đã điểm danh', 'success'],
     LOCKED: ['Đã chốt', 'info'],
@@ -319,7 +339,7 @@ const LABELS: Record<string, Record<string, [string, string]>> = {
     LATE: ['Đi muộn', 'warning'],
     EXCUSED_ABSENCE: ['Vắng có phép', 'info'],
     UNEXCUSED_ABSENCE: ['Vắng', 'danger'],
-    NOT_MARKED: ['Chưa điểm danh', 'neutral'],
+    NOT_MARKED: ['Chưa điểm danh', 'warning'],
   },
   log: {
     AWAITING_CONFIRMATION: ['Chờ xác nhận', 'warning'],
@@ -407,16 +427,16 @@ const LABELS: Record<string, Record<string, [string, string]>> = {
     EXTERNAL: ['Link phòng học ngoài', 'neutral'],
   },
   curriculum: {
-    DRAFT: ['Bản nháp', 'neutral'],
+    DRAFT: ['Bản nháp', 'warning'],
     ACTIVE: ['Đang áp dụng', 'success'],
-    ARCHIVED: ['Đã lưu trữ', 'muted'],
+    ARCHIVED: ['Đã lưu trữ', 'info'],
   },
   cohort: {
     DRAFT: ['Bản nháp', 'warning'],
     PLANNING: ['Đang lập kế hoạch', 'info'],
     ACTIVE: ['Đang đào tạo', 'success'],
-    COMPLETED: ['Đã hoàn thành', 'accent'],
-    ARCHIVED: ['Đã lưu trữ', 'muted'],
+    COMPLETED: ['Đã hoàn thành', 'info'],
+    ARCHIVED: ['Đã lưu trữ', 'info'],
   },
   enrollmentSource: {
     COHORT_SYNCED: ['Theo Lớp khóa học', 'info'],
@@ -432,9 +452,9 @@ const LABELS: Record<string, Record<string, [string, string]>> = {
     COMPLETED: ['Đã hoàn thành', 'info'],
   },
   examStatus: {
-    DRAFT: ['Bản nháp', 'neutral'],
+    DRAFT: ['Bản nháp', 'warning'],
     PUBLISHED: ['Đang mở', 'success'],
-    CLOSED: ['Đã đóng', 'muted'],
+    CLOSED: ['Đã đóng', 'info'],
   },
   gradingStatus: {
     IN_PROGRESS: ['Đang làm bài', 'warning'],
@@ -443,14 +463,14 @@ const LABELS: Record<string, Record<string, [string, string]>> = {
     SUBMITTED: ['Chờ chấm điểm', 'warning'],
     GRADED: ['Đã chấm điểm', 'success'],
     RETURNED: ['Yêu cầu chỉnh sửa', 'danger'],
-    DRAFT: ['Bản nháp', 'neutral'],
-    NOT_SUBMITTED: ['Chưa nộp', 'muted'],
+    DRAFT: ['Bản nháp', 'warning'],
+    NOT_SUBMITTED: ['Chưa nộp', 'warning'],
   },
   leaveStatus: {
     PENDING: ['Chờ duyệt', 'warning'],
     APPROVED: ['Đã duyệt', 'success'],
     REJECTED: ['Từ chối', 'danger'],
-    CANCELLED: ['Đã hủy', 'muted'],
+    CANCELLED: ['Đã hủy', 'danger'],
   },
   leaveReason: {
     SICK: ['Ốm đau / Y tế', 'warning'],
@@ -506,7 +526,7 @@ const LABELS: Record<string, Record<string, [string, string]>> = {
     SELF_PACED: ['Tự học trực tuyến', 'info'],
   },
   scheduleState: {
-    UNSCHEDULED: ['Chưa xếp lịch', 'muted'],
+    UNSCHEDULED: ['Chưa xếp lịch', 'warning'],
     DRAFT: ['Bản nháp TKB', 'warning'],
     PUBLISHED: ['Đã công bố', 'success'],
   },
@@ -520,7 +540,7 @@ const LABELS: Record<string, Record<string, [string, string]>> = {
     ONLINE: ['Trực tuyến', 'success'],
   },
   timesheetStatus: {
-    DRAFT: ['Bản nháp', 'neutral'],
+    DRAFT: ['Bản nháp', 'warning'],
     PENDING_TEACHER: ['Chờ GV xác nhận', 'warning'],
     DISPUTED: ['GV phản hồi sai sót', 'danger'],
     TEACHER_CONFIRMED: ['GV đã xác nhận', 'info'],
@@ -529,16 +549,16 @@ const LABELS: Record<string, Record<string, [string, string]>> = {
   },
   stageType: {
     SEMESTER: ['Học kỳ', 'info'],
-    PHASE: ['Giai đoạn', 'neutral'],
-    CUSTOM: ['Tùy chỉnh', 'neutral'],
+    PHASE: ['Giai đoạn', 'info'],
+    CUSTOM: ['Tùy chỉnh', 'info'],
   },
   assetWorkflow: {
-    DRAFT: ['Bản nháp', 'neutral'],
+    DRAFT: ['Bản nháp', 'warning'],
     REVIEW: ['Chờ thẩm định', 'warning'],
     APPROVED: ['Đã duyệt (chờ công bố)', 'info'],
     OFFICIAL: ['Chính thức', 'success'],
     REJECTED: ['Trả sửa', 'danger'],
-    ARCHIVED: ['Đã lưu trữ', 'muted'],
+    ARCHIVED: ['Đã lưu trữ', 'info'],
   },
   classOrigin: {
     COHORT_LINKED: ['Thuộc Lớp khóa', 'info'],
@@ -678,6 +698,7 @@ export const Pagination: React.FC<{
             <span className="t-pagination__size-label">Số dòng:</span>
             <div className="t-pagination__size-select">
               <SearchableSelect
+                size="sm"
                 value={String(pageSize)}
                 onChange={(val) => {
                   const n = Number(val);
@@ -769,7 +790,7 @@ export const Pagination: React.FC<{
 
 let openModalCount = 0;
 
-function lockBodyScroll() {
+export function lockBodyScroll() {
   openModalCount += 1;
   if (openModalCount === 1) {
     document.documentElement.classList.add('t-modal-open');
@@ -777,7 +798,7 @@ function lockBodyScroll() {
   }
 }
 
-function unlockBodyScroll() {
+export function unlockBodyScroll() {
   openModalCount = Math.max(0, openModalCount - 1);
   if (openModalCount === 0) {
     document.documentElement.classList.remove('t-modal-open');
@@ -816,7 +837,7 @@ export const Modal: React.FC<{
   }, []);
   return (
     <div className="t-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="t-modal" role="dialog" aria-modal="true" aria-label={title} style={{ maxWidth: width }} ref={ref}>
+      <div className="t-modal" role="dialog" aria-modal="true" aria-label={title} style={{ maxWidth: `min(${width}px, calc(100vw - 24px))` }} ref={ref}>
         <div className="t-modal__head">
           <h2>{title}</h2>
           <button type="button" className="t-icon-btn t-modal__close t-icon-action--danger" aria-label="Đóng" onClick={onClose}>
@@ -1256,65 +1277,781 @@ export function safeHref(raw?: string | null): string | undefined {
   return undefined;
 }
 
-export const ThemeSwitcher: React.FC<{
-  theme: ThemeMode;
-  onChange: (next: ThemeMode) => void;
-}> = ({ theme, onChange }) => {
-  const options: Array<{ id: ThemeMode; label: string; icon: React.ReactNode }> = [
-    { id: 'airbnb-light', label: 'Azure Light', icon: <IconSun size={14} /> },
-    { id: 'cinema-dark', label: 'Cinema Dark', icon: <IconMoon size={14} /> },
-    { id: 'babu-academy', label: 'Babu Teal', icon: <IconGraduation size={14} /> },
-  ];
+// ------------------------------------------------------------------ Trenning SaaS LMS × EduDigital Pattern Primitives
 
+export function normalizeViText(text: string): string {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .trim();
+}
+
+export type ContentSymbolKind =
+  | 'curriculum'
+  | 'cohort'
+  | 'course'
+  | 'class'
+  | 'lesson'
+  | 'quiz'
+  | 'assignment'
+  | 'wiki'
+  | 'department'
+  | 'bank';
+
+const SYMBOL_MAP: Record<
+  ContentSymbolKind,
+  { tone: 'primary' | 'info' | 'accent' | 'success' | 'warning' | 'neutral'; render: (size: number) => React.ReactNode }
+> = {
+  curriculum: { tone: 'primary', render: (s) => <NavIcon name="curricula" size={s} /> },
+  cohort: { tone: 'accent', render: (s) => <NavIcon name="cohorts" size={s} /> },
+  course: { tone: 'info', render: (s) => <IconBookOpen size={s} /> },
+  class: { tone: 'success', render: (s) => <NavIcon name="classes" size={s} /> },
+  lesson: { tone: 'primary', render: (s) => <IconFile size={s} /> },
+  quiz: { tone: 'warning', render: (s) => <NavIcon name="examBank" size={s} /> },
+  assignment: { tone: 'warning', render: (s) => <IconClipboard size={s} /> },
+  wiki: { tone: 'accent', render: (s) => <IconLayers size={s} /> },
+  department: { tone: 'info', render: (s) => <IconFolderTree size={s} /> },
+  bank: { tone: 'info', render: (s) => <NavIcon name="banks" size={s} /> },
+};
+
+export const ContentTypeSymbol: React.FC<{
+  kind: ContentSymbolKind;
+  size?: 'sm' | 'md' | 'lg';
+  className?: string;
+}> = ({ kind, size = 'md', className = '' }) => {
+  const cfg = SYMBOL_MAP[kind] || SYMBOL_MAP.course;
+  const iconSize = size === 'sm' ? 14 : size === 'lg' ? 20 : 17;
   return (
-    <div
-      role="group"
-      aria-label="Chế độ giao diện"
-      style={{
-        display: 'inline-flex',
-        flexWrap: 'wrap',
-        maxWidth: '100%',
-        gap: '4px',
-        padding: '4px',
-        backgroundColor: 'var(--bg-surface-subtle)',
-        border: '1px solid var(--border-strong)',
-        borderRadius: 'var(--radius-lg)',
-      }}
-    >
+    <span className={`trn-symbol trn-symbol--${size} trn-symbol--${cfg.tone}${className ? ` ${className}` : ''}`} aria-hidden="true">
+      {cfg.render(iconSize)}
+    </span>
+  );
+};
+
+export const CodeChip: React.FC<{ children: React.ReactNode; className?: string }> = ({ children, className = '' }) => (
+  <span className={`edu-code${className ? ` ${className}` : ''}`}>{children}</span>
+);
+
+export function SegmentedControl<T extends string>({
+  options,
+  value,
+  onChange,
+  ariaLabel,
+  size = 'sm',
+  fullWidth = false,
+}: {
+  options: Array<{ value: T; label: React.ReactNode; count?: number }>;
+  value: T;
+  onChange: (next: T) => void;
+  ariaLabel: string;
+  size?: 'sm' | 'md';
+  fullWidth?: boolean;
+}) {
+  const control = (
+    <div className={`trn-segmented trn-segmented--${size}`} role="tablist" aria-label={ariaLabel}>
       {options.map((opt) => {
-        const active = theme === opt.id;
+        const active = opt.value === value;
         return (
           <button
-            key={opt.id}
+            key={opt.value}
             type="button"
-            aria-pressed={active}
-            onClick={() => onChange(opt.id)}
-            style={{
-              flex: '1 1 auto',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: '6px',
-              minHeight: '34px',
-              padding: '0 10px',
-              borderRadius: 'var(--radius-md)',
-              border: active ? '1px solid var(--border-strong)' : '1px solid transparent',
-              backgroundColor: active ? 'var(--bg-surface)' : 'transparent',
-              color: active ? 'var(--text-primary)' : 'var(--text-secondary)',
-              fontFamily: 'var(--font-sans)',
-              fontSize: '12px',
-              fontWeight: 600,
-              whiteSpace: 'nowrap',
-              cursor: 'pointer',
-              boxShadow: active ? 'var(--shadow-card)' : 'none',
-              transition: 'background-color 150ms var(--ease-standard), color 150ms var(--ease-standard)',
-            }}
+            role="tab"
+            aria-selected={active}
+            className={`trn-segmented__btn${active ? ' is-active' : ''}`}
+            onClick={() => onChange(opt.value)}
           >
-            {opt.icon}
-            {opt.label}
+            <span>{opt.label}</span>
+            {opt.count !== undefined && <span className="trn-segmented__count">{opt.count}</span>}
           </button>
         );
       })}
+    </div>
+  );
+  return fullWidth ? <div className="trn-segmented--full-wrap">{control}</div> : control;
+}
+
+export const ViewModeToggle: React.FC<{
+  mode: 'table' | 'grid';
+  onChange: (next: 'table' | 'grid') => void;
+}> = ({ mode, onChange }) => (
+  <div className="trn-view-toggle" role="group" aria-label="Chế độ hiển thị danh sách">
+    <button
+      type="button"
+      className={`trn-view-toggle__btn${mode === 'table' ? ' is-active' : ''}`}
+      aria-pressed={mode === 'table'}
+      aria-label="Hiển thị dạng bảng"
+      title="Dạng bảng"
+      onClick={() => onChange('table')}
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />
+      </svg>
+    </button>
+    <button
+      type="button"
+      className={`trn-view-toggle__btn${mode === 'grid' ? ' is-active' : ''}`}
+      aria-pressed={mode === 'grid'}
+      aria-label="Hiển thị dạng lưới thẻ"
+      title="Dạng lưới thẻ"
+      onClick={() => onChange('grid')}
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="3" y="3" width="7" height="7" rx="1.5" />
+        <rect x="14" y="3" width="7" height="7" rx="1.5" />
+        <rect x="3" y="14" width="7" height="7" rx="1.5" />
+        <rect x="14" y="14" width="7" height="7" rx="1.5" />
+      </svg>
+    </button>
+  </div>
+);
+
+export const FilterChipBar: React.FC<{
+  chips: Array<{ key: string; label: string; valueLabel: string; onRemove: () => void }>;
+  onResetAll?: () => void;
+  inline?: boolean;
+  totalCount?: number;
+  itemUnit?: string;
+}> = ({ chips, onResetAll, inline = false }) => {
+  if (chips.length === 0) return null;
+  const handleReset = () => {
+    if (onResetAll) onResetAll();
+    else chips.forEach((ch) => ch.onRemove());
+  };
+  const button = (
+    <Btn
+      variant="secondary"
+      className="trn-filter-reset-btn"
+      icon={<IconX size={14} />}
+      onClick={handleReset}
+    >
+      Xóa bộ lọc
+    </Btn>
+  );
+  if (inline) return button;
+  return <div className="trn-filter-bar">{button}</div>;
+};
+
+export interface ActionMenuItem {
+  id: string;
+  label: string;
+  icon?: React.ReactNode;
+  tone?: 'default' | 'danger';
+  disabled?: boolean;
+  title?: string;
+  onClick: () => void;
+}
+
+export const ActionMenu: React.FC<{
+  items: ActionMenuItem[];
+  label?: string;
+}> = ({ items, label: ariaLabel = 'Thao tác khác' }) => {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  const updatePosition = useCallback(() => {
+    const trigger = triggerRef.current;
+    if (!trigger) return;
+    const rect = trigger.getBoundingClientRect();
+    const menuWidth = panelRef.current?.offsetWidth || 216;
+    const menuHeight = panelRef.current?.offsetHeight || Math.min(340, items.length * 38 + 16);
+    const left = Math.max(12, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 12));
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const top =
+      spaceBelow < menuHeight + 12 && rect.top > menuHeight + 12
+        ? Math.max(12, rect.top - menuHeight - 6)
+        : Math.min(rect.bottom + 6, Math.max(12, window.innerHeight - menuHeight - 12));
+    setPos({ top, left });
+  }, [items.length]);
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setPos(null);
+      return undefined;
+    }
+    updatePosition();
+    const rafId = window.requestAnimationFrame(updatePosition);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [open, updatePosition]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDoc = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (wrapRef.current?.contains(target) || panelRef.current?.contains(target)) return;
+      setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDoc);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      document.removeEventListener('mousedown', onDoc);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [open, updatePosition]);
+
+  if (items.length === 0) return null;
+
+  return (
+    <div className="trn-action-menu" ref={wrapRef}>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="trn-action-menu__trigger"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={ariaLabel}
+        title={ariaLabel}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <circle cx="5" cy="12" r="2" />
+          <circle cx="12" cy="12" r="2" />
+          <circle cx="19" cy="12" r="2" />
+        </svg>
+      </button>
+      {open &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={panelRef}
+            className="trn-action-menu__panel"
+            role="menu"
+            aria-label={ariaLabel}
+            style={
+              pos
+                ? { position: 'fixed', top: pos.top, left: pos.left, right: 'auto' }
+                : { position: 'fixed', top: 0, left: 0, right: 'auto', visibility: 'hidden' }
+            }
+          >
+            {items.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="menuitem"
+                disabled={item.disabled}
+                title={item.title}
+                className={`trn-action-menu__item${item.tone === 'danger' ? ' is-danger' : ''}`}
+                onClick={() => {
+                  setOpen(false);
+                  item.onClick();
+                }}
+              >
+                {item.icon}
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </div>,
+          document.body
+        )}
+    </div>
+  );
+};
+
+export const SummaryRailLayout: React.FC<{
+  railTitle?: string;
+  railBadge?: React.ReactNode;
+  metrics: Array<{ label: string; value: React.ReactNode; hint?: React.ReactNode }>;
+  primaryAction?: React.ReactNode;
+  secondaryAction?: React.ReactNode;
+  railFooter?: React.ReactNode;
+  children: React.ReactNode;
+}> = ({ railTitle = 'Tóm tắt', railBadge, metrics, primaryAction, secondaryAction, railFooter, children }) => (
+  <div className="trn-summary-rail-layout">
+    <div className="trn-summary-rail-main">{children}</div>
+    <aside className="trn-summary-rail" aria-label={railTitle}>
+      <div className="trn-summary-rail__head">
+        <h3 className="trn-summary-rail__title">{railTitle}</h3>
+        {railBadge}
+      </div>
+      <dl className="trn-summary-rail__list">
+        {metrics.map((m, idx) => (
+          <div key={`${m.label}-${idx}`} className="trn-summary-rail__row">
+            <dt className="trn-summary-rail__label">{m.label}</dt>
+            <dd className="trn-summary-rail__val" style={{ margin: 0 }}>
+              {m.value}
+              {m.hint && <span className="trn-summary-rail__hint">{m.hint}</span>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {(primaryAction || secondaryAction) && (
+        <div className="trn-summary-rail__actions">
+          {primaryAction}
+          {secondaryAction}
+        </div>
+      )}
+      {railFooter}
+    </aside>
+  </div>
+);
+
+export const WizardSheetModal: React.FC<{
+  title: string;
+  stepIndex: number;
+  steps: Array<{ id: string; title: string }>;
+  onClose: () => void;
+  onBack?: () => void;
+  onStepSelect?: (idx: number) => void;
+  onNext: () => void;
+  onQuickFinish?: () => void;
+  quickFinishLabel?: string;
+  quickFinishDisabled?: boolean;
+  nextLabel?: string;
+  nextDisabled?: boolean;
+  busy?: boolean;
+  width?: number;
+  children: React.ReactNode;
+}> = ({
+  title,
+  stepIndex,
+  steps,
+  onClose,
+  onBack,
+  onStepSelect,
+  onNext,
+  onQuickFinish,
+  quickFinishLabel = 'Tạo nhanh',
+  quickFinishDisabled,
+  nextLabel,
+  nextDisabled = false,
+  busy = false,
+  width = 880,
+  children,
+}) => {
+  useEffect(() => {
+    lockBodyScroll();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      unlockBodyScroll();
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [busy, onClose]);
+
+  const nextStep = steps[stepIndex + 1];
+  const progressPct = Math.round(((stepIndex + 1) / Math.max(1, steps.length)) * 100);
+
+  return (
+    <div
+      className="trn-wizard-overlay"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      }}
+    >
+      <div
+        className="trn-wizard-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        style={{ maxWidth: `min(${width}px, calc(100vw - 24px))` }}
+      >
+        <header className="trn-wizard-header">
+          <div className="trn-wizard-header__left">
+            <h2 className="trn-wizard-header__title">{title}</h2>
+          </div>
+
+          <div className="trn-wizard-header__center" role="list" aria-label="Các bước thực hiện">
+            {steps.map((s, idx) => {
+              const isDone = idx < stepIndex;
+              const isActive = idx === stepIndex;
+              const canJump = Boolean(onStepSelect && isDone && !busy);
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  role="listitem"
+                  disabled={!canJump}
+                  aria-current={isActive ? 'step' : undefined}
+                  className={`trn-wizard-step-pill${isDone ? ' is-done' : isActive ? ' is-active' : ''}`}
+                  onClick={() => canJump && onStepSelect?.(idx)}
+                >
+                  <span className="trn-wizard-step-pill__num tabular-nums">{idx + 1}</span>
+                  <span>{s.title}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="trn-wizard-header__right">
+            <button
+              type="button"
+              className="t-icon-btn t-modal__close t-icon-action--danger"
+              aria-label="Đóng"
+              title="Đóng"
+              disabled={busy}
+              onClick={onClose}
+            >
+              <IconX size={18} />
+            </button>
+          </div>
+
+          <div className="trn-wizard-progress" style={{ width: `${progressPct}%` }} aria-hidden="true" />
+        </header>
+
+        <div className="trn-wizard-body">
+          <div className="trn-wizard-canvas">{children}</div>
+        </div>
+
+        <footer className="trn-wizard-footer">
+          <Btn variant="secondary" disabled={busy} onClick={onClose}>
+            Hủy
+          </Btn>
+          <div className="trn-wizard-footer__actions">
+            {stepIndex > 0 && onBack && (
+              <Btn variant="secondary" disabled={busy} onClick={onBack}>
+                Quay lại
+              </Btn>
+            )}
+            {stepIndex < steps.length - 1 && onQuickFinish && (
+              <Btn
+                variant="secondary"
+                loading={busy}
+                disabled={quickFinishDisabled ?? nextDisabled}
+                onClick={onQuickFinish}
+              >
+                {quickFinishLabel}
+              </Btn>
+            )}
+            <Btn variant="primary" loading={busy} disabled={nextDisabled} onClick={onNext}>
+              {nextLabel || (nextStep ? 'Tiếp tục' : 'Hoàn tất')}
+            </Btn>
+          </div>
+        </footer>
+      </div>
+    </div>
+  );
+};
+
+export interface PickerCandidateItem {
+  id: string;
+  title: string;
+  code?: string;
+  subtitle?: string;
+  meta?: string;
+  initials?: string;
+}
+
+export function TwoPanePickerModal<T extends PickerCandidateItem>({
+  title,
+  items,
+  selectedIds,
+  onChangeSelectedIds,
+  onClose,
+  onConfirm,
+  confirmLabel = 'Thêm đã chọn',
+  layout = 'row',
+  searchPlaceholder = 'Tìm kiếm...',
+  emptyText = 'Không có mục phù hợp.',
+  busy = false,
+  topNotice,
+  extraControls,
+  width = 880,
+}: {
+  title: string;
+  items: T[];
+  selectedIds: string[];
+  onChangeSelectedIds: (next: string[]) => void;
+  onClose: () => void;
+  onConfirm: () => void;
+  confirmLabel?: string;
+  layout?: 'row' | 'card';
+  searchPlaceholder?: string;
+  emptyText?: string;
+  busy?: boolean;
+  topNotice?: React.ReactNode;
+  extraControls?: React.ReactNode;
+  width?: number;
+}) {
+  const [query, setQuery] = useState('');
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
+  const itemById = useMemo(() => new Map(items.map((it) => [it.id, it])), [items]);
+
+  const filtered = useMemo(() => {
+    const q = normalizeViText(query);
+    if (!q) return items;
+    const tokens = q.split(/\s+/).filter(Boolean);
+    return items.filter((it) => {
+      const hay = normalizeViText(`${it.code || ''} ${it.title} ${it.subtitle || ''} ${it.meta || ''}`);
+      return tokens.every((tk) => hay.includes(tk));
+    });
+  }, [items, query]);
+
+  const toggleItem = (id: string) => {
+    if (selectedSet.has(id)) {
+      onChangeSelectedIds(selectedIds.filter((x) => x !== id));
+    } else {
+      onChangeSelectedIds([...selectedIds, id]);
+    }
+  };
+
+  const selectAllFiltered = () => {
+    const next = new Set(selectedIds);
+    for (const it of filtered) next.add(it.id);
+    onChangeSelectedIds(Array.from(next));
+  };
+
+  return (
+    <Modal
+      title={title}
+      onClose={onClose}
+      width={width}
+      footer={
+        <>
+          <span className="t-muted t-small" style={{ marginRight: 'auto' }}>
+            {selectedIds.length === 0
+              ? 'Chọn ít nhất 1 mục từ danh sách bên trái.'
+              : `Sẵn sàng áp dụng ${selectedIds.length} mục đã chọn.`}
+          </span>
+          <Btn variant="ghost" onClick={onClose} disabled={busy}>
+            Hủy
+          </Btn>
+          <Btn variant="primary" loading={busy} disabled={selectedIds.length === 0} onClick={onConfirm}>
+            {selectedIds.length > 0 ? `${confirmLabel} (${selectedIds.length})` : confirmLabel}
+          </Btn>
+        </>
+      }
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        {topNotice}
+        {extraControls}
+        <div className="trn-picker-split">
+          <div className="trn-picker-left">
+            <div className="trn-picker-toolbar">
+              <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+                <SearchInput value={query} onChange={setQuery} placeholder={searchPlaceholder} label={searchPlaceholder} autoFocus />
+              </div>
+              {filtered.length > 0 && (
+                <Btn small variant="secondary" onClick={selectAllFiltered}>
+                  Chọn tất cả ({filtered.length})
+                </Btn>
+              )}
+            </div>
+
+            <div className="trn-picker-scroll">
+              {filtered.length === 0 ? (
+                <EmptyState title="Không tìm thấy kết quả" text={emptyText} icon={<IconSearch size={18} />} />
+              ) : layout === 'card' ? (
+                <div className="trn-picker-card-grid">
+                  {filtered.map((it) => {
+                    const isSel = selectedSet.has(it.id);
+                    const initials =
+                      it.initials ||
+                      it.title
+                        .trim()
+                        .split(/\s+/)
+                        .slice(-2)
+                        .map((w) => w[0]?.toUpperCase() || '')
+                        .join('');
+                    return (
+                      <button
+                        key={it.id}
+                        type="button"
+                        className={`trn-picker-card${isSel ? ' is-selected' : ''}`}
+                        aria-pressed={isSel}
+                        onClick={() => toggleItem(it.id)}
+                      >
+                        <span className="saas-avatar" aria-hidden="true">
+                          {initials || '?'}
+                        </span>
+                        <span style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, paddingRight: 22 }}>
+                          <strong style={{ fontSize: 13.5, lineHeight: 1.3 }}>{it.title}</strong>
+                          {it.code && <CodeChip>{it.code}</CodeChip>}
+                          {it.subtitle && (
+                            <span className="t-muted t-small" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {it.subtitle}
+                            </span>
+                          )}
+                        </span>
+                        <span className="trn-picker-card__check" aria-hidden="true">
+                          {isSel && <IconCheck size={12} />}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div>
+                  {filtered.map((it) => {
+                    const isSel = selectedSet.has(it.id);
+                    return (
+                      <div key={it.id} className={`trn-picker-row${isSel ? ' is-selected' : ''}`}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
+                          <ContentTypeSymbol kind="course" size="sm" />
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                              {it.code && <CodeChip>{it.code}</CodeChip>}
+                              <strong style={{ fontSize: 13.5 }}>{it.title}</strong>
+                            </div>
+                            {(it.subtitle || it.meta) && (
+                              <div className="t-muted t-small">
+                                {[it.subtitle, it.meta].filter(Boolean).join(' · ')}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <Btn small variant={isSel ? 'secondary' : 'primary'} onClick={() => toggleItem(it.id)}>
+                          {isSel ? (
+                            <>
+                              <IconCheck size={13} /> Đã chọn
+                            </>
+                          ) : (
+                            <>
+                              <IconPlus size={13} /> Chọn
+                            </>
+                          )}
+                        </Btn>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <aside className="trn-picker-right" aria-label="Danh sách đã chọn">
+            <div className="trn-picker-right__head">
+              <span className="tabular-nums">Đã chọn ({selectedIds.length})</span>
+              {selectedIds.length > 0 && (
+                <button type="button" className="trn-filter-reset" onClick={() => onChangeSelectedIds([])}>
+                  Xóa hết
+                </button>
+              )}
+            </div>
+            {selectedIds.length === 0 ? (
+              <div className="t-muted t-small" style={{ padding: '24px 8px', textAlign: 'center' }}>
+                Chưa có mục nào được chọn. Nhấn chọn ở cột bên trái để thêm vào danh sách.
+              </div>
+            ) : (
+              <div className="trn-picker-selected-list">
+                {selectedIds.map((id) => {
+                  const item = itemById.get(id);
+                  if (!item) return null;
+                  return (
+                    <div key={id} className="trn-picker-selected-chip">
+                      <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {item.code ? `${item.code} · ` : ''}
+                        {item.title}
+                      </span>
+                      <button
+                        type="button"
+                        className="t-icon-btn"
+                        aria-label={`Bỏ chọn ${item.title}`}
+                        onClick={() => toggleItem(id)}
+                      >
+                        <IconX size={14} />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </aside>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+export const ToggleOptionCard: React.FC<{
+  title: React.ReactNode;
+  description?: React.ReactNode;
+  icon?: React.ReactNode;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  disabled?: boolean;
+  badge?: React.ReactNode;
+  children?: React.ReactNode;
+}> = ({ title, description, icon, checked, onChange, disabled = false, badge, children }) => (
+  <section className={`trn-toggle-card${checked ? ' is-active' : ''}${disabled ? ' is-disabled' : ''}`}>
+    <div className="trn-toggle-card__head">
+      <div className="trn-toggle-card__meta">
+        {icon}
+        <div style={{ minWidth: 0 }}>
+          <div className="trn-toggle-card__title-row">
+            <h3 className="trn-toggle-card__title">{title}</h3>
+            {badge}
+          </div>
+          {description && <p className="trn-toggle-card__desc">{description}</p>}
+        </div>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={typeof title === 'string' ? title : 'Bật hoặc tắt tùy chọn'}
+        disabled={disabled}
+        className="trn-switch"
+        onClick={() => !disabled && onChange(!checked)}
+      >
+        <span className="trn-switch__thumb" aria-hidden="true" />
+      </button>
+    </div>
+    {checked && children && <div className="trn-toggle-card__body">{children}</div>}
+  </section>
+);
+
+export const SlideOverDrawer: React.FC<{
+  title: React.ReactNode;
+  subtitle?: React.ReactNode;
+  onClose: () => void;
+  width?: number;
+  footer?: React.ReactNode;
+  children: React.ReactNode;
+}> = ({ title, subtitle, onClose, width = 480, footer, children }) => {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    lockBodyScroll();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseRef.current();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      unlockBodyScroll();
+      window.removeEventListener('keydown', onKey);
+    };
+  }, []);
+
+  return (
+    <div className="trn-drawer-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <aside
+        className="trn-drawer"
+        role="dialog"
+        aria-modal="true"
+        aria-label={typeof title === 'string' ? title : 'Chi tiết'}
+        style={{ width: `min(${width}px, 100vw)` }}
+      >
+        <header className="trn-drawer__head">
+          <div style={{ minWidth: 0 }}>
+            <h2 className="trn-drawer__title">{title}</h2>
+            {subtitle && <p className="trn-drawer__subtitle">{subtitle}</p>}
+          </div>
+          <button
+            type="button"
+            className="t-icon-btn t-modal__close t-icon-action--danger"
+            aria-label="Đóng ngăn kéo"
+            onClick={onClose}
+          >
+            <IconX size={18} />
+          </button>
+        </header>
+        <div className="trn-drawer__body">{children}</div>
+        {footer && <footer className="trn-drawer__foot">{footer}</footer>}
+      </aside>
     </div>
   );
 };

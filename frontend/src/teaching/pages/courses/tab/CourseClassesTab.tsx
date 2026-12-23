@@ -1,6 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { CourseDetail } from '../../../api';
+import { IconEye } from '../../../components/Icons';
 import { Badge, Card, EmptyState } from '../../../ui';
 
 export const CourseClassesTab: React.FC<{ course: CourseDetail }> = ({ course: c }) => (
@@ -25,20 +26,34 @@ export const CourseClassesTab: React.FC<{ course: CourseDetail }> = ({ course: c
         <table className="t-table">
           <thead>
             <tr>
-              <th>Lớp</th>
+              <th className="t-code-col">Mã lớp</th>
+              <th>Tên lớp môn học</th>
               <th>Trạng thái</th>
-              <th className="num">Học viên</th>
+              <th className="t-num-col">Học viên</th>
+              <th className="t-actions-col">Thao tác</th>
             </tr>
           </thead>
           <tbody>
             {c.classes.map((k) => (
               <tr key={k.id}>
+                <td className="t-code-col">{k.code}</td>
                 <td>
-                  <Link className="t-row-link" to={`/teaching/classes/${k.id}`}>{k.code}</Link>
-                  <span className="t-sub">{k.title}</span>
+                  <Link className="t-row-link" to={`/teaching/classes/${k.id}`}>{k.title}</Link>
                 </td>
                 <td><Badge kind="class" value={k.status} /></td>
-                <td className="num">{k.student_count}</td>
+                <td className="t-num-col tabular-nums">{k.student_count}</td>
+                <td className="t-actions-col">
+                  <div className="t-course-row-actions">
+                    <Link
+                      to={`/teaching/classes/${k.id}`}
+                      className="t-icon-action"
+                      aria-label={`Xem chi tiết lớp ${k.code}`}
+                      title="Xem chi tiết lớp môn học"
+                    >
+                      <IconEye size={15} />
+                    </Link>
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>

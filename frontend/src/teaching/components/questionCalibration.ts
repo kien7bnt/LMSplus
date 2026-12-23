@@ -1,6 +1,10 @@
 import type { QuestionDifficulty } from '../api';
 
 export type CalibrationTone = 'neutral' | 'info' | 'success' | 'warning';
+export type CalibrationFitDirection = 'INSUFFICIENT' | 'FIT' | 'EASIER' | 'HARDER';
+
+/** Ngưỡng số lượt làm bài tối thiểu để đưa vào đợt đánh giá định cỡ câu hỏi */
+export const MIN_CALIBRATION_REVIEW_RESPONSES = 50;
 
 export interface QuestionCalibrationAssessment {
   responseCount: number;
@@ -11,6 +15,12 @@ export interface QuestionCalibrationAssessment {
   shortAssessment: string;
   fullAssessment: string;
   tone: CalibrationTone;
+  isEligibleForReview: boolean;
+  fitDirection: CalibrationFitDirection;
+  shouldChange: boolean;
+  recommendedDifficulty: QuestionDifficulty | null;
+  recommendedDifficultyLabel: string | null;
+  changeVerdict: string;
 }
 
 const INITIAL_DIFFICULTY_LABELS: Record<QuestionDifficulty, string> = {
@@ -33,6 +43,13 @@ function getObservedLevelLabel(pct: number): string {
   return 'Rất khó';
 }
 
+function getObservedDifficultyBucket(pct: number): QuestionDifficulty {
+  if (pct >= 70) return 'EASY';
+  if (pct >= 45) return 'MEDIUM';
+  if (pct >= 25) return 'HARD';
+  return 'VERY_HARD';
+}
+
 /**
  * Đánh giá định cỡ câu hỏi dựa trên số lượt làm và tỷ lệ đúng thực tế.
  * Chỉ phục vụ hiển thị tham khảo và đánh giá, tuyệt đối không thay đổi nhãn độ khó ban đầu.
@@ -50,6 +67,7 @@ export function evaluateQuestionCalibration(params: {
 
   const responseCount = Math.max(0, Number(params.responseCount || 0));
   const correctCount = Math.max(0, Number(params.correctCount || 0));
+  const isEligibleForReview = responseCount >= MIN_CALIBRATION_REVIEW_RESPONSES;
 
   let correctRatePct: number | null = null;
   if (responseCount > 0) {
@@ -70,6 +88,12 @@ export function evaluateQuestionCalibration(params: {
       shortAssessment: 'Chưa có dữ liệu',
       fullAssessment: `Chưa ghi nhận lượt làm bài thực tế. Nhãn độ khó ban đầu (${initialDifficultyLabel}) vẫn được giữ nguyên.`,
       tone: 'neutral',
+      isEligibleForReview: false,
+      fitDirection: 'INSUFFICIENT',
+      shouldChange: false,
+      recommendedDifficulty: null,
+      recommendedDifficultyLabel: null,
+      changeVerdict: 'Chưa đủ dữ liệu',
     };
   }
 
@@ -86,6 +110,12 @@ export function evaluateQuestionCalibration(params: {
       shortAssessment: 'Cần thêm lượt',
       fullAssessment: `Mới có ${responseCount} lượt làm bài (tỷ lệ đúng ${pctStr}%, mức tham khảo: ${observedLevelLabel}). Cỡ mẫu còn ít để kết luận ổn định; giữ nguyên nhãn độ khó ban đầu (${initialDifficultyLabel}).`,
       tone: 'info',
+      isEligibleForReview: false,
+      fitDirection: 'INSUFFICIENT',
+      shouldChange: false,
+      recommendedDifficulty: null,
+      recommendedDifficultyLabel: null,
+      changeVerdict: 'Chưa đủ dữ liệu',
     };
   }
 
@@ -113,8 +143,20 @@ export function evaluateQuestionCalibration(params: {
       shortAssessment: 'Phù hợp nhãn gốc',
       fullAssessment: `Qua ${responseCount} lượt làm bài với tỷ lệ đúng ${pctStr}% (mức thực tế: ${observedLevelLabel}), câu hỏi phù hợp với nhãn độ khó ban đầu (${initialDifficultyLabel}).`,
       tone: 'success',
+      isEligibleForReview,
+      fitDirection: 'FIT',
+      shouldChange: false,
+      recommendedDifficulty: null,
+      recommendedDifficultyLabel: null,
+      changeVerdict: 'Không cần đổi',
     };
   }
+
+  const bucket = getObservedDifficultyBucket(correctRatePct);
+  const recommendedDifficulty = bucket !== initialDifficulty ? bucket : null;
+  const recommendedDifficultyLabel = recommendedDifficulty
+    ? INITIAL_DIFFICULTY_LABELS[recommendedDifficulty]
+    : null;
 
   if (fitDirection === 'EASIER') {
     return {
@@ -126,6 +168,14 @@ export function evaluateQuestionCalibration(params: {
       shortAssessment: 'Thực tế dễ hơn',
       fullAssessment: `Qua ${responseCount} lượt làm bài, tỷ lệ đúng đạt ${pctStr}% (mức thực tế: ${observedLevelLabel}) — dễ hơn so với nhãn độ khó ban đầu (${initialDifficultyLabel}). Đề xuất rà soát phương án nhiễu nếu cần; hệ thống không tự chuyển đổi nhãn ban đầu.`,
       tone: 'warning',
+      isEligibleForReview,
+      fitDirection: 'EASIER',
+      shouldChange: true,
+      recommendedDifficulty,
+      recommendedDifficultyLabel,
+      changeVerdict: recommendedDifficultyLabel
+        ? `Nên hạ → ${recommendedDifficultyLabel}`
+        : 'Nên xem xét hạ mức',
     };
   }
 
@@ -138,5 +188,13 @@ export function evaluateQuestionCalibration(params: {
     shortAssessment: 'Thực tế khó hơn',
     fullAssessment: `Qua ${responseCount} lượt làm bài, tỷ lệ đúng chỉ đạt ${pctStr}% (mức thực tế: ${observedLevelLabel}) — khó hơn so với nhãn độ khó ban đầu (${initialDifficultyLabel}). Đề xuất kiểm tra lại độ rõ đề bài/đáp án; hệ thống không tự chuyển đổi nhãn ban đầu.`,
     tone: 'warning',
+    isEligibleForReview,
+    fitDirection: 'HARDER',
+    shouldChange: true,
+    recommendedDifficulty,
+    recommendedDifficultyLabel,
+    changeVerdict: recommendedDifficultyLabel
+      ? `Nên tăng → ${recommendedDifficultyLabel}`
+      : 'Nên xem xét tăng mức',
   };
 }

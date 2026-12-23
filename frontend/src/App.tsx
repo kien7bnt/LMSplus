@@ -5,11 +5,12 @@ import { AuthPage } from './components/elearning/AuthPage';
 import { AppLayout } from './layout/AppLayout';
 import { masterApi, NotificationItem, teachingApi } from './teaching/api';
 import { Loading, useToast } from './teaching/ui';
-import { ThemeMode, UserRole } from './types/elearning';
+import { UserRole } from './types/elearning';
 
 const AdminAccountsPage = lazy(() => import('./teaching/pages/account/AdminAccountsPage').then((m) => ({ default: m.AdminAccountsPage })));
 const RbacRolesPage = lazy(() => import('./teaching/pages/account/RbacRolesPage').then((m) => ({ default: m.RbacRolesPage })));
 const DepartmentsPage = lazy(() => import('./teaching/pages/account/DepartmentsPage').then((m) => ({ default: m.DepartmentsPage })));
+const TrainingCentersPage = lazy(() => import('./teaching/pages/account/TrainingCentersPage').then((m) => ({ default: m.TrainingCentersPage })));
 const AttendancePage = lazy(() => import('./teaching/pages/schedule/AttendancePage').then((m) => ({ default: m.AttendancePage })));
 const BanksPage = lazy(() => import('./teaching/pages/banks/BanksPage').then((m) => ({ default: m.BanksPage })));
 const ClassDetailPage = lazy(() => import('./teaching/pages/classes/ClassDetailPage').then((m) => ({ default: m.ClassDetailPage })));
@@ -32,20 +33,11 @@ const StudentClassPage = lazy(() => import('./teaching/pages/student/StudentPage
 const StudentHomePage = lazy(() => import('./teaching/pages/student/StudentPages').then((m) => ({ default: m.StudentHomePage })));
 const StudentLessonPage = lazy(() => import('./teaching/pages/student/StudentPages').then((m) => ({ default: m.StudentLessonPage })));
 const TeachingDashboard = lazy(() => import('./teaching/pages/dashboard/TeachingDashboard').then((m) => ({ default: m.TeachingDashboard })));
+const LearningIntelligencePage = lazy(() => import('./teaching/pages/intelligence/LearningIntelligencePage').then((m) => ({ default: m.LearningIntelligencePage })));
 const VirtualSessionPage = lazy(() => import('./teaching/pages/schedule/VirtualSessionPage').then((m) => ({ default: m.VirtualSessionPage })));
 const LessonStudioPage = lazy(() => import('./teaching/studio/LessonStudioPage').then((m) => ({ default: m.LessonStudioPage })));
 
 const THEME_STORAGE_KEY = 'lmsplus_theme_v1';
-
-function readInitialTheme(): ThemeMode {
-  try {
-    const saved = localStorage.getItem(THEME_STORAGE_KEY);
-    if (saved === 'airbnb-light' || saved === 'cinema-dark' || saved === 'babu-academy') return saved;
-  } catch {
-    // ignore storage errors
-  }
-  return 'airbnb-light';
-}
 
 const BanksRouteEntry: React.FC<{ isStudentOnly: boolean; homePath: string }> = ({ isStudentOnly, homePath }) => {
   const loc = useLocation();
@@ -64,19 +56,18 @@ export const App: React.FC = () => {
   const location = useLocation();
   const toast = useToast();
 
-  const [theme, setTheme] = useState<ThemeMode>(readInitialTheme);
   const [currentUser, setCurrentUser] = useState<AuthenticatedUser | null>(getSavedAuthUser);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme);
+    document.documentElement.setAttribute('data-theme', 'airbnb-light');
     try {
-      localStorage.setItem(THEME_STORAGE_KEY, theme);
+      localStorage.removeItem(THEME_STORAGE_KEY);
     } catch {
       // ignore storage errors
     }
-  }, [theme]);
+  }, []);
 
   useEffect(() => {
     const onExpired = () => {
@@ -109,6 +100,10 @@ export const App: React.FC = () => {
             role_labels: res.user.role_labels,
             permissions: res.user.permissions,
             department_id: res.user.department_id,
+            tenant_id: res.user.tenant_id,
+            home_tenant_id: res.user.home_tenant_id,
+            tenant: res.user.tenant || res.tenant || null,
+            available_tenants: res.user.available_tenants || res.available_tenants || [],
           };
           syncSavedAuthUser(patch);
           setCurrentUser((prev) => (prev ? { ...prev, ...patch } : prev));
@@ -219,8 +214,6 @@ export const App: React.FC = () => {
   return (
     <AppLayout
       user={currentUser}
-      theme={theme}
-      onChangeTheme={setTheme}
       onLogout={handleLogout}
       notifications={notifications}
       unreadCount={unreadCount}
@@ -253,10 +246,12 @@ export const App: React.FC = () => {
           <Route path="/teaching/timetable" element={canCoordinateTraining ? <TimetablePage /> : <Navigate to={homePath} replace />} />
           <Route path="/teaching/schedule" element={isStudentOnly ? <Navigate to="/learn" replace /> : <SchedulePage />} />
           <Route path="/teaching/hours" element={isStudentOnly ? <Navigate to="/learn" replace /> : <TeachingHoursPage />} />
+          <Route path="/teaching/intelligence" element={isStudentOnly ? <Navigate to="/learn/intelligence" replace /> : <LearningIntelligencePage staffMode />} />
           <Route path="/teaching-hours" element={<Navigate to="/teaching/hours" replace />} />
 
           {/* Cổng Học viên */}
           <Route path="/learn" element={<StudentHomePage />} />
+          <Route path="/learn/intelligence" element={<LearningIntelligencePage />} />
           <Route path="/learn/exams/:examId/take" element={<StudentExamAttemptPage />} />
           <Route path="/learn/exams" element={<StudentExamsPage />} />
           <Route path="/learn/assignments" element={<StudentAssignmentsPage />} />
@@ -266,9 +261,11 @@ export const App: React.FC = () => {
           <Route path="/learn/schedule" element={<SchedulePage studentMode />} />
 
           {/* Quản trị hệ thống */}
+          <Route path="/admin/centers" element={isAdmin ? <TrainingCentersPage /> : <Navigate to={homePath} replace />} />
           <Route path="/admin/departments" element={canViewGovernance ? <DepartmentsPage /> : <Navigate to={homePath} replace />} />
           <Route path="/admin/accounts" element={canViewGovernance ? <AdminAccountsPage /> : <Navigate to={homePath} replace />} />
           <Route path="/admin/roles" element={canViewGovernance ? <RbacRolesPage /> : <Navigate to={homePath} replace />} />
+          <Route path="/admin/learning-intelligence" element={isAdmin ? <LearningIntelligencePage staffMode initialSettingsOpen /> : <Navigate to={homePath} replace />} />
 
           <Route path="*" element={<Navigate to={homePath} replace />} />
         </Routes>

@@ -16,9 +16,9 @@ import {
 import { Badge,
   Btn,
   Card,
-  EmptyState,
   ErrorState,
   Field,
+  FilterChipBar,
   Loading,
   Modal,
   PageHeader,
@@ -30,7 +30,7 @@ import { Badge,
   todayVn,
   useAsync,
   useToast, UiSelect } from '../../ui';
-import { IconCheck, IconSparkles, IconX } from '../../components/Icons';
+import { IconCalendar, IconCheck, IconSparkles, IconX } from '../../components/Icons';
 import { TimetableFacilitiesPanel } from './TimetableFacilitiesPanel';
 
 const addDays = (date: string, n: number) => {
@@ -50,6 +50,160 @@ const dayShort = (date: string) =>
     day: '2-digit',
     month: '2-digit',
   });
+
+const dayMonth = (date: string) => {
+  const [, m, d] = date.split('-');
+  return `${d}/${m}`;
+};
+
+const CALENDAR_WEEKDAY_HEADERS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+
+const WeekCalendarPicker: React.FC<{
+  weekStart: string;
+  today: string;
+  onSelectWeek: (monday: string) => void;
+}> = ({ weekStart, today, onSelectWeek }) => {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const [viewYear, setViewYear] = useState(() => Number(weekStart.slice(0, 4)));
+  const [viewMonth, setViewMonth] = useState(() => Number(weekStart.slice(5, 7)) - 1);
+
+  const currentMonday = mondayOf(today);
+  const currentWeekEnd = addDays(currentMonday, 6);
+  const isCurrentWeek = weekStart === currentMonday;
+  const weekEnd = addDays(weekStart, 6);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    setViewYear(Number(weekStart.slice(0, 4)));
+    setViewMonth(Number(weekStart.slice(5, 7)) - 1);
+    const onPointerDown = (e: MouseEvent) => {
+      if (wrapRef.current?.contains(e.target as Node)) return;
+      setOpen(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open, weekStart]);
+
+  const monthPrefix = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}`;
+  const weeks = useMemo(() => {
+    const firstOfMonth = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-01`;
+    const gridStart = mondayOf(firstOfMonth);
+    const rows: Array<{ monday: string; dates: string[] }> = [];
+    for (let w = 0; w < 6; w += 1) {
+      const rowMonday = addDays(gridStart, w * 7);
+      if (w === 5 && !rowMonday.startsWith(monthPrefix)) break;
+      rows.push({
+        monday: rowMonday,
+        dates: Array.from({ length: 7 }, (_, d) => addDays(rowMonday, d)),
+      });
+    }
+    return rows;
+  }, [viewYear, viewMonth, monthPrefix]);
+
+  const shiftMonth = (delta: number) => {
+    const next = new Date(Date.UTC(viewYear, viewMonth + delta, 1));
+    setViewYear(next.getUTCFullYear());
+    setViewMonth(next.getUTCMonth());
+  };
+
+  return (
+    <div ref={wrapRef} className="t-tt-week-picker">
+      <Btn
+        small
+        className={!isCurrentWeek ? 't-tt-week-btn--active tabular-nums' : 'tabular-nums'}
+        icon={<IconCalendar size={14} />}
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        title="Chọn tuần từ lịch"
+      >
+        {isCurrentWeek ? 'Chọn tuần' : `${dayMonth(weekStart)}-${dayMonth(weekEnd)}/${weekStart.slice(0, 4)}`}
+      </Btn>
+      {open && (
+        <div className="t-tt-week-picker__popover" role="dialog" aria-label="Chọn tuần từ lịch">
+          <div className="t-tt-week-picker__head">
+            <button
+              type="button"
+              className="t-tt-week-picker__nav-btn"
+              onClick={() => shiftMonth(-1)}
+              aria-label="Tháng trước"
+            >
+              ‹
+            </button>
+            <span className="t-tt-week-picker__month tabular-nums">
+              Tháng {viewMonth + 1} / {viewYear}
+            </span>
+            <button
+              type="button"
+              className="t-tt-week-picker__nav-btn"
+              onClick={() => shiftMonth(1)}
+              aria-label="Tháng sau"
+            >
+              ›
+            </button>
+          </div>
+          <div className="t-tt-week-picker__weekdays">
+            {CALENDAR_WEEKDAY_HEADERS.map((wd) => (
+              <span key={wd}>{wd}</span>
+            ))}
+          </div>
+          <div className="t-tt-week-picker__rows">
+            {weeks.map((wk) => {
+              const selected = wk.monday === weekStart;
+              const end = wk.dates[6];
+              return (
+                <button
+                  key={wk.monday}
+                  type="button"
+                  className={`t-tt-week-picker__row${selected ? ' is-selected' : ''}`}
+                  title={`Tuần ${dayMonth(wk.monday)}–${dayMonth(end)}`}
+                  onClick={() => {
+                    onSelectWeek(wk.monday);
+                    setOpen(false);
+                  }}
+                >
+                  {wk.dates.map((d) => {
+                    const isOutside = !d.startsWith(monthPrefix);
+                    const isToday = d === today;
+                    return (
+                      <span
+                        key={d}
+                        className={`t-tt-week-picker__day tabular-nums${isOutside ? ' is-outside' : ''}${isToday ? ' is-today' : ''}`}
+                      >
+                        {Number(d.slice(8, 10))}
+                      </span>
+                    );
+                  })}
+                </button>
+              );
+            })}
+          </div>
+          <div className="t-tt-week-picker__foot">
+            <Btn
+              small
+              variant="ghost"
+              className="tabular-nums"
+              onClick={() => {
+                onSelectWeek(currentMonday);
+                setOpen(false);
+              }}
+            >
+              Tuần này ({dayMonth(currentMonday)}-{dayMonth(currentWeekEnd)})
+            </Btn>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
 
 const WEEKDAYS = [
   { v: 1, l: 'Thứ 2' },
@@ -81,6 +235,9 @@ export const TimetablePage: React.FC = () => {
     setSp(next, { replace: true });
   };
   const [weekStart, setWeekStart] = useState(mondayOf(today));
+  const currentMonday = mondayOf(today);
+  const currentWeekEnd = addDays(currentMonday, 6);
+  const isCurrentWeek = weekStart === currentMonday;
   const weekEnd = addDays(weekStart, 6);
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart]);
 
@@ -395,22 +552,50 @@ export const TimetablePage: React.FC = () => {
     return map;
   }, [gridReq.data, shifts, gridRooms]);
 
+  const activeFilterChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; valueLabel: string; onRemove: () => void }> = [];
+    if (campusId) {
+      const cp = (facilitiesReq.data?.campuses || []).find((x) => x.id === campusId);
+      chips.push({
+        key: 'campus',
+        label: 'Cơ sở',
+        valueLabel: cp ? `${cp.code} - ${cp.name}` : campusId,
+        onRemove: () => { setCampusId(''); setClassroomId(''); },
+      });
+    }
+    if (classroomId) {
+      const rm = (facilitiesReq.data?.classrooms || []).find((x) => x.id === classroomId);
+      chips.push({
+        key: 'room',
+        label: 'Phòng',
+        valueLabel: rm ? `${rm.code} - ${rm.name}` : classroomId,
+        onRemove: () => setClassroomId(''),
+      });
+    }
+    if (cohortId) {
+      const ch = (cohortsReq.data?.items || []).find((x) => x.id === cohortId);
+      chips.push({
+        key: 'cohort',
+        label: 'Khóa học',
+        valueLabel: ch ? `${ch.code} - ${ch.title}` : cohortId,
+        onRemove: () => setCohortId(''),
+      });
+    }
+    if (classId) {
+      const cl = (classesReq.data?.items || []).find((x) => x.id === classId);
+      chips.push({
+        key: 'class',
+        label: 'Lớp môn',
+        valueLabel: cl ? `${cl.code} - ${cl.title}` : classId,
+        onRemove: () => setClassId(''),
+      });
+    }
+    return chips;
+  }, [campusId, classroomId, cohortId, classId, facilitiesReq.data, cohortsReq.data?.items, classesReq.data?.items]);
+
   return (
     <div className="t-page">
-      <PageHeader
-        title="Điều phối thời khóa biểu"
-        actions={
-          tab === 'board' && (
-            <div className="t-actions">
-              <Btn onClick={() => setRecurrenceOpen(true)}>Tạo mẫu lặp</Btn>
-              <Btn onClick={() => setAutoSchedOpen(true)}><IconSparkles size={15} /> Xếp tự động (Nháp)</Btn>
-              <Btn onClick={() => setCopyOpen(true)}>Sao chép lịch</Btn>
-              <Btn loading={busy} onClick={runAudit}><IconCheck size={15} /> Kiểm tra đủ giờ & xung đột</Btn>
-              <Btn variant="primary" loading={busy} onClick={runPublish}>Công bố TKB</Btn>
-            </div>
-          )
-        }
-      />
+      <PageHeader title="Xếp thời khóa biểu" />
 
       <Tabs
         active={tab}
@@ -427,40 +612,62 @@ export const TimetablePage: React.FC = () => {
 
       {tab === 'board' && (
         <>
-          <div className="t-toolbar">
-            <Btn small onClick={() => setWeekStart(addDays(weekStart, -7))}>‹ Tuần trước</Btn>
-            <Btn small onClick={() => setWeekStart(mondayOf(today))}>Tuần này</Btn>
-            <Btn small onClick={() => setWeekStart(addDays(weekStart, 7))}>Tuần sau ›</Btn>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: 16 }}>Điều phối thời khóa biểu</h3>
+            </div>
+            <div className="t-actions">
+              <Btn onClick={() => setRecurrenceOpen(true)}>Tạo mẫu lặp</Btn>
+              <Btn onClick={() => setAutoSchedOpen(true)}><IconSparkles size={15} /> Xếp tự động (Nháp)</Btn>
+              <Btn onClick={() => setCopyOpen(true)}>Sao chép lịch</Btn>
+              <Btn loading={busy} onClick={runAudit}><IconCheck size={15} /> Kiểm tra đủ giờ &amp; xung đột</Btn>
+              <Btn variant="primary" loading={busy} onClick={runPublish}>Công bố TKB</Btn>
+            </div>
+          </div>
 
-            <UiSelect className="t-input" aria-label="Lọc cơ sở đào tạo" value={campusId} onChange={(e) => { setCampusId(e.target.value); setClassroomId(''); }}>
-              <option value="">Tất cả cơ sở</option>
-              {(facilitiesReq.data?.campuses || []).map((cp) => (
-                <option key={cp.id} value={cp.id}>{cp.code} - {cp.name}</option>
-              ))}
-            </UiSelect>
+          <div className="trn-toolbar-row">
+            <div className="t-tt-filter-grid">
+              <UiSelect className="t-input" aria-label="Lọc cơ sở đào tạo" value={campusId} onChange={(e) => { setCampusId(e.target.value); setClassroomId(''); }}>
+                <option value="">Tất cả cơ sở</option>
+                {(facilitiesReq.data?.campuses || []).map((cp) => (
+                  <option key={cp.id} value={cp.id}>{cp.code} - {cp.name}</option>
+                ))}
+              </UiSelect>
 
-            <UiSelect className="t-input" aria-label="Chọn phòng học đích khi kéo thả" value={classroomId} onChange={(e) => setClassroomId(e.target.value)}>
-              <option value="">Tất cả phòng (hoặc chọn phòng đích)</option>
-              {roomsInCampus.map((rm) => (
-                <option key={rm.id} value={rm.id}>
-                  {rm.code} ({label('roomType', rm.room_type)} - {rm.capacity} chỗ)
-                </option>
-              ))}
-            </UiSelect>
+              <UiSelect className="t-input" aria-label="Chọn phòng học đích khi kéo thả" value={classroomId} onChange={(e) => setClassroomId(e.target.value)}>
+                <option value="">Tất cả phòng (hoặc chọn phòng đích)</option>
+                {roomsInCampus.map((rm) => (
+                  <option key={rm.id} value={rm.id}>
+                    {rm.code} ({label('roomType', rm.room_type)} - {rm.capacity} chỗ)
+                  </option>
+                ))}
+              </UiSelect>
 
-            <UiSelect className="t-input" aria-label="Lọc khóa học" value={cohortId} onChange={(e) => setCohortId(e.target.value)}>
-              <option value="">Tất cả khóa học</option>
-              {(cohortsReq.data?.items || []).map((ch) => (
-                <option key={ch.id} value={ch.id}>{ch.code} - {ch.title}</option>
-              ))}
-            </UiSelect>
+              <UiSelect className="t-input" aria-label="Lọc khóa học" value={cohortId} onChange={(e) => setCohortId(e.target.value)}>
+                <option value="">Tất cả khóa học</option>
+                {(cohortsReq.data?.items || []).map((ch) => (
+                  <option key={ch.id} value={ch.id}>{ch.code} - {ch.title}</option>
+                ))}
+              </UiSelect>
 
-            <UiSelect className="t-input" aria-label="Lọc lớp môn học" value={classId} onChange={(e) => setClassId(e.target.value)}>
-              <option value="">Tất cả lớp môn học</option>
-              {(classesReq.data?.items || []).map((cl) => (
-                <option key={cl.id} value={cl.id}>{cl.code} - {cl.title}</option>
-              ))}
-            </UiSelect>
+              <UiSelect className="t-input" aria-label="Lọc lớp môn học" value={classId} onChange={(e) => setClassId(e.target.value)}>
+                <option value="">Tất cả lớp môn học</option>
+                {(classesReq.data?.items || []).map((cl) => (
+                  <option key={cl.id} value={cl.id}>{cl.code} - {cl.title}</option>
+                ))}
+              </UiSelect>
+            </div>
+
+            <FilterChipBar
+              inline
+              chips={activeFilterChips}
+              onResetAll={() => {
+                setCampusId('');
+                setClassroomId('');
+                setCohortId('');
+                setClassId('');
+              }}
+            />
           </div>
 
           {auditReport && (
@@ -472,9 +679,10 @@ export const TimetablePage: React.FC = () => {
                 <table className="t-table">
                   <thead>
                     <tr>
-                      <th>Lớp môn học</th>
-                      <th className="num">Tiến độ số tiết</th>
-                      <th className="num">Buổi chưa xếp</th>
+                      <th className="t-code-col">Mã lớp</th>
+                      <th>Tên lớp môn học</th>
+                      <th className="t-num-col">Tiến độ (tiết)</th>
+                      <th className="t-num-col">Buổi chưa xếp</th>
                       <th>Trạng thái đủ giờ</th>
                       <th>Xung đột chi tiết</th>
                     </tr>
@@ -485,9 +693,10 @@ export const TimetablePage: React.FC = () => {
                       const unscheduledCount = cl.unscheduled_sessions ?? cl.unscheduled_sessions_count ?? 0;
                       return (
                         <tr key={cl.class_id}>
-                          <td><strong>{cl.class_code}</strong> — {cl.class_title}</td>
-                          <td className="num tabular-nums">{cl.scheduled_periods ?? 0} / {plannedPeriods} tiết</td>
-                          <td className="num tabular-nums">{unscheduledCount} buổi</td>
+                          <td className="t-code-col">{cl.class_code}</td>
+                          <td>{cl.class_title}</td>
+                          <td className="t-num-col tabular-nums">{cl.scheduled_periods ?? 0}/{plannedPeriods}</td>
+                          <td className="t-num-col tabular-nums">{unscheduledCount}</td>
                           <td>
                             <Tone tone={cl.is_hours_sufficient ? 'success' : 'warning'}>
                               {cl.is_hours_sufficient ? 'Đủ thời lượng' : 'Chưa đủ tiết'}
@@ -521,55 +730,71 @@ export const TimetablePage: React.FC = () => {
           {gridReq.error && <ErrorState error={gridReq.error} onRetry={gridReq.reload} />}
 
           {gridReq.data && (
-            <div className="t-tt-stack">
-              {/* Khay buổi học chờ xếp lịch (UNSCHEDULED) */}
+            <div className="t-tt-workspace">
+              {/* Khay buổi học chờ xếp lịch (UNSCHEDULED) — cột dọc bên trái */}
               <Card
+                className="t-tt-tray-card"
                 title={`Khay chờ xếp (${gridReq.data.unscheduled_items.length})`}
                 actions={
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                    {gridReq.data.unscheduled_items.length > 0 && (
-                      <span className="t-sub" style={{ margin: 0 }}>
-                        Kéo buổi học thả vào lưới bên dưới (ô xanh hợp lệ, ô đỏ xung đột).
-                      </span>
-                    )}
-                    <Btn small variant="secondary" loading={busy} onClick={runSeedUnscheduled}>
-                      Làm mới
-                    </Btn>
-                  </div>
+                  <Btn small variant="secondary" loading={busy} onClick={runSeedUnscheduled}>
+                    Làm mới
+                  </Btn>
                 }
               >
                 {gridReq.data.unscheduled_items.length === 0 ? (
-                  <p className="t-sub" style={{ margin: 0 }}>
-                    Chưa có buổi học chờ xếp trong bộ lọc. Các lớp môn học đã có cấu hình Chia buổi học trong Khung chương trình sẽ tự động hiển thị tại đây.
+                  <p className="t-sub" style={{ margin: 0, fontSize: 12.5 }}>
+                    Chưa có buổi học chờ xếp trong bộ lọc. Các lớp môn học đã cấu hình Chia buổi học sẽ tự động hiển thị tại đây.
                   </p>
                 ) : (
-                  <div className="t-tt-tray-grid" style={{ marginTop: 0, maxHeight: 240, overflowY: 'auto' }}>
-                    {gridReq.data.unscheduled_items.map((u: UnscheduledSessionItem) => (
-                      <div
-                        key={u.id}
-                        draggable
-                        onDragStart={() => startDragSession(u.id)}
-                        onDragEnd={endDragSession}
-                        className="t-tt-tray-item"
-                        style={{ backgroundColor: 'var(--bg-surface-subtle)', borderColor: 'var(--border-strong)' }}
-                      >
-                        <strong className="t-nowrap" style={{ display: 'block', fontSize: 13 }}>{u.class_code}</strong>
-                        <span style={{ display: 'block', fontSize: 13 }}>
-                          {u.title.replace(/^(Buổi\s*\d+\s*[:.]\s*)Bài\s*\d+(?:\.\d+)?\s*[:.\-–]?\s*/i, '$1')}
-                        </span>
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
-                          <Badge kind="roomType" value={u.required_room_type} />
-                          <span className="t-sub tabular-nums" style={{ margin: 0 }}>{u.planned_periods} tiết</span>
+                  <>
+                    <p className="t-tt-tray-hint">
+                      Kéo thả buổi học vào ô lịch bên phải (xanh hợp lệ, đỏ xung đột).
+                    </p>
+                    <div className="t-tt-tray-list">
+                      {gridReq.data.unscheduled_items.map((u: UnscheduledSessionItem) => (
+                        <div
+                          key={u.id}
+                          draggable
+                          onDragStart={() => startDragSession(u.id)}
+                          onDragEnd={endDragSession}
+                          className="t-tt-tray-item"
+                        >
+                          <strong className="t-nowrap" style={{ display: 'block', fontSize: 12.5 }}>{u.class_code}</strong>
+                          <span style={{ display: 'block', fontSize: 12, lineHeight: 1.35 }}>
+                            {u.title.replace(/^(Buổi\s*\d+\s*[:.]\s*)Bài\s*\d+(?:\.\d+)?\s*[:.\-–]?\s*/i, '$1')}
+                          </span>
+                          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 2 }}>
+                            <Badge kind="roomType" value={u.required_room_type} />
+                            <span className="t-sub tabular-nums" style={{ margin: 0, fontSize: 11.5 }}>{u.planned_periods} tiết</span>
+                          </div>
+                          {u.instructor_name && <span className="t-sub" style={{ margin: 0, fontSize: 11.5 }}>GV: {u.instructor_name}</span>}
                         </div>
-                        {u.instructor_name && <span className="t-sub" style={{ margin: 0 }}>GV: {u.instructor_name}</span>}
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  </>
                 )}
               </Card>
 
-              {/* Lưới Thời khóa biểu theo Phòng × Ca học × Thứ trong tuần */}
-              <Card title={`Lưới Thời khóa biểu tuần ${dayShort(weekStart)} – ${dayShort(weekEnd)}`} padded={false}>
+              {/* Lưới Thời khóa biểu gọn theo Phòng × Ca học × Thứ trong tuần */}
+              <Card className="t-tt-board-card" padded={false}>
+                <div className="t-tt-board-head">
+                  <div className="t-tt-week-nav">
+                    <Btn small onClick={() => setWeekStart(addDays(weekStart, -7))}>‹ Tuần trước</Btn>
+                    <Btn
+                      small
+                      className={isCurrentWeek ? 't-tt-week-btn--active tabular-nums' : 'tabular-nums'}
+                      onClick={() => setWeekStart(currentMonday)}
+                    >
+                      Tuần này ({dayMonth(currentMonday)}-{dayMonth(currentWeekEnd)})
+                    </Btn>
+                    <Btn small onClick={() => setWeekStart(addDays(weekStart, 7))}>Tuần sau ›</Btn>
+                  </div>
+                  <WeekCalendarPicker
+                    weekStart={weekStart}
+                    today={today}
+                    onSelectWeek={setWeekStart}
+                  />
+                </div>
                 <div ref={gridWrapRef} className="t-table-wrap">
                   <table className="t-table t-tt-table">
                     <thead>
@@ -594,15 +819,15 @@ export const TimetablePage: React.FC = () => {
                           >
                             {shIdx === 0 && (
                               <td rowSpan={shifts.length} className="t-tt-room-cell">
-                                <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-primary)' }}>{rm.code}</div>
+                                <div style={{ fontWeight: 700, fontSize: 12.5, color: 'var(--text-primary)' }}>{rm.code}</div>
                                 {rm.campus_name && (
-                                  <div className="t-sub" style={{ margin: '4px 0 0', fontSize: 12 }}>{rm.campus_name}</div>
+                                  <div className="t-sub" style={{ margin: '2px 0 0', fontSize: 10.5, lineHeight: 1.25 }}>{rm.campus_name}</div>
                                 )}
                                 {rm.floor && (
-                                  <div className="t-sub" style={{ margin: '2px 0 0', fontSize: 12 }}>{rm.floor}</div>
+                                  <div className="t-sub" style={{ margin: '1px 0 0', fontSize: 10.5 }}>{rm.floor}</div>
                                 )}
                                 {rm.capacity > 0 && (
-                                  <div className="t-sub tabular-nums" style={{ margin: '2px 0 0', fontSize: 12 }}>({rm.capacity} chỗ)</div>
+                                  <div className="t-sub tabular-nums" style={{ margin: '1px 0 0', fontSize: 10.5 }}>({rm.capacity} chỗ)</div>
                                 )}
                               </td>
                             )}
@@ -642,16 +867,16 @@ export const TimetablePage: React.FC = () => {
                                   }}
                                 >
                                   {draggingSessionId && !isOccupied && hint && !hint.valid && (
-                                    <div style={{ fontSize: 11, color: 'var(--status-danger)', fontWeight: 600, marginBottom: 4, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                      <IconX size={12} /> {hint.conflicts[0]?.message}
+                                    <div style={{ fontSize: 10.5, color: 'var(--status-danger)', fontWeight: 600, marginBottom: 3, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                                      <IconX size={11} /> {hint.conflicts[0]?.message}
                                     </div>
                                   )}
                                   {draggingSessionId && !isOccupied && (!hint || hint.valid) && (
-                                    <div style={{ fontSize: 11, color: 'var(--accent-learning)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                      <IconCheck size={12} /> Thả vào {rm.code}
+                                    <div style={{ fontSize: 10.5, color: 'var(--accent-learning)', fontWeight: 600, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                                      <IconCheck size={11} /> Thả vào {rm.code}
                                     </div>
                                   )}
-                                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                                     {items.map((ses) => (
                                       <div
                                         key={ses.id}
@@ -662,29 +887,19 @@ export const TimetablePage: React.FC = () => {
                                         role="button"
                                         tabIndex={0}
                                         onKeyDown={(e) => { if (e.key === 'Enter') setAdjustTarget(ses); }}
-                                        style={{
-                                          padding: 8,
-                                          borderRadius: 'var(--radius-sm)',
-                                          border: '1px solid var(--border-strong)',
-                                          backgroundColor: 'var(--brand-tint)',
-                                          opacity: ses.session_status === 'CANCELLED' ? 0.55 : 1,
-                                          cursor: 'pointer',
-                                        }}
+                                        className="t-tt-card"
+                                        title={`${ses.class_code} · ${ses.title} (${ses.start_time}–${ses.end_time})`}
+                                        style={{ opacity: ses.session_status === 'CANCELLED' ? 0.55 : 1 }}
                                       >
                                         <div className="t-tt-card__head">
                                           <strong className="t-tt-card__code">{ses.class_code}</strong>
                                           <Badge kind="scheduleState" value={ses.schedule_state} />
                                         </div>
                                         <div className="t-tt-card__title">{ses.title}</div>
-                                        <div className="t-tt-card__meta tabular-nums">
-                                          <span className="t-nowrap">{ses.start_time}–{ses.end_time}</span>
-                                          {' · '}
-                                          <span className="t-nowrap">{fmtDate(ses.date)}</span>
-                                        </div>
-                                        <div className="t-sub" style={{ margin: 0, fontSize: 11 }}>
-                                          GV: {ses.instructor_name || '—'}
-                                          {ses.is_substitute ? ' (Dạy thay)' : ''}
-                                          {ses.session_kind === 'MAKEUP' ? ' · [Dạy bù]' : ''}
+                                        <div className="t-tt-card__meta">
+                                          {ses.instructor_name || '—'}
+                                          {ses.is_substitute ? ' (Thay)' : ''}
+                                          {ses.session_kind === 'MAKEUP' ? ' · Bù' : ''}
                                         </div>
                                       </div>
                                     ))}

@@ -40,29 +40,16 @@ export const CoursePrerequisitesPanel: React.FC<{
         )
       }
     >
-      <p className="t-sub" style={{ marginTop: 0}}>
-        Chọn các môn học viên bắt buộc phải hoàn thành trước khi học môn này. Khi xếp vào Khung chương trình, hệ thống sẽ tự động cảnh báo nếu môn tiên quyết thiếu hoặc xếp sau môn này.
-      </p>
       {profile.candidate_courses.length === 0 ? (
         <EmptyState title="Chưa có môn học khác trong hệ thống để chọn làm tiên quyết" />
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 12 }}>
+        <div className="t-course-tile-grid">
           {profile.candidate_courses.map((cand) => {
             const checked = prereqIds.includes(cand.id);
             return (
               <label
                 key={cand.id}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 12,
-                  padding: '10px 12px',
-                  minHeight: 36,
-                  borderRadius: 'var(--radius-md)',
-                  border: `1px solid ${checked ? 'var(--brand-primary)' : 'var(--border-subtle)'}`,
-                  backgroundColor: checked ? 'var(--brand-tint)' : 'var(--bg-surface)',
-                  cursor: isDraftEditable ? 'pointer' : 'default',
-                }}
+                className={`t-course-tile${checked ? ' is-active' : ''}${isDraftEditable ? ' is-clickable' : ''}`}
               >
                 <input
                   type="checkbox"
@@ -73,7 +60,7 @@ export const CoursePrerequisitesPanel: React.FC<{
                   }
                 />
                 <div style={{ minWidth: 0 }}>
-                  <strong style={{ display: 'block', fontSize: 13 }}>{cand.code} — {cand.title}</strong>
+                  <strong className="t-course-tile__title tabular-nums">{cand.code} - {cand.title}</strong>
                   <span className="t-sub" style={{ margin: 0 }}>{label('lifecycleStatus', cand.lifecycle_status)}</span>
                 </div>
               </label>

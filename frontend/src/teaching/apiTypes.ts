@@ -37,6 +37,55 @@ export interface AttendancePolicy {
   formula_text: string;
 }
 
+export type TrainingCenterType = 'SHORT_TERM' | 'LANGUAGE' | 'IT_BOOTCAMP' | 'VOCATIONAL' | 'CORPORATE';
+
+export interface TenantSettings {
+  rolling_intake_enabled?: boolean;
+  default_delivery_mode?: 'OFFLINE' | 'ONLINE' | 'HYBRID';
+  default_minutes_per_period?: number;
+  attendance_warning_pct?: number;
+  late_counts_as_present?: boolean;
+  excused_in_denominator?: boolean;
+  auto_outcome_certificate?: boolean;
+  short_term_mode?: boolean;
+  currency?: string;
+}
+
+export interface TenantSummary {
+  id: string;
+  code: string;
+  name: string;
+  short_name: string;
+  center_type: TrainingCenterType;
+  contact_email: string;
+  contact_phone: string;
+  address: string;
+  timezone: string;
+  max_active_students: number;
+  is_active: boolean;
+  settings: TenantSettings;
+  active_students_count?: number;
+  staff_count?: number;
+  courses_count?: number;
+  active_cohorts_count?: number;
+  active_classes_count?: number;
+  campuses_count?: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface TenantMemberItem {
+  id: string;
+  user_id: string;
+  code: string;
+  email: string;
+  full_name: string;
+  home_tenant_id: string;
+  roles: string[];
+  is_primary: boolean;
+  created_at?: string;
+}
+
 export interface TeachingMe {
   user: {
     id: string;
@@ -50,7 +99,31 @@ export interface TeachingMe {
     department_id: string | null;
     department_ids?: string[];
     memberships?: DepartmentMembershipItem[];
+    tenant_id?: string | null;
+    home_tenant_id?: string | null;
+    tenant?: TenantSummary | null;
+    available_tenants?: Array<{
+      id: string;
+      code: string;
+      name: string;
+      short_name?: string;
+      center_type?: string;
+      primary_color?: string;
+      is_active?: boolean;
+      roles?: string[];
+    }>;
   };
+  tenant?: TenantSummary | null;
+  available_tenants?: Array<{
+    id: string;
+    code: string;
+    name: string;
+    short_name?: string;
+    center_type?: string;
+    primary_color?: string;
+    is_active?: boolean;
+    roles?: string[];
+  }>;
   can_create_course: boolean;
   can_create_class: boolean;
   can_pick_instructor: boolean;
@@ -1695,6 +1768,8 @@ export interface AssignmentBankItem {
   tags: string[];
   rubric?: RubricItem[];
   attachments?: Array<Record<string, unknown>>;
+  question_count?: number;
+  questions?: BankQuestionRow[];
   bank_scope?: BankScope;
   asset_id?: string | null;
   workflow_status?: AssetWorkflowStatus;
@@ -1975,6 +2050,8 @@ export interface LeaveRequestItem {
   logs: Array<{ id: string; action: string; actor_name: string; note: string; created_at: string }>;
 }
 
+export type ForumReactionType = 'LIKE' | 'LOVE' | 'HAHA' | 'WOW' | 'SAD' | 'ANGRY';
+
 export interface ForumInfo {
   id: string;
   scope_type: 'COURSE' | 'CLASS';
@@ -1988,18 +2065,22 @@ export interface ForumThreadItem {
   id: string;
   forum_id: string;
   lesson_id: string | null;
+  lesson_title?: string | null;
   author_id: string;
   author_name: string;
   author_role: string;
   category: ForumCategory;
   title: string;
   body: string;
+  image_url?: string | null;
   is_pinned: boolean;
   is_locked: boolean;
   is_hidden: boolean;
   helpful_count: number;
   reply_count: number;
   helpful_by_me: boolean;
+  my_reaction?: ForumReactionType | null;
+  reactions?: Partial<Record<ForumReactionType, number>>;
   last_activity_at: string;
   created_at: string;
 }
@@ -2007,6 +2088,7 @@ export interface ForumThreadItem {
 export interface ForumReplyItem {
   id: string;
   thread_id: string;
+  parent_reply_id?: string | null;
   author_id: string;
   author_name: string;
   author_role: string;
@@ -2015,6 +2097,8 @@ export interface ForumReplyItem {
   is_endorsed: boolean;
   helpful_count: number;
   helpful_by_me: boolean;
+  my_reaction?: ForumReactionType | null;
+  reactions?: Partial<Record<ForumReactionType, number>>;
   created_at: string;
 }
 
@@ -3325,12 +3409,19 @@ export interface CourseExamTemplateItem {
   paper_set_id: string | null;
   paper_set_code?: string | null;
   paper_set_title?: string | null;
+  paper_set_asset_id?: string | null;
+  paper_set_total_questions?: number | null;
+  paper_set_total_points?: number | null;
   paper_set_status?: AssetWorkflowStatus | null;
   blueprint_id: string | null;
   blueprint_code?: string | null;
   blueprint_title?: string | null;
+  blueprint_asset_id?: string | null;
+  blueprint_total_questions?: number | null;
+  blueprint_total_points?: number | null;
   blueprint_status?: AssetWorkflowStatus | null;
   question_ids: string[];
+  questions_count?: number;
   title: string;
   description: string;
   time_limit_minutes: number;
@@ -3345,11 +3436,34 @@ export interface CourseExamTemplateItem {
   is_mandatory: boolean;
   sort_order: number;
   status: 'ACTIVE' | 'ARCHIVED';
+  workflow_status?: AssetWorkflowStatus;
+  approved_by?: string | null;
+  approved_by_name?: string | null;
+  approved_at?: string | null;
   outcomes?: Array<{ id: string; code: string; title: string; name: string; eval_method?: OutcomeEvalMethod | null }>;
   outcome_ids?: string[];
   created_at: string;
   updated_at: string;
   can_edit?: boolean;
+  can_approve?: boolean;
+}
+
+export interface CourseExamTemplateDetail extends CourseExamTemplateItem {
+  blueprint_rules?: Array<{
+    topic_id?: string | null;
+    chapter_id?: string | null;
+    difficulty?: string;
+    question_type?: string;
+    count?: number;
+    points_each?: number;
+  }>;
+  questions?: Array<{
+    id: string;
+    prompt: string;
+    question_type: QuestionType;
+    difficulty: QuestionDifficulty;
+    points: number;
+  }>;
 }
 
 // =========================================================================
@@ -3775,5 +3889,195 @@ export interface StudentClassOutcomesData {
     instructor_comment: string;
     related_activities: Array<{ type: 'ASSIGNMENT' | 'EXAM'; id: string; title: string; link: string }>;
   }>;
+}
+
+export interface LearningIntelligenceConfidence {
+  key: 'HIGH' | 'MEDIUM' | 'LOW' | 'NONE';
+  label: string;
+}
+
+export interface LearningIntelligenceSkillScore {
+  skill: 'LISTENING' | 'READING';
+  label: string;
+  raw_correct: number;
+  raw_total: number;
+  accuracy_pct: number | null;
+  estimated_correct_per_100: number | null;
+  estimated_score: number | null;
+  range_low: number | null;
+  range_high: number | null;
+  confidence: LearningIntelligenceConfidence;
+  latest_full_correct: number | null;
+  latest_full_total: number | null;
+}
+
+export interface LearningIntelligencePart {
+  part: number;
+  label: string;
+  title: string;
+  skill: 'LISTENING' | 'READING';
+  official_count: number;
+  correct: number;
+  total: number;
+  accuracy_pct: number | null;
+  target_pct: number;
+  gap_pct: number | null;
+  status: 'STRONG' | 'ON_TRACK' | 'NEEDS_WORK' | 'NO_DATA';
+  confidence: LearningIntelligenceConfidence;
+  missed_related_session: boolean;
+  related_lessons: Array<{
+    lesson_id: string;
+    class_id: string | null;
+    code: string;
+    title: string;
+    completed: boolean;
+  }>;
+}
+
+export interface LearningIntelligenceRecommendation {
+  id: string;
+  priority: number;
+  type: 'PART_DRILL' | 'EXAM_PRACTICE' | 'MAINTENANCE';
+  part: number | null;
+  skill: 'LISTENING' | 'READING';
+  title: string;
+  reason: string;
+  action_label: string;
+  action_to: string;
+}
+
+export interface LearningIntelligenceAttempt {
+  attempt_id: string;
+  exam_id: string;
+  class_id: string;
+  exam_title: string;
+  skill: 'LISTENING' | 'READING';
+  submitted_at: string;
+  correct_count: number;
+  total_count: number;
+  score_pct: number;
+  estimated_section_score: number | null;
+  is_full_test: boolean;
+}
+
+export interface LearningIntelligenceReport {
+  eligible: boolean;
+  target_score: number;
+  is_reference_estimate: boolean;
+  disclaimer: string;
+  scope_notice: string;
+  student: { id: string; code: string; full_name: string; email: string };
+  classes?: Array<{ class_id: string; class_code: string; title: string; skill: 'LISTENING' | 'READING'; instructor_name: string }>;
+  excluded_classes: Array<{ class_id: string; class_code: string; title: string }>;
+  summary: {
+    estimated_total: number | null;
+    range_low: number | null;
+    range_high: number | null;
+    target_score: number;
+    gap_to_target: number | null;
+    status_key: 'ON_TARGET' | 'CLOSE' | 'PRIORITY' | 'NO_DATA';
+    status_label: string;
+    total_questions_graded: number;
+    total_attempts: number;
+  } | null;
+  skills: {
+    LISTENING: LearningIntelligenceSkillScore;
+    READING: LearningIntelligenceSkillScore;
+  } | null;
+  parts: LearningIntelligencePart[];
+  strengths: LearningIntelligencePart[];
+  weaknesses: LearningIntelligencePart[];
+  attendance: {
+    total_sessions: number;
+    present_count: number;
+    late_count: number;
+    excused_count: number;
+    unexcused_count: number;
+    attendance_pct: number | null;
+    lessons_completed: number;
+    lessons_total: number;
+    lessons_pct: number;
+    missed_sessions: Array<{
+      session_id: string;
+      class_id: string;
+      skill: 'LISTENING' | 'READING';
+      title: string;
+      date: string;
+      status: string;
+      lesson_id: string | null;
+      lesson_code: string | null;
+      lesson_title: string | null;
+      related_part: number | null;
+    }>;
+  } | null;
+  recommendations: LearningIntelligenceRecommendation[];
+  attempts: LearningIntelligenceAttempt[];
+}
+
+export interface LearningIntelligenceOverview {
+  eligible: boolean;
+  target_score: number;
+  is_reference_estimate: boolean;
+  disclaimer: string;
+  scope_notice: string;
+  classes?: Array<{ class_id: string; class_code: string; title: string; skill: 'LISTENING' | 'READING' }>;
+  kpis: {
+    student_count: number;
+    avg_total: number | null;
+    avg_listening: number | null;
+    avg_reading: number | null;
+    on_target_count: number;
+    priority_count: number;
+  } | null;
+  parts_summary: Array<{
+    part: number;
+    label: string;
+    title: string;
+    skill: 'LISTENING' | 'READING';
+    correct: number;
+    total: number;
+    accuracy_pct: number | null;
+    target_pct: number;
+    students_needing_work: number;
+  }>;
+  students: Array<{
+    id: string;
+    code: string;
+    full_name: string;
+    email: string;
+    estimated_total: number | null;
+    listening_score: number | null;
+    reading_score: number | null;
+    gap_to_target: number | null;
+    status_key: string;
+    status_label: string;
+    attendance_pct: number | null;
+    lessons_pct: number;
+    weakest_parts: string[];
+  }>;
+}
+
+export type LearningIntelligenceSkillMode = 'LISTENING' | 'READING' | 'BOTH';
+
+export interface LearningIntelligenceCourseConfig {
+  course_id: string;
+  code: string;
+  title: string;
+  subject: string;
+  status: string;
+  lessons_count: number;
+  active_classes_count: number;
+  attached: boolean;
+  skill_mode: LearningIntelligenceSkillMode;
+}
+
+export interface LearningIntelligenceSettings {
+  enabled: boolean;
+  default_target_score: number;
+  is_custom: boolean;
+  updated_at: string | null;
+  updated_by: string | null;
+  courses: Array<{ course_id: string; skill_mode: LearningIntelligenceSkillMode }>;
+  available_courses: LearningIntelligenceCourseConfig[];
 }
 

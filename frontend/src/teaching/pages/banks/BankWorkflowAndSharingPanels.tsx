@@ -19,6 +19,7 @@ import {
   teachingApi,
 } from '../../api';
 import { LatexInputControl, MathText } from '../../components/LatexSupport';
+import { IconArrowLeft } from '../../components/Icons';
 import { Badge,
   Btn,
   EmptyState,
@@ -105,8 +106,9 @@ function readFileAsBase64(file: File): Promise<string> {
 export const AssetDetailAndWorkflowModal: React.FC<{
   assetId: string;
   onClose: () => void;
+  onBack?: () => void;
   onUpdated: () => void;
-}> = ({ assetId, onClose, onUpdated }) => {
+}> = ({ assetId, onClose, onBack, onUpdated }) => {
   const toast = useToast();
   const detailReq = useAsync(() => masterApi.getAsset(assetId), [assetId]);
   const [comment, setComment] = useState('');
@@ -267,9 +269,16 @@ export const AssetDetailAndWorkflowModal: React.FC<{
       onClose={onClose}
       width={780}
       footer={
-        <Btn variant="ghost" onClick={onClose}>
-          Đóng
-        </Btn>
+        <>
+          {onBack && (
+            <Btn variant="secondary" icon={<IconArrowLeft size={14} />} onClick={onBack}>
+              Quay lại
+            </Btn>
+          )}
+          <Btn variant="ghost" onClick={onClose}>
+            Đóng
+          </Btn>
+        </>
       }
     >
       {detailReq.loading && !detail && <Loading rows={4} />}
@@ -473,8 +482,9 @@ export const AssetShareAndLinksModal: React.FC<{
   assetId: string;
   lessonOptions: LeafLessonOption[];
   onClose: () => void;
+  onBack?: () => void;
   onUpdated: () => void;
-}> = ({ assetId, lessonOptions, onClose, onUpdated }) => {
+}> = ({ assetId, lessonOptions, onClose, onBack, onUpdated }) => {
   const toast = useToast();
   const [tab, setTab] = useState<'links' | 'copy' | 'coauthor'>('links');
 
@@ -665,9 +675,16 @@ export const AssetShareAndLinksModal: React.FC<{
       onClose={onClose}
       width={780}
       footer={
-        <Btn variant="ghost" onClick={onClose} disabled={busy}>
-          Đóng
-        </Btn>
+        <>
+          {onBack && (
+            <Btn variant="secondary" icon={<IconArrowLeft size={14} />} onClick={onBack} disabled={busy}>
+              Quay lại
+            </Btn>
+          )}
+          <Btn variant="ghost" onClick={onClose} disabled={busy}>
+            Đóng
+          </Btn>
+        </>
       }
     >
       {dataReq.loading && !asset && <Loading rows={4} />}

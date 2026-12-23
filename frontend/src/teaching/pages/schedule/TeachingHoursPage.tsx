@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   TeachingHoursAnalytics,
@@ -11,17 +11,21 @@ import {
 import { Badge,
   Btn,
   Card,
+  CodeChip,
   EmptyState,
   ErrorState,
   Field,
+  FilterChipBar,
   Loading,
   Modal,
   PageHeader,
+  SearchableSelect,
   StatCard,
   Tabs,
   Tone,
   errMsg,
   fmtDateTime,
+  fmtDecimal,
   label,
   todayVn,
   useAsync,
@@ -46,6 +50,7 @@ export const TeachingHoursPage: React.FC = () => {
   const [instructorId, setInstructorId] = useState('');
   const [courseId, setCourseId] = useState('');
   const [includeFuture, setIncludeFuture] = useState(false);
+  const [timesheetStatusFilter, setTimesheetStatusFilter] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'LOCKED'>('ALL');
 
   const meReq = useAsync(() => teachingApi.me(), []);
   const coursesReq = useAsync(() => teachingApi.courses({ page_size: 100 }), []);
@@ -174,11 +179,33 @@ export const TeachingHoursPage: React.FC = () => {
 
   const stats = analyticsReq.data;
 
+  const analyticsFilterChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; valueLabel: string; onRemove: () => void }> = [];
+    if (instructorId) {
+      const ins = (facilitiesReq.data?.instructors || []).find((x) => x.id === instructorId);
+      chips.push({ key: 'ins', label: 'Giảng viên', valueLabel: ins ? ins.full_name : instructorId, onRemove: () => setInstructorId('') });
+    }
+    if (courseId) {
+      const cr = (coursesReq.data?.items || []).find((x) => x.id === courseId);
+      chips.push({ key: 'course', label: 'Môn học', valueLabel: cr ? `${cr.code} - ${cr.title}` : courseId, onRemove: () => setCourseId('') });
+    }
+    return chips;
+  }, [instructorId, courseId, facilitiesReq.data?.instructors, coursesReq.data?.items]);
+
+  const timesheetItems = timesheetsReq.data?.items || [];
+  const filteredTimesheets = useMemo(() => {
+    return timesheetItems.filter((ts) => {
+      if (timesheetStatusFilter === 'PENDING') return ts.status === 'PENDING_TEACHER' || ts.status === 'DISPUTED';
+      if (timesheetStatusFilter === 'APPROVED') return ts.status === 'TEACHER_CONFIRMED' || ts.status === 'APPROVED';
+      if (timesheetStatusFilter === 'LOCKED') return ts.status === 'LOCKED';
+      return true;
+    });
+  }, [timesheetItems, timesheetStatusFilter]);
+
   return (
     <div className="t-page">
       <PageHeader
         title="Giờ dạy & Định mức"
-        subtitle="Ghi nhận buổi dạy thực tế & dạy thay, đối chiếu định mức giờ giảng và chốt bảng giờ giảng cuối tháng chuyển Tài chính."
         actions={
           <div className="t-actions">
             <input
@@ -191,11 +218,11 @@ export const TeachingHoursPage: React.FC = () => {
             />
             {isStaffOrAdmin && (
               <>
-                <Btn loading={busy} onClick={handleGenerateTimesheets}>
-                  <IconBolt size={15} /> Tổng hợp bảng công tháng
+                <Btn loading={busy} title="Tổng hợp bảng công tháng" onClick={handleGenerateTimesheets}>
+                  <IconBolt size={15} /> Tổng hợp công
                 </Btn>
-                <Btn variant="primary" onClick={handleExportFinanceCsv}>
-                  <IconDownload size={15} /> Xuất CSV Tài chính
+                <Btn variant="primary" title="Xuất CSV đối soát tài chính" onClick={handleExportFinanceCsv}>
+                  <IconDownload size={15} /> Xuất CSV
                 </Btn>
               </>
             )}
@@ -234,6 +261,14 @@ export const TeachingHoursPage: React.FC = () => {
               <input type="checkbox" checked={includeFuture} onChange={(e) => setIncludeFuture(e.target.checked)} />
               <span>Tính cả các buổi sắp diễn ra trong tháng</span>
             </label>
+            <FilterChipBar
+              inline
+              chips={analyticsFilterChips}
+              onResetAll={() => {
+                setInstructorId('');
+                setCourseId('');
+              }}
+            />
           </div>
 
           {analyticsReq.loading && !stats && <Loading rows={5} />}
@@ -276,13 +311,12 @@ export const TeachingHoursPage: React.FC = () => {
                         <tr>
                           <th>Giảng viên</th>
                           <th className="num">Buổi chính</th>
-                          <th className="num">Dạy thay</th>
-                          <th className="num">Dạy bù</th>
-                          <th className="num">Buổi nghỉ</th>
+                          <th className="num">Thay / Bù / Nghỉ</th>
                           <th className="num">LT / TH / Online (tiết)</th>
-                          <th className="num">Tổng giờ</th>
-                          <th className="num">Định mức</th>
-                          <th className="num">Vượt định mức</th>
+                          <th className="num">Tổng tiết</th>
+                          <th className="num">Tổng giờ (h)</th>
+                          <th className="num">Định mức (h)</th>
+                          <th className="num">Vượt định mức (h)</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -290,17 +324,18 @@ export const TeachingHoursPage: React.FC = () => {
                           <tr key={row.instructor_id}>
                             <td><strong>{row.instructor_name}</strong></td>
                             <td className="num tabular-nums">{row.regular_sessions}</td>
-                            <td className="num tabular-nums">{row.substitute_sessions}</td>
-                            <td className="num tabular-nums">{row.makeup_sessions}</td>
-                            <td className="num tabular-nums">{row.cancelled_sessions}</td>
+                            <td className="num tabular-nums">
+                              {row.substitute_sessions} / {row.makeup_sessions} / {row.cancelled_sessions}
+                            </td>
                             <td className="num tabular-nums">{row.theory_periods} / {row.practice_periods} / {row.online_periods}</td>
-                            <td className="num tabular-nums"><strong>{row.total_hours}h</strong> ({row.total_periods} tiết)</td>
-                            <td className="num tabular-nums">{row.quota_hours}h</td>
+                            <td className="num tabular-nums">{fmtDecimal(row.total_periods, 1)}</td>
+                            <td className="num tabular-nums"><strong>{fmtDecimal(row.total_hours, 1)}</strong></td>
+                            <td className="num tabular-nums">{fmtDecimal(row.quota_hours, 1)}</td>
                             <td className="num tabular-nums">
                               {row.overtime_hours > 0 ? (
-                                <Tone tone="success">+{row.overtime_hours}h</Tone>
+                                <Tone tone="success">+{fmtDecimal(row.overtime_hours, 1)}</Tone>
                               ) : (
-                                '0h'
+                                fmtDecimal(0, 1)
                               )}
                             </td>
                           </tr>
@@ -321,19 +356,21 @@ export const TeachingHoursPage: React.FC = () => {
                       <table className="t-table">
                         <thead>
                           <tr>
-                            <th>Môn học</th>
+                            <th className="t-code-col">Mã môn</th>
+                            <th>Tên môn học</th>
                             <th className="num">Số buổi</th>
-                            <th className="num">LT / TH / Online</th>
-                            <th className="num">Tổng giờ</th>
+                            <th className="num">LT / TH / Online (tiết)</th>
+                            <th className="num">Tổng giờ (h)</th>
                           </tr>
                         </thead>
                         <tbody>
                           {stats.by_course.map((c, idx) => (
                             <tr key={c.course_id || idx}>
-                              <td><strong>{c.course_code}</strong> — {c.course_title}</td>
+                              <td className="t-code-col">{c.course_code}</td>
+                              <td>{c.course_title}</td>
                               <td className="num tabular-nums">{c.sessions_count}</td>
                               <td className="num tabular-nums">{c.theory_periods}/{c.practice_periods}/{c.online_periods}</td>
-                              <td className="num tabular-nums"><strong>{c.total_hours}h</strong></td>
+                              <td className="num tabular-nums"><strong>{fmtDecimal(c.total_hours, 1)}</strong></td>
                             </tr>
                           ))}
                         </tbody>
@@ -350,19 +387,23 @@ export const TeachingHoursPage: React.FC = () => {
                       <table className="t-table">
                         <thead>
                           <tr>
+                            <th className="t-code-col">Mã lớp</th>
                             <th>Lớp môn học</th>
                             <th className="num">Số buổi</th>
                             <th className="num">Thay / Bù</th>
-                            <th className="num">Tổng giờ</th>
+                            <th className="num">Số tiết</th>
+                            <th className="num">Tổng giờ (h)</th>
                           </tr>
                         </thead>
                         <tbody>
                           {stats.by_class.map((cl) => (
                             <tr key={cl.class_id}>
-                              <td><strong>{cl.class_code}</strong> — {cl.class_title}</td>
+                              <td className="t-code-col">{cl.class_code}</td>
+                              <td>{cl.class_title}</td>
                               <td className="num tabular-nums">{cl.sessions_count}</td>
                               <td className="num tabular-nums">{cl.substitute_sessions} / {cl.makeup_sessions}</td>
-                              <td className="num tabular-nums"><strong>{cl.total_hours}h</strong> ({cl.total_periods} tiết)</td>
+                              <td className="num tabular-nums">{fmtDecimal(cl.total_periods, 1)}</td>
+                              <td className="num tabular-nums"><strong>{fmtDecimal(cl.total_hours, 1)}</strong></td>
                             </tr>
                           ))}
                         </tbody>
@@ -381,11 +422,13 @@ export const TeachingHoursPage: React.FC = () => {
                     <table className="t-table">
                       <thead>
                         <tr>
-                          <th>Thời gian thực tế</th>
-                          <th>Lớp & Buổi học</th>
+                          <th className="t-date-col">Thời gian thực tế</th>
+                          <th className="t-code-col">Mã lớp</th>
+                          <th>Buổi học</th>
                           <th>Người dạy thực tế</th>
                           <th>Loại giờ</th>
-                          <th className="num">Tiết / Giờ</th>
+                          <th className="num">Số tiết</th>
+                          <th className="num">Giờ (h)</th>
                           <th>Nhật ký</th>
                           <th className="t-actions-col">Thao tác</th>
                         </tr>
@@ -393,21 +436,27 @@ export const TeachingHoursPage: React.FC = () => {
                       <tbody>
                         {stats.sessions.map((s) => (
                           <tr key={s.session_id}>
-                            <td className="tabular-nums t-nowrap">
+                            <td className="t-date-col">
                               <strong>{fmtDateTime(s.actual_start_at)}</strong>
                             </td>
+                            <td className="t-code-col">{s.class_code}</td>
                             <td>
-                              <strong>{s.class_code}</strong> — {s.session_title}
-                              {s.session_kind === 'MAKEUP' && <span style={{ marginLeft: 6 }}><Badge kind="sessionKind" value="MAKEUP" /></span>}
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                <span>{s.session_title}</span>
+                                {s.session_kind === 'MAKEUP' && <Badge kind="sessionKind" value="MAKEUP" />}
+                              </div>
                             </td>
                             <td>
-                              <strong>{s.actual_instructor_name || '—'}</strong>
-                              {s.is_substitute && (
-                                <span className="t-sub">Dạy thay {s.scheduled_instructor_name}</span>
-                              )}
+                              <div className="trn-cell-stack">
+                                <strong>{s.actual_instructor_name || '—'}</strong>
+                                {s.is_substitute && (
+                                  <span className="t-sub">Dạy thay {s.scheduled_instructor_name}</span>
+                                )}
+                              </div>
                             </td>
                             <td><Badge kind="hourCategory" value={s.hour_category} /></td>
-                            <td className="num tabular-nums">{s.periods} tiết ({s.hours}h)</td>
+                            <td className="num tabular-nums">{fmtDecimal(s.periods, 1)}</td>
+                            <td className="num tabular-nums">{fmtDecimal(s.hours, 1)}</td>
                             <td>
                               {s.timesheet_locked_id ? (
                                 <Tone tone="success">
@@ -453,48 +502,94 @@ export const TeachingHoursPage: React.FC = () => {
         <Card
           title={`Bảng chốt giờ giảng tháng ${periodMonth} (Tổng hợp → GV xác nhận → Giáo vụ/TBM duyệt → Khóa chuyển Tài chính)`}
           padded={false}
+          actions={
+            timesheetItems.length > 0 ? (
+              <div style={{ width: 220 }}>
+                <SearchableSelect
+                  size="sm"
+                  searchable={false}
+                  ariaLabel="Lọc trạng thái bảng giờ giảng"
+                  value={timesheetStatusFilter}
+                  onChange={(v) => setTimesheetStatusFilter(v as 'ALL' | 'PENDING' | 'APPROVED' | 'LOCKED')}
+                  options={[
+                    { value: 'ALL', label: `Tất cả trạng thái (${timesheetItems.length})` },
+                    {
+                      value: 'PENDING',
+                      label: `Chờ GV xác nhận (${timesheetItems.filter((x) => x.status === 'PENDING_TEACHER' || x.status === 'DISPUTED').length})`,
+                    },
+                    {
+                      value: 'APPROVED',
+                      label: `Đã xác nhận / Duyệt (${timesheetItems.filter((x) => x.status === 'TEACHER_CONFIRMED' || x.status === 'APPROVED').length})`,
+                    },
+                    {
+                      value: 'LOCKED',
+                      label: `Đã khóa sổ (${timesheetItems.filter((x) => x.status === 'LOCKED').length})`,
+                    },
+                  ]}
+                />
+              </div>
+            ) : undefined
+          }
         >
           {timesheetsReq.loading && !timesheetsReq.data && <Loading rows={4} />}
-          {timesheetsReq.data && timesheetsReq.data.items.length === 0 && (
+          {timesheetsReq.data && filteredTimesheets.length === 0 && (
             <EmptyState
-              title={`Chưa có bảng tổng hợp giờ giảng cho kỳ ${periodMonth}`}
-              text="Giáo vụ nhấn 'Tổng hợp bảng công tháng' để gom các buổi dạy đã xác nhận của từng giảng viên."
+              title={
+                timesheetItems.length === 0
+                  ? `Chưa có bảng tổng hợp giờ giảng cho kỳ ${periodMonth}`
+                  : 'Không có bảng giờ giảng khớp trạng thái đang lọc'
+              }
+              text={
+                timesheetItems.length === 0
+                  ? "Giáo vụ nhấn 'Tổng hợp bảng công tháng' để gom các buổi dạy đã xác nhận của từng giảng viên."
+                  : 'Thử chọn trạng thái khác để xem toàn bộ bảng giờ giảng.'
+              }
             />
           )}
-          {timesheetsReq.data && timesheetsReq.data.items.length > 0 && (
+          {timesheetsReq.data && filteredTimesheets.length > 0 && (
             <div className="t-table-wrap">
               <table className="t-table">
                 <thead>
                   <tr>
                     <th>Giảng viên</th>
                     <th className="num">Số buổi</th>
-                    <th className="num">LT / TH / Online</th>
-                    <th className="num">Tổng giờ / Định mức</th>
-                    <th className="num">Vượt định mức</th>
-                    <th>Trạng thái 4 bước</th>
-                    <th>Phản hồi / Mã lô Tài chính</th>
+                    <th className="num">LT / TH / Online (tiết)</th>
+                    <th className="num">Giờ dạy (h)</th>
+                    <th className="num">Định mức (h)</th>
+                    <th>Trạng thái</th>
+                    <th>Ghi chú &amp; Tài chính</th>
                     <th className="t-actions-col">Thao tác</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {timesheetsReq.data.items.map((ts) => {
+                  {filteredTimesheets.map((ts) => {
                     const isMine = meReq.data?.user.id === ts.instructor_id;
                     return (
                       <tr key={ts.id}>
                         <td><strong>{ts.instructor_name}</strong></td>
                         <td className="num tabular-nums">
-                          {ts.total_sessions} ({ts.substitute_sessions} thay · {ts.makeup_sessions} bù)
+                          <strong>{ts.total_sessions}</strong>
+                          <div className="t-muted t-small">{ts.substitute_sessions} thay · {ts.makeup_sessions} bù</div>
                         </td>
                         <td className="num tabular-nums">{ts.theory_periods} / {ts.practice_periods} / {ts.online_periods}</td>
                         <td className="num tabular-nums">
-                          <strong>{ts.total_hours}h</strong> / {ts.quota_hours}h ({ts.total_periods} tiết)
+                          <strong>{fmtDecimal(ts.total_hours, 1)}</strong>
+                          {ts.overtime_hours > 0 && (
+                            <div className="t-muted t-small">+{fmtDecimal(ts.overtime_hours, 1)} vượt</div>
+                          )}
                         </td>
-                        <td className="num tabular-nums">{ts.overtime_hours > 0 ? `+${ts.overtime_hours}h` : '0h'}</td>
+                        <td className="num tabular-nums">{fmtDecimal(ts.quota_hours, 1)}</td>
                         <td><Badge kind="timesheetStatus" value={ts.status} /></td>
                         <td>
-                          {ts.finance_batch_code && <span className="t-code-plain tabular-nums">{ts.finance_batch_code}</span>}
-                          {ts.teacher_note && <span className="t-sub">GV: {ts.teacher_note}</span>}
-                          {ts.review_note && <span className="t-sub">GVụ: {ts.review_note}</span>}
+                          {ts.finance_batch_code || ts.teacher_note || ts.review_note ? (
+                            <div className="trn-cell-stack">
+                              {ts.finance_batch_code && <span className="tabular-nums">{ts.finance_batch_code}</span>}
+                              {ts.teacher_note && <span className="t-sub">GV: {ts.teacher_note}</span>}
+                              {ts.review_note && <span className="t-sub">GVụ: {ts.review_note}</span>}
+                            </div>
+                          ) : (
+                            '—'
+                          )}
                         </td>
                         <td className="t-actions-col">
                           <div className="t-course-row-actions">
@@ -617,21 +712,25 @@ export const TeachingHoursPage: React.FC = () => {
             <table className="t-table">
               <thead>
                 <tr>
-                  <th>Ngày</th>
-                  <th>Lớp & Buổi học</th>
+                  <th className="t-date-col">Ngày</th>
+                  <th className="t-code-col">Mã lớp</th>
+                  <th>Buổi học</th>
                   <th>Vai trò</th>
                   <th>Loại giờ</th>
-                  <th className="num">Tiết / Giờ</th>
+                  <th className="num">Số tiết</th>
+                  <th className="num">Giờ (h)</th>
                 </tr>
               </thead>
               <tbody>
                 {detailSheet.items.map((li) => (
                   <tr key={li.id}>
-                    <td className="tabular-nums">{li.session_date}</td>
-                    <td><strong>{li.class_code}</strong> — {li.session_title}</td>
+                    <td className="t-date-col">{li.session_date}</td>
+                    <td className="t-code-col">{li.class_code}</td>
+                    <td>{li.session_title}</td>
                     <td>{li.role_kind === 'SUBSTITUTE' ? 'Dạy thay' : li.role_kind === 'MAKEUP' ? 'Dạy bù' : 'Giảng viên chính'}</td>
                     <td><Badge kind="hourCategory" value={li.hour_category} /></td>
-                    <td className="num tabular-nums">{li.periods} tiết ({li.hours}h)</td>
+                    <td className="num tabular-nums">{fmtDecimal(li.periods, 1)}</td>
+                    <td className="num tabular-nums">{fmtDecimal(li.hours, 1)}</td>
                   </tr>
                 ))}
               </tbody>

@@ -447,6 +447,60 @@ await t('P4-04-DEPT-STAFF-EXCLUDE-STUDENTS', 'Nhân sự Khoa/Bộ môn loại t
   assert.match(mig016Sql, /"ACADEMIC_STAFF"%'[\s\S]*"INSTRUCTOR"%'/);
 });
 
+await t('P4-05-DEPT-STATS-POSITIONS-AND-DELETE-ALL-TYPES', 'Thống kê 6 chỉ số Cơ cấu Đơn vị, chức vụ nhân sự không gồm học sinh & quyền Admin xóa mọi loại đơn vị', async () => {
+  const listRes = expectStatus(await api('GET', '/departments', ADMIN), 200);
+  assert.equal(listRes.capabilities?.can_delete, true);
+  const khoi5 = (listRes.items || []).find((d) => d.id === 'khoi_5');
+  assert.ok(khoi5, 'Phải có đơn vị khoi_5');
+  assert.ok((khoi5.cohorts_count ?? 0) >= 1, `khoi_5 phải có >= 1 khóa học, nhận ${khoi5.cohorts_count}`);
+  assert.ok((khoi5.active_classes_count ?? 0) >= 2, `khoi_5 phải có >= 2 lớp hoạt động, nhận ${khoi5.active_classes_count}`);
+  assert.ok((khoi5.courses_count ?? 0) >= 2, `khoi_5 phải có >= 2 môn học, nhận ${khoi5.courses_count}`);
+  assert.ok((khoi5.curricula_count ?? 0) >= 1, `khoi_5 phải có >= 1 khung chương trình, nhận ${khoi5.curricula_count}`);
+  assert.ok((khoi5.instructors_count ?? 0) >= 1, `khoi_5 phải có >= 1 giảng viên, nhận ${khoi5.instructors_count}`);
+  assert.ok((khoi5.students_count ?? 0) >= 1, `khoi_5 phải có >= 1 học sinh, nhận ${khoi5.students_count}`);
+
+  const khoi5Sum = expectStatus(await api('GET', '/departments/khoi_5/summary', ADMIN), 200);
+  assert.ok((khoi5Sum.department?.cohorts_count ?? 0) >= 1);
+  assert.ok((khoi5Sum.department?.curricula_count ?? 0) >= 1);
+  assert.ok((khoi5Sum.department?.instructors_count ?? 0) >= 1);
+  assert.ok((khoi5Sum.department?.students_count ?? 0) >= 1);
+  assert.ok(Array.isArray(khoi5Sum.personnel_positions) && khoi5Sum.personnel_positions.length > 0, 'Summary phải trả danh sách chức vụ nhân sự');
+  const posSum = khoi5Sum.personnel_positions.reduce((acc, p) => acc + Number(p.count || 0), 0);
+  assert.equal(posSum, khoi5Sum.members.length, 'Tổng số nhân sự theo chức vụ phải khớp members (không gồm học sinh)');
+  assert.ok(
+    khoi5Sum.personnel_positions.every((p) => !/học sinh|học viên/i.test(p.title)),
+    'Danh sách chức vụ nhân sự không được chứa học sinh'
+  );
+
+  // Tài khoản không phải Admin bị chặn xóa đơn vị
+  expectStatus(await api('DELETE', `/departments/${deptAId}`, staffAOnly), 403, 'FORBIDDEN');
+  expectStatus(await api('DELETE', `/departments/${deptAId}`, gvA), 403, 'FORBIDDEN');
+
+  // Admin xóa được đủ 4 loại đơn vị (CENTER, DEPARTMENT, FACULTY, ORGANIZATION)
+  for (const orgType of ['CENTER', 'FACULTY', 'ORGANIZATION']) {
+    const tmp = expectStatus(await api('POST', '/departments', ADMIN, {
+      code: `DEL-${orgType}`,
+      name: `Đơn vị thử xóa ${orgType}`,
+      org_type: orgType,
+    }), 201);
+    const del = expectStatus(await api('DELETE', `/departments/${tmp.id}`, ADMIN), 200);
+    assert.equal(del.deleted_id, tmp.id);
+  }
+
+  // Admin xóa DEPARTMENT đang có môn học, khung chương trình, khóa học, lớp học & nhân sự mà không mất dữ liệu học tập hay lỗi FK
+  const delDeptA = expectStatus(await api('DELETE', `/departments/${deptAId}`, ADMIN), 200);
+  assert.equal(delDeptA.deleted_id, deptAId);
+  const courseAAfter = await db.prepare('SELECT id, department_id, department_name FROM courses WHERE id = ?').get(courseAId);
+  assert.ok(courseAAfter, 'Môn học không bị xóa mất khi xóa đơn vị');
+  assert.equal(courseAAfter.department_id, '', 'courses.department_id được gỡ liên kết thành chuỗi rỗng an toàn');
+  const staffAfter = await db.prepare('SELECT id, department_id FROM users WHERE id = ?').get(staffAId);
+  assert.ok(staffAfter, 'Tài khoản nhân sự vẫn được giữ lại');
+  assert.equal(staffAfter.department_id, deptBId, 'Nhân sự còn đơn vị kiêm nhiệm được nâng lên đơn vị chính mới');
+  const gvAAfter = await db.prepare('SELECT id, department_id FROM users WHERE id = ?').get(gvAId);
+  assert.ok(gvAAfter, 'Tài khoản giảng viên chỉ thuộc đơn vị bị xóa vẫn được giữ lại');
+  assert.equal(gvAAfter.department_id, null, 'users.department_id được đặt về NULL khi không còn đơn vị khác');
+});
+
 await db.close();
 fs.rmSync(process.env.LMSPLUS_DB_PATH, { force: true });
 fs.rmSync(process.env.LMSPLUS_UPLOADS_DIR, { recursive: true, force: true });

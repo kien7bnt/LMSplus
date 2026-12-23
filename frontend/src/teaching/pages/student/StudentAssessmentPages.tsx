@@ -2,7 +2,7 @@
  * Trang Bài kiểm tra (Exams với đồng hồ đếm ngược, lưu nháp tự động) & Bài tập (Assignments) cho Học viên.
  * Có thể dùng độc lập (/learn/exams, /learn/assignments) hoặc nhúng trong Không gian Lớp môn học (prop classId).
  */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useBreadcrumbTrail } from '../../../layout/BreadcrumbContext';
 import {
@@ -35,20 +35,32 @@ import {
   Badge,
   Btn,
   Card,
+  CodeChip,
   EmptyState,
   ErrorState,
   Field,
   Loading,
   Modal,
   PageHeader,
+  SearchInput,
+  SearchableSelect,
   Tone,
   errMsg,
   fmtDateTime,
+  fmtScore,
   label,
+  normalizeViText,
   useAsync,
   useToast,
   useUnsavedWarning,
 } from '../../ui';
+
+const SCORING_POLICY_LABELS: Record<string, string> = {
+  HIGHEST: 'Lấy điểm cao nhất',
+  LATEST: 'Lấy lượt nộp cuối',
+  AVERAGE: 'Trung bình các lượt',
+  FIRST: 'Lấy lượt đầu tiên',
+};
 
 const readFileAsBase64 = (file: File) =>
   new Promise<string>((resolve, reject) => {
@@ -346,7 +358,7 @@ export const StudentExamAttemptPage: React.FC = () => {
         actions={
           <div className="t-actions">
             <Btn variant="ghost" onClick={() => navigate(backTo)} disabled={submitting}>
-              ← Quay lại danh sách
+              ← Quay lại
             </Btn>
             {!isSubmitted ? (
               <>
@@ -354,10 +366,10 @@ export const StudentExamAttemptPage: React.FC = () => {
                   Còn lại: {formatCountdown(remainingSec)}
                 </div>
                 <Btn onClick={handleSaveDraft} loading={savingDraft} disabled={submitting}>
-                  Lưu tạm bài làm
+                  Lưu tạm
                 </Btn>
                 <Btn variant="primary" loading={submitting} onClick={() => void handleSubmit(false)}>
-                  Nộp bài kiểm tra
+                  Nộp bài
                 </Btn>
               </>
             ) : (
@@ -564,12 +576,31 @@ export const StudentExamsPage: React.FC<{ classId?: string }> = ({ classId }) =>
     }
   };
 
+  const [examFilter, setExamFilter] = useState<'ALL' | 'TODO' | 'DONE'>('ALL');
+  const [examQuery, setExamQuery] = useState('');
+
   const appealByAttempt = new Map<string, GradeAppealItem>();
   for (const ap of appealsReq.data?.items || []) {
     if (ap.target_type === 'EXAM' && !appealByAttempt.has(ap.submission_or_attempt_id)) {
       appealByAttempt.set(ap.submission_or_attempt_id, ap);
     }
   }
+
+  const allExams = res.data?.items || [];
+  const filteredExams = useMemo(() => {
+    const qNorm = normalizeViText(examQuery);
+    const tokens = qNorm ? qNorm.split(/\s+/).filter(Boolean) : [];
+    return allExams.filter((ex) => {
+      const hasSubmitted = ex.attempts.some((a) => Boolean(a.submitted_at));
+      if (examFilter === 'TODO' && (!ex.can_start && hasSubmitted)) return false;
+      if (examFilter === 'DONE' && !hasSubmitted) return false;
+      if (tokens.length > 0) {
+        const hay = normalizeViText(`${ex.title} ${ex.class_code} ${ex.class_title}`);
+        if (!tokens.every((tk) => hay.includes(tk))) return false;
+      }
+      return true;
+    });
+  }, [allExams, examFilter, examQuery]);
 
   const mainBody = (
     <>
@@ -579,31 +610,59 @@ export const StudentExamsPage: React.FC<{ classId?: string }> = ({ classId }) =>
         <EmptyState title="Chưa có bài kiểm tra nào" text="Khi giảng viên mở bài kiểm tra cho lớp môn học, đề thi sẽ hiển thị tại đây." />
       )}
       {res.data && res.data.items.length > 0 && (
-        <div className="t-list">
-          {res.data.items.map((ex) => (
-            <Card
-              key={ex.id}
-              title={
-                <span className="t-title-inline">
-                  {ex.title} <Badge kind="examStatus" value={ex.status} />
-                </span>
-              }
-              actions={
-                ex.can_start && (
-                  <Btn small variant="primary" onClick={() => openExamWorkspace(ex)}>
-                    {ex.in_progress_attempt_id ? 'Tiếp tục làm bài' : ex.attempts_used > 0 ? 'Làm lại lượt mới' : 'Bắt đầu làm bài'}
-                  </Btn>
-                )
-              }
-            >
-              <div className="t-small t-muted" style={{ marginBottom: 8 }}>
-                <code>{ex.class_code}</code> · {ex.class_title} · {ex.question_count} câu ({ex.total_points} điểm) · Thời gian: <strong className="tabular-nums">{ex.time_limit_minutes} phút</strong> · Tối đa <strong className="tabular-nums">{ex.attempts_used}/{ex.max_attempts}</strong> lượt
-                {ex.close_at && <> · Hạn đóng: {fmtDateTime(ex.close_at)}</>}
-              </div>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="t-toolbar">
+            <SearchInput value={examQuery} onChange={setExamQuery} placeholder="Tìm bài kiểm tra, lớp học..." label="Tìm bài kiểm tra" />
+            <SearchableSelect
+              searchable={false}
+              ariaLabel="Lọc bài kiểm tra"
+              value={examFilter}
+              onChange={(v) => setExamFilter(v as 'ALL' | 'TODO' | 'DONE')}
+              options={[
+                { value: 'ALL', label: `Tất cả bài kiểm tra (${allExams.length})` },
+                {
+                  value: 'TODO',
+                  label: `Cần làm (${allExams.filter((ex) => ex.can_start || !ex.attempts.some((a) => Boolean(a.submitted_at))).length})`,
+                },
+                {
+                  value: 'DONE',
+                  label: `Đã nộp (${allExams.filter((ex) => ex.attempts.some((a) => Boolean(a.submitted_at))).length})`,
+                },
+              ]}
+            />
+          </div>
+
+          {filteredExams.length === 0 ? (
+            <EmptyState title="Không tìm thấy bài kiểm tra phù hợp" text="Thử đổi bộ lọc trạng thái hoặc từ khóa tìm kiếm." />
+          ) : (
+            <div className="t-list">
+              {filteredExams.map((ex) => (
+                <Card
+                  key={ex.id}
+                  title={
+                    <span className="t-title-inline">
+                      {ex.title} <Badge kind="examStatus" value={ex.status} />
+                    </span>
+                  }
+                  actions={
+                    ex.can_start && (
+                      <Btn small variant="primary" onClick={() => openExamWorkspace(ex)}>
+                        {ex.in_progress_attempt_id ? 'Tiếp tục làm bài' : ex.attempts_used > 0 ? 'Làm lại lượt mới' : 'Bắt đầu làm bài'}
+                      </Btn>
+                    )
+                  }
+                >
+                  <div className="t-small t-muted" style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <CodeChip>{ex.class_code}</CodeChip>
+                    <span>
+                      {ex.class_title} · {ex.question_count} câu ({ex.total_points} điểm) · Thời gian: <strong className="tabular-nums">{ex.time_limit_minutes} phút</strong> · Tối đa <strong className="tabular-nums">{ex.attempts_used}/{ex.max_attempts}</strong> lượt
+                      {ex.close_at && <> · Hạn đóng: {fmtDateTime(ex.close_at)}</>}
+                    </span>
+                  </div>
               {ex.description && <p className="m-measure" style={{ margin: '0 0 8px' }}><MathText text={ex.description} /></p>}
               {ex.effective_score !== null && (
                 <div className="m-semantic-notice m-semantic-notice--success">
-                  Điểm chính thức ({ex.scoring_policy}): <strong className="tabular-nums">{ex.effective_score}/{ex.total_points}</strong> (<span className="tabular-nums">{ex.effective_pct}%</span>) · {ex.passed ? 'Đạt' : 'Chưa đạt'}
+                  Điểm chính thức ({SCORING_POLICY_LABELS[ex.scoring_policy] || 'Điểm tổng kết'}): <strong className="tabular-nums">{ex.effective_score}/{ex.total_points}</strong> (<span className="tabular-nums">{ex.effective_pct}%</span>) · {ex.passed ? 'Đạt' : 'Chưa đạt'}
                 </div>
               )}
               {ex.attempts.length > 0 && (
@@ -611,12 +670,12 @@ export const StudentExamsPage: React.FC<{ classId?: string }> = ({ classId }) =>
                   <table className="t-table">
                     <thead>
                       <tr>
-                        <th>Lượt</th>
+                        <th className="t-num-col">Lượt</th>
                         <th>Trạng thái</th>
-                        <th>Điểm tự động</th>
-                        <th>Điểm tự luận</th>
-                        <th>Tổng điểm</th>
-                        <th>Nộp lúc</th>
+                        <th className="t-num-col">Điểm tự động</th>
+                        <th className="t-num-col">Điểm tự luận</th>
+                        <th className="t-num-col">Tổng điểm</th>
+                        <th className="t-date-col">Nộp lúc</th>
                         <th className="t-actions-col">Thao tác</th>
                       </tr>
                     </thead>
@@ -625,12 +684,12 @@ export const StudentExamsPage: React.FC<{ classId?: string }> = ({ classId }) =>
                         const attAppeal = appealByAttempt.get(a.id);
                         return (
                           <tr key={a.id}>
-                            <td className="tabular-nums">#{a.attempt_number}</td>
+                            <td className="t-num-col tabular-nums">#{a.attempt_number}</td>
                             <td><Badge kind="gradingStatus" value={a.grading_status} /></td>
-                            <td className="tabular-nums">{a.auto_score}</td>
-                            <td className="tabular-nums">{a.manual_score}</td>
-                            <td className="tabular-nums"><strong>{a.total_score}/{a.max_score}</strong></td>
-                            <td className="tabular-nums">{fmtDateTime(a.submitted_at)}</td>
+                            <td className="t-num-col tabular-nums">{fmtScore(a.auto_score)}</td>
+                            <td className="t-num-col tabular-nums">{fmtScore(a.manual_score)}</td>
+                            <td className="t-num-col tabular-nums"><strong>{fmtScore(a.total_score)}/{fmtScore(a.max_score)}</strong></td>
+                            <td className="t-date-col">{fmtDateTime(a.submitted_at)}</td>
                             <td className="t-actions-col">
                               <div className="t-course-row-actions">
                                 {a.submitted_at ? (
@@ -688,6 +747,8 @@ export const StudentExamsPage: React.FC<{ classId?: string }> = ({ classId }) =>
               )}
             </Card>
           ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -738,7 +799,7 @@ export const StudentExamsPage: React.FC<{ classId?: string }> = ({ classId }) =>
     <div className="t-page">
       <PageHeader
         title="Bài kiểm tra & Đánh giá"
-        subtitle="Danh sách bài kiểm tra chính thức từ các lớp môn học bạn đang tham gia."
+        subtitle={res.data ? `Tổng ${res.data.items.length.toLocaleString('vi-VN')} bài kiểm tra` : undefined}
       />
       {mainBody}
     </div>
@@ -870,12 +931,32 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
     }
   };
 
+  const [assignFilter, setAssignFilter] = useState<'ALL' | 'TODO' | 'DONE'>('ALL');
+  const [assignQuery, setAssignQuery] = useState('');
+
   const appealBySubmission = new Map<string, GradeAppealItem>();
   for (const ap of appealsReq.data?.items || []) {
     if (ap.target_type === 'ASSIGNMENT' && !appealBySubmission.has(ap.submission_or_attempt_id)) {
       appealBySubmission.set(ap.submission_or_attempt_id, ap);
     }
   }
+
+  const allAssignments = res.data?.items || [];
+  const filteredAssignments = useMemo(() => {
+    const qNorm = normalizeViText(assignQuery);
+    const tokens = qNorm ? qNorm.split(/\s+/).filter(Boolean) : [];
+    return allAssignments.filter((a) => {
+      const sub = a.latest_submission;
+      const isDone = Boolean(sub && sub.status !== 'DRAFT');
+      if (assignFilter === 'TODO' && isDone) return false;
+      if (assignFilter === 'DONE' && !isDone) return false;
+      if (tokens.length > 0) {
+        const hay = normalizeViText(`${a.title} ${a.class_code} ${a.class_title}`);
+        if (!tokens.every((tk) => hay.includes(tk))) return false;
+      }
+      return true;
+    });
+  }, [allAssignments, assignFilter, assignQuery]);
 
   const body = (
     <>
@@ -885,8 +966,33 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
         <EmptyState title="Chưa có bài tập nào được giao" text="Khi giảng viên giao bài tập mới cho lớp môn học, bài tập sẽ hiển thị tại đây." />
       )}
       {res.data && res.data.items.length > 0 && (
-        <div className="t-list">
-          {res.data.items.map((a) => {
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <div className="t-toolbar">
+            <SearchInput value={assignQuery} onChange={setAssignQuery} placeholder="Tìm tên bài tập, lớp học..." label="Tìm bài tập" />
+            <SearchableSelect
+              searchable={false}
+              ariaLabel="Lọc bài tập"
+              value={assignFilter}
+              onChange={(v) => setAssignFilter(v as 'ALL' | 'TODO' | 'DONE')}
+              options={[
+                { value: 'ALL', label: `Tất cả bài tập (${allAssignments.length})` },
+                {
+                  value: 'TODO',
+                  label: `Chưa nộp / Nháp (${allAssignments.filter((a) => !a.latest_submission || a.latest_submission.status === 'DRAFT').length})`,
+                },
+                {
+                  value: 'DONE',
+                  label: `Đã nộp (${allAssignments.filter((a) => Boolean(a.latest_submission && a.latest_submission.status !== 'DRAFT')).length})`,
+                },
+              ]}
+            />
+          </div>
+
+          {filteredAssignments.length === 0 ? (
+            <EmptyState title="Không tìm thấy bài tập phù hợp" text="Thử đổi bộ lọc hoặc từ khóa tìm kiếm." />
+          ) : (
+            <div className="t-list">
+              {filteredAssignments.map((a) => {
             const sub = a.latest_submission;
             const subAppeal = sub ? appealBySubmission.get(sub.id) : undefined;
             return (
@@ -906,7 +1012,7 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
                   <div className="t-actions">
                     {sub && sub.status !== 'DRAFT' && (
                       <Btn small onClick={() => openResultViewer(a, sub)}>
-                        Xem kết quả &amp; bài làm
+                        Xem bài làm
                       </Btn>
                     )}
                     {a.can_submit && (
@@ -934,16 +1040,19 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
                           setAppealReqScore(sub.score !== null ? String(sub.score) : '');
                         }}
                       >
-                        Phúc khảo điểm
+                        Phúc khảo
                       </Btn>
                     )}
                   </div>
                 }
               >
-                <div className="t-small t-muted" style={{ marginBottom: 8 }}>
-                  <code>{a.class_code}</code> · {a.class_title} · Hình thức: {label('submissionType', a.submission_type)} · Thang điểm: <strong className="tabular-nums">{a.max_score}</strong> · Đã nộp <strong className="tabular-nums">{a.submitted_count}/{a.max_attempts}</strong> lần
-                  {a.open_at && <> · Mở từ: <span className="tabular-nums">{fmtDateTime(a.open_at)}</span></>}
-                  {a.due_at && <> · Hạn nộp: <span className="tabular-nums">{fmtDateTime(a.due_at)}</span></>}
+                <div className="t-small t-muted" style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                  <CodeChip>{a.class_code}</CodeChip>
+                  <span>
+                    {a.class_title} · Hình thức: {label('submissionType', a.submission_type)} · Thang điểm: <strong className="tabular-nums">{a.max_score}</strong> · Đã nộp <strong className="tabular-nums">{a.submitted_count}/{a.max_attempts}</strong> lần
+                    {a.open_at && <> · Mở từ: <span className="tabular-nums">{fmtDateTime(a.open_at)}</span></>}
+                    {a.due_at && <> · Hạn nộp: <span className="tabular-nums">{fmtDateTime(a.due_at)}</span></>}
+                  </span>
                 </div>
                 <p className="m-measure" style={{ whiteSpace: 'pre-wrap' }}><MathText text={a.instructions} /></p>
 
@@ -1015,6 +1124,8 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
               </Card>
             );
           })}
+            </div>
+          )}
         </div>
       )}
 
@@ -1291,7 +1402,7 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
     <div className="t-page">
       <PageHeader
         title="Bài tập được giao"
-        subtitle="Quản lý bài tập về nhà, lưu bản nháp, nộp bài trực tuyến và xem nhận xét chấm điểm."
+        subtitle={res.data ? `Tổng ${res.data.items.length.toLocaleString('vi-VN')} bài tập` : undefined}
       />
       {body}
     </div>

@@ -15,12 +15,14 @@ import {
 import { Badge,
   Btn,
   Card,
+  CodeChip,
   EmptyState,
   ErrorState,
   Field,
   Loading,
   Modal,
   PageHeader,
+  SearchableSelect,
   errMsg,
   fmtDateTime,
   safeHref,
@@ -32,7 +34,6 @@ export const StaffLeaveRequestsPage: React.FC = () => (
   <div className="t-page">
     <PageHeader
       title="Duyệt đơn xin nghỉ phép"
-      subtitle="Đơn được duyệt sẽ tự động cập nhật trạng thái Vắng có phép cho buổi học nếu học viên chưa có điểm danh Có mặt hoặc Đi muộn."
     />
     <ClassLeaveRequestsPanel />
   </div>
@@ -83,18 +84,22 @@ export const ClassLeaveRequestsPanel: React.FC<{ classId?: string }> = ({ classI
     <Card
       title="Danh sách đơn xin nghỉ phép"
       actions={
-        <UiSelect
-          className="t-input t-select"
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          aria-label="Lọc trạng thái đơn xin nghỉ"
-        >
-          <option value="">Tất cả trạng thái</option>
-          <option value="PENDING">Chờ duyệt</option>
-          <option value="APPROVED">Đã duyệt</option>
-          <option value="REJECTED">Từ chối</option>
-          <option value="CANCELLED">Đã hủy</option>
-        </UiSelect>
+        <div style={{ width: 195 }}>
+          <SearchableSelect
+            size="sm"
+            searchable={false}
+            ariaLabel="Lọc trạng thái đơn xin nghỉ"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={[
+              { value: '', label: 'Tất cả trạng thái' },
+              { value: 'PENDING', label: 'Chờ duyệt' },
+              { value: 'APPROVED', label: 'Đã duyệt' },
+              { value: 'REJECTED', label: 'Từ chối' },
+              { value: 'CANCELLED', label: 'Đã hủy' },
+            ]}
+          />
+        </div>
       }
     >
       {list.loading && <Loading rows={4} />}
@@ -120,18 +125,22 @@ export const ClassLeaveRequestsPanel: React.FC<{ classId?: string }> = ({ classI
                 {list.data.items.map((item) => (
                   <tr key={item.id}>
                     <td>
-                      <strong className="t-nowrap">{item.student_name}</strong>
-                      <div className="t-muted t-small"><span className="t-code-plain tabular-nums">{item.student_code}</span></div>
+                      <div className="trn-cell-stack">
+                        <strong>{item.student_name}</strong>
+                        <span className="t-small t-muted tabular-nums">{item.student_code}</span>
+                      </div>
                     </td>
                     <td>
-                      <div><span className="t-code-plain tabular-nums">{item.class_code}</span> · {item.class_title}</div>
-                      {item.session_title && (
-                        <div className="t-small t-muted">
-                          {item.session_title} ({fmtDateTime(item.scheduled_start_at)})
-                        </div>
-                      )}
+                      <div className="trn-cell-stack">
+                        <span>{item.class_code} · {item.class_title}</span>
+                        {item.session_title && (
+                          <span className="t-small t-muted tabular-nums">
+                            {item.session_title} ({fmtDateTime(item.scheduled_start_at)})
+                          </span>
+                        )}
+                      </div>
                     </td>
-                    <td style={{ minWidth: 220 }}>
+                    <td>
                       <Badge kind="leaveReason" value={item.reason_category} />
                       <div style={{ marginTop: 4 }}>{item.reason}</div>
                       {item.makeup_class_requested && <div className="t-small t-muted">Đề xuất học bù: {item.makeup_class_requested}</div>}
@@ -145,7 +154,7 @@ export const ClassLeaveRequestsPanel: React.FC<{ classId?: string }> = ({ classI
                     <td className="t-small">
                       {item.reviewed_by_name ? (
                         <>
-                          <div className="t-nowrap">{item.reviewed_by_name}</div>
+                          <div>{item.reviewed_by_name}</div>
                           <div className="t-muted t-nowrap">{fmtDateTime(item.reviewed_at)}</div>
                           {item.review_note && <div>Ghi chú: {item.review_note}</div>}
                         </>
@@ -290,18 +299,48 @@ export const StudentLeaveRequestsPage: React.FC<{ fixedClassId?: string }> = ({ 
   const list = useAsync(() => masterApi.listStudentLeaveRequests(), []);
   const classesRes = useAsync(() => teachingApi.learnClasses(), []);
   const [creating, setCreating] = useState(false);
+  const [studentStatusFilter, setStudentStatusFilter] = useState<'ALL' | 'PENDING' | 'RESOLVED'>('ALL');
 
-  const visibleItems = (list.data?.items || []).filter((x) => !fixedClassId || x.class_id === fixedClassId);
+  const baseItems = (list.data?.items || []).filter((x) => !fixedClassId || x.class_id === fixedClassId);
+  const visibleItems = baseItems.filter((x) => {
+    if (studentStatusFilter === 'PENDING') return x.status === 'PENDING';
+    if (studentStatusFilter === 'RESOLVED') return x.status !== 'PENDING';
+    return true;
+  });
+
+  const headerCreateBtn = (
+    <Btn variant="primary" onClick={() => setCreating(true)} icon={<IconPlus size={16} />}>
+      Gửi đơn xin nghỉ
+    </Btn>
+  );
 
   const content = (
     <Card
       title="Đơn xin nghỉ phép của tôi"
       actions={
-        visibleItems.length > 0 ? (
-          <Btn small variant="primary" onClick={() => setCreating(true)} icon={<IconPlus size={14} />}>
-            Gửi đơn xin nghỉ
-          </Btn>
-        ) : undefined
+        <div className="t-actions">
+          {baseItems.length > 0 && (
+            <div style={{ width: 195 }}>
+              <SearchableSelect
+                size="sm"
+                searchable={false}
+                ariaLabel="Lọc trạng thái đơn xin nghỉ"
+                value={studentStatusFilter}
+                onChange={(v) => setStudentStatusFilter(v as 'ALL' | 'PENDING' | 'RESOLVED')}
+                options={[
+                  { value: 'ALL', label: `Tất cả trạng thái (${baseItems.length})` },
+                  { value: 'PENDING', label: `Chờ duyệt (${baseItems.filter((x) => x.status === 'PENDING').length})` },
+                  { value: 'RESOLVED', label: `Đã xử lý (${baseItems.filter((x) => x.status !== 'PENDING').length})` },
+                ]}
+              />
+            </div>
+          )}
+          {fixedClassId && baseItems.length > 0 && (
+            <Btn small variant="primary" onClick={() => setCreating(true)} icon={<IconPlus size={14} />}>
+              Gửi đơn xin nghỉ
+            </Btn>
+          )}
+        </div>
       }
     >
       {list.loading && <Loading rows={3} />}
@@ -319,7 +358,8 @@ export const StudentLeaveRequestsPage: React.FC<{ fixedClassId?: string }> = ({ 
             <div key={r.id} className="t-list-item">
               <div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <strong>{r.class_code} · {r.class_title}</strong>
+                  <CodeChip>{r.class_code}</CodeChip>
+                  <strong>{r.class_title}</strong>
                   <Badge kind="leaveStatus" value={r.status} />
                   <Badge kind="leaveReason" value={r.reason_category} />
                 </div>
@@ -368,7 +408,8 @@ export const StudentLeaveRequestsPage: React.FC<{ fixedClassId?: string }> = ({ 
     <div className="t-page">
       <PageHeader
         title="Đơn xin nghỉ phép"
-        subtitle="Gửi đơn xin nghỉ phép theo lớp môn học và theo dõi kết quả phản hồi của giảng viên."
+        subtitle={list.data ? `Tổng ${list.data.items.length.toLocaleString('vi-VN')} đơn` : undefined}
+        actions={headerCreateBtn}
       />
       {content}
     </div>

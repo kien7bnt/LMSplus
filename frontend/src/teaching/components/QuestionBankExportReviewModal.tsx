@@ -219,7 +219,7 @@ export const QuestionBankExportReviewModal: React.FC<QuestionBankExportReviewMod
   h2 { font-size: 14px; background: ${cBgHover}; padding: 6px 10px; border-radius: 6px; margin: 18px 0 10px; }
   .qcard { border: 1px solid ${cBdrStrong}; border-radius: 8px; padding: 10px 14px; margin-bottom: 10px; page-break-inside: avoid; }
   .qhead { font-size: 12px; color: ${cSub}; margin-bottom: 6px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .code { font-family: monospace; background: ${cBgHover}; padding: 1px 6px; border-radius: 4px; color: ${cText}; }
+  .code { font-family: 'Inter', 'Segoe UI', sans-serif; background: ${cBgHover}; padding: 1px 6px; border-radius: 4px; color: ${cText}; }
   .stem { font-size: 14px; font-weight: 500; margin-bottom: 6px; white-space: pre-wrap; }
   .opts { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; margin-top: 6px; font-size: 13px; }
   .opt-correct { color: ${cSuccess}; font-weight: 600; }

@@ -378,7 +378,7 @@ export const QuickImportQuestionsModal: React.FC<QuickImportQuestionsModalProps>
           >
             <textarea
               className="t-input"
-              style={{ fontFamily: 'var(--font-mono)', fontSize: 12, minHeight: 168 }}
+              style={{ fontFamily: 'var(--font-sans)', fontSize: 12, minHeight: 168 }}
               rows={7}
               value={wordText}
               onChange={(e) => {

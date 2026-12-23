@@ -8,7 +8,6 @@
  */
 
 module.exports = {
-  darkMode: ['class', '[data-theme="cinema-dark"]'],
   theme: {
     extend: {
       colors: {

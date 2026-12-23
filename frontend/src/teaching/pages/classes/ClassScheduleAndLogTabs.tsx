@@ -6,11 +6,11 @@ import {
 } from '../../api';
 import { attendanceLink, SessionRow, virtualSessionLink } from '../../components/SessionRow';
 import { Badge, Btn, Card, ConfirmDialog, EmptyState, ErrorState, Field, Loading, Modal, ProgressMeter, SearchInput, StatCard, Tone,
-  displayClassTitle, errMsg, fmtDate, fmtDateTime, fmtPct, fmtTime, fmtWeekday, label, todayVn, useAsync, useToast, UiSelect } from '../../ui';
+  displayClassTitle, errMsg, fmtDate, fmtDateTime, fmtDecimal, fmtPct, fmtTime, fmtWeekday, label, todayVn, useAsync, useToast, UiSelect } from '../../ui';
 import { ClassLeaveRequestsPanel } from '../schedule/LeaveRequestsPage';
 import { BankQuestionAttachment, BankQuestionPicker, extractBankQuestionAttachments, mergeInstructionsWithQuestions } from '../../components/BankQuestionPicker';
 import { extractMeetingCodeFromUrl } from '../schedule/VirtualSessionPanels';
-import { IconCheck, IconPlus } from '../../components/Icons';
+import { IconCheck, IconEdit, IconPlus, IconTrash } from '../../components/Icons';
 
 export const WEEKDAYS: Array<{ day: number; label: string }> = [
   { day: 1, label: 'Thứ 2' },
@@ -225,8 +225,12 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
                     <Badge kind="attendanceState" value={s.attendance_state} />
                     {s.session_status !== 'CANCELLED' && (
                       <>
-                        <Link className="t-btn t-btn--small" to={virtualSessionLink(s)}>
-                          {s.virtual_room ? 'Phòng trực tuyến' : 'Tạo phòng online'}
+                        <Link
+                          className="t-btn t-btn--small"
+                          to={virtualSessionLink(s)}
+                          title={s.virtual_room ? 'Mở phòng trực tuyến' : 'Tạo phòng học trực tuyến'}
+                        >
+                          Phòng online
                         </Link>
                         <Link className={`t-btn t-btn--small ${s.attendance_state === 'NEEDS_ATTENDANCE' ? 't-btn--primary' : ''}`} to={attendanceLink(s)}>
                           Điểm danh
@@ -235,8 +239,24 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
                     )}
                     {cls.capabilities.can_manage_sessions && s.session_status !== 'CANCELLED' && (
                       <>
-                        <Btn small variant="ghost" onClick={() => openEdit(s)}>Sửa</Btn>
-                        <Btn small variant="danger" onClick={() => setCancelTarget(s)}>Hủy buổi</Btn>
+                        <button
+                          type="button"
+                          className="t-icon-action"
+                          onClick={() => openEdit(s)}
+                          aria-label={`Chỉnh sửa buổi học ${s.title}`}
+                          title="Chỉnh sửa buổi học"
+                        >
+                          <IconEdit size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="t-icon-action t-icon-action--danger"
+                          onClick={() => setCancelTarget(s)}
+                          aria-label={`Hủy buổi học ${s.title}`}
+                          title="Hủy buổi học"
+                        >
+                          <IconTrash size={15} />
+                        </button>
                       </>
                     )}
                     {cls.capabilities.can_manage_sessions && s.session_status === 'CANCELLED' && (
@@ -630,14 +650,14 @@ export const AttendanceAndResultsTab: React.FC<{ cls: ClassDetail; mode: 'attend
                 <thead>
                   <tr>
                     <th className="num">STT</th>
-                    <th>Mã số</th>
+                    <th className="t-code-col">Mã số</th>
                     <th>Họ và tên</th>
                     <th>Tiến độ bài học</th>
                     <th className="num">Có mặt</th>
                     <th className="num">Đi muộn</th>
                     <th className="num">Có phép</th>
                     <th className="num">Vắng</th>
-                    <th className="num">Tỷ lệ chuyên cần</th>
+                    <th className="num">Tỷ lệ chuyên cần (%)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -645,8 +665,8 @@ export const AttendanceAndResultsTab: React.FC<{ cls: ClassDetail; mode: 'attend
                     const warn = st.attendance.rate !== null && st.attendance.rate < stats.policy.warning_threshold_pct;
                     return (
                       <tr key={st.id}>
-                        <td className="num">{idx + 1}</td>
-                        <td className="tabular-nums">{st.code}</td>
+                        <td className="num tabular-nums">{idx + 1}</td>
+                        <td className="t-code-col">{st.code}</td>
                         <td><strong>{st.full_name}</strong></td>
                         <td>
                           {st.progress.total > 0 ? (
@@ -655,12 +675,12 @@ export const AttendanceAndResultsTab: React.FC<{ cls: ClassDetail; mode: 'attend
                             <span className="t-sub">—</span>
                           )}
                         </td>
-                        <td className="num">{st.attendance.present}</td>
-                        <td className="num">{st.attendance.late}</td>
-                        <td className="num">{st.attendance.excused}</td>
-                        <td className="num">{st.attendance.absent}</td>
-                        <td className="num">
-                          {warn ? <Tone tone="danger">{fmtPct(st.attendance.rate)}</Tone> : fmtPct(st.attendance.rate)}
+                        <td className="num tabular-nums">{st.attendance.present}</td>
+                        <td className="num tabular-nums">{st.attendance.late}</td>
+                        <td className="num tabular-nums">{st.attendance.excused}</td>
+                        <td className="num tabular-nums">{st.attendance.absent}</td>
+                        <td className="num tabular-nums">
+                          {warn ? <Tone tone="danger">{fmtDecimal(st.attendance.rate, 1)}</Tone> : fmtDecimal(st.attendance.rate, 1)}
                         </td>
                       </tr>
                     );

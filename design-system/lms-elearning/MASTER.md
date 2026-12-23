@@ -6,12 +6,11 @@
 
 ## 1. Product Profile & Aesthetic Direction
 
-- **Domain:** Next-Generation Learning Management System (LMS) & Creator Marketplace (Video Courses, Live Cohorts, Interactive Coding/Quizzes, Certifications).
-- **Primary Aesthetic Archetype:** **Airbnb DLS (Warm Marketplace & Human Belonging)** blended with **Impeccable Editorial Clarity**.
-- **Why this works for LMS:**
-  - Students choosing a course face the same trust & discovery friction as travelers booking a stay: they care about **Who is the Instructor (Host)?**, **What does the experience look like (Preview)?**, **What do past learners say (Verified Reviews)?**, and **Is the learning environment comfortable for hours of study?**
-  - **Discovery Mode (`airbnb-light`):** Crisp white canvas (`#FFFFFF`), warm secondary surfaces (`#F7F7F7`), deep charcoal ink (`#222222`), and high-energy Rausch Coral (`#FF385C`) for primary enrollment actions.
-  - **Learning / Cinema Mode (`cinema-dark`):** Restful warm obsidian surfaces (`#121214` / `#1A1A1E`) with Babu Teal (`#00C2B3`) progress feedback to prevent eye strain during long video lectures or coding exercises.
+- **Domain:** Next-Generation SaaS Academic LMS (Curricula / Learning Paths, Cohorts, Courses, Classes, Interactive Lesson Studio, Question/Exam Banks & Learner Portal).
+- **Primary Aesthetic Archetype:** **Trenning SaaS LMS Ergonomics** × **EduDigital Clean Data Surfaces** × **Impeccable Editorial Clarity**.
+- **Color Discipline:** Preserve the project's original **Azure Blue & White** palette (`--brand-primary: #0170F0`, `--bg-canvas: #FFFFFF`, `--bg-shell-canvas: #F5F7FB`, `--bg-surface: #FFFFFF`, `--border-subtle: #E6EAF0`). Never import Trenning's purple/violet colors.
+  - **Daylight Mode (`airbnb-light`):** Crisp white cards (`#FFFFFF`) over `#F5F7FB` canvas, slate ink (`#1E293B`), and Azure Blue (`#0170F0`) primary actions.
+  - **Learning / Cinema Mode (`cinema-dark`):** Restful warm obsidian surfaces (`#121214` / `#1A1A1E`) with Sky Focus (`#38BDF8`) progress feedback.
 
 ---
 
@@ -22,21 +21,22 @@
 | Semantic Token | Light (`airbnb-light`) | Dark (`cinema-dark`) | Babu Theme (`babu-academy`) | Usage |
 | :--- | :--- | :--- | :--- | :--- |
 | `--bg-canvas` | `#FFFFFF` | `#121214` | `#FFFFFF` | Root page background |
+| `--bg-shell-canvas` | `#F5F7FB` | `#121214` | `#F4F9F9` | App shell main content backdrop |
 | `--bg-surface` | `#FFFFFF` | `#1A1A1E` | `#FFFFFF` | Elevated cards, modals, sticky panels |
-| `--bg-surface-subtle` | `#F7F7F7` | `#222228` | `#F4F9F9` | Filter pills, secondary blocks, code blocks |
-| `--bg-surface-hover` | `#F0F0F0` | `#2A2A32` | `#E8F3F2` | Hover state for interactive rows/items |
-| `--text-primary` | `#222222` | `#F5F5F7` | `#1D2B2A` | Headings, course titles, prices, primary copy |
-| `--text-secondary` | `#717171` | `#A1A1AA` | `#5E7170` | Instructor names, metadata, subtitles |
-| `--text-muted` | `#8A8A8A` | `#71717A` | `#849695` | Placeholders, disabled text, captions |
-| `--border-subtle` | `#EBEBEB` | `rgba(255,255,255,0.08)` | `#E2ECEB` | Hairline dividers, syllabus row borders |
-| `--border-strong` | `#DDDDDD` | `rgba(255,255,255,0.16)` | `#C8D9D7` | Input borders, search pill border, secondary buttons |
-| `--brand-primary` | `#FF385C` | `#FF385C` | `#008489` | Primary CTA ("Enroll Now", Search button) |
-| `--brand-primary-hover` | `#E00B41` | `#FF5A5F` | `#006C70` | Primary CTA hover state |
-| `--accent-learning` | `#00A699` | `#00C2B3` | `#00A699` | Progress bars, completed badges, correct quiz state |
-| `--accent-streak` | `#FC642D` | `#FF7E47` | `#FC642D` | Streak flames, "Bestseller" / "Live Soon" accent |
-| `--status-success` | `#008A05` | `#2ECC71` | `#008A05` | Passed exam, certificate verified |
-| `--status-warning` | `#E07912` | `#F39C12` | `#E07912` | Deadline approaching, quiz time low |
-| `--status-danger` | `#C13515` | `#FF5A5F` | `#C13515` | Form error, failed quiz attempt |
+| `--bg-surface-subtle` | `#F8FAFC` | `#222228` | `#F4F9F9` | Filter pills, secondary blocks, code blocks |
+| `--bg-surface-hover` | `#F1F5F9` | `#2A2A32` | `#E8F3F2` | Hover state for interactive rows/items |
+| `--text-primary` | `#1E293B` | `#F5F5F7` | `#182625` | Headings, course titles, primary copy |
+| `--text-secondary` | `#475569` | `#C8CAD0` | `#586E6C` | Instructor names, metadata, subtitles |
+| `--text-muted` | `#64748B` | `#A1A1AA` | `#506664` | Placeholders, disabled text, captions |
+| `--border-subtle` | `#E6EAF0` | `rgba(255,255,255,0.08)` | `#E2ECEB` | Hairline dividers, syllabus row borders |
+| `--border-strong` | `#CBD5E1` | `rgba(255,255,255,0.16)` | `#C8D9D7` | Input borders, search pill border, secondary buttons |
+| `--brand-primary` | `#0170F0` | `#0170F0` | `#006E72` | Primary CTA ("Tạo mới", "Lưu", "Điểm danh") |
+| `--brand-primary-hover` | `#015486` | `#0369A1` | `#00575A` | Primary CTA hover state |
+| `--accent-learning` | `#0D9488` | `#38BDF8` | `#0284C7` | Progress bars, completed badges, correct quiz state |
+| `--accent-streak` | `#D97706` | `#FBBF24` | `#D97706` | Streak flames, alerts, pending reminders |
+| `--status-success` | `#047857` | `#34D399` | `#047857` | Passed exam, published, active |
+| `--status-warning` | `#B45309` | `#FBBF24` | `#B45309` | Pending approval, draft, warning |
+| `--status-danger` | `#DC2626` | `#F87171` | `#DC2626` | Form error, overdue, destructive action |
 
 ### 2.2. Typography Scale & Pairing
 
@@ -99,4 +99,4 @@ Check the following files when building specific views:
 1. [`pages/course-discovery.md`](./pages/course-discovery.md) — Catalog, Hero Pill Search, Horizontal Category Rail, 4-Column Responsive Course Grid.
 2. [`pages/course-detail.md`](./pages/course-detail.md) — Bento Media Header, 62/34 Split Layout, Sticky Right-Rail Enrollment Card, Curriculum Accordion, Verified Reviews.
 3. [`pages/learning-player.md`](./pages/learning-player.md) — Cinema Dark Mode Default, 16:9 Theater Video Player, Collapsible Curriculum Drawer, Interactive Quiz & Notes.
-4. [`pages/student-dashboard.md`](./pages/student-dashboard.md) — Continue Learning Rail, Streak & Mastery Bento, Accessible Progress Charts.
+5. [`PATTERNS.md`](./PATTERNS.md) — 6 EduDigital Data Patterns + Trenning Wizard, Timeline & Two-Pane Picker React/TSX Blueprints.

@@ -583,7 +583,8 @@ export async function parseDocxFile(file: File): Promise<{
 
 export async function downloadExcelTemplate(): Promise<void> {
   const writeXlsxFile = (await import('write-excel-file/browser')).default;
-  const headerStyle = { fontWeight: 'bold' as const, backgroundColor: '#EBF5FF', color: '#026AA7' };
+  // Excel styling requires literal HEX values (cannot read CSS variables).
+  const headerStyle = { fontWeight: 'bold' as const, backgroundColor: '#E0EDFF', color: '#0057C2' };
   const rows = [
     [
       { value: 'Loại câu hỏi', ...headerStyle },

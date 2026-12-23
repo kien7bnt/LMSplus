@@ -1,19 +1,37 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Course, DepartmentItem, teachingApi } from '../../api';
 import { IconEdit, IconEye, IconPlus, IconTrash } from '../../components/Icons';
 import { SearchableSelect, SelectOption } from '../../components/SearchableSelect';
 import {
-  Badge, Btn, ConfirmDialog, EmptyState, ErrorState, Loading, PageHeader, Pagination, SearchInput, errMsg, label, useAsync, useDebounced, useToast,
+  ActionMenu,
+  Badge,
+  Btn,
+  CodeChip,
+  ConfirmDialog,
+  ContentTypeSymbol,
+  EmptyState,
+  ErrorState,
+  FilterChipBar,
+  Loading,
+  PageHeader,
+  Pagination,
+  SearchInput,
+  ViewModeToggle,
+  errMsg,
+  label,
+  useAsync,
+  useDebounced,
+  useToast,
 } from '../../ui';
+import { CourseCreateWizardModal } from './CourseCreateWizardModal';
 import { CourseFormModal } from './CourseFormModal';
 
-const STATUS_FILTER_OPTIONS: SelectOption[] = [
-  { value: '', label: 'Đang sử dụng (trừ lưu trữ)' },
+const STATUS_SEGMENTS: SelectOption[] = [
+  { value: '', label: 'Đang dùng' },
   { value: 'DRAFT', label: 'Bản nháp' },
   { value: 'PUBLISHED', label: 'Đã xuất bản' },
   { value: 'INACTIVE', label: 'Ngừng hoạt động' },
-  { value: 'ARCHIVED', label: 'Đã lưu trữ' },
   { value: 'ALL', label: 'Tất cả trạng thái' },
 ];
 
@@ -26,17 +44,18 @@ const VERSION_FILTER_OPTIONS: SelectOption[] = [
 ];
 
 function formatCourseInstructors(c: Course): { display: string; extraCount: number; full: string } {
-  const authors = Array.isArray(c.author_instructors) && c.author_instructors.length > 0
-    ? c.author_instructors.filter((u) => u?.full_name)
-    : c.instructor_name
-      ? [{ id: c.instructor_id, code: '', full_name: c.instructor_name }]
-      : [];
+  const authors =
+    Array.isArray(c.author_instructors) && c.author_instructors.length > 0
+      ? c.author_instructors.filter((u) => u?.full_name)
+      : c.instructor_name
+        ? [{ id: c.instructor_id, code: '', full_name: c.instructor_name }]
+        : [];
   const authorIds = new Set(authors.map((u) => u.id).filter(Boolean));
   const classTeachers = (Array.isArray(c.teaching_instructors) ? c.teaching_instructors : []).filter(
     (u) => u?.full_name && (!u.id || !authorIds.has(u.id))
   );
   const allNames = [...authors, ...classTeachers].map((u) => u.full_name);
-  if (allNames.length === 0) return { display: 'Chưa phân công', extraCount: 0, full: 'Chưa phân công' };
+  if (allNames.length === 0) return { display: '—', extraCount: 0, full: 'Chưa phân công' };
 
   const tooltipParts: string[] = [];
   if (authors.length > 0) tooltipParts.push(`Phụ trách/Biên soạn: ${authors.map((u) => u.full_name).join(', ')}`);
@@ -61,7 +80,6 @@ function getPrimaryDepartment(c: Course, deptNameById: Map<string, string>): str
 
 export const CourseListPage: React.FC = () => {
   const [params, setParams] = useSearchParams();
-  const navigate = useNavigate();
   const toast = useToast();
 
   const [q, setQ] = useState(params.get('q') || '');
@@ -72,11 +90,16 @@ export const CourseListPage: React.FC = () => {
   const [versionFilter, setVersionFilter] = useState('');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(12);
+  const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
 
   const [depts, setDepts] = useState<DepartmentItem[]>([]);
   const [instructors, setInstructors] = useState<Array<{ id: string; code: string; full_name: string }>>([]);
   const [editingCourse, setEditingCourse] = useState<Course | null>(null);
   const [deletingCourse, setDeletingCourse] = useState<Course | null>(null);
+
+  const changeViewMode = (next: 'table' | 'grid') => {
+    setViewMode(next);
+  };
 
   const me = useAsync(() => teachingApi.me(), []);
   const { data, error, loading, reload } = useAsync(
@@ -121,21 +144,13 @@ export const CourseListPage: React.FC = () => {
     const byId = new Map<string, SelectOption>();
     for (const u of instructors) {
       if (u?.id) {
-        byId.set(u.id, {
-          value: u.id,
-          code: u.code,
-          label: u.full_name,
-        });
+        byId.set(u.id, { value: u.id, code: u.code, label: u.full_name });
       }
     }
     for (const c of data?.items || []) {
       for (const u of [...(c.author_instructors || []), ...(c.teaching_instructors || [])]) {
         if (u?.id && !byId.has(u.id)) {
-          byId.set(u.id, {
-            value: u.id,
-            code: u.code,
-            label: u.full_name,
-          });
+          byId.set(u.id, { value: u.id, code: u.code, label: u.full_name });
         }
       }
     }
@@ -160,7 +175,37 @@ export const CourseListPage: React.FC = () => {
     }
   };
 
-  const hasFilters = Boolean(dq || departmentId || instructorId || status || versionFilter);
+  const resetFilters = () => {
+    setQ('');
+    setDepartmentId('');
+    setInstructorId('');
+    setStatus('');
+    setVersionFilter('');
+    setPage(1);
+  };
+
+  const activeChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; valueLabel: string; onRemove: () => void }> = [];
+    if (dq.trim()) chips.push({ key: 'q', label: 'Từ khóa', valueLabel: dq.trim(), onRemove: () => { setQ(''); setPage(1); } });
+    if (departmentId) {
+      chips.push({ key: 'dept', label: 'Đơn vị', valueLabel: deptNameById.get(departmentId) || departmentId, onRemove: () => { setDepartmentId(''); setPage(1); } });
+    }
+    if (instructorId) {
+      const opt = instructorOptions.find((o) => o.value === instructorId);
+      chips.push({ key: 'instr', label: 'Giảng viên', valueLabel: opt?.label || instructorId, onRemove: () => { setInstructorId(''); setPage(1); } });
+    }
+    if (status) {
+      const lbl = STATUS_SEGMENTS.find((s) => s.value === status)?.label || status;
+      chips.push({ key: 'status', label: 'Trạng thái', valueLabel: lbl, onRemove: () => { setStatus(''); setPage(1); } });
+    }
+    if (versionFilter) {
+      const lbl = VERSION_FILTER_OPTIONS.find((v) => v.value === versionFilter)?.label || versionFilter;
+      chips.push({ key: 'ver', label: 'Phiên bản', valueLabel: lbl, onRemove: () => { setVersionFilter(''); setPage(1); } });
+    }
+    return chips;
+  }, [dq, departmentId, instructorId, status, versionFilter, deptNameById, instructorOptions]);
+
+  const hasFilters = activeChips.length > 0;
 
   return (
     <div className="t-page">
@@ -176,45 +221,66 @@ export const CourseListPage: React.FC = () => {
         }
       />
 
-      <div className="t-course-toolbar">
-        <SearchInput
-          value={q}
-          onChange={(v) => { setQ(v); setPage(1); }}
-          placeholder="Tìm theo tên hoặc mã môn..."
-          label="Tìm kiếm theo tên hoặc mã môn"
-        />
-        <SearchableSelect
-          value={departmentId}
-          onChange={(val) => { setDepartmentId(val); setPage(1); }}
-          options={deptOptions}
-          placeholder="Đơn vị"
-          searchPlaceholder="Tìm đơn vị theo mã hoặc tên..."
-          ariaLabel="Lọc theo đơn vị"
-        />
-        <SearchableSelect
-          value={instructorId}
-          onChange={(val) => { setInstructorId(val); setPage(1); }}
-          options={instructorOptions}
-          placeholder="Giảng viên"
-          searchPlaceholder="Tìm giảng viên theo mã hoặc tên..."
-          ariaLabel="Lọc theo giảng viên"
-        />
-        <SearchableSelect
-          value={status}
-          onChange={(val) => { setStatus(val); setPage(1); }}
-          options={STATUS_FILTER_OPTIONS}
-          searchable={false}
-          placeholder="Trạng thái"
-          ariaLabel="Lọc theo trạng thái"
-        />
-        <SearchableSelect
-          value={versionFilter}
-          onChange={(val) => { setVersionFilter(val); setPage(1); }}
-          options={VERSION_FILTER_OPTIONS}
-          searchable={false}
-          placeholder="Phiên bản"
-          ariaLabel="Lọc theo phiên bản"
-        />
+      <div className="trn-filter-row">
+        <div className="trn-filter-row__search">
+          <SearchInput
+            value={q}
+            onChange={(v) => { setQ(v); setPage(1); }}
+            placeholder="Tìm theo tên hoặc mã môn..."
+            label="Tìm kiếm theo tên hoặc mã môn"
+          />
+        </div>
+        <div className="trn-filter-row__select">
+          <SearchableSelect
+            value={status}
+            onChange={(val) => {
+              setStatus(val);
+              setPage(1);
+            }}
+            options={STATUS_SEGMENTS}
+            searchable={false}
+            placeholder="Trạng thái"
+            ariaLabel="Lọc theo trạng thái môn học"
+          />
+        </div>
+        <div className="trn-filter-row__select">
+          <SearchableSelect
+            value={departmentId}
+            onChange={(val) => { setDepartmentId(val); setPage(1); }}
+            options={deptOptions}
+            placeholder="Đơn vị"
+            searchPlaceholder="Tìm đơn vị theo mã hoặc tên..."
+            ariaLabel="Lọc theo đơn vị"
+          />
+        </div>
+        <div className="trn-filter-row__select">
+          <SearchableSelect
+            value={instructorId}
+            onChange={(val) => { setInstructorId(val); setPage(1); }}
+            options={instructorOptions}
+            placeholder="Giảng viên"
+            searchPlaceholder="Tìm giảng viên theo mã hoặc tên..."
+            ariaLabel="Lọc theo giảng viên"
+          />
+        </div>
+        <div className="trn-filter-row__select">
+          <SearchableSelect
+            value={versionFilter}
+            onChange={(val) => { setVersionFilter(val); setPage(1); }}
+            options={VERSION_FILTER_OPTIONS}
+            searchable={false}
+            placeholder="Phiên bản"
+            ariaLabel="Lọc theo phiên bản"
+          />
+        </div>
+        <div className="trn-filter-row__end">
+          <FilterChipBar
+            inline
+            chips={activeChips}
+            onResetAll={resetFilters}
+          />
+          <ViewModeToggle mode={viewMode} onChange={changeViewMode} />
+        </div>
       </div>
 
       {loading && !data && <Loading rows={4} />}
@@ -222,9 +288,11 @@ export const CourseListPage: React.FC = () => {
       {data && data.items.length === 0 && (
         <EmptyState
           title={hasFilters ? 'Không có môn học phù hợp bộ lọc' : 'Chưa có môn học nào'}
-          text={hasFilters ? 'Thử đổi từ khóa hoặc điều chỉnh các bộ lọc phía trên.' : 'Tạo môn học đầu tiên để bắt đầu xây dựng chương trình và bài giảng.'}
+          text={hasFilters ? 'Thử đổi từ khóa hoặc đặt lại bộ lọc phía trên.' : 'Tạo môn học đầu tiên để bắt đầu xây dựng chương trình và bài giảng.'}
           action={
-            me.data?.can_create_course && !hasFilters ? (
+            hasFilters ? (
+              <Btn variant="secondary" onClick={resetFilters}>Đặt lại bộ lọc</Btn>
+            ) : me.data?.can_create_course ? (
               <Btn variant="primary" icon={<IconPlus size={16} />} onClick={() => setParams({ new: '1' })}>
                 Tạo môn học
               </Btn>
@@ -233,28 +301,115 @@ export const CourseListPage: React.FC = () => {
         />
       )}
 
-      {data && data.items.length > 0 && (
+      {data && data.items.length > 0 && viewMode === 'grid' && (
+        <>
+          <div className="trn-card-grid" aria-busy={loading}>
+            {data.items.map((c) => {
+              const instr = formatCourseInstructors(c);
+              const primaryDept = getPrimaryDepartment(c, deptNameById);
+              const lifecycle = c.lifecycle_status || (c.status === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT');
+              const canDelete = c.classes_count === 0 && c.can_manage !== false && c.can_delete !== false;
+
+              return (
+                <article key={c.id} className="trn-entity-card edu-card-hover">
+                  <div>
+                    <div className="trn-entity-card__top" style={{ marginBottom: 12 }}>
+                      <div className="trn-entity-card__head-left">
+                        <ContentTypeSymbol kind="course" size="md" />
+                        <CodeChip>{c.code}</CodeChip>
+                      </div>
+                      <div className="trn-card-front-action" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <Badge kind="course" value={c.status} />
+                        {c.can_manage !== false && (
+                          <ActionMenu
+                            label={`Tùy chọn cho ${c.title}`}
+                            items={[
+                              {
+                                id: 'edit',
+                                label: 'Sửa thông tin môn',
+                                icon: <IconEdit size={15} />,
+                                onClick: () => setEditingCourse(c),
+                              },
+                              {
+                                id: 'delete',
+                                label: 'Xóa môn học',
+                                icon: <IconTrash size={15} />,
+                                tone: 'danger',
+                                disabled: !canDelete,
+                                title: canDelete ? 'Xóa môn học' : 'Không thể xóa môn học đã dùng cho lớp học',
+                                onClick: () => setDeletingCourse(c),
+                              },
+                            ]}
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    <h3 className="trn-entity-card__title">
+                      <Link to={`/teaching/courses/${c.id}`} className="trn-stretched-link">
+                        {c.title}
+                      </Link>
+                    </h3>
+                    <p className="trn-entity-card__desc" title={instr.full}>
+                      {instr.display}{instr.extraCount > 0 ? ` +${instr.extraCount}` : ''}
+                      {primaryDept ? ` · ${primaryDept}` : ''}
+                    </p>
+                  </div>
+
+                  <div className="trn-entity-card__meta">
+                    <div className="trn-entity-card__stats">
+                      <span><strong>{c.chapters_count}</strong> chương</span>
+                      <span>·</span>
+                      <span><strong>{c.lessons_count}</strong> bài học</span>
+                    </div>
+                    <Badge kind="lifecycleStatus" value={lifecycle}>
+                      <span className="tabular-nums">{c.version_code || 'v2026.1'}</span>
+                    </Badge>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+          <Pagination
+            page={data.page}
+            pageSize={data.page_size}
+            total={data.total}
+            itemLabel="môn học"
+            alwaysShow
+            onChange={setPage}
+            onPageSizeChange={(nextSize) => {
+              setPageSize(nextSize);
+              setPage(1);
+            }}
+          />
+        </>
+      )}
+
+      {data && data.items.length > 0 && viewMode === 'table' && (
         <div className="t-table-card" aria-busy={loading}>
           <div className="t-table-wrap">
-            <table className="t-table t-course-table t-course-list-table t-sub-compact">
+            <table
+              className="t-table t-course-table t-course-list-table t-sub-compact"
+              style={{ tableLayout: 'fixed', width: '100%', minWidth: 1120 }}
+            >
               <colgroup>
-                <col style={{ width: 120 }} />
-                <col />
-                <col style={{ width: 250 }} />
-                <col style={{ width: 250 }} />
-                <col style={{ width: 120 }} />
-                <col style={{ width: 200 }} />
-                <col style={{ width: 130 }} />
+                <col style={{ width: '11%' }} />
+                <col style={{ width: '20%' }} />
+                <col style={{ width: '17%' }} />
+                <col style={{ width: '19%' }} />
+                <col style={{ width: '10%' }} />
+                <col style={{ width: '13%' }} />
+                <col style={{ width: '10%' }} />
               </colgroup>
               <thead>
                 <tr>
-                  <th>Mã môn</th>
+                  <th className="t-code-col">Mã môn</th>
                   <th>Tên môn</th>
-                  <th>Giảng viên</th>
                   <th>Đơn vị</th>
+                  <th>Giảng viên</th>
                   <th>Trạng thái</th>
                   <th>Phiên bản</th>
-                  <th className="actions">Thao tác</th>
+                  <th className="t-actions-col">Thao tác</th>
                 </tr>
               </thead>
               <tbody>
@@ -265,27 +420,28 @@ export const CourseListPage: React.FC = () => {
                   const canDelete = c.classes_count === 0 && c.can_manage !== false && c.can_delete !== false;
                   return (
                     <tr key={c.id}>
-                      <td><span className="tabular-nums">{c.code}</span></td>
-                      <td><Link to={`/teaching/courses/${c.id}`} className="t-course-table__link"><span>{c.title}</span></Link></td>
-                      <td>
+                      <td className="t-code-col" style={{ fontSize: 13 }}>{c.code}</td>
+                      <td style={{ fontSize: 13 }}>
+                        <div className="trn-cell-stack">
+                          <Link to={`/teaching/courses/${c.id}`} className="t-course-table__link" style={{ fontSize: 13 }}>
+                            <strong>{c.title}</strong>
+                          </Link>
+                          <div className="t-muted tabular-nums" style={{ fontSize: 11 }}>
+                            {c.chapters_count} chương · {c.lessons_count} bài
+                          </div>
+                        </div>
+                      </td>
+                      <td style={{ fontSize: 13 }} title={primaryDept || undefined}>{primaryDept || '—'}</td>
+                      <td style={{ fontSize: 13 }} title={instr.full}>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
-                          {instr.display.includes(', ') ? (
-                            instr.display.split(', ').map((name, idx, arr) => (
-                              <span key={`${name}-${idx}`} className="t-nowrap">
-                                {name}{idx < arr.length - 1 ? ', ' : ''}
-                              </span>
-                            ))
-                          ) : (
-                            <span className="t-nowrap">{instr.display}</span>
-                          )}
+                          <span>{instr.display}</span>
                           {instr.extraCount > 0 && (
-                            <span className="t-course-multi-badge tabular-nums">+{instr.extraCount}</span>
+                            <span className="t-course-multi-badge tabular-nums" style={{ fontSize: 12 }}>+{instr.extraCount}</span>
                           )}
                         </span>
                       </td>
-                      <td title={primaryDept || 'Chưa phân đơn vị'}>{primaryDept || '—'}</td>
-                      <td><Badge kind="course" value={c.status} /></td>
-                      <td>
+                      <td style={{ fontSize: 12 }}><Badge kind="course" value={c.status} /></td>
+                      <td style={{ fontSize: 12 }}>
                         <Badge kind="lifecycleStatus" value={lifecycle}>
                           <span className="tabular-nums">
                             {label('lifecycleStatus', lifecycle)} ({c.version_code || 'v2026.1'})
@@ -352,17 +508,13 @@ export const CourseListPage: React.FC = () => {
       )}
 
       {showCreate && me.data && (
-        <CourseFormModal
+        <CourseCreateWizardModal
           canPickInstructor={me.data.can_pick_instructor}
           onClose={closeCreate}
-          onSaved={(c, action) => {
-            if (action === 'continue') {
-              navigate(`/teaching/courses/${c.id}?section=content`);
-            } else {
-              closeCreate();
-              setPage(1);
-              reload();
-            }
+          onSaved={() => {
+            closeCreate();
+            setPage(1);
+            reload();
           }}
         />
       )}
@@ -372,13 +524,9 @@ export const CourseListPage: React.FC = () => {
           course={editingCourse}
           canPickInstructor={me.data.can_pick_instructor}
           onClose={() => setEditingCourse(null)}
-          onSaved={(c, action) => {
+          onSaved={() => {
             setEditingCourse(null);
-            if (action === 'continue') {
-              navigate(`/teaching/courses/${c.id}?section=content`);
-            } else {
-              reload();
-            }
+            reload();
           }}
         />
       )}

@@ -11,6 +11,7 @@ import {
   canManageCourse,
   canViewCourse,
   classRole,
+  DEFAULT_TENANT_ID,
   hasOutcomePermission,
   isAdmin,
   isHeadOfDepartment,
@@ -19,6 +20,8 @@ import {
   requireOutcomePermission,
   safeJson,
   sameDept,
+  sameTenant,
+  userTenantId,
 } from './scope.mjs';
 import {
   assertCourseEditable,
@@ -82,11 +85,17 @@ export async function nextProgramOutcomeCode(db, curriculumId) {
   return { code: candidate, seq };
 }
 
-export async function listOutcomeGroups(db, { includeInactive = false } = {}) {
-  const sql = includeInactive
-    ? 'SELECT * FROM outcome_groups ORDER BY sort_order ASC, name ASC'
-    : 'SELECT * FROM outcome_groups WHERE is_active = 1 ORDER BY sort_order ASC, name ASC';
-  return (await db.prepare(sql).all()).map((g) => ({
+export async function listOutcomeGroups(db, { includeInactive = false, tenantId = DEFAULT_TENANT_ID } = {}) {
+  const activeFilter = includeInactive ? '' : 'AND is_active = 1 ';
+  const rows = await db
+    .prepare(`SELECT * FROM outcome_groups WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? ${activeFilter}ORDER BY sort_order ASC, name ASC`)
+    .all(tenantId);
+  const finalRows = (rows.length > 0 || tenantId === DEFAULT_TENANT_ID)
+    ? rows
+    : await db
+        .prepare(`SELECT * FROM outcome_groups WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? ${activeFilter}ORDER BY sort_order ASC, name ASC`)
+        .all(DEFAULT_TENANT_ID);
+  return finalRows.map((g) => ({
     ...g,
     is_active: Boolean(g.is_active),
   }));
@@ -1117,7 +1126,7 @@ export function registerOutcomesAndMatrixRoutes(route) {
     requireOutcomePermission(user, 'outcomes.view');
     const includeInactive = url.searchParams.get('include_inactive') === '1';
     return {
-      items: await listOutcomeGroups(db, { includeInactive }),
+      items: await listOutcomeGroups(db, { includeInactive, tenantId: userTenantId(user) }),
       capabilities: { can_manage: hasOutcomePermission(user, 'outcomes.manage') && (isAdmin(user) || isStaff(user) || isHeadOfDepartment(user)) },
     };
   });
@@ -1127,22 +1136,27 @@ export function registerOutcomesAndMatrixRoutes(route) {
     if (!isAdmin(user) && !isStaff(user) && !isHeadOfDepartment(user)) {
       fail(403, 'OUTCOME_GROUP_FORBIDDEN', 'Chỉ Quản trị hoặc Cán bộ đào tạo mới được quản lý nhóm chuẩn đầu ra.');
     }
+    const tenantId = userTenantId(user);
     const name = text(body, 'name', { required: true, min: 2, max: 120, label: 'tên nhóm chuẩn đầu ra' });
     const rawCode = body?.code ? text(body, 'code', { max: 40, label: 'mã nhóm' }).toUpperCase() : '';
     const code = rawCode || `GRP_${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
-    const dup = await db.prepare('SELECT id FROM outcome_groups WHERE UPPER(code) = UPPER(?)').get(code);
+    const dup = await db
+      .prepare(`SELECT id FROM outcome_groups WHERE UPPER(code) = UPPER(?) AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?`)
+      .get(code, tenantId);
     if (dup) fail(409, 'DUPLICATE', `Mã nhóm "${code}" đã tồn tại.`);
     const description = text(body, 'description', { max: 500, label: 'mô tả' }) || '';
-    const maxSort = Number((await db.prepare('SELECT COALESCE(MAX(sort_order), 0) m FROM outcome_groups').get())?.m || 0);
+    const maxSort = Number(
+      (await db.prepare(`SELECT COALESCE(MAX(sort_order), 0) m FROM outcome_groups WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?`).get(tenantId))?.m || 0
+    );
     const sortOrder = Number.isFinite(Number(body?.sort_order)) ? Number(body.sort_order) : maxSort + 10;
     const id = `ogr_${crypto.randomBytes(5).toString('hex')}`;
     const now = nowIso();
     await db
       .prepare(
-        `INSERT INTO outcome_groups (id, code, name, description, sort_order, is_active, department_id, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)`
+        `INSERT INTO outcome_groups (id, tenant_id, code, name, description, sort_order, is_active, department_id, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
       )
-      .run(id, code, name, description, sortOrder, isAdmin(user) ? null : (user.department_id || null), now, now);
+      .run(id, tenantId, code, name, description, sortOrder, isAdmin(user) ? null : (user.department_id || null), now, now);
     const created = await db.prepare('SELECT * FROM outcome_groups WHERE id = ?').get(id);
     return [201, { ...created, is_active: Boolean(created.is_active) }];
   });
@@ -1154,6 +1168,7 @@ export function registerOutcomesAndMatrixRoutes(route) {
     }
     const grp = await db.prepare('SELECT * FROM outcome_groups WHERE id = ?').get(params.groupId);
     if (!grp) fail(404, 'OUTCOME_GROUP_NOT_FOUND', 'Không tìm thấy nhóm chuẩn đầu ra.');
+    if (!sameTenant(user, grp)) fail(403, 'TENANT_ACCESS_DENIED', 'Nhóm chuẩn đầu ra thuộc trung tâm đào tạo khác.');
     if (!isAdmin(user) && grp.department_id && !sameDept(user, grp.department_id)) {
       fail(403, 'OUT_OF_SCOPE', 'Bạn không có quyền chỉnh sửa nhóm chuẩn đầu ra của đơn vị khác.');
     }
@@ -1179,6 +1194,7 @@ export function registerOutcomesAndMatrixRoutes(route) {
     }
     const grp = await db.prepare('SELECT * FROM outcome_groups WHERE id = ?').get(params.groupId);
     if (!grp) fail(404, 'OUTCOME_GROUP_NOT_FOUND', 'Không tìm thấy nhóm chuẩn đầu ra.');
+    if (!sameTenant(user, grp)) fail(403, 'TENANT_ACCESS_DENIED', 'Nhóm chuẩn đầu ra thuộc trung tâm đào tạo khác.');
     const usedCnt = Number((await db.prepare('SELECT COUNT(*) n FROM course_clos WHERE group_id = ?').get(grp.id))?.n || 0)
       + Number((await db.prepare('SELECT COUNT(*) n FROM curriculum_plos WHERE group_id = ?').get(grp.id))?.n || 0);
     if (usedCnt > 0) {
@@ -1274,6 +1290,11 @@ export function registerOutcomesAndMatrixRoutes(route) {
       assertCourseEditable(course, 'khai báo chuẩn đầu ra môn học');
     }
 
+    const rawCode = body?.code !== undefined && body?.code !== null ? String(body.code).trim().toUpperCase() : '';
+    if (rawCode && !/^[A-Z0-9À-ỸĐ][A-Z0-9À-ỸĐ._-]{1,39}$/i.test(rawCode)) {
+      fail(422, 'INVALID_CODE', 'Mã chuẩn đầu ra gồm 2–40 ký tự (chữ, số, dấu chấm, gạch dưới hoặc gạch ngang).');
+    }
+
     const name = text(body, 'name', { max: 200, label: 'tên chuẩn đầu ra' })
       || text(body, 'title', { required: true, min: 2, max: 200, label: 'tên chuẩn đầu ra' });
     const description = text(body, 'description', { max: 1500, label: 'mô tả chi tiết' }) || '';
@@ -1305,7 +1326,18 @@ export function registerOutcomesAndMatrixRoutes(route) {
     let createdRow = null;
 
     await tx(db, async () => {
-      const { code } = await nextCourseOutcomeCode(db, course.id);
+      let code = rawCode;
+      if (code) {
+        const dupCode = await db
+          .prepare('SELECT id FROM course_clos WHERE course_id = ? AND course_version_id IS NULL AND UPPER(code) = UPPER(?)')
+          .get(course.id, code);
+        if (dupCode) {
+          fail(409, 'DUPLICATE', `Mã chuẩn đầu ra "${code}" đã tồn tại trong môn học này.`);
+        }
+      } else {
+        const gen = await nextCourseOutcomeCode(db, course.id);
+        code = gen.code;
+      }
       await db
         .prepare(
           `INSERT INTO course_clos (
@@ -1340,6 +1372,21 @@ export function registerOutcomesAndMatrixRoutes(route) {
     assertCourseEditable(course, 'chỉnh sửa chuẩn đầu ra môn học');
 
     const updates = {};
+    if ('code' in body) {
+      const nextCode = String(body.code ?? '').trim().toUpperCase();
+      if (!nextCode || !/^[A-Z0-9À-ỸĐ][A-Z0-9À-ỸĐ._-]{1,39}$/i.test(nextCode)) {
+        fail(422, 'INVALID_CODE', 'Mã chuẩn đầu ra gồm 2–40 ký tự (chữ, số, dấu chấm, gạch dưới hoặc gạch ngang).');
+      }
+      if (nextCode.toUpperCase() !== String(row.code || '').toUpperCase()) {
+        const dupCode = await db
+          .prepare('SELECT id FROM course_clos WHERE course_id = ? AND course_version_id IS NULL AND id != ? AND UPPER(code) = UPPER(?)')
+          .get(course.id, row.id, nextCode);
+        if (dupCode) {
+          fail(409, 'DUPLICATE', `Mã chuẩn đầu ra "${nextCode}" đã tồn tại trong môn học này.`);
+        }
+        updates.code = nextCode;
+      }
+    }
     if ('name' in body || 'title' in body) {
       const nextName = text(body, 'name', { max: 200, label: 'tên chuẩn đầu ra' })
         || text(body, 'title', { required: true, min: 2, max: 200, label: 'tên chuẩn đầu ra' });

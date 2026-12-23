@@ -18,8 +18,10 @@ import { validateBlocks, normalizeSnapshot, resolveSharedBlocks, BLOCK_SCHEMA_VE
 import { validateUploadMagicBytes } from '../common/security.mjs';
 import { createStorageAdapter } from '../storage/adapter.mjs';
 import {
+  DEFAULT_TENANT_ID,
   canCreateCourse, canDeleteCourse, canManageCourse, canEditCourseDraft, canViewCourse, courseScopeSql,
-  isAdmin, isStaff, isHeadOfDepartment, isInstructor, parseCourseAuthorIds, safeJson, sameDept, userDepartmentIds,
+  isAdmin, isStaff, isHeadOfDepartment, isInstructor, parseCourseAuthorIds, safeJson, sameDept, sameTenant,
+  userDepartmentIds, userTenantId,
 } from './scope.mjs';
 import {
   fail, pageParams, nowIso, text, intField, oneOf, httpsUrlField, imageUrlField, tx, publicUser,
@@ -244,6 +246,7 @@ async function userAllDepartmentIds(db, u) {
 }
 
 async function resolveInstructor(db, user, instructorId, allowedExtraDeptIds = []) {
+  const tenantId = userTenantId(user);
   if (isAdmin(user) || isStaff(user) || isHeadOfDepartment(user)) {
     if (!instructorId) {
       if (isInstructor(user) || isHeadOfDepartment(user)) return await db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
@@ -252,6 +255,12 @@ async function resolveInstructor(db, user, instructorId, allowedExtraDeptIds = [
     const u = await db.prepare('SELECT * FROM users WHERE id = ?').get(instructorId);
     if (!u || !JSON.parse(u.roles_json).includes('INSTRUCTOR')) {
       fail(422, 'VALIDATION_ERROR', 'Giảng viên phụ trách không hợp lệ.', { field: 'instructor_id' });
+    }
+    const belongsToTenant =
+      String(u.tenant_id || DEFAULT_TENANT_ID) === tenantId ||
+      Boolean(await db.prepare('SELECT 1 FROM user_tenant_memberships WHERE user_id = ? AND tenant_id = ? AND is_active = 1').get(u.id, tenantId).catch(() => null));
+    if (!belongsToTenant) {
+      fail(403, 'OUT_OF_SCOPE', 'Giảng viên không thuộc trung tâm đào tạo hiện tại.');
     }
     if (!isAdmin(user) && (isStaff(user) || isHeadOfDepartment(user))) {
       const staffScope = new Set([...userDepartmentIds(user), ...(allowedExtraDeptIds || []).map(String)]);
@@ -267,14 +276,21 @@ async function resolveInstructor(db, user, instructorId, allowedExtraDeptIds = [
 }
 
 async function resolveCoAuthorIds(db, user, primaryInstructorId, rawAuthorIds, allowedExtraDeptIds = []) {
+  const tenantId = userTenantId(user);
   const validatedAuthors = primaryInstructorId ? [primaryInstructorId] : [];
   const checkDeptScope = !isAdmin(user) && (isStaff(user) || isHeadOfDepartment(user));
   const allowedScope = new Set([...userDepartmentIds(user), ...(allowedExtraDeptIds || []).map(String).filter(Boolean)]);
   for (const extraId of rawAuthorIds) {
     if (!extraId || validatedAuthors.includes(extraId)) continue;
-    const extraUser = await db.prepare('SELECT id, department_id, roles_json FROM users WHERE id = ?').get(extraId);
+    const extraUser = await db.prepare('SELECT id, department_id, tenant_id, roles_json FROM users WHERE id = ?').get(extraId);
     if (!extraUser || !safeJson(extraUser.roles_json, []).includes('INSTRUCTOR')) {
       fail(422, 'VALIDATION_ERROR', 'Danh sách giảng viên phụ trách biên soạn có tài khoản không hợp lệ.', { field: 'instructor_id' });
+    }
+    const belongsToTenant =
+      String(extraUser.tenant_id || DEFAULT_TENANT_ID) === tenantId ||
+      Boolean(await db.prepare('SELECT 1 FROM user_tenant_memberships WHERE user_id = ? AND tenant_id = ? AND is_active = 1').get(extraUser.id, tenantId).catch(() => null));
+    if (!belongsToTenant) {
+      fail(403, 'OUT_OF_SCOPE', 'Giảng viên đồng biên soạn không thuộc trung tâm đào tạo hiện tại.');
     }
     if (checkDeptScope && allowedScope.size > 0) {
       const instrDepts = await userAllDepartmentIds(db, extraUser);
@@ -287,15 +303,17 @@ async function resolveCoAuthorIds(db, user, primaryInstructorId, rawAuthorIds, a
   return validatedAuthors;
 }
 
-async function normalizeSecondaryDeptIds(db, rawIds, ownerDeptId) {
+async function normalizeSecondaryDeptIds(db, rawIds, ownerDeptId, tenantId = DEFAULT_TENANT_ID) {
   const list = Array.isArray(rawIds) ? rawIds : [];
   const seen = new Set();
   const out = [];
   for (const raw of list) {
     const id = String(raw || '').trim();
     if (!id || id === ownerDeptId || seen.has(id)) continue;
-    const dept = await db.prepare('SELECT id FROM departments WHERE id = ?').get(id);
-    if (!dept) fail(404, 'DEPARTMENT_NOT_FOUND', `Không tìm thấy Khoa/đơn vị phối hợp (${id}).`);
+    const dept = await db
+      .prepare(`SELECT id FROM departments WHERE id = ? AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?`)
+      .get(id, tenantId);
+    if (!dept) fail(404, 'DEPARTMENT_NOT_FOUND', `Không tìm thấy Khoa/đơn vị phối hợp (${id}) trong trung tâm.`);
     seen.add(id);
     out.push(id);
   }
@@ -310,8 +328,10 @@ async function departmentName(db, deptId) {
   return r ? r.department_name : deptId;
 }
 
-async function assertUniqueCourseCode(db, code, exceptId = null) {
-  const dup = await db.prepare('SELECT id FROM courses WHERE UPPER(code) = ? AND id <> ?').get(code, exceptId || '');
+async function assertUniqueCourseCode(db, code, exceptId = null, tenantId = DEFAULT_TENANT_ID) {
+  const dup = await db
+    .prepare(`SELECT id FROM courses WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? AND UPPER(code) = UPPER(?) AND id <> ?`)
+    .get(tenantId, code, exceptId || '');
   if (dup) fail(409, 'COURSE_CODE_EXISTS', `Mã khóa học "${code}" đã tồn tại.`, { field: 'code' });
 }
 
@@ -546,14 +566,17 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
   // ---------- Tạo khóa học
   route('POST', '/courses', async ({ db, user, body, log }) => {
     if (!canCreateCourse(user)) fail(403, 'COURSE_CREATE_FORBIDDEN', 'Bạn chưa được cấp quyền tạo khóa học.');
+    const tenantId = userTenantId(user);
     const f = readCourseFields(body, { partial: false });
     const status = f.status || 'DRAFT';
     if (!['DRAFT', 'PUBLISHED'].includes(status)) fail(422, 'VALIDATION_ERROR', 'Khóa học mới chỉ có thể ở trạng thái Bản nháp hoặc Đã xuất bản.');
-    await assertUniqueCourseCode(db, f.code);
+    await assertUniqueCourseCode(db, f.code, null, tenantId);
     const requestedDept = body.department_id ? text(body, 'department_id', { max: 64, label: 'đơn vị sở hữu' }) : null;
     if (requestedDept) {
-      const dept = await db.prepare('SELECT id FROM departments WHERE id = ?').get(requestedDept);
-      if (!dept) fail(404, 'DEPARTMENT_NOT_FOUND', 'Đơn vị sở hữu không tồn tại.');
+      const dept = await db
+        .prepare(`SELECT id FROM departments WHERE id = ? AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?`)
+        .get(requestedDept, tenantId);
+      if (!dept) fail(404, 'DEPARTMENT_NOT_FOUND', 'Đơn vị sở hữu không tồn tại trong trung tâm.');
       if (!isAdmin(user) && !userDepartmentIds(user).includes(requestedDept)) {
         fail(403, 'OUT_OF_SCOPE', 'Bạn không thể gán chủ quản cho đơn vị ngoài phạm vi phụ trách.');
       }
@@ -569,25 +592,32 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
       ...allowedDeptsForInstr,
       instructor.department_id,
     ]);
-    const deptId = requestedDept || instructor.department_id || user.department_id || 'chua_phan_don_vi';
-    const coTeachingIds = await normalizeSecondaryDeptIds(db, body.co_teaching_department_ids, deptId);
+    let deptId = requestedDept || instructor.department_id || user.department_id || '';
+    if (!deptId) {
+      const defDept = await db
+        .prepare(`SELECT id FROM departments WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? AND is_active = 1 ORDER BY CASE WHEN org_type = 'DEPARTMENT' THEN 0 ELSE 1 END, id LIMIT 1`)
+        .get(tenantId);
+      deptId = defDept?.id || 'chua_phan_don_vi';
+    }
+    const coTeachingIds = await normalizeSecondaryDeptIds(db, body.co_teaching_department_ids, deptId, tenantId);
     const consumerIds = await normalizeSecondaryDeptIds(
       db,
       (Array.isArray(body.consumer_department_ids) ? body.consumer_department_ids : []).filter((id) => !coTeachingIds.includes(String(id).trim())),
-      deptId
+      deptId,
+      tenantId
     );
     const deptLabel = await departmentName(db, deptId);
     const id = `crs_${crypto.randomBytes(5).toString('hex')}`;
     const now = nowIso();
     await tx(db, async () => {
       await db.prepare(
-        `INSERT INTO courses (id, code, title, instructor_id, instructor_name, co_instructor_ids_json, department_id, department_name,
+        `INSERT INTO courses (id, tenant_id, code, title, instructor_id, instructor_name, co_instructor_ids_json, department_id, department_name,
            chapters_count, lessons_count, progress_pct, enrollment_policy, enrollment_status, is_assigned_to_student,
            updated_at, description, thumbnail_url, subject, objectives, target_audience, prerequisites, intro,
            status, lifecycle_status, version_code, created_by, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 'ASSIGNED_ONLY', 'NOT_ENROLLED', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', 'v2026.1', ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 'ASSIGNED_ONLY', 'NOT_ENROLLED', 0, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', 'v2026.1', ?, ?)`
       ).run(
-        id, f.code, f.title, instructor.id, instructor.full_name, JSON.stringify(validatedAuthorIds), deptId, deptLabel, now,
+        id, tenantId, f.code, f.title, instructor.id, instructor.full_name, JSON.stringify(validatedAuthorIds), deptId, deptLabel, now,
         f.description, f.thumbnail_url, f.subject, f.objectives, f.target_audience, f.prerequisites, f.intro,
         status, user.id, now
       );
@@ -658,14 +688,17 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
     const course = await requireCourse(db, params.id);
     if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền chỉnh sửa khóa học này.');
     assertCourseEditable(course, 'chỉnh sửa thông tin môn học');
+    const courseTenantId = course.tenant_id || DEFAULT_TENANT_ID;
     const f = readCourseFields(body, { partial: true });
-    if (f.code) await assertUniqueCourseCode(db, f.code, course.id);
+    if (f.code) await assertUniqueCourseCode(db, f.code, course.id, courseTenantId);
 
     let nextDeptId = course.department_id;
     if ('department_id' in body && body.department_id && body.department_id !== course.department_id) {
       const requestedDept = text(body, 'department_id', { max: 64, label: 'đơn vị sở hữu' });
-      const dept = await db.prepare('SELECT id, name FROM departments WHERE id = ?').get(requestedDept);
-      if (!dept) fail(404, 'DEPARTMENT_NOT_FOUND', 'Đơn vị sở hữu không tồn tại.');
+      const dept = await db
+        .prepare(`SELECT id, name FROM departments WHERE id = ? AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?`)
+        .get(requestedDept, courseTenantId);
+      if (!dept) fail(404, 'DEPARTMENT_NOT_FOUND', 'Đơn vị sở hữu không tồn tại trong trung tâm.');
       if (!isAdmin(user) && !userDepartmentIds(user).includes(requestedDept)) {
         fail(403, 'OUT_OF_SCOPE', 'Bạn không thể chuyển chủ quản cho đơn vị ngoài phạm vi phụ trách.');
       }
@@ -712,7 +745,7 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
     }
 
     const coTeachingIds = Array.isArray(body.co_teaching_department_ids)
-      ? await normalizeSecondaryDeptIds(db, body.co_teaching_department_ids, nextDeptId)
+      ? await normalizeSecondaryDeptIds(db, body.co_teaching_department_ids, nextDeptId, courseTenantId)
       : null;
     if (f.status === 'ARCHIVED') f.archived_at = nowIso();
     else if (f.status) f.archived_at = null;
@@ -796,32 +829,33 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
   route('POST', '/courses/:id/duplicate', async ({ db, user, body, params, log }) => {
     const src = await requireCourse(db, params.id);
     if (!canCreateCourse(user) || !await canViewCourse(db, user, src)) fail(403, 'COURSE_DUPLICATE_FORBIDDEN', 'Bạn không có quyền sao chép khóa học này.');
+    const tenantId = userTenantId(user);
     let code = body.code ? String(body.code).trim().toUpperCase() : null;
     if (code && !CODE_RE.test(code)) fail(422, 'VALIDATION_ERROR', 'Mã khóa học không hợp lệ.', { field: 'code' });
     if (!code) {
       for (let n = 1; n < 100; n++) {
         const candidate = `${src.code}-BAN${n}`.slice(0, 40);
-        if (!await db.prepare('SELECT 1 FROM courses WHERE UPPER(code) = ?').get(candidate)) {
+        if (!await db.prepare(`SELECT 1 FROM courses WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? AND UPPER(code) = UPPER(?)`).get(tenantId, candidate)) {
           code = candidate;
           break;
         }
       }
     }
-    await assertUniqueCourseCode(db, code);
+    await assertUniqueCourseCode(db, code, null, tenantId);
     const title = text(body, 'title', { max: 200, label: 'tên khóa học' }) || `${src.title} (bản sao)`;
     const owner = isInstructor(user) ? await db.prepare('SELECT * FROM users WHERE id = ?').get(user.id) : { id: src.instructor_id, full_name: src.instructor_name };
     const newId = `crs_${crypto.randomBytes(5).toString('hex')}`;
     const now = nowIso();
     await tx(db, async () => {
       await db.prepare(
-        `INSERT INTO courses (id, code, title, instructor_id, instructor_name, department_id, department_name,
+        `INSERT INTO courses (id, tenant_id, code, title, instructor_id, instructor_name, department_id, department_name,
            chapters_count, lessons_count, progress_pct, enrollment_policy, enrollment_status, is_assigned_to_student,
            updated_at, description, thumbnail_url, subject, objectives, target_audience, prerequisites, intro,
            status, created_by, created_at)
-         SELECT ?, ?, ?, ?, ?, department_id, department_name, 0, 0, 0, enrollment_policy, 'NOT_ENROLLED', 0,
+         SELECT ?, ?, ?, ?, ?, ?, department_id, department_name, 0, 0, 0, enrollment_policy, 'NOT_ENROLLED', 0,
            ?, description, thumbnail_url, subject, objectives, target_audience, prerequisites, intro, 'DRAFT', ?, ?
          FROM courses WHERE id = ?`
-      ).run(newId, code, title, owner.id, owner.full_name, now, user.id, now, src.id);
+      ).run(newId, tenantId, code, title, owner.id, owner.full_name, now, user.id, now, src.id);
 
       const resMap = {};
       for (const r of await db.prepare('SELECT * FROM learning_resources WHERE course_id = ? AND class_id IS NULL AND deleted_at IS NULL').all(src.id)) {

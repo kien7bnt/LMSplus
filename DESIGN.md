@@ -1,5 +1,5 @@
 # LMS E-Learning UI/UX Design Standard
-> **Framework Stack:** `UI/UX Pro Max` (Design Intelligence & 10-Pillar Priority) × `Impeccable` (Anti-AI-Slop & Craft Vocabulary) × `Airbnb DLS` (Warm Content-First Marketplace & Learning Experience) × `3-Tier Multi-Theme Engine`
+> **Framework Stack:** `Trenning SaaS LMS UX` × `EduDigital Data Patterns` × `Impeccable Craft` × `Azure Blue–White 3-Tier Tokens`
 
 ---
 
@@ -54,10 +54,11 @@ Không bao giờ viết mã màu Hex cứng (`#ff385c`, `#222222`) trực tiếp
 | `--text-muted` | `#8A8A8A` | `#71717A` | Placeholder, nhãn phụ, trạng thái vô hiệu hóa (kèm opacity). |
 | `--border-subtle` | `#EBEBEB` (Airbnb Hairline) | `rgba(255,255,255,0.08)` | Đường kẻ phân cách chương học, viền card mặc định. |
 | `--border-strong` | `#DDDDDD` | `rgba(255,255,255,0.16)` | Viền nút bấm thứ cấp, ô nhập liệu (input), thanh pill search. |
-| `--brand-primary` | `#FF385C` (Airbnb Rausch) | `#FF385C` / `#FF5A5F` | CTA chính ("Đăng ký học", nút Search tròn, tim yêu thích). |
-| `--brand-primary-hover` | `#E00B41` (Deep Rausch) | `#FF5A5F` | Trạng thái hover/active của CTA chính. |
-| `--accent-learning` | `#00A699` (Airbnb Babu) | `#00C2B3` (Luminous Babu) | Tiến độ hoàn thành bài học (Progress bar), huy hiệu Đã học xong. |
-| `--accent-streak` | `#FC642D` (Airbnb Arches) | `#FF7E47` | Chuỗi ngày học liên tiếp (Streak), khóa học Bestseller/Hot. |
+| `--brand-primary` | `#0170F0` (Azure Blue) | `#0170F0` / `#38BDF8` | CTA chính ("Tạo mới", "Lưu", "Điểm danh", nút xác nhận). |
+| `--brand-primary-hover` | `#015486` (Deep Azure) | `#0369A1` | Trạng thái hover/active của CTA chính. |
+| `--bg-shell-canvas` | `#F5F7FB` (Cool Neutral) | `#121214` (Warm Obsidian) | Nền vùng làm việc chính bên trong App Shell. |
+| `--accent-learning` | `#0D9488` (Academic Teal) | `#38BDF8` (Sky Focus) | Tiến độ hoàn thành bài học (Progress bar), huy hiệu Đã học xong. |
+| `--accent-streak` | `#D97706` (Warm Amber) | `#FBBF24` | Chuỗi ngày học liên tiếp (Streak), nhắc việc, cảnh báo nhẹ. |
 
 > **Biến thể Theme mở rộng (`data-theme`):**
 > - `data-theme="airbnb-light"` (Mặc định): Sáng sủa, truyền cảm hứng khám phá khóa học.

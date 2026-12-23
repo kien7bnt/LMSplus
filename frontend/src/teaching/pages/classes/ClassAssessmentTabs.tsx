@@ -13,11 +13,11 @@ import {
   MathText,
 } from '../../components/LatexSupport';
 import { Badge, Btn, Card, ConfirmDialog, EmptyState, ErrorState, Field, Loading, Modal, ProgressMeter, SearchInput, StatCard, Tone,
-  displayClassTitle, errMsg, fmtDate, fmtDateTime, fmtPct, fmtTime, fmtWeekday, fromDateTimeLocal, label, todayVn, toDateTimeLocal, useAsync, useToast, UiSelect } from '../../ui';
+  displayClassTitle, errMsg, fmtDate, fmtDateTime, fmtPct, fmtScore, fmtTime, fmtWeekday, fromDateTimeLocal, label, todayVn, toDateTimeLocal, useAsync, useToast, UiSelect } from '../../ui';
 import { ClassLeaveRequestsPanel } from '../schedule/LeaveRequestsPage';
 import { CourseContentSection } from './ClassRosterAndContentTabs';
 import { BankQuestionAttachment, BankQuestionPicker, extractBankQuestionAttachments, mergeInstructionsWithQuestions } from '../../components/BankQuestionPicker';
-import { IconCalendar, IconClipboard, IconEdit, IconPlus, IconTrash } from '../../components/Icons';
+import { IconCalendar, IconClipboard, IconEdit, IconEye, IconPlus, IconTrash } from '../../components/Icons';
 import { OutcomeMultiSelectField } from '../../components/OutcomeHelpers';
 
 // ------------------------------------------------------------------ Tabs: Kiểm tra, Bài tập lớp, Bảng điểm & Nâng cấp Snapshot
@@ -314,10 +314,12 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
               <thead>
                 <tr>
                   <th>Tiêu đề</th>
-                  <th className="num">Câu hỏi / Điểm</th>
-                  <th className="num">Thời gian / Lượt</th>
+                  <th className="t-num-col">Số câu</th>
+                  <th className="t-num-col">Điểm</th>
+                  <th className="t-num-col">Thời lượng (phút)</th>
+                  <th className="t-num-col">Số lượt</th>
                   <th>Trạng thái</th>
-                  <th className="num">Bài nộp / Chờ chấm</th>
+                  <th className="t-num-col">Nộp / Chờ chấm</th>
                   <th className="t-actions-col">Thao tác</th>
                 </tr>
               </thead>
@@ -325,17 +327,21 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                 {req.data.items.map((ex: ClassExamItem) => (
                   <tr key={ex.id}>
                     <td>
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                        <strong>{ex.title}</strong>
-                        {ex.source_template_id && <Tone tone="info">Kế thừa từ môn học</Tone>}
-                        {ex.paper_set_code && <span className="t-code-plain tabular-nums">{ex.paper_set_code}</span>}
+                      <div className="trn-cell-stack">
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                          <strong>{ex.title}</strong>
+                          {ex.source_template_id && <Tone tone="info">Kế thừa từ môn học</Tone>}
+                          {ex.paper_set_code && <span className="t-code-plain tabular-nums">{ex.paper_set_code}</span>}
+                        </div>
+                        {ex.description && <span className="t-sub"><MathText text={ex.description} /></span>}
                       </div>
-                      {ex.description && <span className="t-sub"><MathText text={ex.description} /></span>}
                     </td>
-                    <td className="num tabular-nums">{ex.question_count} câu · {ex.total_points}đ</td>
-                    <td className="num tabular-nums">{ex.time_limit_minutes} phút · {ex.max_attempts} lượt</td>
+                    <td className="t-num-col tabular-nums">{ex.question_count}</td>
+                    <td className="t-num-col tabular-nums">{fmtScore(ex.total_points)}</td>
+                    <td className="t-num-col tabular-nums">{ex.time_limit_minutes}</td>
+                    <td className="t-num-col tabular-nums">{ex.max_attempts}</td>
                     <td><Badge kind="examStatus" value={ex.status} /></td>
-                    <td className="num tabular-nums">{ex.submitted_count} nộp / {ex.pending_manual_count} chờ</td>
+                    <td className="t-num-col tabular-nums">{ex.submitted_count} / {ex.pending_manual_count}</td>
                     <td className="t-actions-col">
                       <div className="t-course-row-actions">
                         <button
@@ -345,7 +351,7 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                           aria-label={`Xem bài làm (${ex.attempt_count}) của ${ex.title}`}
                           title={`Xem bài làm (${ex.attempt_count} lượt)`}
                         >
-                          <IconClipboard size={15} />
+                          <IconEye size={15} />
                         </button>
                         {canManage && ex.status === 'DRAFT' && (
                           <button
@@ -710,8 +716,8 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                           <td><strong>{a.student_name}</strong><span className="t-sub tabular-nums">{a.student_code}</span></td>
                           <td className="num tabular-nums">#{a.attempt_number}</td>
                           <td><Badge kind="gradingStatus" value={a.grading_status} /></td>
-                          <td className="num tabular-nums">{a.auto_score} / {a.manual_score}</td>
-                          <td className="num tabular-nums"><strong>{a.total_score} / {a.max_score}</strong></td>
+                          <td className="num tabular-nums">{fmtScore(a.auto_score)} / {fmtScore(a.manual_score)}</td>
+                          <td className="num tabular-nums"><strong>{fmtScore(a.total_score)} / {fmtScore(a.max_score)}</strong></td>
                           {canManage && (
                             <td className="t-actions-col">
                               <div className="t-course-row-actions">
@@ -1229,19 +1235,21 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                           </span>
                         )}
                       </td>
-                      <td className="num tabular-nums">{a.max_score}</td>
-                      <td className="tabular-nums">
-                        {a.open_at ? (
+                      <td className="num tabular-nums">{fmtScore(a.max_score)}</td>
+                      <td className="t-date-col">
+                        <div className="trn-cell-stack">
+                          {a.open_at ? (
+                            <div>
+                              <span className="t-muted">Bắt đầu: </span>
+                              {fmtDateTime(a.open_at)}
+                            </div>
+                          ) : (
+                            <div className="t-muted">Chưa đặt ngày mở</div>
+                          )}
                           <div>
-                            <span className="t-muted">Bắt đầu: </span>
-                            {fmtDateTime(a.open_at)}
+                            <span className="t-muted">Hạn nộp: </span>
+                            {a.due_at ? fmtDateTime(a.due_at) : '—'}
                           </div>
-                        ) : (
-                          <div className="t-muted">Chưa đặt ngày mở (ẩn với SV)</div>
-                        )}
-                        <div>
-                          <span className="t-muted">Hạn nộp: </span>
-                          {a.due_at ? fmtDateTime(a.due_at) : 'Không giới hạn'}
                         </div>
                       </td>
                       <td><Badge kind="examStatus" value={a.status} /></td>
@@ -1255,7 +1263,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                             aria-label={`Xem bài nộp ${a.title}`}
                             title="Xem bài nộp"
                           >
-                            <IconClipboard size={15} />
+                            <IconEye size={15} />
                           </button>
                           {canManage && (
                             <button
@@ -1692,7 +1700,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                         <tr key={r.student_id}>
                           <td><strong>{r.student_name}</strong><span className="t-sub tabular-nums">{r.student_code}</span></td>
                           <td><Badge kind="gradingStatus" value={r.latest_status || 'DRAFT'} /></td>
-                          <td className="num tabular-nums">{sub && sub.score !== null ? `${sub.score}/${subsReq.data!.assignment.max_score}` : '—'}</td>
+                          <td className="num tabular-nums">{sub && sub.score !== null ? `${fmtScore(sub.score)}/${fmtScore(subsReq.data!.assignment.max_score)}` : '—'}</td>
                           <td style={{ maxWidth: 320 }}>
                             {sub ? (
                               <div style={{ fontSize: 13 }}>
@@ -1983,7 +1991,7 @@ export const ClassGradebookTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                       {col.max_score ? ` (/${col.max_score})` : ''}
                     </th>
                   ))}
-                  <th className="num" style={{ width: 100 }}>Trung bình (Hệ 10)</th>
+                  <th className="num">TB (Hệ 10)</th>
                 </tr>
               </thead>
               <tbody>
@@ -1997,12 +2005,12 @@ export const ClassGradebookTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                       const entry = r.scores?.[col.key];
                       return (
                         <td key={col.key} className="num tabular-nums">
-                          {entry ? `${entry.score}/${entry.max_score}` : '—'}
+                          {entry ? fmtScore(entry.score) : '—'}
                         </td>
                       );
                     })}
                     <td className="num tabular-nums">
-                      <strong>{r.average_scale_10 !== null ? r.average_scale_10.toFixed(2) : '—'}</strong>
+                      <strong>{r.average_scale_10 !== null ? fmtScore(r.average_scale_10) : '—'}</strong>
                     </td>
                   </tr>
                 ))}
@@ -2036,8 +2044,8 @@ export const ClassGradebookTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                     <td><strong>{ap.student_name || ap.student_code}</strong><span className="t-sub">{ap.student_code}</span></td>
                     <td>{ap.target_title || 'Đầu điểm đánh giá'}</td>
                     <td className="num tabular-nums">
-                      {ap.current_score ?? '—'} → {ap.requested_score ?? '—'}
-                      {ap.final_score !== null && <div><strong>Chốt: {ap.final_score}</strong></div>}
+                      {fmtScore(ap.current_score)} → {fmtScore(ap.requested_score)}
+                      {ap.final_score !== null && <div><strong>Chốt: {fmtScore(ap.final_score)}</strong></div>}
                     </td>
                     <td style={{ maxWidth: 280 }}>{ap.reason}</td>
                     <td><Badge kind="appealStatus" value={ap.status} /></td>

@@ -8,7 +8,8 @@
 
 import crypto from 'node:crypto';
 import { ATTENDANCE_STATUSES, vnIso } from './schema.mjs';
-import { isStudent } from './scope.mjs';
+import { isStudent, userTenantId } from './scope.mjs';
+import { parseTenantSettings } from '../organization/tenantSchema.mjs';
 import { appCache } from '../common/cache.mjs';
 import { fail, nowIso, nowVn, text, intField, tx, compareVietnameseName } from './http.mjs';
 import { requireSession, requireClassAccess } from './classes.mjs';
@@ -17,20 +18,32 @@ const DEFAULT_POLICY = { late_counts_as_present: true, excused_in_denominator: f
 const EDIT_REASON_AFTER_HOURS = 24;
 const OPEN_BEFORE_START_MIN = 30;
 
-export async function getAttendancePolicy(db) {
+export async function getAttendancePolicy(db, tenantId = 'ten_default') {
+  const safeTenantId = String(tenantId || 'ten_default');
   return await appCache.remember(
     db,
     'attendance_policy',
-    'default',
+    safeTenantId,
     async () => {
-      const row = await db.prepare("SELECT value FROM app_meta WHERE key = 'attendance_policy'").get();
+      const [row, tenantRow] = await Promise.all([
+        db.prepare("SELECT value FROM app_meta WHERE key = 'attendance_policy'").get(),
+        db.prepare('SELECT settings_json FROM tenants WHERE id = ?').get(safeTenantId).catch(() => null),
+      ]);
       let p = {};
       try {
         p = row ? JSON.parse(row.value) : {};
       } catch {
         p = {};
       }
-      const policy = { ...DEFAULT_POLICY, ...p };
+      const tenantPolicy = tenantRow ? (() => {
+        const ts = parseTenantSettings(tenantRow.settings_json);
+        return {
+          late_counts_as_present: ts.late_counts_as_present,
+          excused_in_denominator: ts.excused_in_denominator,
+          warning_threshold_pct: ts.attendance_warning_pct,
+        };
+      })() : {};
+      const policy = { ...DEFAULT_POLICY, ...p, ...tenantPolicy };
       policy.formula_text =
         `Tỷ lệ chuyên cần = (Có mặt${policy.late_counts_as_present ? ' + Đi muộn' : ''}) ÷ ` +
         `(Có mặt + Đi muộn + Vắng không phép${policy.excused_in_denominator ? ' + Vắng có phép' : ''}) × 100%. ` +

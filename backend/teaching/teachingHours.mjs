@@ -8,7 +8,7 @@
 import crypto from 'node:crypto';
 import { fail, nowIso, nowVn, oneOf, text, tx , mapAsync} from './http.mjs';
 import { vnDate } from './schema.mjs';
-import { hasRbacPermission, isAdmin, isInstructor, isStaff, isHeadOfDepartment, canApproveDepartmentAcademic, assertDepartmentScope, sameDept, userDepartmentIds } from './scope.mjs';
+import { DEFAULT_TENANT_ID, hasRbacPermission, isAdmin, isInstructor, isStaff, isHeadOfDepartment, canApproveDepartmentAcademic, assertDepartmentScope, sameDept, sameTenant, userDepartmentIds, userTenantId } from './scope.mjs';
 
 function appendDeptScopeFilter(clauses, params, column, user) {
   const depts = userDepartmentIds(user);
@@ -123,6 +123,9 @@ export function registerTeachingHoursRoutes(route) {
     }
 
     const cls = await db.prepare('SELECT * FROM subject_classes WHERE id = ?').get(ses.subject_class_id);
+    if (!sameTenant(user, cls)) {
+      fail(403, 'FORBIDDEN', 'Buổi học thuộc trung tâm đào tạo khác.');
+    }
     const isOwnSession = ses.scheduled_instructor_id === user.id || ses.actual_instructor_id === user.id;
     const isDeptStaff = isStaff(user) && sameDept(user, cls?.department_id);
     if (!isAdmin(user) && !isDeptStaff && !(isInstructor(user) && isOwnSession)) {
@@ -208,11 +211,13 @@ export function registerTeachingHoursRoutes(route) {
   route('GET', '/teaching-hours/quotas', async ({ db, user, url }) => {
     const periodKey = url.searchParams.get('period_key') || vnDate().slice(0, 7);
     assertAnalyticsAccess(user, url.searchParams.get('instructor_id') || '');
+    const tenantId = userTenantId(user);
 
     let instrSql = `SELECT u.id, u.code, u.full_name, u.email, u.department_id
                     FROM users u
-                    WHERE u.roles_json LIKE '%"INSTRUCTOR"%'`;
-    const params = [];
+                    WHERE u.roles_json LIKE '%"INSTRUCTOR"%'
+                      AND (COALESCE(u.tenant_id, '${DEFAULT_TENANT_ID}') = ? OR EXISTS (SELECT 1 FROM user_tenant_memberships utm WHERE utm.user_id = u.id AND utm.tenant_id = ? AND utm.is_active = 1))`;
+    const params = [tenantId, tenantId];
     if (!isAdmin(user) && !isStaff(user) && !isHeadOfDepartment(user)) {
       instrSql += ' AND u.id = ?';
       params.push(user.id);
@@ -294,11 +299,12 @@ export function registerTeachingHoursRoutes(route) {
     const effectiveInstructorId = !isAdmin(user) && !isStaff(user) && !isHeadOfDepartment(user) ? user.id : reqInstructorId;
 
     const where = [
+      `COALESCE(sc.tenant_id, '${DEFAULT_TENANT_ID}') = ?`,
       "COALESCE(s.schedule_state, 'PUBLISHED') = 'PUBLISHED'",
       'substr(s.scheduled_start_at, 1, 10) >= ?',
       'substr(s.scheduled_start_at, 1, 10) <= ?',
     ];
-    const params = [fromDate, toDate];
+    const params = [userTenantId(user), fromDate, toDate];
 
     if (!includeFuture) {
       where.push("(s.scheduled_start_at <= ? OR s.confirmation_status IN ('CONFIRMED','CONFIRMED_LATE') OR s.session_status = 'CANCELLED')");
@@ -535,18 +541,25 @@ export function registerTeachingHoursRoutes(route) {
   route('GET', '/teaching-hours/timesheets', async ({ db, user, url }) => {
     const periodMonth = url.searchParams.get('period_month') || vnDate().slice(0, 7);
     assertAnalyticsAccess(user, url.searchParams.get('instructor_id') || '');
+    const tenantId = userTenantId(user);
 
-    const where = ['period_month = ?'];
-    const params = [periodMonth];
+    const where = ['t.period_month = ?', `COALESCE(u.tenant_id, '${DEFAULT_TENANT_ID}') = ?`];
+    const params = [periodMonth, tenantId];
     if (!isAdmin(user) && !isStaff(user) && !isHeadOfDepartment(user)) {
-      where.push('instructor_id = ?');
+      where.push('t.instructor_id = ?');
       params.push(user.id);
     } else if (!isAdmin(user)) {
-      appendDeptScopeFilter(where, params, 'department_id', user);
+      appendDeptScopeFilter(where, params, 't.department_id', user);
     }
 
     const items = await db
-      .prepare(`SELECT * FROM teaching_timesheets WHERE ${where.join(' AND ')} ORDER BY instructor_name`)
+      .prepare(
+        `SELECT t.*
+         FROM teaching_timesheets t
+         JOIN users u ON u.id = t.instructor_id
+         WHERE ${where.join(' AND ')}
+         ORDER BY t.instructor_name`
+      )
       .all(...params);
     return { period_month: periodMonth, items };
   });
@@ -665,11 +678,12 @@ export function registerTeachingHoursRoutes(route) {
     const targetInstructorId = text(body, 'instructor_id', { max: 64, label: 'giảng viên' });
 
     const where = [
+      `COALESCE(sc.tenant_id, '${DEFAULT_TENANT_ID}') = ?`,
       "COALESCE(s.schedule_state, 'PUBLISHED') = 'PUBLISHED'",
       'substr(s.scheduled_start_at, 1, 7) = ?',
       "(s.confirmation_status IN ('CONFIRMED','CONFIRMED_LATE') OR s.session_status = 'CANCELLED')",
     ];
-    const params = [periodMonth];
+    const params = [userTenantId(user), periodMonth];
     if (targetInstructorId) {
       where.push('(COALESCE(NULLIF(s.actual_instructor_id, \'\'), s.scheduled_instructor_id) = ? OR s.scheduled_instructor_id = ?)');
       params.push(targetInstructorId, targetInstructorId);

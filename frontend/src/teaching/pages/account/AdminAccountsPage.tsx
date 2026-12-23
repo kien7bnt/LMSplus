@@ -6,12 +6,14 @@ import { Btn,
   ConfirmDialog,
   EmptyState,
   ErrorState,
+  FilterChipBar,
   Loading,
   PageHeader,
   Pagination,
   SearchInput,
   Tone,
   errMsg,
+  normalizeViText,
   useAsync,
   useToast } from '../../ui';
 import { IconEdit, IconLock, IconUnlock, IconPlus } from '../../components/Icons';
@@ -26,12 +28,6 @@ const DEFAULT_ROLE_KEYS = [
   'ACADEMIC_STAFF',
   'ADMIN',
   'SUPER_ADMIN',
-];
-
-const ACCOUNT_STATUS_OPTIONS: SelectOption[] = [
-  { value: '', label: 'Tất cả trạng thái' },
-  { value: 'active', label: 'Đang hoạt động' },
-  { value: 'inactive', label: 'Đã vô hiệu' },
 ];
 
 const ACCOUNT_SORT_OPTIONS: SelectOption[] = [
@@ -147,13 +143,33 @@ export const AdminAccountsPage: React.FC = () => {
     setModalUser(u);
   };
 
+  const statusCounts = useMemo(() => {
+    const all = dataReq.data?.users || [];
+    const active = all.filter((u) => u.is_active).length;
+    return { total: all.length, active, inactive: all.length - active };
+  }, [dataReq.data?.users]);
+
+  const statusFilterOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: '', label: `Tất cả trạng thái (${statusCounts.total})` },
+      { value: 'active', label: `Đang hoạt động (${statusCounts.active})` },
+      { value: 'inactive', label: `Đã vô hiệu (${statusCounts.inactive})` },
+    ],
+    [statusCounts]
+  );
+
   const items = useMemo(() => {
+    const qNorm = normalizeViText(q);
+    const tokens = qNorm ? qNorm.split(/\s+/).filter(Boolean) : [];
     const filtered = (dataReq.data?.users || []).filter((u) => {
       if (statusFilter === 'active' && !u.is_active) return false;
       if (statusFilter === 'inactive' && u.is_active) return false;
       if (roleFilter && !u.roles.includes(roleFilter)) return false;
       if (deptFilter && (u.department_id || '') !== deptFilter) return false;
-      if (q.trim() && !`${u.code} ${u.full_name} ${u.email}`.toLowerCase().includes(q.trim().toLowerCase())) return false;
+      if (tokens.length > 0) {
+        const hay = normalizeViText(`${u.code} ${u.full_name} ${u.email}`);
+        if (!tokens.every((tk) => hay.includes(tk))) return false;
+      }
       return true;
     });
     const list = [...filtered];
@@ -171,6 +187,31 @@ export const AdminAccountsPage: React.FC = () => {
   const pagedItems = items.slice((safePage - 1) * pageSize, safePage * pageSize);
   const canManage = dataReq.data?.canManage ?? false;
 
+  const activeFilterChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; valueLabel: string; onRemove: () => void }> = [];
+    if (q.trim()) {
+      chips.push({ key: 'q', label: 'Từ khóa', valueLabel: q.trim(), onRemove: () => { setQ(''); setPage(1); } });
+    }
+    if (deptFilter) {
+      chips.push({ key: 'dept', label: 'Đơn vị', valueLabel: deptMap.get(deptFilter) || deptFilter, onRemove: () => { setDeptFilter(''); setPage(1); } });
+    }
+    if (roleFilter) {
+      chips.push({ key: 'role', label: 'Vai trò', valueLabel: getRoleDisplayName(roleFilter, roleLabelsMap), onRemove: () => { setRoleFilter(''); setPage(1); } });
+    }
+    if (statusFilter) {
+      chips.push({ key: 'status', label: 'Trạng thái', valueLabel: statusFilter === 'active' ? 'Đang hoạt động' : 'Đã vô hiệu', onRemove: () => { setStatusFilter(''); setPage(1); } });
+    }
+    return chips;
+  }, [q, deptFilter, roleFilter, statusFilter, deptMap, roleLabelsMap]);
+
+  const resetAllFilters = () => {
+    setQ('');
+    setDeptFilter('');
+    setRoleFilter('');
+    setStatusFilter('');
+    setPage(1);
+  };
+
   return (
     <div className="t-page">
       <PageHeader
@@ -178,8 +219,8 @@ export const AdminAccountsPage: React.FC = () => {
         subtitle={`Tổng ${items.length.toLocaleString('vi-VN')} tài khoản`}
         actions={
           <div className="t-actions">
-            <Btn variant="secondary" onClick={() => navigate('/admin/roles')}>
-              Vai trò &amp; Phân quyền
+            <Btn variant="secondary" title="Quản lý vai trò và phân quyền" onClick={() => navigate('/admin/roles')}>
+              Phân quyền
             </Btn>
             {canManage && (
               <Btn variant="primary" onClick={openCreate} icon={<IconPlus size={16} />}>
@@ -190,62 +231,78 @@ export const AdminAccountsPage: React.FC = () => {
         }
       />
 
-      <div className="t-course-toolbar">
-        <SearchInput
-          value={q}
-          onChange={(v) => {
-            setQ(v);
-            setPage(1);
-          }}
-          placeholder="Tìm theo họ tên, mã số, email..."
-          label="Tìm kiếm tài khoản"
-        />
-        <SearchableSelect
-          value={deptFilter}
-          onChange={(val) => {
-            setDeptFilter(val);
-            setPage(1);
-          }}
-          options={deptFilterOptions}
-          placeholder="Đơn vị"
-          searchPlaceholder="Tìm đơn vị theo mã hoặc tên..."
-          ariaLabel="Lọc theo đơn vị"
-        />
-        <SearchableSelect
-          value={roleFilter}
-          onChange={(val) => {
-            setRoleFilter(val);
-            setPage(1);
-          }}
-          options={roleFilterOptions}
-          searchable={false}
-          placeholder="Vai trò"
-          ariaLabel="Lọc theo vai trò"
-        />
-        <SearchableSelect
-          value={statusFilter}
-          onChange={(val) => {
-            setStatusFilter(val as '' | 'active' | 'inactive');
-            setPage(1);
-          }}
-          options={ACCOUNT_STATUS_OPTIONS}
-          searchable={false}
-          placeholder="Trạng thái"
-          ariaLabel="Lọc theo trạng thái tài khoản"
-        />
-        <SearchableSelect
-          value={sortBy}
-          onChange={(val) => {
-            setSortBy(val as 'newest' | 'oldest' | 'name_asc' | 'code_asc');
-            setPage(1);
-          }}
-          options={ACCOUNT_SORT_OPTIONS}
-          searchable={false}
-          placeholder="Sắp xếp theo"
-          ariaLabel="Sắp xếp danh sách tài khoản"
-        />
+      <div className="trn-filter-row">
+        <div className="trn-filter-row__search">
+          <SearchInput
+            value={q}
+            onChange={(v) => {
+              setQ(v);
+              setPage(1);
+            }}
+            placeholder="Tìm theo họ tên, mã số, email..."
+            label="Tìm kiếm tài khoản"
+          />
+        </div>
+        <div className="trn-filter-row__select">
+          <SearchableSelect
+            value={statusFilter}
+            onChange={(val) => {
+              setStatusFilter(val as '' | 'active' | 'inactive');
+              setPage(1);
+            }}
+            options={statusFilterOptions}
+            searchable={false}
+            placeholder="Trạng thái"
+            ariaLabel="Lọc theo trạng thái tài khoản"
+          />
+        </div>
+        <div className="trn-filter-row__select">
+          <SearchableSelect
+            value={deptFilter}
+            onChange={(val) => {
+              setDeptFilter(val);
+              setPage(1);
+            }}
+            options={deptFilterOptions}
+            placeholder="Đơn vị"
+            searchPlaceholder="Tìm đơn vị theo mã hoặc tên..."
+            ariaLabel="Lọc theo đơn vị"
+          />
+        </div>
+        <div className="trn-filter-row__select">
+          <SearchableSelect
+            value={roleFilter}
+            onChange={(val) => {
+              setRoleFilter(val);
+              setPage(1);
+            }}
+            options={roleFilterOptions}
+            searchable={false}
+            placeholder="Vai trò"
+            ariaLabel="Lọc theo vai trò"
+          />
+        </div>
+        <div className="trn-filter-row__select">
+          <SearchableSelect
+            value={sortBy}
+            onChange={(val) => {
+              setSortBy(val as 'newest' | 'oldest' | 'name_asc' | 'code_asc');
+              setPage(1);
+            }}
+            options={ACCOUNT_SORT_OPTIONS}
+            searchable={false}
+            placeholder="Sắp xếp theo"
+            ariaLabel="Sắp xếp danh sách tài khoản"
+          />
+        </div>
+        <div className="trn-filter-row__end">
+          <FilterChipBar
+            inline
+            chips={activeFilterChips}
+            onResetAll={resetAllFilters}
+          />
+        </div>
       </div>
-
       {dataReq.loading && !dataReq.data && <Loading rows={5} />}
       {dataReq.error && <ErrorState error={dataReq.error} onRetry={dataReq.reload} />}
       {!dataReq.loading && !dataReq.error && (
@@ -265,13 +322,13 @@ export const AdminAccountsPage: React.FC = () => {
               <table className="t-table t-course-table">
                 <thead>
                   <tr>
-                    <th>Mã số</th>
-                    <th>Họ và tên</th>
+                    <th className="t-code-col">Mã số</th>
+                    <th>Họ tên</th>
                     <th>Email</th>
                     <th>Vai trò</th>
                     <th>Đơn vị</th>
-                    <th className="center">Trạng thái</th>
-                    <th className="t-actions-col">Thao tác</th>
+                    <th>Trạng thái</th>
+                    {canManage && <th className="t-actions-col">Thao tác</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -279,9 +336,9 @@ export const AdminAccountsPage: React.FC = () => {
                     const isProtectedAdmin = u.roles.includes('ADMIN') || u.roles.includes('SUPER_ADMIN');
                     return (
                       <tr key={u.id}>
-                        <td><span className="t-code-plain tabular-nums">{u.code}</span></td>
+                        <td className="t-code-col">{u.code}</td>
                         <td>{u.full_name}</td>
-                        <td className="t-nowrap">{u.email}</td>
+                        <td style={{ overflowWrap: 'anywhere' }}>{u.email || '—'}</td>
                         <td>
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                             {u.roles.map((r) => (
@@ -298,39 +355,41 @@ export const AdminAccountsPage: React.FC = () => {
                               ? deptMap.get(u.department_id) || 'Đơn vị không xác định'
                               : 'Toàn hệ thống / Chưa gán'}
                         </td>
-                        <td className="center">
+                        <td>
                           <Tone tone={u.is_active ? 'success' : 'danger'}>
                             {u.is_active ? 'Đang hoạt động' : 'Đã vô hiệu'}
                           </Tone>
                         </td>
-                        <td className="t-actions-col">
-                          {canManage ? (
+                        {canManage && (
+                          <td className="t-actions-col">
                             <div className="t-course-row-actions">
                               <button
                                 type="button"
                                 className="t-icon-action"
                                 onClick={() => openEdit(u)}
-                                aria-label={`Chỉnh sửa tài khoản ${u.full_name}`}
-                                title="Chỉnh sửa tài khoản & phân quyền"
+                                aria-label={`Chỉnh sửa & phân quyền tài khoản ${u.full_name}`}
+                                title="Chỉnh sửa & Phân quyền"
                               >
-                                <IconEdit size={16} />
+                                <IconEdit size={15} />
                               </button>
                               {!isProtectedAdmin && (
                                 <button
                                   type="button"
-                                  className={u.is_active ? 't-icon-action t-icon-action--danger' : 't-icon-action'}
+                                  className={`t-icon-action${u.is_active ? ' t-icon-action--danger' : ''}`}
                                   onClick={() => setDeactivateTarget(u)}
-                                  aria-label={u.is_active ? `Vô hiệu hóa ${u.full_name}` : `Mở khóa ${u.full_name}`}
-                                  title={u.is_active ? 'Khóa / Vô hiệu hóa tài khoản' : 'Mở khóa / Kích hoạt lại tài khoản'}
+                                  aria-label={
+                                    u.is_active
+                                      ? `Khóa / vô hiệu hóa tài khoản ${u.full_name}`
+                                      : `Mở khóa / kích hoạt tài khoản ${u.full_name}`
+                                  }
+                                  title={u.is_active ? 'Khóa / Vô hiệu hóa' : 'Mở khóa / Kích hoạt'}
                                 >
-                                  {u.is_active ? <IconLock size={16} /> : <IconUnlock size={16} />}
+                                  {u.is_active ? <IconLock size={15} /> : <IconUnlock size={15} />}
                                 </button>
                               )}
                             </div>
-                          ) : (
-                            <span className="t-sub">Chỉ xem</span>
-                          )}
-                        </td>
+                          </td>
+                        )}
                       </tr>
                     );
                   })}

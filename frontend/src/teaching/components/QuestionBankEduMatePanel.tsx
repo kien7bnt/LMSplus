@@ -20,7 +20,7 @@ import {
 } from '../api';
 import { BankTreeSelectedNode } from './BankFolderTreeSidebar';
 import { MathText } from './LatexSupport';
-import { evaluateQuestionCalibration } from './questionCalibration';
+import { MIN_CALIBRATION_REVIEW_RESPONSES, evaluateQuestionCalibration } from './questionCalibration';
 import { QuestionBankExportReviewModal } from './QuestionBankExportReviewModal';
 import { StudentQuestionMediaList } from './StudentQuestionInputs';
 import { Badge,
@@ -28,7 +28,10 @@ import { Badge,
   EmptyState,
   ErrorState,
   Field,
+  FilterChipBar,
   SearchInput,
+  SearchableSelect,
+  SegmentedControl,
   Loading,
   Modal,
   Pagination,
@@ -36,7 +39,7 @@ import { Badge,
   errMsg,
   label,
   useToast, UiSelect } from '../ui';
-import { IconPlus, IconPrinter, IconUpload } from './Icons';
+import { IconChart, IconPlus, IconPrinter, IconUpload } from './Icons';
 
 const TYPE_OPTIONS: Array<{ value: QuestionType | ''; label: string }> = [
   { value: '', label: 'Loại: Tất cả' },
@@ -65,13 +68,6 @@ const WORKFLOW_OPTIONS: Array<{ value: AssetWorkflowStatus | ''; label: string }
   { value: 'REVIEW', label: 'Chờ duyệt' },
   { value: 'DRAFT', label: 'Bản nháp' },
 ];
-
-function fmtShortDate(iso?: string): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '—';
-  return d.toLocaleDateString('vi-VN');
-}
 
 interface QuestionBankEduMatePanelProps {
   bankScope: BankScope;
@@ -149,6 +145,12 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
   const [selectingAllPages, setSelectingAllPages] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [calModalOpen, setCalModalOpen] = useState(false);
+  const [calLoading, setCalLoading] = useState(false);
+  const [calError, setCalError] = useState<unknown>(null);
+  const [calItems, setCalItems] = useState<BankQuestionRow[]>([]);
+  const [calTotal, setCalTotal] = useState(0);
+  const [calView, setCalView] = useState<'all' | 'change' | 'fit'>('all');
 
   // Move curriculum modal state
   const [moveTargets, setMoveTargets] = useState<BankQuestionRow[] | null>(null);
@@ -254,21 +256,24 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
     }
   };
 
-  const runBulkAction = async (action: 'delete' | 'set_difficulty' | 'submit_review', difficulty?: QuestionDifficulty) => {
+  const runBulkAction = async (action: 'delete' | 'submit_review' | 'approve') => {
     if (selectedIds.size === 0) return;
     setBulkBusy(true);
     try {
       const res = await masterApi.bulkActionQuestions({
         ids: [...selectedIds],
         action,
-        difficulty,
       });
-      const skippedMsg =
-        res.skipped.length > 0
-          ? ` (${res.skipped.length} câu ở trạng thái Khóa/Chính thức được bỏ qua)`
-          : '';
+      const actionDoneLabel =
+        action === 'approve'
+          ? 'Đã duyệt'
+          : action === 'submit_review'
+            ? 'Đã gửi duyệt'
+            : 'Đã xóa';
+      const skippedMsg = res.skipped.length > 0 ? ` (bỏ qua ${res.skipped.length} câu)` : '';
       toast({
-        title: `Đã xử lý ${res.affected_count} câu hỏi${skippedMsg}`,
+        title: `${actionDoneLabel} ${res.affected_count} câu hỏi${skippedMsg}`,
+        detail: res.skipped.length > 0 ? res.skipped[0]?.reason : undefined,
         tone: res.affected_count > 0 ? 'success' : 'info',
       });
       setSelectedIds(new Set());
@@ -349,6 +354,20 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
     [items, selectedIds]
   );
 
+  const hasDraftSelected = useMemo(
+    () =>
+      selectedQuestionObjects.some((q) => ['DRAFT', 'REJECTED'].includes(q.workflow_status || 'DRAFT')) ||
+      (allFilteredSelected && effectiveStats.draft_count > 0),
+    [selectedQuestionObjects, allFilteredSelected, effectiveStats.draft_count]
+  );
+
+  const hasSubmittedSelected = useMemo(
+    () =>
+      selectedQuestionObjects.some((q) => ['REVIEW', 'APPROVED'].includes(q.workflow_status || 'DRAFT')) ||
+      (allFilteredSelected && (effectiveStats.review_count > 0 || effectiveStats.approved_count > 0)),
+    [selectedQuestionObjects, allFilteredSelected, effectiveStats.review_count, effectiveStats.approved_count]
+  );
+
   const showInlineCalibration =
     bankScope === 'EXAM_BANK' && Boolean(onCalibrationFilterChange);
 
@@ -368,6 +387,120 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
     </UiSelect>
   ) : null;
 
+  const activeFilterChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; valueLabel: string; onRemove: () => void }> = [];
+    if (search.trim()) {
+      chips.push({ key: 'q', label: 'Từ khóa', valueLabel: search.trim(), onRemove: () => { onSearchChange(''); onPageChange(1); } });
+    }
+    if (workflowFilter) {
+      const wfOpt = WORKFLOW_OPTIONS.find((o) => o.value === workflowFilter);
+      chips.push({ key: 'wf', label: 'Quy trình', valueLabel: wfOpt?.label || workflowFilter, onRemove: () => { onWorkflowFilterChange(''); onPageChange(1); } });
+    }
+    if (questionTypeFilter) {
+      const tOpt = TYPE_OPTIONS.find((o) => o.value === questionTypeFilter);
+      chips.push({ key: 'type', label: 'Loại câu hỏi', valueLabel: tOpt?.label || questionTypeFilter, onRemove: () => { onQuestionTypeFilterChange(''); onPageChange(1); } });
+    }
+    if (difficultyFilter) {
+      const dOpt = DIFF_OPTIONS.find((o) => o.value === difficultyFilter);
+      chips.push({ key: 'diff', label: 'Độ khó', valueLabel: dOpt?.label || difficultyFilter, onRemove: () => { onDifficultyFilterChange(''); onPageChange(1); } });
+    }
+    if (calibrationFilter !== 'all' && onCalibrationFilterChange) {
+      chips.push({
+        key: 'cal',
+        label: 'Định cỡ',
+        valueLabel: calibrationFilter === 'calibrated' ? 'Đã có lượt làm bài' : 'Chưa có lượt làm bài',
+        onRemove: () => { onCalibrationFilterChange('all'); onPageChange(1); },
+      });
+    }
+    return chips;
+  }, [search, workflowFilter, questionTypeFilter, difficultyFilter, calibrationFilter, onSearchChange, onWorkflowFilterChange, onQuestionTypeFilterChange, onDifficultyFilterChange, onCalibrationFilterChange, onPageChange]);
+
+  const resetAllFilters = () => {
+    onSearchChange('');
+    onWorkflowFilterChange('');
+    onQuestionTypeFilterChange('');
+    onDifficultyFilterChange('');
+    if (onCalibrationFilterChange) onCalibrationFilterChange('all');
+    onPageChange(1);
+  };
+
+  const loadCalibrationReview = async () => {
+    setCalLoading(true);
+    setCalError(null);
+    try {
+      const res = await masterApi.listQuestionBank({
+        bank_scope: bankScope,
+        course_id: activeCourseId || undefined,
+        topic_id: activeTopicId || undefined,
+        chapter_id: activeChapterId || undefined,
+        lesson_id: activeLessonId || undefined,
+        question_type: questionTypeFilter || undefined,
+        difficulty: difficultyFilter || undefined,
+        workflow_status: workflowFilter || undefined,
+        q: search || undefined,
+        min_responses: MIN_CALIBRATION_REVIEW_RESPONSES,
+        page: 1,
+        page_size: 200,
+      });
+      setCalItems(res.items || []);
+      setCalTotal(Number(res.total || res.items?.length || 0));
+    } catch (e) {
+      setCalError(e);
+    } finally {
+      setCalLoading(false);
+    }
+  };
+
+  const openCalibrationReview = () => {
+    setCalView('all');
+    setCalModalOpen(true);
+    void loadCalibrationReview();
+  };
+
+  const calEvaluated = useMemo(() => {
+    return calItems
+      .map((item) => ({
+        item,
+        assessment: evaluateQuestionCalibration({
+          difficulty: item.difficulty,
+          responseCount: item.response_count,
+          correctCount: item.correct_count,
+          actualDifficulty: item.actual_difficulty,
+        }),
+      }))
+      .sort((a, b) => {
+        if (a.assessment.shouldChange !== b.assessment.shouldChange) {
+          return a.assessment.shouldChange ? -1 : 1;
+        }
+        return b.assessment.responseCount - a.assessment.responseCount;
+      });
+  }, [calItems]);
+
+  const calSummary = useMemo(() => {
+    let changeCount = 0;
+    let easierCount = 0;
+    let harderCount = 0;
+    let fitCount = 0;
+    for (const row of calEvaluated) {
+      if (row.assessment.fitDirection === 'EASIER') {
+        changeCount += 1;
+        easierCount += 1;
+      } else if (row.assessment.fitDirection === 'HARDER') {
+        changeCount += 1;
+        harderCount += 1;
+      } else if (row.assessment.fitDirection === 'FIT') {
+        fitCount += 1;
+      }
+    }
+    return { total: calEvaluated.length, changeCount, easierCount, harderCount, fitCount };
+  }, [calEvaluated]);
+
+  const calFiltered = useMemo(() => {
+    if (calView === 'change') return calEvaluated.filter((r) => r.assessment.shouldChange);
+    if (calView === 'fit') return calEvaluated.filter((r) => r.assessment.fitDirection === 'FIT');
+    return calEvaluated;
+  }, [calEvaluated, calView]);
+
   return (
     <div className="em-qb-main-card">
       {/* 1. Header ngữ cảnh + dãy nút thao tác chuẩn EduMate */}
@@ -378,15 +511,24 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
           </Btn>
           <div style={{ minWidth: 0 }}>
             <h2 className="em-qb-heading">{scopeHeading}</h2>
-            <p className="em-qb-subheading">
-              {bankScope === 'EXAM_BANK'
-                ? 'Kho Khảo thí bảo mật — Câu hỏi kiểm tra chính thức, phục vụ Ma trận & Đề\u00A0thi'
-                : 'Kho Giảng dạy — Câu hỏi luyện tập & ôn tập gắn trực tiếp vào bài giảng'}
+            <p className="em-qb-subheading tabular-nums">
+              {loading && items.length === 0 ? 'Đang tải…' : `Tổng ${effectiveStats.total_count} câu hỏi`}
             </p>
           </div>
         </div>
 
         <div className="em-qb-toolbar-actions">
+          {Boolean(onCalibrationFilterChange) && (
+            <Btn
+              small
+              variant="secondary"
+              onClick={openCalibrationReview}
+              icon={<IconChart size={14} />}
+              title={`Đánh giá lại các câu hỏi đã có tối thiểu ${MIN_CALIBRATION_REVIEW_RESPONSES} lượt làm bài`}
+            >
+              Định cỡ (≥{MIN_CALIBRATION_REVIEW_RESPONSES} lượt)
+            </Btn>
+          )}
           <Btn small variant="secondary" onClick={() => setExportOpen(true)} icon={<IconPrinter size={14} />}>
             Xuất / In rà soát câu hỏi
           </Btn>
@@ -399,12 +541,9 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
         </div>
       </div>
 
-      {/* 2. Thanh thống kê gọn nhẹ theo tổng quan, 4 mức độ khó và trạng thái duyệt */}
+      {/* 2. Thanh thống kê gọn nhẹ theo phân loại, 4 mức độ khó và trạng thái duyệt */}
       <div className="em-stats-strip" aria-label="Thống kê nhanh ngân hàng câu hỏi">
         <div className="em-stats-group em-stats-group--summary">
-          <span className="em-stats-total tabular-nums">
-            {loading && items.length === 0 ? 'Đang tải…' : `Tổng ${effectiveStats.total_count} câu`}
-          </span>
           <span className={`em-stat-item${effectiveStats.mcq_count === 0 ? ' is-zero' : ''}`}>
             <span>Trắc nghiệm</span>
             <strong className="tabular-nums">{effectiveStats.mcq_count}</strong>
@@ -450,59 +589,69 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
       </div>
 
       {/* 3. Hàng lọc ngang (4 hoặc 5 cột khi Kho Khảo thí có lọc Định cỡ) */}
-      <div className={showInlineCalibration ? 'em-qb-filters-5' : 'em-qb-filters-4'}>
-        <SearchInput
-          value={search}
-          onChange={(v) => {
-            onSearchChange(v);
-            onPageChange(1);
-          }}
-          placeholder="Tìm câu hỏi…"
-          label="Tìm nội dung câu hỏi"
+      <div className="trn-toolbar-row trn-toolbar-row--flush">
+        <div className={showInlineCalibration ? 'em-qb-filters-5' : 'em-qb-filters-4'}>
+          <SearchInput
+            value={search}
+            onChange={(v) => {
+              onSearchChange(v);
+              onPageChange(1);
+            }}
+            placeholder="Tìm câu hỏi…"
+            label="Tìm nội dung câu hỏi"
+          />
+
+          <SearchableSelect
+            searchable={false}
+            ariaLabel="Lọc theo trạng thái duyệt câu hỏi"
+            value={workflowFilter}
+            onChange={(v) => {
+              onWorkflowFilterChange(v as AssetWorkflowStatus | '');
+              onPageChange(1);
+            }}
+            options={[
+              { value: '', label: `Tất cả trạng thái (${effectiveStats.total_count})` },
+              { value: 'OFFICIAL', label: `Chính thức (${effectiveStats.official_count})` },
+              { value: 'REVIEW', label: `Chờ duyệt (${effectiveStats.review_count})` },
+              { value: 'APPROVED', label: `Đã duyệt (${effectiveStats.approved_count})` },
+              { value: 'DRAFT', label: `Bản nháp (${effectiveStats.draft_count})` },
+            ]}
+          />
+
+          <UiSelect
+            className="t-input"
+            aria-label="Lọc theo loại câu hỏi"
+            value={questionTypeFilter}
+            onChange={(e) => {
+              onQuestionTypeFilterChange(e.target.value as QuestionType | '');
+              onPageChange(1);
+            }}
+          >
+            {TYPE_OPTIONS.map((o) => (
+              <option key={o.value || 'ALL'} value={o.value}>{o.label}</option>
+            ))}
+          </UiSelect>
+
+          <UiSelect
+            className="t-input"
+            aria-label="Lọc theo độ khó"
+            value={difficultyFilter}
+            onChange={(e) => {
+              onDifficultyFilterChange(e.target.value as QuestionDifficulty | '');
+              onPageChange(1);
+            }}
+          >
+            {DIFF_OPTIONS.map((o) => (
+              <option key={o.value || 'ALL'} value={o.value}>{o.label}</option>
+            ))}
+          </UiSelect>
+          {showInlineCalibration && calibrationSelectEl}
+        </div>
+        <FilterChipBar
+          inline
+          chips={activeFilterChips}
+          onResetAll={resetAllFilters}
         />
-
-        <UiSelect
-          className="t-input"
-          aria-label="Lọc theo trạng thái duyệt"
-          value={workflowFilter}
-          onChange={(e) => {
-            onWorkflowFilterChange(e.target.value as AssetWorkflowStatus | '');
-            onPageChange(1);
-          }}
-        >
-          {WORKFLOW_OPTIONS.map((o) => (
-            <option key={o.value || 'ALL'} value={o.value}>{o.label}</option>
-          ))}
-        </UiSelect>
-
-        <UiSelect
-          className="t-input"
-          aria-label="Lọc theo loại câu hỏi"
-          value={questionTypeFilter}
-          onChange={(e) => {
-            onQuestionTypeFilterChange(e.target.value as QuestionType | '');
-            onPageChange(1);
-          }}
-        >
-          {TYPE_OPTIONS.map((o) => (
-            <option key={o.value || 'ALL'} value={o.value}>{o.label}</option>
-          ))}
-        </UiSelect>
-
-        <UiSelect
-          className="t-input"
-          aria-label="Lọc theo độ khó"
-          value={difficultyFilter}
-          onChange={(e) => {
-            onDifficultyFilterChange(e.target.value as QuestionDifficulty | '');
-            onPageChange(1);
-          }}
-        >
-          {DIFF_OPTIONS.map((o) => (
-            <option key={o.value || 'ALL'} value={o.value}>{o.label}</option>
-          ))}
-        </UiSelect>
-        {showInlineCalibration && calibrationSelectEl}
       </div>
 
       {/* 4. Thanh chọn hàng loạt */}
@@ -532,36 +681,26 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
 
           {selectedIds.size > 0 && (
             <div className="em-select-bar__actions">
-              <span className="t-small tabular-nums">
+              <span className="em-select-bar__count tabular-nums">
                 Đã chọn <strong>{selectedIds.size}</strong>
               </span>
               <Btn small variant="secondary" onClick={() => openMoveCurriculum(selectedQuestionObjects)}>
                 Chuyển chương/mục
               </Btn>
-              <Btn small variant="secondary" loading={bulkBusy} onClick={() => runBulkAction('submit_review')}>
-                Gửi duyệt
-              </Btn>
-              <UiSelect
-                className="t-input"
-                style={{ minHeight: 34, padding: '4px 10px', width: 'auto' }}
-                defaultValue=""
-                aria-label="Đổi độ khó hàng loạt"
-                onChange={(e) => {
-                  if (!e.target.value) return;
-                  runBulkAction('set_difficulty', e.target.value as QuestionDifficulty);
-                  e.target.value = '';
-                }}
-              >
-                <option value="">Đổi độ khó…</option>
-                <option value="EASY">Dễ</option>
-                <option value="MEDIUM">Trung bình</option>
-                <option value="HARD">Khó</option>
-                <option value="VERY_HARD">Rất khó</option>
-              </UiSelect>
+              {hasDraftSelected && (
+                <Btn small variant="secondary" loading={bulkBusy} onClick={() => runBulkAction('submit_review')}>
+                  Gửi duyệt
+                </Btn>
+              )}
+              {hasSubmittedSelected && (
+                <Btn small variant="primary" loading={bulkBusy} onClick={() => runBulkAction('approve')}>
+                  Duyệt đã chọn
+                </Btn>
+              )}
               <Btn small variant="danger" loading={bulkBusy} onClick={() => runBulkAction('delete')}>
                 Xóa đã chọn
               </Btn>
-              <Btn small variant="ghost" onClick={() => setSelectedIds(new Set())}>
+              <Btn small variant="secondary" onClick={() => setSelectedIds(new Set())}>
                 Bỏ chọn
               </Btn>
             </div>
@@ -607,30 +746,33 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
             const isNeedsReview = (item.workflow_status || 'DRAFT') !== 'OFFICIAL';
 
             return (
-              <article key={item.id} className={`em-qcard ${checked ? 'is-selected' : ''}`}>
+              <article
+                key={item.id}
+                className={`em-qcard ${checked ? 'is-selected' : ''}`}
+                onClick={(e) => {
+                  if ((e.target as HTMLElement).closest('button, input, a, audio, video, label')) return;
+                  onOpenDetailDrawer(item);
+                }}
+              >
                 <div className="em-qcard-top">
                   <div className="em-qcard-badges">
                     <input
                       type="checkbox"
                       className="em-qcard-checkbox"
                       checked={checked}
+                      onClick={(e) => e.stopPropagation()}
                       onChange={() => toggleSelectOne(item.id)}
                       aria-label={item.asset_code ? `Chọn câu hỏi ${item.asset_code}` : 'Chọn câu hỏi'}
                     />
                     <Badge kind="assetWorkflow" value={item.workflow_status || 'DRAFT'} />
-                    <span className="em-qbadge">
+                    <span className="em-qbadge em-qbadge--type">
                       {label('questionType', item.question_type)}
                     </span>
-                    <span className="em-qmeta-group">
-                      <span className="em-diff-dot" data-level={item.difficulty || 'MEDIUM'}>
-                        {label('difficulty', item.difficulty || 'MEDIUM')}
-                      </span>
-                      <span className="em-qmeta-sep" aria-hidden="true">·</span>
-                      <strong className="em-qmeta-score tabular-nums">{item.points}đ</strong>
-                      <span className="em-qmeta-sep" aria-hidden="true">·</span>
-                      <span className="em-qmeta-date tabular-nums">
-                        {fmtShortDate(item.updated_at || item.created_at)}
-                      </span>
+                    <span className="em-qbadge em-qbadge--diff" data-level={item.difficulty || 'MEDIUM'}>
+                      {label('difficulty', item.difficulty || 'MEDIUM')}
+                    </span>
+                    <span className="em-qbadge em-qbadge--points tabular-nums">
+                      {item.points} điểm
                     </span>
                     {calEval.responseCount > 0 && calEval.correctRatePct !== null && (
                       <span
@@ -643,7 +785,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                     )}
                   </div>
 
-                  <div className="em-qcard-actions">
+                  <div className="em-qcard-actions" onClick={(e) => e.stopPropagation()}>
                     {item.asset_id && (
                       <button
                         type="button"
@@ -695,7 +837,6 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
                   role="button"
                   tabIndex={0}
                   title="Nhấn để xem chi tiết, đáp án và giải thích"
-                  onClick={() => onOpenDetailDrawer(item)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
@@ -731,6 +872,201 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
             onPageSizeChange={onPageSizeChange}
           />
         </div>
+      )}
+
+      {/* Modal Đánh giá định cỡ câu hỏi (>= 50 lượt làm bài) */}
+      {calModalOpen && (
+        <Modal
+          width={920}
+          onClose={() => setCalModalOpen(false)}
+          title={`Đánh giá định cỡ câu hỏi (≥ ${MIN_CALIBRATION_REVIEW_RESPONSES} lượt làm bài)`}
+          footer={
+            <div className="t-actions" style={{ justifyContent: 'space-between', width: '100%', flexWrap: 'wrap', gap: 8 }}>
+              <span className="t-small" style={{ color: 'var(--text-muted)' }}>
+                Kết quả chỉ mang tính tham khảo đánh giá; hệ thống không tự thay đổi nhãn độ khó ban đầu.
+              </span>
+              <div className="t-actions">
+                <Btn variant="secondary" small onClick={() => void loadCalibrationReview()} disabled={calLoading}>
+                  Tải lại
+                </Btn>
+                <Btn variant="primary" small onClick={() => setCalModalOpen(false)}>
+                  Đóng
+                </Btn>
+              </div>
+            </div>
+          }
+        >
+          {calLoading && <Loading label={`Đang tổng hợp câu hỏi có ≥ ${MIN_CALIBRATION_REVIEW_RESPONSES} lượt làm bài…`} />}
+          {!calLoading && Boolean(calError) && (
+            <ErrorState
+              error={calError}
+              onRetry={() => void loadCalibrationReview()}
+            />
+          )}
+          {!calLoading && !calError && calEvaluated.length === 0 && (
+            <EmptyState
+              title={`Chưa có câu hỏi đạt tối thiểu ${MIN_CALIBRATION_REVIEW_RESPONSES} lượt làm bài`}
+              text={`Không tìm thấy câu hỏi nào trong phạm vi "${scopeHeading}" (và bộ lọc hiện tại) đạt ≥ ${MIN_CALIBRATION_REVIEW_RESPONSES} lượt làm bài.`}
+            />
+          )}
+          {!calLoading && !calError && calEvaluated.length > 0 && (
+            <div className="t-stack" style={{ gap: 14 }}>
+              <div className="em-stats-strip" aria-label="Tổng hợp đánh giá định cỡ">
+                <div className="em-stats-group em-stats-group--summary">
+                  <span className="em-stat-item">
+                    <span>Đủ ≥{MIN_CALIBRATION_REVIEW_RESPONSES} lượt</span>
+                    <strong className="tabular-nums">{calSummary.total}</strong>
+                  </span>
+                </div>
+                <span className="em-stats-divider" aria-hidden="true" />
+                <div className="em-stats-group">
+                  <span className={`em-stat-item${calSummary.changeCount === 0 ? ' is-zero' : ''}`}>
+                    <span className="em-stat-dot" data-tone="review" aria-hidden="true" />
+                    <span>Nên xem xét đổi mức</span>
+                    <strong className="tabular-nums">{calSummary.changeCount}</strong>
+                  </span>
+                  <span className={`em-stat-item${calSummary.easierCount === 0 ? ' is-zero' : ''}`}>
+                    <span>Dễ hơn nhãn gốc</span>
+                    <strong className="tabular-nums">{calSummary.easierCount}</strong>
+                  </span>
+                  <span className={`em-stat-item${calSummary.harderCount === 0 ? ' is-zero' : ''}`}>
+                    <span>Khó hơn nhãn gốc</span>
+                    <strong className="tabular-nums">{calSummary.harderCount}</strong>
+                  </span>
+                </div>
+                <span className="em-stats-divider" aria-hidden="true" />
+                <div className="em-stats-group">
+                  <span className={`em-stat-item${calSummary.fitCount === 0 ? ' is-zero' : ''}`}>
+                    <span className="em-stat-dot" data-tone="official" aria-hidden="true" />
+                    <span>Giữ nguyên nhãn</span>
+                    <strong className="tabular-nums">{calSummary.fitCount}</strong>
+                  </span>
+                </div>
+              </div>
+
+              <div className="t-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+                <SegmentedControl
+                  ariaLabel="Lọc kết quả đánh giá định cỡ"
+                  value={calView}
+                  onChange={setCalView}
+                  options={[
+                    { value: 'all', label: 'Tất cả', count: calSummary.total },
+                    { value: 'change', label: 'Nên xem xét đổi', count: calSummary.changeCount },
+                    { value: 'fit', label: 'Giữ nguyên', count: calSummary.fitCount },
+                  ]}
+                />
+                {calTotal > calItems.length && (
+                  <span className="t-small tabular-nums" style={{ color: 'var(--status-warning)' }}>
+                    Hiển thị {calItems.length}/{calTotal} câu đầu tiên. Thu hẹp phạm vi đề cương để rà soát thêm.
+                  </span>
+                )}
+              </div>
+
+              {calFiltered.length === 0 ? (
+                <EmptyState
+                  title="Không có câu hỏi thuộc nhóm này"
+                  text="Thử chuyển sang tab Tất cả để xem đầy đủ danh sách."
+                />
+              ) : (
+                <div className="t-table-wrap" style={{ maxHeight: '55vh', overflowY: 'auto' }}>
+                  <table className="t-table">
+                    <thead>
+                      <tr>
+                        <th style={{ minWidth: 260 }}>Câu hỏi</th>
+                        <th style={{ width: 112 }}>Lượt làm</th>
+                        <th style={{ width: 96 }}>Tỷ lệ đúng</th>
+                        <th style={{ width: 116 }}>Mức ban đầu</th>
+                        <th style={{ minWidth: 190 }}>Đánh giá đề xuất</th>
+                        <th style={{ width: 88 }}>Thao tác</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {calFiltered.map(({ item, assessment }) => {
+                        const plainPrompt = (item.prompt || '').replace(/\s+/g, ' ').trim();
+                        const truncatedPrompt = plainPrompt.length > 110
+                          ? `${plainPrompt.slice(0, 110)}…`
+                          : plainPrompt;
+                        return (
+                          <tr key={item.id}>
+                            <td>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+                                {item.asset_code && (
+                                  <span className="t-small" style={{ color: 'var(--brand-ink)', fontWeight: 600 }}>
+                                    {item.asset_code}
+                                  </span>
+                                )}
+                                <span
+                                  style={{
+                                    color: 'var(--text-primary)',
+                                    overflowWrap: 'break-word',
+                                    lineHeight: 1.4,
+                                  }}
+                                  title={plainPrompt}
+                                >
+                                  {truncatedPrompt || '(Câu hỏi không có nội dung chữ)'}
+                                </span>
+                                {item.lesson_title && (
+                                  <span className="t-small" style={{ color: 'var(--text-muted)' }}>
+                                    {item.lesson_title}
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+                            <td className="tabular-nums">
+                              <strong>{assessment.responseCount}</strong>
+                              <div className="t-small" style={{ color: 'var(--text-muted)' }}>
+                                {assessment.correctCount} đúng
+                              </div>
+                            </td>
+                            <td className="tabular-nums">
+                              <strong>{assessment.correctRatePct !== null ? `${assessment.correctRatePct}%` : '—'}</strong>
+                              {assessment.observedLevelLabel && (
+                                <div className="t-small" style={{ color: 'var(--text-muted)' }}>
+                                  {assessment.observedLevelLabel}
+                                </div>
+                              )}
+                            </td>
+                            <td>
+                              <span className="em-qbadge em-qbadge--diff" data-level={item.difficulty || 'MEDIUM'}>
+                                {assessment.initialDifficultyLabel}
+                              </span>
+                            </td>
+                            <td>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                                <Tone tone={assessment.shouldChange ? 'warning' : 'success'}>
+                                  {assessment.shouldChange ? 'Nên đổi mức' : 'Giữ nguyên'}
+                                </Tone>
+                                <span
+                                  className="t-small"
+                                  style={{ color: 'var(--text-secondary)', lineHeight: 1.35 }}
+                                  title={assessment.fullAssessment}
+                                >
+                                  {assessment.changeVerdict} · {assessment.shortAssessment}
+                                </span>
+                              </div>
+                            </td>
+                            <td>
+                              <Btn
+                                small
+                                variant="ghost"
+                                onClick={() => {
+                                  setCalModalOpen(false);
+                                  onOpenDetailDrawer(item);
+                                }}
+                              >
+                                Chi tiết
+                              </Btn>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
+        </Modal>
       )}
 
       {/* Modal Xuất / In rà soát câu hỏi */}

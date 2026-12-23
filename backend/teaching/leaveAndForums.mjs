@@ -107,6 +107,41 @@ async function assertForumAccessByForum(db, user, forum) {
   return await assertCourseForumAccess(db, user, forum.course_id);
 }
 
+const FORUM_REACTIONS = ['LIKE', 'LOVE', 'HAHA', 'WOW', 'SAD', 'ANGRY'];
+
+async function loadForumReactionsMap(db, targetType, targetIds, userId) {
+  const countsMap = new Map();
+  const mineMap = new Map();
+  if (!targetIds || targetIds.length === 0) return { countsMap, mineMap };
+  const ph = targetIds.map(() => '?').join(',');
+  const rows = await db
+    .prepare(
+      `SELECT target_id, COALESCE(reaction_type, 'LIKE') AS reaction_type, COUNT(*) AS cnt
+       FROM teaching_forum_helpful
+       WHERE target_type = ? AND target_id IN (${ph})
+       GROUP BY target_id, COALESCE(reaction_type, 'LIKE')`
+    )
+    .all(targetType, ...targetIds);
+  for (const r of rows) {
+    const type = FORUM_REACTIONS.includes(r.reaction_type) ? r.reaction_type : 'LIKE';
+    if (!countsMap.has(r.target_id)) countsMap.set(r.target_id, {});
+    const bucket = countsMap.get(r.target_id);
+    bucket[type] = (bucket[type] || 0) + Number(r.cnt || 0);
+  }
+  const myRows = await db
+    .prepare(
+      `SELECT target_id, COALESCE(reaction_type, 'LIKE') AS reaction_type
+       FROM teaching_forum_helpful
+       WHERE user_id = ? AND target_type = ? AND target_id IN (${ph})`
+    )
+    .all(userId, targetType, ...targetIds);
+  for (const r of myRows) {
+    const type = FORUM_REACTIONS.includes(r.reaction_type) ? r.reaction_type : 'LIKE';
+    mineMap.set(r.target_id, type);
+  }
+  return { countsMap, mineMap };
+}
+
 async function hydrateForumThreads(db, forum, user, { canModerate, category, search, lessonId }) {
   const clauses = ['t.forum_id = ?'];
   const params = [forum.id];
@@ -135,20 +170,22 @@ async function hydrateForumThreads(db, forum, user, { canModerate, category, sea
     )
     .all(...params);
 
-  const helpfulIds = new Set(
-    (await db
-      .prepare("SELECT target_id FROM teaching_forum_helpful WHERE user_id = ? AND target_type = 'THREAD'")
-      .all(user.id))
-      .map((r) => r.target_id)
-  );
+  const threadIds = rows.map((r) => r.id);
+  const { countsMap, mineMap } = await loadForumReactionsMap(db, 'THREAD', threadIds, user.id);
 
-  return rows.map((r) => ({
-    ...r,
-    is_pinned: Boolean(r.is_pinned),
-    is_locked: Boolean(r.is_locked),
-    is_hidden: Boolean(r.is_hidden),
-    helpful_by_me: helpfulIds.has(r.id),
-  }));
+  return rows.map((r) => {
+    const myReaction = mineMap.get(r.id) || null;
+    return {
+      ...r,
+      image_url: r.image_url || null,
+      is_pinned: Boolean(r.is_pinned),
+      is_locked: Boolean(r.is_locked),
+      is_hidden: Boolean(r.is_hidden),
+      helpful_by_me: Boolean(myReaction),
+      my_reaction: myReaction,
+      reactions: countsMap.get(r.id) || {},
+    };
+  });
 }
 
 export function registerLeaveAndForumRoutes(route) {
@@ -576,8 +613,15 @@ export function registerLeaveAndForumRoutes(route) {
       fail(403, 'ANNOUNCEMENT_MODERATOR_ONLY', 'Chỉ giảng viên hoặc người kiểm duyệt mới được đăng thông báo chính thức.');
     }
 
-    const title = text(body, 'title', { required: true, max: 200, label: 'tiêu đề bài viết' });
     const bodyText = text(body, 'body', { required: true, max: 10000, label: 'nội dung bài viết' });
+    const rawTitle = text(body, 'title', { max: 200, label: 'tiêu đề bài viết' });
+    const title = rawTitle || bodyText.replace(/\s+/g, ' ').slice(0, 90);
+    const rawImageUrl = text(body, 'image_url', { max: 500, label: 'liên kết ảnh' }) || null;
+    const imgCheck = sanitizeExternalHttpUrl(rawImageUrl);
+    if (!imgCheck.ok) {
+      fail(422, 'INVALID_IMAGE_URL', imgCheck.message, { field: 'image_url' });
+    }
+    const imageUrl = imgCheck.url;
     const lessonId = text(body, 'lesson_id', { max: 80, label: 'bài học liên quan' }) || null;
     const isPinned = body?.is_pinned && access.can_moderate ? 1 : 0;
 
@@ -589,20 +633,23 @@ export function registerLeaveAndForumRoutes(route) {
     await db.prepare(
       `INSERT INTO teaching_forum_threads
          (id, forum_id, lesson_id, author_id, author_name, author_role, category,
-          title, body, is_pinned, is_locked, is_hidden, helpful_count, reply_count,
+          title, body, image_url, is_pinned, is_locked, is_hidden, helpful_count, reply_count,
           last_activity_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?, ?)`
-    ).run(id, forum.id, lessonId, user.id, user.full_name, authorRole, category, title, bodyText, isPinned, now, now, now);
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, 0, ?, ?, ?)`
+    ).run(id, forum.id, lessonId, user.id, user.full_name, authorRole, category, title, bodyText, imageUrl, isPinned, now, now, now);
 
     const created = await db.prepare('SELECT * FROM teaching_forum_threads WHERE id = ?').get(id);
     return [
       201,
       {
         ...created,
+        image_url: created.image_url || null,
         is_pinned: Boolean(created.is_pinned),
         is_locked: Boolean(created.is_locked),
         is_hidden: Boolean(created.is_hidden),
         helpful_by_me: false,
+        my_reaction: null,
+        reactions: {},
       },
     ];
   });
@@ -624,29 +671,35 @@ export function registerLeaveAndForumRoutes(route) {
       )
       .all(thread.id);
 
-    const helpfulTargets = new Set(
-      (await db
-        .prepare("SELECT target_id FROM teaching_forum_helpful WHERE user_id = ?")
-        .all(user.id))
-        .map((r) => r.target_id)
-    );
+    const { countsMap: tCounts, mineMap: tMine } = await loadForumReactionsMap(db, 'THREAD', [thread.id], user.id);
+    const replyIds = replies.map((r) => r.id);
+    const { countsMap: rCounts, mineMap: rMine } = await loadForumReactionsMap(db, 'REPLY', replyIds, user.id);
+    const threadMyReaction = tMine.get(thread.id) || null;
 
     return {
       forum,
       can_moderate: access.can_moderate,
       thread: {
         ...thread,
+        image_url: thread.image_url || null,
         is_pinned: Boolean(thread.is_pinned),
         is_locked: Boolean(thread.is_locked),
         is_hidden: Boolean(thread.is_hidden),
-        helpful_by_me: helpfulTargets.has(thread.id),
+        helpful_by_me: Boolean(threadMyReaction),
+        my_reaction: threadMyReaction,
+        reactions: tCounts.get(thread.id) || {},
       },
-      replies: replies.map((r) => ({
-        ...r,
-        is_hidden: Boolean(r.is_hidden),
-        is_endorsed: Boolean(r.is_endorsed),
-        helpful_by_me: helpfulTargets.has(r.id),
-      })),
+      replies: replies.map((r) => {
+        const myReaction = rMine.get(r.id) || null;
+        return {
+          ...r,
+          is_hidden: Boolean(r.is_hidden),
+          is_endorsed: Boolean(r.is_endorsed),
+          helpful_by_me: Boolean(myReaction),
+          my_reaction: myReaction,
+          reactions: rCounts.get(r.id) || {},
+        };
+      }),
     };
   });
 
@@ -698,7 +751,59 @@ export function registerLeaveAndForumRoutes(route) {
     });
 
     const created = await db.prepare('SELECT * FROM teaching_forum_replies WHERE id = ?').get(id);
-    return [201, { ...created, is_hidden: false, is_endorsed: false, helpful_by_me: false }];
+    return [201, { ...created, is_hidden: false, is_endorsed: false, helpful_by_me: false, my_reaction: null, reactions: {} }];
+  });
+
+  route('DELETE', '/forum-threads/:threadId', async ({ db, user, params }) => {
+    const thread = await db.prepare('SELECT * FROM teaching_forum_threads WHERE id = ?').get(params.threadId);
+    if (!thread) fail(404, 'THREAD_NOT_FOUND', 'Không tìm thấy bài viết.');
+    const forum = await db.prepare('SELECT * FROM teaching_forums WHERE id = ?').get(thread.forum_id);
+    const access = await assertForumAccessByForum(db, user, forum);
+    const isOwner = thread.author_id === user.id;
+    if (!isOwner && !access.can_moderate) {
+      fail(403, 'FORUM_DELETE_FORBIDDEN', 'Bạn chỉ được xóa bài viết của chính mình hoặc cần quyền kiểm duyệt.');
+    }
+    await tx(db, async () => {
+      const replyIds = (await db.prepare('SELECT id FROM teaching_forum_replies WHERE thread_id = ?').all(thread.id)).map((r) => r.id);
+      if (replyIds.length > 0) {
+        const ph = replyIds.map(() => '?').join(',');
+        await db.prepare(`DELETE FROM teaching_forum_helpful WHERE target_type = 'REPLY' AND target_id IN (${ph})`).run(...replyIds);
+        await db.prepare(`DELETE FROM teaching_forum_reports WHERE target_type = 'REPLY' AND target_id IN (${ph})`).run(...replyIds);
+      }
+      await db.prepare("DELETE FROM teaching_forum_helpful WHERE target_type = 'THREAD' AND target_id = ?").run(thread.id);
+      await db.prepare("DELETE FROM teaching_forum_reports WHERE target_type = 'THREAD' AND target_id = ?").run(thread.id);
+      await db.prepare('DELETE FROM teaching_forum_replies WHERE thread_id = ?').run(thread.id);
+      await db.prepare('DELETE FROM teaching_forum_threads WHERE id = ?').run(thread.id);
+    });
+    return { deleted_id: thread.id };
+  });
+
+  route('DELETE', '/forum-replies/:replyId', async ({ db, user, params }) => {
+    const reply = await db.prepare('SELECT * FROM teaching_forum_replies WHERE id = ?').get(params.replyId);
+    if (!reply) fail(404, 'REPLY_NOT_FOUND', 'Không tìm thấy bình luận.');
+    const thread = await db.prepare('SELECT * FROM teaching_forum_threads WHERE id = ?').get(reply.thread_id);
+    const forum = await db.prepare('SELECT * FROM teaching_forums WHERE id = ?').get(thread.forum_id);
+    const access = await assertForumAccessByForum(db, user, forum);
+    const isOwner = reply.author_id === user.id;
+    if (!isOwner && !access.can_moderate) {
+      fail(403, 'FORUM_DELETE_FORBIDDEN', 'Bạn chỉ được xóa bình luận của chính mình hoặc cần quyền kiểm duyệt.');
+    }
+    const now = nowIso();
+    await tx(db, async () => {
+      const childIds = (await db.prepare('SELECT id FROM teaching_forum_replies WHERE parent_reply_id = ?').all(reply.id)).map((r) => r.id);
+      const delIds = [reply.id, ...childIds];
+      const ph = delIds.map(() => '?').join(',');
+      await db.prepare(`DELETE FROM teaching_forum_helpful WHERE target_type = 'REPLY' AND target_id IN (${ph})`).run(...delIds);
+      await db.prepare(`DELETE FROM teaching_forum_reports WHERE target_type = 'REPLY' AND target_id IN (${ph})`).run(...delIds);
+      await db.prepare(`DELETE FROM teaching_forum_replies WHERE id IN (${ph})`).run(...delIds);
+      await db.prepare(
+        `UPDATE teaching_forum_threads
+         SET reply_count = (SELECT COUNT(*) FROM teaching_forum_replies WHERE thread_id = ? AND is_hidden = 0),
+             updated_at = ?
+         WHERE id = ?`
+      ).run(thread.id, now, thread.id);
+    });
+    return { deleted_id: reply.id };
   });
 
   route('POST', '/forum-threads/:threadId/moderate', async ({ db, user, body, params }) => {
@@ -781,6 +886,10 @@ export function registerLeaveAndForumRoutes(route) {
   route('POST', '/forum-helpful', async ({ db, user, body }) => {
     const targetType = oneOf(body, 'target_type', ['THREAD', 'REPLY'], { required: true, label: 'loại nội dung' });
     const targetId = text(body, 'target_id', { required: true, max: 80, label: 'mã nội dung' });
+    const rawReaction = typeof body?.reaction_type === 'string' ? body.reaction_type.trim().toUpperCase() : '';
+    const reactionType = rawReaction
+      ? oneOf({ reaction_type: rawReaction }, 'reaction_type', FORUM_REACTIONS, { label: 'cảm xúc' })
+      : null;
 
     let forumId;
     if (targetType === 'THREAD') {
@@ -797,20 +906,26 @@ export function registerLeaveAndForumRoutes(route) {
     await assertForumAccessByForum(db, user, forum);
 
     const existing = await db
-      .prepare('SELECT id FROM teaching_forum_helpful WHERE target_type = ? AND target_id = ? AND user_id = ?')
+      .prepare("SELECT id, COALESCE(reaction_type, 'LIKE') AS reaction_type FROM teaching_forum_helpful WHERE target_type = ? AND target_id = ? AND user_id = ?")
       .get(targetType, targetId, user.id);
 
-    let active = false;
+    let myReaction = null;
     let count = 0;
     await tx(db, async () => {
       if (existing) {
-        await db.prepare('DELETE FROM teaching_forum_helpful WHERE id = ?').run(existing.id);
-        active = false;
+        if (!reactionType || existing.reaction_type === reactionType) {
+          await db.prepare('DELETE FROM teaching_forum_helpful WHERE id = ?').run(existing.id);
+          myReaction = null;
+        } else {
+          await db.prepare('UPDATE teaching_forum_helpful SET reaction_type = ? WHERE id = ?').run(reactionType, existing.id);
+          myReaction = reactionType;
+        }
       } else {
+        const nextReaction = reactionType || 'LIKE';
         await db.prepare(
-          'INSERT INTO teaching_forum_helpful (id, target_type, target_id, user_id, created_at) VALUES (?, ?, ?, ?, ?)'
-        ).run(crypto.randomUUID(), targetType, targetId, user.id, nowIso());
-        active = true;
+          'INSERT INTO teaching_forum_helpful (id, target_type, target_id, user_id, reaction_type, created_at) VALUES (?, ?, ?, ?, ?, ?)'
+        ).run(crypto.randomUUID(), targetType, targetId, user.id, nextReaction, nowIso());
+        myReaction = nextReaction;
       }
       count = (await db
         .prepare('SELECT COUNT(*) n FROM teaching_forum_helpful WHERE target_type = ? AND target_id = ?')
@@ -819,7 +934,15 @@ export function registerLeaveAndForumRoutes(route) {
       await db.prepare(`UPDATE ${tbl} SET helpful_count = ? WHERE id = ?`).run(count, targetId);
     });
 
-    return { target_type: targetType, target_id: targetId, helpful_by_me: active, helpful_count: count };
+    const { countsMap } = await loadForumReactionsMap(db, targetType, [targetId], user.id);
+    return {
+      target_type: targetType,
+      target_id: targetId,
+      helpful_by_me: Boolean(myReaction),
+      helpful_count: Number(count || 0),
+      my_reaction: myReaction,
+      reactions: countsMap.get(targetId) || {},
+    };
   });
 
   route('POST', '/forum-reports', async ({ db, user, body }) => {

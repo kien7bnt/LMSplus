@@ -6,11 +6,12 @@
  */
 
 import crypto from 'node:crypto';
+import { appCache } from '../common/cache.mjs';
 import {
   fail, nowIso, text, intField, oneOf, dateField, isoDateTimeField, tx, mapAsync,
 } from './http.mjs';
 import {
-  canManageCourse, canViewCourse, canApproveDepartmentAcademic, hasRbacPermission, isAdmin, isStaff, isHeadOfDepartment, isInstructor, sameDept, safeJson,
+  DEFAULT_TENANT_ID, canManageCourse, canViewCourse, canApproveDepartmentAcademic, hasRbacPermission, isAdmin, isStaff, isHeadOfDepartment, isInstructor, sameDept, sameTenant, safeJson, userTenantId,
 } from './scope.mjs';
 import { buildCourseSnapshotPayload } from './masterSchema.mjs';
 import { syncCohortRosterToClasses } from './curriculaAndCohorts.mjs';
@@ -147,9 +148,10 @@ export function registerTrainingPrepRoutes(route) {
       )
       .all(course.id);
 
+    const courseTenantId = course.tenant_id || DEFAULT_TENANT_ID;
     const candidateCourses = await db
-      .prepare("SELECT id, code, title, subject, lifecycle_status FROM courses WHERE id <> ? AND status <> 'ARCHIVED' ORDER BY code")
-      .all(course.id);
+      .prepare(`SELECT id, code, title, subject, lifecycle_status FROM courses WHERE id <> ? AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? AND status <> 'ARCHIVED' ORDER BY code`)
+      .all(course.id, courseTenantId);
 
     const rawComponents = await db
       .prepare('SELECT * FROM course_assessment_components WHERE course_id = ? ORDER BY sort_order, id')
@@ -832,7 +834,9 @@ export function registerTrainingPrepRoutes(route) {
       .prepare('SELECT id, version_number, version_label, status, changelog_note, published_by_name, published_at FROM curriculum_versions WHERE curriculum_id = ? ORDER BY version_number DESC')
       .all(curr.id);
 
-    const templates = await db.prepare("SELECT * FROM certificate_templates WHERE status = 'ACTIVE' ORDER BY code").all();
+    const templates = await db
+      .prepare(`SELECT * FROM certificate_templates WHERE status = 'ACTIVE' AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? ORDER BY code`)
+      .all(curr.tenant_id || userTenantId(user));
     const auditLogs = await db.prepare('SELECT * FROM curriculum_audit_logs WHERE curriculum_id = ? ORDER BY created_at DESC LIMIT 40').all(curr.id);
     const outcomesReport = await buildPloCloCoverageReport(db, freshCurr, freshCurr.published_version_id || null);
 
@@ -1268,6 +1272,7 @@ export function registerTrainingPrepRoutes(route) {
   route('POST', '/training/cohorts/initialize', async ({ db, user, body }) => {
     const curriculumId = text(body, 'curriculum_id', { required: true, max: 64, label: 'khung chương trình' });
     const curr = await requireCurriculumRow(db, curriculumId);
+    if (!sameTenant(user, curr)) fail(403, 'OUT_OF_SCOPE', 'Khung chương trình thuộc trung tâm đào tạo khác.');
     requireApprovePermission(user, curr.department_id);
     if ((isAdmin(user) || isStaff(user)) && !hasRbacPermission(user, 'cohorts.manage', true)) {
       fail(403, 'FORBIDDEN', 'Tài khoản của bạn chưa được cấp quyền quản lý Lớp khóa học.');
@@ -1280,6 +1285,7 @@ export function registerTrainingPrepRoutes(route) {
       body,
       syncCohortRoster: syncCohortRosterToClasses,
     });
+    appCache.invalidatePrefix(db, 'departments');
     return [201, {
       cohort_id: res.cohort_id,
       curriculum_version_id: res.curriculum_version_id,

@@ -1,21 +1,28 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AuthenticatedUser } from '../api/elearningClient';
+import { AuthenticatedUser, getActiveTenantId, setActiveTenantId } from '../api/elearningClient';
 import { getRoleDisplayName } from '../components/elearning/AuthPage';
 import { IconChevronDown, IconLogOut } from '../teaching/components/Icons';
-import { Btn, ThemeSwitcher } from '../teaching/ui';
-import { ThemeMode, UserRole } from '../types/elearning';
+import { Btn, SearchableSelect, SegmentedControl } from '../teaching/ui';
+import { UserRole } from '../types/elearning';
+import { NavLayoutMode } from './navigationConfig';
 
 interface UserProfileMenuProps {
   user: AuthenticatedUser;
-  theme: ThemeMode;
-  onChangeTheme: (next: ThemeMode) => void;
+  canSwitchNavLayout?: boolean;
+  navLayout?: NavLayoutMode;
+  onChangeNavLayout?: (next: NavLayoutMode) => void;
+  railCollapsed?: boolean;
+  onToggleRail?: () => void;
   onLogout: () => void;
 }
 
 export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({
   user,
-  theme,
-  onChangeTheme,
+  canSwitchNavLayout = false,
+  navLayout = 'vertical',
+  onChangeNavLayout,
+  railCollapsed = false,
+  onToggleRail,
   onLogout,
 }) => {
   const [open, setOpen] = useState(false);
@@ -24,7 +31,9 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({
   useEffect(() => {
     if (!open) return undefined;
     const onOutside = (e: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+      const target = e.target as Element | null;
+      if (target?.closest?.('.t-select-popover')) return;
+      if (wrapRef.current && !wrapRef.current.contains(target as Node)) {
         setOpen(false);
       }
     };
@@ -77,14 +86,71 @@ export const UserProfileMenu: React.FC<UserProfileMenuProps> = ({
             <span className="tabular-nums" style={{ display: 'block', fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
               {allRolesLabel}{user.code ? ` · Mã số ${user.code}` : ''}
             </span>
+            {user.tenant?.name && (
+              <span style={{ display: 'block', fontSize: 12, fontWeight: 600, color: 'var(--brand-ink)', marginTop: 4 }}>
+                {user.tenant.name}
+              </span>
+            )}
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>
-              Giao diện hiển thị
-            </span>
-            <ThemeSwitcher theme={theme} onChange={onChangeTheme} />
-          </div>
+          {(user.available_tenants?.length || 0) > 1 && (
+            <div className="saas-nav-settings-block">
+              <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>
+                Trung tâm đào tạo
+              </span>
+              <SearchableSelect
+                size="sm"
+                searchable={(user.available_tenants?.length || 0) >= 6}
+                ariaLabel="Chọn trung tâm đào tạo"
+                value={getActiveTenantId() || user.tenant?.id || ''}
+                onChange={(val) => {
+                  setOpen(false);
+                  if (val) setActiveTenantId(val, true);
+                }}
+                options={(user.available_tenants || []).map((t) => ({
+                  value: t.id,
+                  code: t.code,
+                  label: t.name,
+                }))}
+              />
+            </div>
+          )}
+
+          {canSwitchNavLayout && onChangeNavLayout && (
+            <div className="saas-nav-settings-block">
+              <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>
+                Bố cục thanh điều hướng
+              </span>
+              <div className="trn-segmented--full-wrap">
+                <SegmentedControl
+                  size="sm"
+                  ariaLabel="Chọn bố cục thanh điều hướng"
+                  value={navLayout}
+                  onChange={onChangeNavLayout}
+                  options={[
+                    { value: 'vertical', label: 'Menu dọc' },
+                    { value: 'horizontal', label: 'Menu ngang' },
+                  ]}
+                />
+              </div>
+              {navLayout === 'vertical' && onToggleRail && (
+                <div className="trn-segmented--full-wrap">
+                  <SegmentedControl
+                    size="sm"
+                    ariaLabel="Độ rộng thanh menu dọc"
+                    value={railCollapsed ? 'rail' : 'expanded'}
+                    onChange={(val) => {
+                      if ((val === 'rail') !== Boolean(railCollapsed)) onToggleRail();
+                    }}
+                    options={[
+                      { value: 'expanded', label: 'Mở rộng' },
+                      { value: 'rail', label: 'Thu gọn icon' },
+                    ]}
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
           <Btn
             variant="danger"

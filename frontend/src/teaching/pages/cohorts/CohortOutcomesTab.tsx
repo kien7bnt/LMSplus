@@ -203,7 +203,7 @@ export const CohortOutcomesTab: React.FC<{
                       <th className="num" style={{ width: 64 }}>Chưa đạt</th>
                       <th className="num" style={{ width: 82 }}>Chưa đủ / Chấm</th>
                       <th className="num" style={{ width: 76 }}>Tỷ lệ (Tổng)</th>
-                      <th className="num" style={{ width: 108 }}>Tỷ lệ (Đã đánh giá)</th>
+                      <th className="num">Tỷ lệ đã chấm</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -249,7 +249,7 @@ export const CohortOutcomesTab: React.FC<{
                       <th className="num" style={{ width: 88 }}>Số chuẩn đầu ra</th>
                       <th className="num" style={{ width: 104 }}>Lượt đạt / Tổng</th>
                       <th className="num" style={{ width: 96 }}>Tỷ lệ (Tổng)</th>
-                      <th className="num" style={{ width: 120 }}>Tỷ lệ (Đánh giá đủ)</th>
+                      <th className="num">Tỷ lệ đủ ĐK</th>
                     </tr>
                   </thead>
                   <tbody>

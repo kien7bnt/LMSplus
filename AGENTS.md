@@ -3,7 +3,7 @@
 > Tài liệu hướng dẫn hợp nhất dành cho AI Agent, coding assistant và thành viên kỹ thuật khi đọc, phân tích, thiết kế, sửa đổi hoặc phát triển dự án **LMSPLUS (LMS E-Learning)**.
 >
 > - **Nguyên tắc ưu tiên:** Đọc mã nguồn và cấu trúc hiện tại trước khi kết luận. Không tự giả định kiến trúc, không tạo hệ thống song song và không phá vỡ chức năng đang hoạt động.
-> - **Active Design Standard:** `UI/UX Pro Max` + `Impeccable` + `Airbnb DLS` + `Multi-Theme Token System`
+> - **Active Design Standard:** `SaaS Academic LMS Standard (Trenning SaaS LMS UX × EduDigital Data Patterns × Azure Blue-White 3-Tier Tokens)`
 
 ---
 
@@ -25,7 +25,7 @@ Không mặc định rằng tất cả các module trên đã tồn tại hoặc
 
 ## 2. Thư mục làm việc
 
-- Thư mục dự án và workspace: `D:\LMS elearning`.
+- Thư mục dự án và workspace: thư mục chứa `AGENTS.md` (repository root hiện tại, VD `d:\LMS+new\LMSplus-main`).
 - Luôn bắt đầu bằng việc kiểm tra nội dung thư mục này và xác định chính xác repository root.
 - Tự nhận diện các thư mục frontend, backend, migrations, tests, scripts, deployment và docs.
 - Không sử dụng hoặc tham chiếu đường dẫn workspace cũ.
@@ -54,13 +54,13 @@ Trước khi thay đổi bất kỳ thành phần nào:
 
 Khi tạo mới, chỉnh sửa hoặc đánh giá bất kỳ giao diện (Frontend/UI/UX) nào trong dự án, **BẮT BUỘC** thực hiện thêm các bước sau:
 
-1. **Đọc Design Blueprint:**
-   - Luôn đọc [`design-system/lms-elearning/MASTER.md`](./design-system/lms-elearning/MASTER.md) để nắm bộ token, lưới không gian và quy tắc component.
+1. **Đọc Design Blueprint & Patterns:**
+   - Luôn đọc [`design-system/lms-elearning/MASTER.md`](./design-system/lms-elearning/MASTER.md) và [`design-system/lms-elearning/PATTERNS.md`](./design-system/lms-elearning/PATTERNS.md) để nắm bộ token, 3 chế độ App Shell, 6 mẫu dữ liệu quản trị và luồng thao tác Trenning SaaS LMS.
    - Nếu đang làm việc trên một trang cụ thể, kiểm tra file ghi đè trong `design-system/lms-elearning/pages/<page-name>.md`.
 2. **Kích hoạt Skill Chuyên biệt:**
    - Khi thực hiện thiết kế mới, tối ưu giao diện hoặc chạy các lệnh `/impeccable` (`critique`, `audit`, `polish`, `typeset`, `colorize`, `animate`, `distill`, `bolder`, `quieter`), hãy đọc và làm theo hướng dẫn trong [`.agents/skills/ui-ux-standard/SKILL.md`](./.agents/skills/ui-ux-standard/SKILL.md).
-3. **Sử dụng Theme Tokens:**
-   - Tuyệt đối không hardcode mã màu Hex rải rác trong component. Luôn dùng biến CSS từ [`theme/tokens.css`](./theme/tokens.css) hoặc class cấu hình trong [`theme/tailwind.preset.js`](./theme/tailwind.preset.js).
+3. **Sử dụng Theme Tokens & Primitive dùng chung:**
+   - Tuyệt đối không hardcode mã màu Hex rải rác trong component hoặc CSS mới. Luôn dùng biến CSS từ [`theme/tokens.css`](./theme/tokens.css) (giữ nguyên bảng màu gốc xanh–trắng `#0170F0` / `#FFFFFF` / `#F5F7FB`), tái sử dụng primitive trong [`frontend/src/teaching/ui.tsx`](./frontend/src/teaching/ui.tsx) và style trong [`frontend/src/styles/trenning-saas.css`](./frontend/src/styles/trenning-saas.css). Không tự tạo thêm họ tiền tố CSS mới chồng lấp.
 
 ### 3.3. Lập kế hoạch thay đổi
 
@@ -240,52 +240,41 @@ Quy tắc đã thống nhất:
 
 ---
 
-## 9. Quy tắc UI/UX & Chuẩn Thiết kế (UI/UX Pro Max × Impeccable × Airbnb DLS)
+## 9. Quy tắc UI/UX & Chuẩn Thiết kế (Trenning SaaS LMS × EduDigital Patterns × Blue-White Tokens)
 
-### 9.1. Nguyên tắc UX và luồng thao tác chung
+### 9.1. Nguyên tắc Shell 3 chế độ & Giữ nguyên Bảng màu Xanh–Trắng
+- **Bảng màu chuẩn cố định (`theme/tokens.css`):** Giữ nguyên sắc xanh học thuật `--brand-primary: #0170F0`, nền shell `--bg-shell-canvas: #F5F7FB`, nền card `--bg-surface: #FFFFFF`, viền mảnh `--border-subtle: #E6EAF0` (cùng 2 preset `cinema-dark` và `babu-academy`). Tuyệt đối **không** mang màu tím của bản mẫu Dribbble Trenning vào dự án, và **không** áp mẫu B2C Marketplace (giá bán lẻ, tim wishlist, thanh search 64px) lên màn quản trị đào tạo.
+- **3 chế độ App Shell nhất quán:**
+  1. **Teaching / Admin Workspace:** Sidebar trái thu gọn được (`244px` ↔ `68px` icon rail) + TopHeader gọn có ô mở Tìm kiếm toàn cục (`Ctrl+K`) và nút `+ Tạo mới` (Quick-Create Modal).
+  2. **Learner Portal (`/learn`):** Thanh điều hướng ngang nhẹ nhàng ở TopHeader + Tìm kiếm nhanh, không sidebar trái cố định trên desktop.
+  3. **Focused Studio / Wizard / Exam-Take:** Thu gọn điều hướng toàn cục để tập trung toàn màn hình cho Lesson Studio, Wizard tạo Khung chương trình, hoặc Làm bài thi.
+- Ưu tiên luồng công việc thực tế, giảm số lần nhấp, giữ đầy đủ loading, error, empty, success, disabled state, xác nhận thao tác phá hủy và cảnh báo dữ liệu chưa lưu.
+- Không dùng dữ liệu giả để thay thế API thật, không hiển thị nút chưa hoạt động, không để lộ mã key/enum kỹ thuật thô ra giao diện.
 
-- Ưu tiên giao diện nhất quán với design system và component hiện tại.
-- Không tạo một hệ thống design mới nếu dự án đã có design system.
-- Thiết kế responsive cho desktop, tablet và mobile.
-- Ưu tiên luồng công việc thực tế, giảm số lần nhấp và tránh biểu mẫu quá dài.
-- Danh sách lớn cần tìm kiếm, lọc, phân trang và trạng thái rỗng rõ ràng.
-- Có loading, error, empty, success và disabled state phù hợp.
-- Có xác nhận trước thao tác phá hủy hoặc ảnh hưởng diện rộng.
-- Có cảnh báo khi người dùng rời trang nếu còn dữ liệu chưa lưu.
-- Giữ khả năng truy cập: nhãn input rõ ràng, điều hướng bàn phím và tương phản phù hợp.
-- Không dùng dữ liệu giả để thay thế API thật trong tính năng được yêu cầu hoàn thiện.
-- Không hiển thị nút hoặc chức năng chưa hoạt động như thể đã hoàn thiện.
-- Không để lộ mã key nội bộ, enum kỹ thuật thô hoặc mã đặc tả nội bộ ra giao diện người dùng cuối.
+### 9.2. 7 Quy tắc Tối giản Thao tác & Chuẩn Bố cục (`PATTERNS.md`)
+1. **Tối đa 1 nút `primary` mỗi vùng:** Khi header có `> 3` hành động, gom các thao tác phụ/xóa (Sao chép, Lưu trữ, Sửa thông tin, Xóa) vào `<ActionMenu />` (`⋯`).
+2. **Giới hạn Tab ngang `≤ 5–6` mục:** Cấm dàn 8–13 tab trên cùng một màn chi tiết; phải gom theo nhóm nghiệp vụ và dùng `<SegmentedControl />` bên trong khi cần chuyển chế độ con, đồng thời giữ tương thích ngược mọi query URL (`?tab=...`, `?section=...`).
+3. **Chọn nhanh dạng viên thuốc (`<SegmentedControl />`):** Mọi bộ lọc hoặc chế độ xem có `≤ 5` lựa chọn loại trừ nhau bắt buộc dùng `SegmentedControl` (1 click) thay vì dropdown Select.
+4. **Chi tiết có cột tóm tắt dính (`<SummaryRailLayout />`, 8/4):** Nội dung chính bên trái, 3–5 chỉ số quan trọng + 1 CTA chính bên phải (`position: sticky`).
+5. **Dữ liệu phân cấp dùng Cây + Chi tiết (`4/8` Master–Detail):** Cây tìm kiếm bỏ dấu tiếng Việt + hỗ trợ phím mũi tên bên trái, form/chi tiết sửa nhanh tại chỗ bên phải, đồng bộ nút đang chọn lên URL (`?node=` hoặc `?dept=`).
+6. **Luồng Khởi tạo & Chọn hàng loạt kiểu Trenning:** Tạo Khung chương trình dùng `WizardSheetModal` 3 bước + Trục lộ trình dọc (`Vertical Stage Timeline`) có nút `+` chèn nhanh; chọn nhiều môn học hoặc ghi danh nhiều học viên dùng `TwoPanePickerModal` 2 cột (`Khả dụng` | `Đã chọn (N)`).
+7. **Kỷ luật Bảng, Lưới thẻ & Thẻ phẳng:**
+   - Card đứng yên phẳng với viền `1px solid var(--border-subtle)`, không đổ bóng nền; bóng `--shadow-card-hover` chỉ dùng cho thẻ `.edu-card-hover` khi hover, popover, dropdown và modal.
+   - Bảng dữ liệu có 1 link mỏ neo đậm ở tên bản ghi; **không** đặt nút `IconEye` ("Xem chi tiết") lặp lại ở cột thao tác; mã bản ghi dùng `<CodeChip />` (`edu-code`); badge viên thuốc **chỉ dùng cho trạng thái**; phân biệt loại học liệu bằng `<ContentTypeSymbol />` nền `--edu-tint-*` nhẹ.
+   - Trong Grid thẻ bấm được, tuyệt đối **không** lồng `<button>` hoặc `<a>` bên trong thẻ `<Link>`.
 
-### 9.2. Trải nghiệm giảng viên
+### 9.3. Trải nghiệm giảng viên
+- Dashboard có thanh **Tạo nhanh theo vai trò** (`+ Môn học`, `+ Khung chương trình`, `+ Khóa học`, `+ Ngân hàng học liệu`, `+ Lịch giảng dạy`), KPI Strip phẳng 4 ô nền trắng + ô icon màu nhạt, lịch giảng dạy bên phải và danh sách đầu việc cần xử lý ngay.
+- Tách rõ quản lý nội dung khóa học với vận hành lớp học; điểm danh trên một màn hình, hạn chế chuyển trang và thao tác lặp.
 
-Khi tối ưu nghiệp vụ giảng viên, ưu tiên:
-- Dashboard thể hiện lớp sắp diễn ra, công việc cần xử lý và thông báo quan trọng.
-- Truy cập nhanh khóa học, lớp học, nội dung, điểm danh và kết quả.
-- Tách rõ quản lý nội dung khóa học với vận hành lớp học.
-- Điểm danh trên một màn hình, hạn chế chuyển trang và thao tác lặp.
-- Hiển thị trạng thái lưu và kết quả thao tác rõ ràng.
-
-### 9.3. Luật Cấm "AI Slop" Tuyệt đối (Impeccable Deterministic Rules)
-
-Không bao giờ sinh ra các mẫu giao diện "công nghiệp AI" sau đây:
-
-- **CẤM `purple-gradient` / `neon-slop`:** Không dùng nền hoặc nút bấm gradient tím-xanh-hồng (`from-indigo-500 via-purple-500 to-pink-500`).
-- **CẤM `gradient-text`:** Không dùng `background-clip: text` với màu chữ chuyển sắc cho tiêu đề. Dùng màu mực chuẩn `var(--text-primary)` (`#222222` ở Light mode, `#F5F5F7` ở Dark mode).
-- **CẤM `overused-font`:** Không để mặc định `Arial`, `Roboto` hoặc `Inter` chưa tinh chỉnh. Sử dụng bộ font quy chuẩn: **`Inter`** (UI & Headings, cấu hình qua `--font-sans`), **`Source Serif 4`** (Long-form Reading), và **`JetBrains Mono`** (Code, Duration & Tabular Numbers).
-- **CẤM `side-tab`:** Không dùng `border-left: 4px solid` cho hộp thông báo/ghi chú. Dùng card bo góc `12px` (`var(--radius-md)`), nền ngữ nghĩa dịu nhẹ và viền `1px solid var(--border-subtle)`.
-- **CẤM `dark-glow`:** Trong chế độ tối (`[data-theme="cinema-dark"]`), không dùng đổ bóng phát sáng neon (`0 0 20px rgba(...)`). Phân tách lớp bề mặt bằng độ sáng nền (`--bg-canvas` `#121214` → `--bg-surface` `#1A1A1E` → `--bg-surface-subtle` `#222228`) và viền `1px solid rgba(255,255,255,0.08)`.
-- **CẤM `cards-in-cards` & `heavy-chrome`:** Theo tinh thần **Airbnb DLS**, thẻ khóa học (Course Card) trên lưới khám phá không có khung viền hay bóng đổ bao quanh toàn thẻ; chính ảnh bìa bo góc `16px` (`var(--radius-lg)`) định hình thẻ, bên dưới là chữ phân cấp tinh gọn.
-- **CẤM `bounce-easing`:** Không dùng hiệu ứng nảy đàn hồi lò xo quá mức. Chỉ dùng đường cong chuẩn `cubic-bezier(0.2, 0, 0, 1)` (`150ms–300ms`).
-
-### 9.4. Các Chỉ số Kỹ thuật UI Bắt buộc (Hard Metrics)
-
-- **Lưới không gian (Spatial Grid):** Mọi khoảng cách (`padding`, `margin`, `gap`) phải chia hết cho `4px` (`4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 80px`).
-- **Độ tương phản (WCAG AA):** Tỷ lệ tương phản chữ thường `>= 4.5:1`, chữ lớn `>= 3:1`. Không đặt chữ xám (`#717171`) lên nền màu hoặc trực tiếp lên ảnh nếu không có lớp phủ tối (`scrim`).
-- **Vùng chạm (Touch Target):** Mọi phần tử tương tác (nút bấm, icon wishlist, tab danh mục, câu trả lời quiz) phải có kích thước tối thiểu **`44x44px`**.
-- **Độ dài dòng đọc (Measure):** Nội dung bài đọc, mô tả khóa học và phụ đề bài giảng phải giới hạn `max-width: 65ch–75ch` (tối đa `80ch`).
-- **Định dạng số (Tabular Numerals):** Bắt buộc gắn `font-variant-numeric: tabular-nums` cho giá tiền, đánh giá (`★ 4.95`), thời lượng (`14:20`), và phần trăm tiến độ (`85%`).
-- **Chống nhảy bố cục (Zero CLS):** Mọi ảnh bìa khóa học và khung video phải khai báo `aspect-ratio` rõ ràng (`16 / 9`, `16 / 10`, hoặc `4 / 3`).
+### 9.4. Luật Cấm "AI Slop" & Chỉ số Kỹ thuật Bắt buộc (Hard Metrics)
+- **Cấm tuyệt đối:** `purple-gradient` / màu tím Trenning, `gradient-text`, `overused-font` (`Arial`/`Roboto`), `side-tab` (`border-left: 4px solid`), `dark-glow`, `cards-in-cards`, `bounce-easing`, và xóa `outline` mà không có `:focus-visible`.
+- **Chỉ số bắt buộc:**
+  - **Lưới không gian:** bội số `4px` (`4, 8, 12, 16, 20, 24, 32...`).
+  - **Độ tương phản (WCAG AA):** chữ thường `>= 4.5:1`, chữ lớn `>= 3:1`.
+  - **Chiều cao điều khiển & vùng chạm:** control quản trị `36px–40px` trên desktop; mọi vùng chạm trên màn hình cảm ứng `>= 44x44px`.
+  - **Độ dài dòng đọc:** `max-width: 65ch–75ch`.
+  - **Tabular Numerals & Zero CLS:** gắn `tabular-nums` cho mọi số liệu/thời lượng/tiến độ/mã; khóa `aspect-ratio` cho mọi ảnh/video.
 
 ---
 
@@ -465,8 +454,8 @@ Nếu yêu cầu mới mâu thuẫn với quyết định nghiệp vụ đã th�
 
 ## 19. Checklist nhanh cho mọi nhiệm vụ
 
-- [ ] Đã xác định đúng workspace (`D:\LMS elearning`) và repository root.
-- [ ] Đã đọc code/schema liên quan và `design-system/lms-elearning/MASTER.md` (nếu sửa UI/UX).
+- [ ] Đã xác định đúng repository root (thư mục chứa `AGENTS.md`).
+- [ ] Đã đọc code/schema liên quan, `design-system/lms-elearning/MASTER.md` và `PATTERNS.md` (nếu sửa UI/UX).
 - [ ] Đã kiểm tra chức năng tương tự để tái sử dụng.
 - [ ] Không tạo bảng/API/module trùng lặp.
 - [ ] Đã xem xét RBAC và Data Scope ở backend.

@@ -16,13 +16,16 @@ import {
   canManageCourse,
   canViewCourse,
   courseScopeSql,
+  DEFAULT_TENANT_ID,
   hasRbacPermission,
   isAdmin,
   isHeadOfDepartment,
   isStaff,
   safeJson,
   sameDept,
+  sameTenant,
   userDepartmentIds,
+  userTenantId,
 } from './scope.mjs';
 import { resolveLessonTreeIds } from './masterSchema.mjs';
 import { normalizeQuestionSpec, hydrateQuestionMedia, QuizValidationError } from './quizEngine.mjs';
@@ -60,20 +63,26 @@ const ASSET_ALLOWED_EXT = {
 };
 const MAX_ASSET_UPLOAD_BYTES = 15 * 1024 * 1024;
 
-export async function resolveWorkflowConfig(db, { bankScope = 'TEACHING_BANK', assetKind = 'ALL', departmentId = null } = {}) {
+export async function resolveWorkflowConfig(
+  db,
+  { bankScope = 'TEACHING_BANK', assetKind = 'ALL', departmentId = null, tenantId = DEFAULT_TENANT_ID } = {}
+) {
+  const effTenant = tenantId || DEFAULT_TENANT_ID;
   const rows = await db
     .prepare(
       `SELECT * FROM workflow_configs
        WHERE bank_scope = ? AND is_active = 1
          AND (asset_kind = ? OR asset_kind = 'ALL')
          AND (department_id = ? OR department_id IS NULL)
+         AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') IN (?, '${DEFAULT_TENANT_ID}')
        ORDER BY
+         CASE WHEN COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? THEN 0 ELSE 1 END ASC,
          CASE WHEN department_id IS NOT NULL THEN 0 ELSE 1 END ASC,
          CASE WHEN asset_kind <> 'ALL' THEN 0 ELSE 1 END ASC,
          updated_at DESC
        LIMIT 1`
     )
-    .all(bankScope, assetKind, departmentId || '');
+    .all(bankScope, assetKind, departmentId || '', effTenant, effTenant);
   if (rows[0]) {
     return {
       ...rows[0],
@@ -717,11 +726,13 @@ export async function syncLegacyToAssetCore(
     .get(legacyTable, legacyId);
   const now = nowIso();
   let deptId = departmentId;
-  if (!deptId && courseId) {
-    const crs = await db.prepare('SELECT department_id FROM courses WHERE id = ?').get(courseId);
-    deptId = crs?.department_id || null;
+  let resolvedTenantId = user ? userTenantId(user) : DEFAULT_TENANT_ID;
+  if (courseId) {
+    const crs = await db.prepare('SELECT department_id, tenant_id FROM courses WHERE id = ?').get(courseId);
+    if (!deptId) deptId = crs?.department_id || null;
+    if (crs?.tenant_id) resolvedTenantId = crs.tenant_id;
   }
-  const wf = await resolveWorkflowConfig(db, { bankScope, assetKind, departmentId: deptId });
+  const wf = await resolveWorkflowConfig(db, { bankScope, assetKind, departmentId: deptId, tenantId: resolvedTenantId });
   const initialStatus = workflowStatus || 'DRAFT';
 
   if (!existing) {
@@ -733,14 +744,14 @@ export async function syncLegacyToAssetCore(
     await db
       .prepare(
         `INSERT INTO resource_assets (
-           id, asset_code, bank_scope, asset_kind, course_id, department_id, owner_user_id,
+           id, tenant_id, asset_code, bank_scope, asset_kind, course_id, department_id, owner_user_id,
            legacy_table, legacy_id, title, description, clo_id, bloom_level, difficulty, tags_json,
            current_version_number, latest_version_id, official_version_id, workflow_status, workflow_config_id,
            current_approval_level, required_approval_levels, created_by, official_published_at, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
-        assetId, assetCode, bankScope, assetKind, courseId, deptId, user?.id || null,
+        assetId, resolvedTenantId, assetCode, bankScope, assetKind, courseId, deptId, user?.id || null,
         legacyTable, legacyId, String(title || '').slice(0, 180) || assetCode, description || '',
         cloId || null, bloomLevel || null, difficulty || null, JSON.stringify(tags || []),
         verId, initialStatus === 'OFFICIAL' ? verId : null, initialStatus, wf.id,
@@ -808,7 +819,7 @@ export async function syncLegacyToAssetCore(
   return existing.id;
 }
 
-async function syncAssetToLegacyRecord(db, asset, now) {
+export async function syncAssetToLegacyRecord(db, asset, now) {
   if (!asset.legacy_table || !asset.legacy_id) return;
   if (asset.legacy_table === 'question_bank_items') {
     await db
@@ -887,7 +898,25 @@ async function getUserExplicitAssetRoles(db, user, assetId) {
   return matched;
 }
 
-async function computeAssetCapabilities(db, user, asset, wfConfig) {
+export async function computeAssetCapabilities(db, user, asset, wfConfig) {
+  if (!sameTenant(user, asset)) {
+    return {
+      explicit_roles: [],
+      can_view: false,
+      can_edit: false,
+      can_create_version: false,
+      can_link: false,
+      can_copy: false,
+      can_manage_permissions: false,
+      can_delete: false,
+      can_submit_review: false,
+      can_approve_step: false,
+      can_return_revision: false,
+      can_publish_official: false,
+      next_approval_level: null,
+      next_approval_label: null,
+    };
+  }
   const explicitRoles = await getUserExplicitAssetRoles(db, user, asset.id);
   const course = asset.course_id ? await db.prepare('SELECT * FROM courses WHERE id = ?').get(asset.course_id) : null;
   const deptId = asset.department_id || course?.department_id || null;
@@ -963,6 +992,7 @@ async function hydrateAssetDetail(db, user, asset) {
     bankScope: asset.bank_scope,
     assetKind: asset.asset_kind,
     departmentId: asset.department_id,
+    tenantId: asset.tenant_id || userTenantId(user),
   });
   const [versions, links, permissions, logs, caps, course, clo] = await Promise.all([
     db.prepare('SELECT * FROM resource_asset_versions WHERE asset_id = ? ORDER BY version_number DESC').all(asset.id),
@@ -1113,10 +1143,22 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
   // 1. WORKFLOW CONFIGS (Dùng chung Teaching Bank & Exam Bank)
   // =========================================================================
 
-  route('GET', '/workflow/configs', async ({ db }) => {
-    const rows = await db
-      .prepare('SELECT * FROM workflow_configs WHERE is_active = 1 ORDER BY bank_scope ASC, asset_kind ASC')
-      .all();
+  route('GET', '/workflow/configs', async ({ db, user }) => {
+    const tenantId = userTenantId(user);
+    const allRows = await db
+      .prepare(
+        `SELECT * FROM workflow_configs
+         WHERE is_active = 1 AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') IN (?, '${DEFAULT_TENANT_ID}')
+         ORDER BY bank_scope ASC, asset_kind ASC`
+      )
+      .all(tenantId);
+    const byKey = new Map();
+    for (const r of allRows) {
+      const k = `${r.bank_scope}::${r.asset_kind}::${r.department_id || ''}`;
+      const isOwn = (r.tenant_id || DEFAULT_TENANT_ID) === tenantId;
+      if (!byKey.has(k) || isOwn) byKey.set(k, r);
+    }
+    const rows = Array.from(byKey.values());
     return {
       items: rows.map((r) => ({
         ...r,
@@ -1132,8 +1174,13 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
     if (!hasRbacPermission(user, 'banks.workflow.config', isAdmin(user) || isStaff(user))) {
       fail(403, 'FORBIDDEN', 'Tài khoản của bạn chưa được cấp quyền cấu hình quy trình duyệt học liệu.');
     }
+    const tenantId = userTenantId(user);
     const cfg = await db.prepare('SELECT * FROM workflow_configs WHERE id = ?').get(params.id);
     if (!cfg) fail(404, 'WORKFLOW_CONFIG_NOT_FOUND', 'Không tìm thấy cấu hình quy trình duyệt.');
+    const cfgTenantId = cfg.tenant_id || DEFAULT_TENANT_ID;
+    if (cfgTenantId !== tenantId && cfgTenantId !== DEFAULT_TENANT_ID) {
+      fail(403, 'TENANT_ACCESS_DENIED', 'Cấu hình quy trình duyệt thuộc trung tâm đào tạo khác.');
+    }
 
     const requiredLevels = 'required_levels' in body ? intField(body, 'required_levels', { min: 1, max: 3, required: true, label: 'số cấp phê duyệt' }) : Number(cfg.required_levels);
     const requireOfficial = 'require_official_release' in body ? (body.require_official_release ? 1 : 0) : Number(cfg.require_official_release ?? 1);
@@ -1143,6 +1190,33 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
     const name = 'name' in body ? text(body, 'name', { required: true, min: 3, max: 160, label: 'tên cấu hình' }) : cfg.name;
     const now = nowIso();
 
+    let targetCfgId = cfg.id;
+    if (cfgTenantId !== tenantId) {
+      const existingTenantCfg = await db
+        .prepare(
+          `SELECT id FROM workflow_configs
+           WHERE bank_scope = ? AND asset_kind = ? AND COALESCE(department_id, '') = COALESCE(?, '')
+             AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?`
+        )
+        .get(cfg.bank_scope, cfg.asset_kind, cfg.department_id, tenantId);
+      if (existingTenantCfg) {
+        targetCfgId = existingTenantCfg.id;
+      } else {
+        targetCfgId = `wfc_${crypto.randomBytes(5).toString('hex')}`;
+        await db
+          .prepare(
+            `INSERT INTO workflow_configs (
+               id, tenant_id, code, name, bank_scope, asset_kind, department_id, required_levels, level_roles_json,
+               require_official_release, enforce_official_for_exam, allow_self_approve, is_active, updated_by, created_at, updated_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
+          )
+          .run(
+            targetCfgId, tenantId, `${cfg.code}_${tenantId.slice(-4).toUpperCase()}`, name, cfg.bank_scope, cfg.asset_kind, cfg.department_id,
+            requiredLevels, levelRoles, requireOfficial, enforceOfficialForExam, allowSelfApprove, user.id, now, now
+          );
+      }
+    }
+
     await db
       .prepare(
         `UPDATE workflow_configs
@@ -1150,18 +1224,19 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
              enforce_official_for_exam = ?, allow_self_approve = ?, updated_by = ?, updated_at = ?
          WHERE id = ?`
       )
-      .run(name, requiredLevels, levelRoles, requireOfficial, enforceOfficialForExam, allowSelfApprove, user.id, now, cfg.id);
+      .run(name, requiredLevels, levelRoles, requireOfficial, enforceOfficialForExam, allowSelfApprove, user.id, now, targetCfgId);
 
-    const updated = await db.prepare('SELECT * FROM workflow_configs WHERE id = ?').get(cfg.id);
+    const updated = await db.prepare('SELECT * FROM workflow_configs WHERE id = ?').get(targetCfgId);
 
     // Đồng bộ ngay cấu hình quy trình mới sang các học liệu hiện hành chưa lưu trữ (không hạ cấp học liệu đã Chính thức).
     let syncedCount = 0;
     const candidateWhere = [
       'deleted_at IS NULL',
+      `COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?`,
       "workflow_status IN ('DRAFT', 'REJECTED', 'REVIEW', 'APPROVED')",
       'bank_scope = ?',
     ];
-    const candidateParams = [updated.bank_scope];
+    const candidateParams = [tenantId, updated.bank_scope];
     if (updated.asset_kind && updated.asset_kind !== 'ALL') {
       candidateWhere.push('asset_kind = ?');
       candidateParams.push(updated.asset_kind);
@@ -1177,6 +1252,7 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
           bankScope: asset.bank_scope,
           assetKind: asset.asset_kind,
           departmentId: asset.department_id,
+          tenantId,
         });
         if (effectiveWf.id !== updated.id) continue;
 
@@ -1279,8 +1355,9 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
     const onlyOfficial = ['1', 'true'].includes((url.searchParams.get('only_official') || '').toLowerCase());
     const q = (url.searchParams.get('q') || '').trim();
 
-    const where = ['ra.deleted_at IS NULL'];
-    const params = [];
+    const tenantId = userTenantId(user);
+    const where = ['ra.deleted_at IS NULL', `COALESCE(ra.tenant_id, '${DEFAULT_TENANT_ID}') = ?`];
+    const params = [tenantId];
 
     if (bankScope && BANK_SCOPES.includes(bankScope)) {
       where.push('ra.bank_scope = ?');
@@ -1422,7 +1499,14 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
       if (depts.length === 0) fail(403, 'BANK_EDIT_FORBIDDEN', 'Tài khoản cần thuộc một Khoa/Bộ môn hoặc chọn môn học được phân công.');
     }
 
+    const assetTenantId = course?.tenant_id || userTenantId(user);
     const deptId = (body.department_id ? String(body.department_id).trim() : null) || course?.department_id || userDepartmentIds(user)[0] || null;
+    if (body.department_id && deptId) {
+      const deptRow = await db.prepare('SELECT id, tenant_id FROM departments WHERE id = ?').get(deptId);
+      if (!deptRow || (deptRow.tenant_id || DEFAULT_TENANT_ID) !== assetTenantId) {
+        fail(403, 'TENANT_ACCESS_DENIED', 'Đơn vị thuộc trung tâm đào tạo khác.');
+      }
+    }
     const cloId = body.clo_id ? text(body, 'clo_id', { max: 64, label: 'CLO' }) : null;
     if (cloId) {
       const clo = await db.prepare('SELECT id, course_id FROM course_clos WHERE id = ?').get(cloId);
@@ -1438,7 +1522,7 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
     const difficulty = body.difficulty ? oneOf(body, 'difficulty', QUESTION_DIFFICULTIES, { required: true, label: 'độ khó' }) : 'MEDIUM';
     const tags = Array.isArray(body.tags) ? body.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12) : [];
 
-    const wf = await resolveWorkflowConfig(db, { bankScope, assetKind, departmentId: deptId });
+    const wf = await resolveWorkflowConfig(db, { bankScope, assetKind, departmentId: deptId, tenantId: assetTenantId });
     const now = nowIso();
     const assetId = `ast_${crypto.randomBytes(6).toString('hex')}`;
     const verId = `av_${assetId}_v1`;
@@ -1596,13 +1680,13 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
 
       await db.prepare(
         `INSERT INTO resource_assets (
-           id, asset_code, bank_scope, asset_kind, course_id, department_id, owner_user_id,
+           id, tenant_id, asset_code, bank_scope, asset_kind, course_id, department_id, owner_user_id,
            legacy_table, legacy_id, title, description, clo_id, bloom_level, difficulty, tags_json,
            current_version_number, latest_version_id, official_version_id, workflow_status, workflow_config_id,
            current_approval_level, required_approval_levels, created_by, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, NULL, 'DRAFT', ?, 0, ?, ?, ?, ?)`
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, NULL, 'DRAFT', ?, 0, ?, ?, ?, ?)`
       ).run(
-        assetId, assetCode, bankScope, assetKind, courseId, deptId, user.id,
+        assetId, assetTenantId, assetCode, bankScope, assetKind, courseId, deptId, user.id,
         legacyTable, legacyId, title, description, cloId, bloomLevel, difficulty, JSON.stringify(tags),
         verId, wf.id, wf.required_levels, user.id, now, now
       );
@@ -1681,7 +1765,8 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
   route('PATCH', '/assets/:id', async ({ db, user, body, params }) => {
     const asset = await db.prepare('SELECT * FROM resource_assets WHERE id = ? AND deleted_at IS NULL').get(params.id);
     if (!asset) fail(404, 'ASSET_NOT_FOUND', 'Không tìm thấy tài nguyên.');
-    const wf = await resolveWorkflowConfig(db, { bankScope: asset.bank_scope, assetKind: asset.asset_kind, departmentId: asset.department_id });
+    if (!sameTenant(user, asset)) fail(403, 'TENANT_ACCESS_DENIED', 'Tài nguyên thuộc trung tâm đào tạo khác.');
+    const wf = await resolveWorkflowConfig(db, { bankScope: asset.bank_scope, assetKind: asset.asset_kind, departmentId: asset.department_id, tenantId: asset.tenant_id || userTenantId(user) });
     const caps = await computeAssetCapabilities(db, user, asset, wf);
     if (!caps.can_edit) {
       if (['REVIEW', 'APPROVED', 'OFFICIAL'].includes(asset.workflow_status)) {
@@ -1734,7 +1819,8 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
   route('POST', '/assets/:id/versions', async ({ db, user, body, params }) => {
     const asset = await db.prepare('SELECT * FROM resource_assets WHERE id = ? AND deleted_at IS NULL').get(params.id);
     if (!asset) fail(404, 'ASSET_NOT_FOUND', 'Không tìm thấy tài nguyên.');
-    const wf = await resolveWorkflowConfig(db, { bankScope: asset.bank_scope, assetKind: asset.asset_kind, departmentId: asset.department_id });
+    if (!sameTenant(user, asset)) fail(403, 'TENANT_ACCESS_DENIED', 'Tài nguyên thuộc trung tâm đào tạo khác.');
+    const wf = await resolveWorkflowConfig(db, { bankScope: asset.bank_scope, assetKind: asset.asset_kind, departmentId: asset.department_id, tenantId: asset.tenant_id || userTenantId(user) });
     const caps = await computeAssetCapabilities(db, user, asset, wf);
     if (!caps.can_create_version && !caps.can_edit) {
       fail(403, 'ASSET_VERSION_FORBIDDEN', 'Bạn không có quyền tạo phiên bản mới cho tài nguyên này.');
@@ -1788,7 +1874,8 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
   route('POST', '/assets/:id/links', async ({ db, user, body, params }) => {
     const asset = await db.prepare('SELECT * FROM resource_assets WHERE id = ? AND deleted_at IS NULL').get(params.id);
     if (!asset) fail(404, 'ASSET_NOT_FOUND', 'Không tìm thấy tài nguyên.');
-    const wf = await resolveWorkflowConfig(db, { bankScope: asset.bank_scope, assetKind: asset.asset_kind, departmentId: asset.department_id });
+    if (!sameTenant(user, asset)) fail(403, 'TENANT_ACCESS_DENIED', 'Tài nguyên thuộc trung tâm đào tạo khác.');
+    const wf = await resolveWorkflowConfig(db, { bankScope: asset.bank_scope, assetKind: asset.asset_kind, departmentId: asset.department_id, tenantId: asset.tenant_id || userTenantId(user) });
     const caps = await computeAssetCapabilities(db, user, asset, wf);
     if (!caps.can_link) fail(403, 'ASSET_LINK_FORBIDDEN', 'Bạn không có quyền sử dụng tài nguyên này để liên kết.');
 
@@ -1862,7 +1949,8 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
   route('POST', '/assets/:id/share', async ({ db, user, body, params }) => {
     const asset = await db.prepare('SELECT * FROM resource_assets WHERE id = ? AND deleted_at IS NULL').get(params.id);
     if (!asset) fail(404, 'ASSET_NOT_FOUND', 'Không tìm thấy tài nguyên.');
-    const wf = await resolveWorkflowConfig(db, { bankScope: asset.bank_scope, assetKind: asset.asset_kind, departmentId: asset.department_id });
+    if (!sameTenant(user, asset)) fail(403, 'TENANT_ACCESS_DENIED', 'Tài nguyên thuộc trung tâm đào tạo khác.');
+    const wf = await resolveWorkflowConfig(db, { bankScope: asset.bank_scope, assetKind: asset.asset_kind, departmentId: asset.department_id, tenantId: asset.tenant_id || userTenantId(user) });
     const caps = await computeAssetCapabilities(db, user, asset, wf);
     if (!caps.can_view) fail(403, 'ASSET_ACCESS_DENIED', 'Bạn không có quyền thao tác với tài nguyên này.');
 
@@ -1940,16 +2028,17 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
 
         const copyTitle = text(body, 'title', { max: 200 }) || `${asset.title} (Bản sao độc lập)`;
         const copyDeptId = targetCourse?.department_id || userDepartmentIds(user)[0] || asset.department_id || null;
+        const copyTenantId = targetCourse?.tenant_id || userTenantId(user);
         await db.prepare(
           `INSERT INTO resource_assets (
-             id, asset_code, bank_scope, asset_kind, course_id, department_id, owner_user_id,
+             id, tenant_id, asset_code, bank_scope, asset_kind, course_id, department_id, owner_user_id,
              legacy_table, legacy_id, source_asset_id, source_version_id, title, description,
              clo_id, bloom_level, difficulty, tags_json, current_version_number, latest_version_id, official_version_id,
              workflow_status, workflow_config_id, current_approval_level, required_approval_levels,
              created_by, created_at, updated_at
-           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 1, ?, NULL, 'DRAFT', ?, 0, ?, ?, ?, ?)`
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, 1, ?, NULL, 'DRAFT', ?, 0, ?, ?, ?, ?)`
         ).run(
-          newAssetId, newCode, asset.bank_scope, asset.asset_kind, targetCourse?.id || asset.course_id, copyDeptId, user.id,
+          newAssetId, copyTenantId, newCode, asset.bank_scope, asset.asset_kind, targetCourse?.id || asset.course_id, copyDeptId, user.id,
           newLegacyTable, newLegacyId, asset.id, asset.latest_version_id || null, copyTitle, asset.description || '',
           asset.bloom_level || null, asset.difficulty || null, asset.tags_json || '[]',
           newVerId, wf.id, wf.required_levels, user.id, now, now
@@ -2003,11 +2092,11 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
     await tx(db, async () => {
       if (subjId) {
         if (subjType === 'USER') {
-          const u = await db.prepare('SELECT id FROM users WHERE id = ?').get(subjId);
-          if (!u) fail(404, 'USER_NOT_FOUND', 'Không tìm thấy người dùng được chia sẻ.');
+          const u = await db.prepare('SELECT id, tenant_id FROM users WHERE id = ?').get(subjId);
+          if (!u || !sameTenant(user, u)) fail(404, 'USER_NOT_FOUND', 'Không tìm thấy người dùng được chia sẻ trong trung tâm.');
         } else {
-          const d = await db.prepare('SELECT id FROM departments WHERE id = ?').get(subjId);
-          if (!d) fail(404, 'DEPARTMENT_NOT_FOUND', 'Không tìm thấy đơn vị được chia sẻ.');
+          const d = await db.prepare('SELECT id, tenant_id FROM departments WHERE id = ?').get(subjId);
+          if (!d || !sameTenant(user, d)) fail(404, 'DEPARTMENT_NOT_FOUND', 'Không tìm thấy đơn vị được chia sẻ trong trung tâm.');
         }
         await db.prepare(
           `INSERT INTO resource_permissions (
@@ -2037,7 +2126,8 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
   route('PUT', '/assets/:id/permissions', async ({ db, user, body, params }) => {
     const asset = await db.prepare('SELECT * FROM resource_assets WHERE id = ? AND deleted_at IS NULL').get(params.id);
     if (!asset) fail(404, 'ASSET_NOT_FOUND', 'Không tìm thấy tài nguyên.');
-    const wf = await resolveWorkflowConfig(db, { bankScope: asset.bank_scope, assetKind: asset.asset_kind, departmentId: asset.department_id });
+    if (!sameTenant(user, asset)) fail(403, 'TENANT_ACCESS_DENIED', 'Tài nguyên thuộc trung tâm đào tạo khác.');
+    const wf = await resolveWorkflowConfig(db, { bankScope: asset.bank_scope, assetKind: asset.asset_kind, departmentId: asset.department_id, tenantId: asset.tenant_id || userTenantId(user) });
     const caps = await computeAssetCapabilities(db, user, asset, wf);
     if (!caps.can_manage_permissions) {
       fail(403, 'PERMISSION_DENIED', 'Chỉ Chủ sở hữu tài nguyên hoặc Quản trị viên mới được phân quyền.');
@@ -2077,7 +2167,8 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
   route('DELETE', '/assets/:id', async ({ db, user, params }) => {
     const asset = await db.prepare('SELECT * FROM resource_assets WHERE id = ? AND deleted_at IS NULL').get(params.id);
     if (!asset) fail(404, 'ASSET_NOT_FOUND', 'Không tìm thấy tài nguyên.');
-    const wf = await resolveWorkflowConfig(db, { bankScope: asset.bank_scope, assetKind: asset.asset_kind, departmentId: asset.department_id });
+    if (!sameTenant(user, asset)) fail(403, 'TENANT_ACCESS_DENIED', 'Tài nguyên thuộc trung tâm đào tạo khác.');
+    const wf = await resolveWorkflowConfig(db, { bankScope: asset.bank_scope, assetKind: asset.asset_kind, departmentId: asset.department_id, tenantId: asset.tenant_id || userTenantId(user) });
     const caps = await computeAssetCapabilities(db, user, asset, wf);
     if (!caps.can_delete) fail(403, 'ASSET_DELETE_FORBIDDEN', 'Bạn không có quyền xóa tài nguyên này.');
     const now = nowIso();
@@ -2098,7 +2189,8 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
   route('POST', '/assets/:id/workflow', async ({ db, user, body, params, log }) => {
     const asset = await db.prepare('SELECT * FROM resource_assets WHERE id = ? AND deleted_at IS NULL').get(params.id);
     if (!asset) fail(404, 'ASSET_NOT_FOUND', 'Không tìm thấy tài nguyên.');
-    const wf = await resolveWorkflowConfig(db, { bankScope: asset.bank_scope, assetKind: asset.asset_kind, departmentId: asset.department_id });
+    if (!sameTenant(user, asset)) fail(403, 'TENANT_ACCESS_DENIED', 'Tài nguyên thuộc trung tâm đào tạo khác.');
+    const wf = await resolveWorkflowConfig(db, { bankScope: asset.bank_scope, assetKind: asset.asset_kind, departmentId: asset.department_id, tenantId: asset.tenant_id || userTenantId(user) });
     const caps = await computeAssetCapabilities(db, user, asset, wf);
     if (!caps.can_view) fail(403, 'ASSET_ACCESS_DENIED', 'Bạn không có quyền truy cập tài nguyên này.');
 
@@ -2508,8 +2600,9 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
 
   route('GET', '/exam-bank/blueprints', async ({ db, user, url }) => {
     const courseId = (url.searchParams.get('course_id') || '').trim();
-    const where = ['bp.deleted_at IS NULL'];
-    const params = [];
+    const tenantId = userTenantId(user);
+    const where = ['bp.deleted_at IS NULL', `COALESCE(c.tenant_id, '${DEFAULT_TENANT_ID}') = ?`];
+    const params = [tenantId];
     if (courseId) {
       where.push('bp.course_id = ?');
       params.push(courseId);
@@ -2578,7 +2671,8 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
     const totalQuestions = rules.reduce((s, r) => s + r.question_count, 0);
     const totalPoints = Math.round(rules.reduce((s, r) => s + r.question_count * r.points_per_question, 0) * 100) / 100;
 
-    const wf = await resolveWorkflowConfig(db, { bankScope: 'EXAM_BANK', assetKind: 'EXAM_MATRIX', departmentId: course.department_id });
+    const bpTenantId = course.tenant_id || userTenantId(user);
+    const wf = await resolveWorkflowConfig(db, { bankScope: 'EXAM_BANK', assetKind: 'EXAM_MATRIX', departmentId: course.department_id, tenantId: bpTenantId });
     const bpId = `bp_${crypto.randomBytes(5).toString('hex')}`;
     const assetId = `ast_${bpId}`;
     const verId = `av_${assetId}_v1`;
@@ -2587,12 +2681,12 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
     await tx(db, async () => {
       await db.prepare(
         `INSERT INTO resource_assets (
-           id, asset_code, bank_scope, asset_kind, course_id, department_id, owner_user_id,
+           id, tenant_id, asset_code, bank_scope, asset_kind, course_id, department_id, owner_user_id,
            legacy_table, legacy_id, title, description, tags_json, current_version_number, latest_version_id,
            workflow_status, workflow_config_id, current_approval_level, required_approval_levels,
            created_by, created_at, updated_at
-         ) VALUES (?, ?, 'EXAM_BANK', 'EXAM_MATRIX', ?, ?, ?, 'exam_blueprints', ?, ?, ?, '["Ma trận đề"]', 1, ?, 'DRAFT', ?, 0, ?, ?, ?, ?)`
-      ).run(assetId, code, course.id, course.department_id || null, user.id, bpId, title, description, verId, wf.id, wf.required_levels, user.id, now, now);
+         ) VALUES (?, ?, ?, 'EXAM_BANK', 'EXAM_MATRIX', ?, ?, ?, 'exam_blueprints', ?, ?, ?, '["Ma trận đề"]', 1, ?, 'DRAFT', ?, 0, ?, ?, ?, ?)`
+      ).run(assetId, bpTenantId, code, course.id, course.department_id || null, user.id, bpId, title, description, verId, wf.id, wf.required_levels, user.id, now, now);
 
       await db.prepare(
         `INSERT INTO resource_asset_versions (
@@ -2685,7 +2779,10 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
     const bp = await db.prepare('SELECT * FROM exam_blueprints WHERE id = ? AND deleted_at IS NULL').get(params.id);
     if (!bp) fail(404, 'BLUEPRINT_NOT_FOUND', 'Không tìm thấy ma trận đề thi.');
     const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(bp.course_id);
-    if (!isAdmin(user) && (!course || !await canEditCourseDraft(db, user, course)) && bp.created_by !== user.id) {
+    if (!course || !sameTenant(user, course)) {
+      fail(403, 'TENANT_ACCESS_DENIED', 'Ma trận đề thi thuộc trung tâm đào tạo khác.');
+    }
+    if (!isAdmin(user) && !await canEditCourseDraft(db, user, course) && bp.created_by !== user.id) {
       fail(403, 'BANK_EDIT_FORBIDDEN', 'Bạn không có quyền xóa ma trận đề thi này.');
     }
     const now = nowIso();
@@ -2731,10 +2828,12 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
     shuffleQuestions = true,
     items = [],
   }) {
+    const psTenantId = course.tenant_id || userTenantId(user);
     const wf = await resolveWorkflowConfig(db, {
       bankScope,
       assetKind: 'EXAM_PAPER_SET',
       departmentId: course.department_id,
+      tenantId: psTenantId,
     });
     const psId = `ps_${crypto.randomBytes(5).toString('hex')}`;
     const assetId = `ast_${psId}`;
@@ -2746,13 +2845,13 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
     await tx(db, async () => {
       await db.prepare(
         `INSERT INTO resource_assets (
-           id, asset_code, bank_scope, asset_kind, course_id, department_id, owner_user_id,
+           id, tenant_id, asset_code, bank_scope, asset_kind, course_id, department_id, owner_user_id,
            legacy_table, legacy_id, title, description, tags_json, current_version_number, latest_version_id,
            workflow_status, workflow_config_id, current_approval_level, required_approval_levels,
            created_by, created_at, updated_at
-         ) VALUES (?, ?, ?, 'EXAM_PAPER_SET', ?, ?, ?, 'exam_paper_sets', ?, ?, ?, '["Bộ đề kiểm tra"]', 1, ?, 'DRAFT', ?, 0, ?, ?, ?, ?)`
+         ) VALUES (?, ?, ?, ?, 'EXAM_PAPER_SET', ?, ?, ?, 'exam_paper_sets', ?, ?, ?, '["Bộ đề kiểm tra"]', 1, ?, 'DRAFT', ?, 0, ?, ?, ?, ?)`
       ).run(
-        assetId, code, bankScope, course.id, course.department_id || null, user.id,
+        assetId, psTenantId, code, bankScope, course.id, course.department_id || null, user.id,
         psId, title, description, verId, wf.id, wf.required_levels, user.id, now, now
       );
 
@@ -2837,8 +2936,9 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
     const wfStatus = (url.searchParams.get('workflow_status') || '').trim();
     const onlyOfficial = ['1', 'true'].includes((url.searchParams.get('only_official') || '').toLowerCase());
 
-    const where = ['ps.deleted_at IS NULL'];
-    const params = [];
+    const tenantId = userTenantId(user);
+    const where = ['ps.deleted_at IS NULL', `COALESCE(c.tenant_id, '${DEFAULT_TENANT_ID}') = ?`];
+    const params = [tenantId];
     if (courseId) { where.push('ps.course_id = ?'); params.push(courseId); }
     if (bankScope && BANK_SCOPES.includes(bankScope)) { where.push('ps.bank_scope = ?'); params.push(bankScope); }
     if (wfStatus && WORKFLOW_STATUSES.includes(wfStatus)) {
@@ -3029,7 +3129,10 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
     const ps = await db.prepare('SELECT * FROM exam_paper_sets WHERE id = ? AND deleted_at IS NULL').get(params.id);
     if (!ps) fail(404, 'PAPER_SET_NOT_FOUND', 'Không tìm thấy Bộ đề kiểm tra.');
     const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(ps.course_id);
-    if (!isAdmin(user) && (!course || !await canEditCourseDraft(db, user, course)) && ps.created_by !== user.id) {
+    if (!course || !sameTenant(user, course)) {
+      fail(403, 'TENANT_ACCESS_DENIED', 'Bộ đề kiểm tra thuộc trung tâm đào tạo khác.');
+    }
+    if (!isAdmin(user) && !await canEditCourseDraft(db, user, course) && ps.created_by !== user.id) {
       fail(403, 'BANK_EDIT_FORBIDDEN', 'Bạn không có quyền xóa Bộ đề kiểm tra này.');
     }
     const now = nowIso();

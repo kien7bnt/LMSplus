@@ -230,7 +230,7 @@ export function buildSecurityAndCorsHeaders(req, env = process.env) {
     'Referrer-Policy': 'strict-origin-when-cross-origin',
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
     'Access-Control-Allow-Methods': 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, Range, Idempotency-Key',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, Range, Idempotency-Key, X-Tenant-Id',
     'Access-Control-Expose-Headers': 'Content-Range, Accept-Ranges, Content-Length, Content-Disposition',
   };
 

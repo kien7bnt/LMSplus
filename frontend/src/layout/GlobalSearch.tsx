@@ -14,39 +14,32 @@ function normalizeVi(text: string): string {
 }
 
 export const GlobalSearchTrigger: React.FC<{ onOpen: () => void }> = ({ onOpen }) => (
-  <div className="saas-search-slot">
-    <button
-      type="button"
-      className="saas-search-trigger"
-      onClick={onOpen}
-      aria-label="Tìm kiếm trang và chức năng (Ctrl + K)"
-    >
-      <IconSearch size={17} />
-      <span className="saas-search-trigger__text">Tìm trang, chức năng…</span>
-      <kbd className="saas-kbd">Ctrl K</kbd>
-    </button>
-    <button
-      type="button"
-      className="saas-icon-btn saas-search-mobile-btn"
-      onClick={onOpen}
-      aria-label="Mở tìm kiếm nhanh (Ctrl + K)"
-    >
-      <IconSearch size={18} />
-    </button>
-  </div>
+  <button
+    type="button"
+    className="saas-icon-btn"
+    onClick={onOpen}
+    aria-label="Tìm kiếm"
+    title="Tìm kiếm"
+  >
+    <IconSearch size={17} />
+  </button>
 );
 
 export const GlobalSearchModal: React.FC<{
   open: boolean;
   onClose: () => void;
   roles: UserRole[];
-}> = ({ open, onClose, roles }) => {
+  showLearningIntelligence?: boolean;
+}> = ({ open, onClose, roles, showLearningIntelligence }) => {
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
 
-  const allItems = useMemo(() => getSearchableActions(roles), [roles]);
+  const allItems = useMemo(
+    () => getSearchableActions(roles, { showLearningIntelligence }),
+    [roles, showLearningIntelligence]
+  );
 
   const filtered = useMemo<SearchableActionItem[]>(() => {
     const q = normalizeVi(query);

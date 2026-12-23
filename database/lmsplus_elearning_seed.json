@@ -72,6 +72,7 @@
       "email": "admin@lmsplus.edu.vn",
       "full_name": "Quản trị Hệ thống",
       "roles": [
+        "SUPER_ADMIN",
         "ADMIN"
       ],
       "department_id": null

@@ -924,14 +924,14 @@ export const ExamMatrix2DBuilderModal: React.FC<{
                       <table className="em-wizard-table">
                         <thead>
                           <tr>
-                            <th style={{ width: 46, textAlign: 'center' }}>STT</th>
+                            <th style={{ width: 52, textAlign: 'right' }}>STT</th>
                             <th>Nội dung / Chương</th>
                             <th style={{ width: 170 }}>Loại câu hỏi</th>
-                            <th style={{ width: 110, textAlign: 'center' }}>Độ khó</th>
-                            <th style={{ width: 96, textAlign: 'center' }}>Mức điểm</th>
-                            <th style={{ width: 150, textAlign: 'center' }}>Số câu chọn / Kho</th>
-                            <th style={{ width: 70, textAlign: 'center' }}>Đơn vị</th>
-                            <th style={{ width: 56, textAlign: 'center' }}>Xóa</th>
+                            <th style={{ width: 110, textAlign: 'left' }}>Độ khó</th>
+                            <th style={{ width: 96, textAlign: 'right' }}>Mức điểm</th>
+                            <th style={{ width: 150, textAlign: 'right' }}>Số câu chọn / Kho</th>
+                            <th style={{ width: 70, textAlign: 'left' }}>Đơn vị</th>
+                            <th style={{ width: 56, textAlign: 'right' }}>Xóa</th>
                           </tr>
                         </thead>
                         <tbody>
@@ -940,17 +940,17 @@ export const ExamMatrix2DBuilderModal: React.FC<{
                             return (
                               <React.Fragment key={chSec.id}>
                                 <tr className="em-wizard-ch-row">
-                                  <td className="tabular-nums" style={{ textAlign: 'center' }}>{chIdx + 1}</td>
+                                  <td className="tabular-nums" style={{ textAlign: 'right' }}>{chIdx + 1}</td>
                                   <td colSpan={4}>
                                     <span className="em-wizard-ch-title">
                                       {sec.name} --- {chSec.chapter_name}
                                     </span>
                                   </td>
-                                  <td className="tabular-nums" style={{ textAlign: 'center', fontWeight: 700 }}>
+                                  <td className="tabular-nums" style={{ textAlign: 'right', fontWeight: 700 }}>
                                     {chTotalSelected}
                                   </td>
-                                  <td style={{ textAlign: 'center' }}>Câu</td>
-                                  <td style={{ textAlign: 'center' }}>
+                                  <td style={{ textAlign: 'left' }}>Câu</td>
+                                  <td style={{ textAlign: 'right' }}>
                                     <button
                                       type="button"
                                       className="em-qact-icon em-qact-icon--danger"
@@ -990,16 +990,18 @@ export const ExamMatrix2DBuilderModal: React.FC<{
                                           <td>
                                             <span className="em-slice-chip">{sl.type_label || label('questionType', sl.question_type)}</span>
                                           </td>
-                                          <td style={{ textAlign: 'center' }}>
+                                          <td style={{ textAlign: 'left' }}>
                                             <span className="em-diff-dot" data-level={sl.difficulty}>
                                               {sl.difficulty_label || label('difficulty', sl.difficulty)}
                                             </span>
                                           </td>
-                                          <td style={{ textAlign: 'center' }}>
-                                            <span className="em-slice-score tabular-nums">{effPoint}đ</span>
+                                          <td style={{ textAlign: 'right' }}>
+                                            <span className="em-slice-score tabular-nums">
+                                              {Number(effPoint).toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                            </span>
                                           </td>
-                                          <td style={{ textAlign: 'center' }}>
-                                            <div className="em-slice-picker">
+                                          <td style={{ textAlign: 'right' }}>
+                                            <div className="em-slice-picker" style={{ justifyContent: 'flex-end' }}>
                                               <UiSelect
                                                 className="em-slice-select tabular-nums"
                                                 aria-label={`Chọn số câu ${sl.type_label} mức ${sl.difficulty_label}`}
@@ -1015,7 +1017,7 @@ export const ExamMatrix2DBuilderModal: React.FC<{
                                               <span className="t-small tabular-nums">/ {sl.available_count}</span>
                                             </div>
                                           </td>
-                                          <td style={{ textAlign: 'center' }}>{sl.unit_label || 'Câu'}</td>
+                                          <td style={{ textAlign: 'left' }}>{sl.unit_label || 'Câu'}</td>
                                           <td />
                                         </tr>
                                       );
@@ -1029,10 +1031,10 @@ export const ExamMatrix2DBuilderModal: React.FC<{
                               Tổng cộng ({sec.name}) — Điểm mục tiêu: <span className="tabular-nums">{sec.target_points}đ</span> · Thực tính:{' '}
                               <span className="tabular-nums">{st?.calculatedTotalPoints || 0}đ</span>
                             </td>
-                            <td className="tabular-nums" style={{ textAlign: 'center' }}>
+                            <td className="tabular-nums" style={{ textAlign: 'right' }}>
                               {st?.totalQuestions || 0}
                             </td>
-                            <td style={{ textAlign: 'center' }}>Câu</td>
+                            <td style={{ textAlign: 'left' }}>Câu</td>
                             <td />
                           </tr>
                         </tbody>
@@ -1101,11 +1103,11 @@ export const ExamMatrix2DBuilderModal: React.FC<{
                     {sectionStats.map((st) => (
                       <tr key={st.secId}>
                         <td><strong>{st.name}</strong></td>
-                        <td className="num tabular-nums">{st.essayCount} ({st.essayFixedPoints}đ)</td>
-                        <td className="num tabular-nums">{st.mcqCount} ({st.mcqPoints}đ)</td>
+                        <td className="num tabular-nums">{st.essayCount}</td>
+                        <td className="num tabular-nums">{st.mcqCount}</td>
                         <td className="num tabular-nums"><strong>{st.totalQuestions}</strong></td>
-                        <td className="num tabular-nums">{st.targetPoints}đ</td>
-                        <td className="num tabular-nums"><strong>{st.calculatedTotalPoints}đ</strong></td>
+                        <td className="num tabular-nums">{Number(st.targetPoints).toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                        <td className="num tabular-nums"><strong>{Number(st.calculatedTotalPoints).toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></td>
                         <td>
                           {st.isSectionPointsBalanced ? (
                             <Tone tone="success">Khớp</Tone>
@@ -1120,8 +1122,8 @@ export const ExamMatrix2DBuilderModal: React.FC<{
                       <td className="num tabular-nums">{sectionStats.reduce((s, x) => s + x.essayCount, 0)}</td>
                       <td className="num tabular-nums">{sectionStats.reduce((s, x) => s + x.mcqCount, 0)}</td>
                       <td className="num tabular-nums"><strong>{grandTotalQuestions}</strong></td>
-                      <td className="num tabular-nums"><strong>{totalExamPoints}đ</strong></td>
-                      <td className="num tabular-nums"><strong>{grandTotalCalculatedPoints}đ</strong></td>
+                      <td className="num tabular-nums"><strong>{Number(totalExamPoints).toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></td>
+                      <td className="num tabular-nums"><strong>{Number(grandTotalCalculatedPoints).toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></td>
                       <td>
                         <Tone tone={isGrandPointsBalanced ? 'success' : 'warning'}>
                           {isGrandPointsBalanced ? 'Chuẩn' : 'Cần cân bằng'}
@@ -1212,9 +1214,9 @@ export const ExamMatrixDetailModal: React.FC<{
                     <tr>
                       <th>Chương / Nội dung</th>
                       <th>Loại câu hỏi</th>
-                      <th style={{ textAlign: 'center' }}>Độ khó</th>
-                      <th style={{ textAlign: 'center' }}>Điểm cơ sở</th>
-                      <th style={{ textAlign: 'center' }}>Số câu chọn</th>
+                      <th>Độ khó</th>
+                      <th style={{ textAlign: 'right' }}>Điểm cơ sở</th>
+                      <th style={{ textAlign: 'right' }}>Số câu chọn</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1223,13 +1225,13 @@ export const ExamMatrixDetailModal: React.FC<{
                         <tr key={`${ch.id}_${sl.slice_key}`} className="em-wizard-slice-row">
                           <td>{ch.chapter_name}</td>
                           <td>{sl.type_label || label('questionType', sl.question_type)}</td>
-                          <td style={{ textAlign: 'center' }}>
+                          <td>
                             <span className="em-diff-dot" data-level={sl.difficulty}>
                               {sl.difficulty_label || label('difficulty', sl.difficulty)}
                             </span>
                           </td>
-                          <td className="tabular-nums" style={{ textAlign: 'center' }}>{sl.default_score}đ</td>
-                          <td className="tabular-nums" style={{ textAlign: 'center', fontWeight: 700 }}>{sl.selected_count}</td>
+                          <td className="tabular-nums" style={{ textAlign: 'right' }}>{Number(sl.default_score).toLocaleString('vi-VN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+                          <td className="tabular-nums" style={{ textAlign: 'right', fontWeight: 700 }}>{sl.selected_count}</td>
                         </tr>
                       ))
                     )}

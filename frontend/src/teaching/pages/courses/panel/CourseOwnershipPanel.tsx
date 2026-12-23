@@ -176,23 +176,13 @@ export const CourseOwnershipPanel: React.FC<{ courseId: string; onChanged?: () =
           </div>
         }
       >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div
-            style={{
-              padding: 16,
-              borderRadius: 'var(--radius-md)',
-              backgroundColor: 'var(--bg-surface-subtle)',
-              border: '1px solid var(--border-subtle)',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: 12,
-              flexWrap: 'wrap',
-            }}
-          >
+        <div className="t-course-panel-body">
+          <div className="t-course-banner">
             <div>
-              <span className="t-sub" style={{ margin: '0 0 4px', display: 'block' }}>Đơn vị chủ quản hiện hành</span>
-              <strong style={{ fontSize: 16 }}>
+              <span className="t-info-item__label" style={{ display: 'block', marginBottom: 4 }}>
+                Đơn vị chủ quản hiện hành
+              </span>
+              <strong style={{ fontSize: 15 }}>
                 {own.owner?.department_code && <span className="edu-code" style={{ marginRight: 8 }}>{own.owner.department_code}</span>}
                 {own.owner_department_name || 'Chưa gán đơn vị chủ quản'}
               </strong>
@@ -205,11 +195,11 @@ export const CourseOwnershipPanel: React.FC<{ courseId: string; onChanged?: () =
               Chưa có Đơn vị nào khác được cấp quyền phối hợp giảng dạy hoặc sử dụng môn học này.
             </p>
           ) : (
-            <div className="t-table-wrap">
-              <table className="t-table">
+            <div className="t-table-card t-table-wrap">
+              <table className="t-table t-sub-compact">
                 <thead>
                   <tr>
-                    <th>Mã ĐV</th>
+                    <th className="t-code-col">Mã ĐV</th>
                     <th>Đơn vị</th>
                     <th>Vai trò đơn vị</th>
                     <th>Ghi chú</th>
@@ -218,10 +208,10 @@ export const CourseOwnershipPanel: React.FC<{ courseId: string; onChanged?: () =
                 <tbody>
                   {own.relations.map((rel) => (
                     <tr key={rel.id}>
-                      <td><span className="t-code-plain tabular-nums">{rel.department_code || '—'}</span></td>
+                      <td className="t-code-col">{rel.department_code || '—'}</td>
                       <td><strong>{rel.department_name || 'Đơn vị chuyên môn'}</strong></td>
                       <td><Tone tone={RELATION_TONE[rel.relation_type]}>{RELATION_LABEL[rel.relation_type]}</Tone></td>
-                      <td>{rel.note || <span className="t-sub">—</span>}</td>
+                      <td>{rel.note || '—'}</td>
                     </tr>
                   ))}
                 </tbody>

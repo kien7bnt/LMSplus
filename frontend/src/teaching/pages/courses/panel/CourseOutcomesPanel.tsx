@@ -30,9 +30,16 @@ import {
   IconEye,
   IconPlus,
   IconRestore,
+  IconSortOrder,
   IconTrash,
 } from '../../../components/Icons';
 import { formatOutcomeCode, formatOutcomeLabel } from '../../../components/OutcomeHelpers';
+import { SearchableSelect, SelectOption } from '../../../components/SearchableSelect';
+
+const EVAL_METHOD_OPTIONS: SelectOption[] = [
+  { value: 'SCORE', label: 'Theo kết quả học tập' },
+  { value: 'INSTRUCTOR', label: 'Giảng viên đánh giá' },
+];
 
 export const CourseOutcomesPanel: React.FC<{
   courseId: string;
@@ -47,6 +54,7 @@ export const CourseOutcomesPanel: React.FC<{
 
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<CourseOutcomeItem | null>(null);
+  const [code, setCode] = useState('');
   const [name, setName] = useState('');
   const [evalMethod, setEvalMethod] = useState<'SCORE' | 'INSTRUCTOR'>('SCORE');
   const [thresholdPct, setThresholdPct] = useState('70');
@@ -66,6 +74,7 @@ export const CourseOutcomesPanel: React.FC<{
   const [usagesTarget, setUsagesTarget] = useState<CourseOutcomeItem | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<CourseOutcomeItem | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [reorderMode, setReorderMode] = useState(false);
 
   // Quản lý nhóm chuẩn đầu ra dùng chung
   const [groupsModalOpen, setGroupsModalOpen] = useState(false);
@@ -82,8 +91,17 @@ export const CourseOutcomesPanel: React.FC<{
   const canManage = req.data?.can_manage ?? false;
   const isPublishedCourse = req.data?.course?.lifecycle_status === 'PUBLISHED';
 
+  const groupOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: '', label: 'Không chọn nhóm' },
+      ...groups.map((g) => ({ value: g.id, label: g.name })),
+    ],
+    [groups]
+  );
+
   const openCreateModal = () => {
     setEditing(null);
+    setCode('');
     setName('');
     setEvalMethod('SCORE');
     setThresholdPct('70');
@@ -95,6 +113,7 @@ export const CourseOutcomesPanel: React.FC<{
 
   const openEditModal = (item: CourseOutcomeItem) => {
     setEditing(item);
+    setCode(item.code || '');
     setName(item.name || item.title || '');
     setEvalMethod((item.eval_method || 'SCORE') as 'SCORE' | 'INSTRUCTOR');
     setThresholdPct(item.pass_threshold_pct !== null && item.pass_threshold_pct !== undefined ? String(item.pass_threshold_pct) : '70');
@@ -104,7 +123,17 @@ export const CourseOutcomesPanel: React.FC<{
     setFormOpen(true);
   };
 
-  const submitForm = async (saveAndNext: boolean) => {
+  const submitForm = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const cleanCode = code.trim().toUpperCase();
+    if (cleanCode && !/^[A-Z0-9À-ỸĐ][A-Z0-9À-ỸĐ._-]{1,39}$/i.test(cleanCode)) {
+      toast({ tone: 'error', title: 'Mã chuẩn đầu ra gồm 2–40 ký tự (chữ, số, dấu chấm, gạch dưới hoặc gạch ngang)' });
+      return;
+    }
+    if (editing && !cleanCode) {
+      toast({ tone: 'error', title: 'Vui lòng nhập mã chuẩn đầu ra' });
+      return;
+    }
     const cleanName = name.trim();
     if (cleanName.length < 2) {
       toast({ tone: 'error', title: 'Vui lòng nhập tên chuẩn đầu ra (tối thiểu 2 ký tự)' });
@@ -122,6 +151,7 @@ export const CourseOutcomesPanel: React.FC<{
     try {
       if (editing) {
         await masterApi.updateCourseOutcome(editing.id, {
+          code: cleanCode,
           name: cleanName,
           description: description.trim(),
           group_id: groupId || null,
@@ -129,10 +159,10 @@ export const CourseOutcomesPanel: React.FC<{
           pass_threshold_pct: parsedThreshold,
           is_required: isRequired,
         });
-        toast({ tone: 'success', title: `Đã cập nhật chuẩn đầu ra ${editing.code}` });
-        setFormOpen(false);
+        toast({ tone: 'success', title: `Đã cập nhật chuẩn đầu ra ${formatOutcomeCode(cleanCode)}` });
       } else {
         const created = await masterApi.createCourseOutcome(courseId, {
+          ...(cleanCode ? { code: cleanCode } : {}),
           name: cleanName,
           description: description.trim(),
           group_id: groupId || null,
@@ -140,14 +170,9 @@ export const CourseOutcomesPanel: React.FC<{
           pass_threshold_pct: parsedThreshold,
           is_required: isRequired,
         });
-        toast({ tone: 'success', title: `Đã thêm chuẩn đầu ra ${created.code}` });
-        if (saveAndNext) {
-          setName('');
-          setDescription('');
-        } else {
-          setFormOpen(false);
-        }
+        toast({ tone: 'success', title: `Đã thêm chuẩn đầu ra ${formatOutcomeCode(created.code)}` });
       }
+      setFormOpen(false);
       req.reload();
       onChanged?.();
     } catch (err) {
@@ -299,31 +324,49 @@ export const CourseOutcomesPanel: React.FC<{
   if (req.error || !req.data) return <ErrorState error={req.error} onRetry={req.reload} />;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+    <div className="t-course-panel-stack">
       <Card
         title={`Chuẩn đầu ra môn học (${items.length})`}
         actions={
           <div className="t-actions">
             {canManage && (
               <>
-                <Btn small onClick={() => setGroupsModalOpen(true)}>Nhóm CĐR</Btn>
-                <Btn small variant="primary" onClick={openCreateModal} icon={<IconPlus size={14} />}>
-                  Thêm chuẩn đầu ra
-                </Btn>
+                {items.length > 1 && (
+                  <Btn
+                    small
+                    variant={reorderMode ? 'primary' : 'secondary'}
+                    onClick={() => setReorderMode((prev) => !prev)}
+                    icon={<IconSortOrder size={15} />}
+                  >
+                    {reorderMode ? 'Xong sắp xếp' : 'Sắp xếp thứ tự'}
+                  </Btn>
+                )}
+                {!reorderMode && (
+                  <>
+                    <Btn small onClick={() => setGroupsModalOpen(true)}>Nhóm CĐR</Btn>
+                    <Btn small variant="primary" onClick={openCreateModal} icon={<IconPlus size={14} />}>
+                      Thêm chuẩn đầu ra
+                    </Btn>
+                  </>
+                )}
               </>
             )}
           </div>
         }
-        padded={false}
       >
-        {isPublishedCourse && !versionId && (
-          <div className="m-semantic-notice" style={{ margin: '12px 20px 0' }}>
-            Môn học đang ở trạng thái Đã xuất bản. Để chỉnh sửa chuẩn đầu ra mà không ảnh hưởng các khóa học đang chạy, hãy mở bản nháp phiên bản mới ở tab Phiên bản.
-          </div>
-        )}
+        <div className="t-course-panel-body">
+          {reorderMode && (
+            <div className="t-notice">
+              Đang ở chế độ <strong>Sắp xếp thứ tự</strong>: nhấn nút <strong>↑ / ↓</strong> ở cột Thao tác để thay đổi vị trí chuẩn đầu ra. Nhấn <strong>Xong sắp xếp</strong> khi hoàn tất.
+            </div>
+          )}
+          {isPublishedCourse && !versionId && (
+            <div className="m-semantic-notice">
+              Môn học đang ở trạng thái Đã xuất bản. Để chỉnh sửa chuẩn đầu ra mà không ảnh hưởng các khóa học đang chạy, hãy mở bản nháp phiên bản mới ở tab Phiên bản.
+            </div>
+          )}
 
-        {items.length === 0 ? (
-          <div style={{ padding: 24 }}>
+          {items.length === 0 ? (
             <EmptyState
               title="Môn học chưa khai báo chuẩn đầu ra"
               text="Bạn có thể khai báo chuẩn đầu ra để đánh giá tự động từ bài tập/bài kiểm tra hoặc để giảng viên đánh giá trực tiếp."
@@ -335,271 +378,294 @@ export const CourseOutcomesPanel: React.FC<{
                 ) : undefined
               }
             />
-          </div>
-        ) : (
-          <div className="t-table-wrap">
-            <table className="t-table t-sub-compact">
-              <thead>
-                <tr>
-                  <th style={{ width: 84 }}>Mã</th>
-                  <th>Tên chuẩn đầu ra</th>
-                  <th style={{ width: 220 }}>Phương thức & Ngưỡng</th>
-                  <th style={{ width: 92 }}>Bắt buộc</th>
-                  <th style={{ width: 150 }}>Nguồn đánh giá</th>
-                  <th style={{ width: 130 }}>Trạng thái</th>
-                  <th className="t-actions-col">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody>
-                {items.map((item, idx) => (
-                  <tr key={item.id} style={{ opacity: item.status === 'INACTIVE' ? 0.65 : 1 }}>
-                    <td>
-                      <span className="t-code-plain tabular-nums">{formatOutcomeCode(item.code)}</span>
-                    </td>
-                    <td style={{ minWidth: 220 }}>
-                      <strong style={{ display: 'block' }}>{formatOutcomeLabel(item.name)}</strong>
-                      {(item.group_name || item.description) && (
-                        <div className="t-sub" style={{ margin: '2px 0 0' }}>
-                          {item.group_name ? `${item.group_name}` : ''}
-                          {item.group_name && item.description ? ' · ' : ''}
-                          {item.description}
-                        </div>
-                      )}
-                      {item.is_legacy_unconfigured && (
-                        <div style={{ marginTop: 4 }}>
-                          <Tone tone="warning">Dữ liệu cũ chưa cấu hình ngưỡng & phương thức</Tone>
-                        </div>
-                      )}
-                    </td>
-                    <td>
-                      {item.eval_method === 'SCORE' ? (
-                        <div>
-                          <span>Theo kết quả học tập</span>
-                          <div className="t-sub tabular-nums" style={{ margin: 0 }}>
-                            Ngưỡng đạt: {item.pass_threshold_pct ?? '—'}%
+          ) : (
+            <div className="t-table-card t-table-wrap">
+              <table className="t-table t-sub-compact" style={{ tableLayout: 'fixed', width: '100%', minWidth: 1020 }}>
+                <colgroup>
+                  <col style={{ width: '8%' }} />
+                  <col style={{ width: '28%' }} />
+                  <col style={{ width: '18%' }} />
+                  <col style={{ width: '9%' }} />
+                  <col style={{ width: '14%' }} />
+                  <col style={{ width: '12%' }} />
+                  <col style={{ width: '11%' }} />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th>Mã</th>
+                    <th>Tên chuẩn đầu ra</th>
+                    <th>Phương thức & Ngưỡng</th>
+                    <th>Bắt buộc</th>
+                    <th>Nguồn đánh giá</th>
+                    <th>Trạng thái</th>
+                    <th className="t-actions-col">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.map((item, idx) => (
+                    <tr key={item.id} style={{ opacity: item.status === 'INACTIVE' ? 0.65 : 1 }}>
+                      <td>
+                        <span className="t-code-plain tabular-nums" style={{ fontSize: 13 }}>{formatOutcomeCode(item.code)}</span>
+                      </td>
+                      <td>
+                        <p style={{ display: 'block', margin: 0, fontSize: 13 }}>{formatOutcomeLabel(item.name)}</p>
+                        {(item.group_name || item.description) && (
+                          <div className="t-sub" style={{ margin: '2px 0 0', fontSize: 11 }}>
+                            {item.group_name ? `${item.group_name}` : ''}
+                            {item.group_name && item.description ? ' · ' : ''}
+                            {item.description}
                           </div>
-                        </div>
-                      ) : item.eval_method === 'INSTRUCTOR' ? (
-                        <span>Giảng viên đánh giá</span>
-                      ) : (
-                        <span className="t-sub">Chưa cấu hình</span>
-                      )}
-                    </td>
-                    <td>
-                      {item.is_required === null ? '—' : item.is_required ? 'Bắt buộc' : 'Tự chọn'}
-                    </td>
-                    <td>
-                      {item.eval_method === 'SCORE' ? (
+                        )}
+                        {item.is_legacy_unconfigured && (
+                          <div style={{ marginTop: 4 }}>
+                            <Tone tone="warning">Dữ liệu cũ chưa cấu hình ngưỡng & phương thức</Tone>
+                          </div>
+                        )}
+                      </td>
+                      <td>
+                        {item.eval_method === 'SCORE' ? (
+                          <div>
+                            <span>Theo kết quả học tập</span>
+                            <div className="t-sub tabular-nums" style={{ margin: '2px 0 0', fontSize: 11 }}>
+                              Ngưỡng đạt: {item.pass_threshold_pct ?? '—'}%
+                            </div>
+                          </div>
+                        ) : item.eval_method === 'INSTRUCTOR' ? (
+                          <span>Giảng viên đánh giá</span>
+                        ) : (
+                          <span className="t-sub" style={{ fontSize: 11 }}>Chưa cấu hình</span>
+                        )}
+                      </td>
+                      <td style={{ fontSize: 13 }}>
+                        {item.is_required === null ? '—' : item.is_required ? 'Bắt buộc' : 'Tự chọn'}
+                      </td>
+                      <td style={{ fontSize: 13 }}>
+                        {item.eval_method === 'SCORE' ? (
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
+                            <Btn small onClick={() => openSourcesDrawer(item)}>
+                              <span className="tabular-nums">{item.assessment_links_count} nguồn liên kết</span>
+                            </Btn>
+                            {item.assessment_links_count === 0 && (
+                              <span className="t-sub" style={{ margin: 0, fontSize: 11, color: 'var(--status-warning)' }}>
+                                Chưa gắn học liệu
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="t-sub" style={{ fontSize: 11 }}>Đánh giá trực tiếp</span>
+                        )}
+                      </td>
+                      <td style={{ fontSize: 13 }}>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
-                          <Btn small onClick={() => openSourcesDrawer(item)}>
-                            <span className="tabular-nums">{item.assessment_links_count} nguồn liên kết</span>
-                          </Btn>
-                          {item.assessment_links_count === 0 && (
-                            <span className="t-sub" style={{ margin: 0, color: 'var(--status-warning)' }}>
-                              Chưa gắn học liệu
-                            </span>
+                          <Tone tone={item.status === 'ACTIVE' ? 'success' : 'muted'}>
+                            {item.status === 'ACTIVE' ? 'Đang sử dụng' : 'Ngừng sử dụng'}
+                          </Tone>
+                          {(item.linked_programs_count || 0) > 0 && (
+                            <button
+                              type="button"
+                              className="t-link-plain"
+                              style={{ fontSize: 11 }}
+                              onClick={() => setUsagesTarget(item)}
+                            >
+                              {item.linked_programs_count} khung CT
+                            </button>
                           )}
                         </div>
-                      ) : (
-                        <span className="t-sub">Đánh giá trực tiếp</span>
-                      )}
-                    </td>
-                    <td>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>
-                        <Tone tone={item.status === 'ACTIVE' ? 'success' : 'muted'}>
-                          {item.status === 'ACTIVE' ? 'Đang sử dụng' : 'Ngừng sử dụng'}
-                        </Tone>
-                        {(item.linked_programs_count || 0) > 0 && (
-                          <button
-                            type="button"
-                            className="t-link-plain"
-                            style={{ fontSize: 12 }}
-                            onClick={() => setUsagesTarget(item)}
-                          >
-                            {item.linked_programs_count} khung CT
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                    <td className="t-actions-col">
-                      <div className="t-course-row-actions">
-                        {canManage && (
-                          <>
+                      </td>
+                      <td className="t-actions-col">
+                        <div className="t-course-row-actions">
+                          {canManage && (
+                            reorderMode ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="t-icon-action"
+                                  disabled={idx === 0 || busyId === item.id}
+                                  onClick={() => moveItem(idx, -1)}
+                                  title="Chuyển lên"
+                                  aria-label={`Chuyển lên ${formatOutcomeCode(item.code)}`}
+                                >
+                                  <IconArrowUp size={15} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="t-icon-action"
+                                  disabled={idx === items.length - 1 || busyId === item.id}
+                                  onClick={() => moveItem(idx, 1)}
+                                  title="Chuyển xuống"
+                                  aria-label={`Chuyển xuống ${formatOutcomeCode(item.code)}`}
+                                >
+                                  <IconArrowDown size={15} />
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  className="t-icon-action"
+                                  onClick={() => openEditModal(item)}
+                                  title="Chỉnh sửa chuẩn đầu ra"
+                                  aria-label={`Chỉnh sửa ${formatOutcomeCode(item.code)}`}
+                                >
+                                  <IconEdit size={15} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="t-icon-action"
+                                  disabled={busyId === item.id}
+                                  onClick={() => handleDuplicate(item)}
+                                  title="Sao chép chuẩn đầu ra"
+                                  aria-label={`Sao chép ${formatOutcomeCode(item.code)}`}
+                                >
+                                  <IconCopy size={15} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className={item.status === 'ACTIVE' ? 't-icon-action t-icon-action--warning' : 't-icon-action t-icon-action--success'}
+                                  disabled={busyId === item.id}
+                                  onClick={() => handleToggleStatus(item)}
+                                  title={item.status === 'ACTIVE' ? 'Ngừng sử dụng chuẩn đầu ra' : 'Mở lại / Kích hoạt chuẩn đầu ra'}
+                                  aria-label={item.status === 'ACTIVE' ? `Ngừng sử dụng ${formatOutcomeCode(item.code)}` : `Mở lại ${formatOutcomeCode(item.code)}`}
+                                >
+                                  {item.status === 'ACTIVE' ? <IconBan size={15} /> : <IconRestore size={15} />}
+                                </button>
+                                {item.can_hard_delete && (
+                                  <button
+                                    type="button"
+                                    className="t-icon-action t-icon-action--danger"
+                                    onClick={() => setDeleteTarget(item)}
+                                    title="Xóa chuẩn đầu ra"
+                                    aria-label={`Xóa ${formatOutcomeCode(item.code)}`}
+                                  >
+                                    <IconTrash size={15} />
+                                  </button>
+                                )}
+                              </>
+                            )
+                          )}
+                          {!canManage && (item.used_in_cohorts?.length || 0) > 0 && (
                             <button
                               type="button"
                               className="t-icon-action"
-                              disabled={idx === 0 || busyId === item.id}
-                              onClick={() => moveItem(idx, -1)}
-                              title="Chuyển lên"
-                              aria-label={`Chuyển lên ${formatOutcomeCode(item.code)}`}
+                              onClick={() => setUsagesTarget(item)}
+                              title="Xem khung chương trình / khóa học đang dùng"
+                              aria-label={`Xem nơi dùng ${formatOutcomeCode(item.code)}`}
                             >
-                              <IconArrowUp size={15} />
+                              <IconEye size={15} />
                             </button>
-                            <button
-                              type="button"
-                              className="t-icon-action"
-                              disabled={idx === items.length - 1 || busyId === item.id}
-                              onClick={() => moveItem(idx, 1)}
-                              title="Chuyển xuống"
-                              aria-label={`Chuyển xuống ${formatOutcomeCode(item.code)}`}
-                            >
-                              <IconArrowDown size={15} />
-                            </button>
-                            <button
-                              type="button"
-                              className="t-icon-action"
-                              onClick={() => openEditModal(item)}
-                              title="Chỉnh sửa chuẩn đầu ra"
-                              aria-label={`Chỉnh sửa ${formatOutcomeCode(item.code)}`}
-                            >
-                              <IconEdit size={15} />
-                            </button>
-                            <button
-                              type="button"
-                              className="t-icon-action"
-                              disabled={busyId === item.id}
-                              onClick={() => handleDuplicate(item)}
-                              title="Sao chép chuẩn đầu ra"
-                              aria-label={`Sao chép ${formatOutcomeCode(item.code)}`}
-                            >
-                              <IconCopy size={15} />
-                            </button>
-                            <button
-                              type="button"
-                              className={item.status === 'ACTIVE' ? 't-icon-action t-icon-action--warning' : 't-icon-action t-icon-action--success'}
-                              disabled={busyId === item.id}
-                              onClick={() => handleToggleStatus(item)}
-                              title={item.status === 'ACTIVE' ? 'Ngừng sử dụng chuẩn đầu ra' : 'Mở lại / Kích hoạt chuẩn đầu ra'}
-                              aria-label={item.status === 'ACTIVE' ? `Ngừng sử dụng ${formatOutcomeCode(item.code)}` : `Mở lại ${formatOutcomeCode(item.code)}`}
-                            >
-                              {item.status === 'ACTIVE' ? <IconBan size={15} /> : <IconRestore size={15} />}
-                            </button>
-                            {item.can_hard_delete && (
-                              <button
-                                type="button"
-                                className="t-icon-action t-icon-action--danger"
-                                onClick={() => setDeleteTarget(item)}
-                                title="Xóa chuẩn đầu ra"
-                                aria-label={`Xóa ${formatOutcomeCode(item.code)}`}
-                              >
-                                <IconTrash size={15} />
-                              </button>
-                            )}
-                          </>
-                        )}
-                        {!canManage && (item.used_in_cohorts?.length || 0) > 0 && (
-                          <button
-                            type="button"
-                            className="t-icon-action"
-                            onClick={() => setUsagesTarget(item)}
-                            title="Xem khung chương trình / khóa học đang dùng"
-                            aria-label={`Xem nơi dùng ${formatOutcomeCode(item.code)}`}
-                          >
-                            <IconEye size={15} />
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
       </Card>
 
-      {/* Form ngắn Thêm / Sửa chuẩn đầu ra môn học (§15.2) */}
+      {/* Modal Thêm / Sửa chuẩn đầu ra môn học */}
       {formOpen && (
         <Modal
           title={editing ? `Cập nhật chuẩn đầu ra ${formatOutcomeCode(editing.code)}` : 'Thêm chuẩn đầu ra môn học'}
           onClose={() => setFormOpen(false)}
-          width={560}
+          width={640}
           footer={
             <>
-              <Btn variant="ghost" onClick={() => setFormOpen(false)} disabled={saving}>Hủy</Btn>
-              {!editing && (
-                <Btn loading={saving} onClick={() => submitForm(true)}>
-                  Lưu và thêm tiếp
-                </Btn>
-              )}
-              <Btn variant="primary" loading={saving} onClick={() => submitForm(false)}>
+              <Btn variant="secondary" onClick={() => setFormOpen(false)} disabled={saving}>
+                Hủy
+              </Btn>
+              <Btn variant="primary" type="submit" form="course-outcome-form" loading={saving}>
                 {editing ? 'Lưu thay đổi' : 'Lưu chuẩn đầu ra'}
               </Btn>
             </>
           }
         >
-          <div className="t-form-stack">
-            <Field label="Tên chuẩn đầu ra *" required>
+          <form id="course-outcome-form" className="t-form-grid" onSubmit={submitForm}>
+            <Field label="Mã chuẩn đầu ra" required={Boolean(editing)}>
+              <input
+                className="t-input tabular-nums"
+                value={code}
+                maxLength={40}
+                onChange={(e) => setCode(e.target.value)}
+                placeholder={editing ? 'VD: CDR01' : 'VD: CDR01 (để trống để tự sinh)'}
+                style={{ textTransform: 'uppercase' }}
+              />
+            </Field>
+
+            <Field label="Nhóm chuẩn đầu ra" asDiv>
+              <SearchableSelect
+                value={groupId}
+                onChange={setGroupId}
+                options={groupOptions}
+                searchable={groups.length > 5}
+                placeholder="Chọn nhóm chuẩn đầu ra"
+                searchPlaceholder="Tìm nhóm chuẩn đầu ra..."
+                ariaLabel="Nhóm chuẩn đầu ra"
+              />
+            </Field>
+
+            <Field label="Tên chuẩn đầu ra" required wide>
               <input
                 className="t-input"
                 value={name}
+                maxLength={200}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="VD: Sử dụng đúng các thì cơ bản trong tiếng Anh"
                 autoFocus
               />
             </Field>
 
-            <div className="t-grid-2">
-              <Field label="Phương thức đánh giá *">
-                <UiSelect
-                  className="t-input"
-                  value={evalMethod}
-                  onChange={(e) => setEvalMethod(e.target.value as 'SCORE' | 'INSTRUCTOR')}
-                >
-                  <option value="SCORE">Theo kết quả học tập</option>
-                  <option value="INSTRUCTOR">Giảng viên đánh giá</option>
-                </UiSelect>
-              </Field>
+            <Field label="Phương thức đánh giá" required wide={evalMethod !== 'SCORE'} asDiv>
+              <SearchableSelect
+                value={evalMethod}
+                onChange={(val) => setEvalMethod(val as 'SCORE' | 'INSTRUCTOR')}
+                options={EVAL_METHOD_OPTIONS}
+                searchable={false}
+                placeholder="Chọn phương thức đánh giá"
+                ariaLabel="Phương thức đánh giá"
+              />
+            </Field>
 
-              {evalMethod === 'SCORE' && (
-                <Field label="Ngưỡng đạt (% từ 0–100) *">
-                  <input
-                    className="t-input tabular-nums"
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="0.5"
-                    value={thresholdPct}
-                    onChange={(e) => setThresholdPct(e.target.value)}
-                  />
-                </Field>
-              )}
+            {evalMethod === 'SCORE' && (
+              <Field label="Ngưỡng đạt (% từ 0–100)" required>
+                <input
+                  className="t-input tabular-nums"
+                  type="number"
+                  min={0}
+                  max={100}
+                  step="0.5"
+                  value={thresholdPct}
+                  onChange={(e) => setThresholdPct(e.target.value)}
+                  placeholder="VD: 70"
+                />
+              </Field>
+            )}
+
+            <div className="t-field t-field--wide">
+              <label className="t-checkbox">
+                <input
+                  type="checkbox"
+                  className="t-checkbox__input"
+                  checked={isRequired}
+                  onChange={(e) => setIsRequired(e.target.checked)}
+                />
+                <span className="t-checkbox__label">Bắt buộc đạt chuẩn đầu ra này</span>
+              </label>
             </div>
 
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 14 }}>
-              <input
-                type="checkbox"
-                checked={isRequired}
-                onChange={(e) => setIsRequired(e.target.checked)}
+            <Field label="Mô tả chi tiết" wide>
+              <textarea
+                className="t-input"
+                rows={3}
+                maxLength={1500}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Diễn giải phạm vi hoặc tiêu chí minh chứng..."
               />
-              <span>Bắt buộc đạt chuẩn đầu ra này</span>
-            </label>
-
-            <details>
-              <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: 13, color: 'var(--text-secondary)' }}>
-                Thông tin bổ sung (không bắt buộc)
-              </summary>
-              <div className="t-form-stack" style={{ marginTop: 12 }}>
-                <Field label="Nhóm chuẩn đầu ra">
-                  <UiSelect className="t-input" value={groupId} onChange={(e) => setGroupId(e.target.value)}>
-                    <option value="">-- Không chọn nhóm --</option>
-                    {groups.map((g) => (
-                      <option key={g.id} value={g.id}>{g.name}</option>
-                    ))}
-                  </UiSelect>
-                </Field>
-                <Field label="Mô tả chi tiết">
-                  <textarea
-                    className="t-input"
-                    rows={3}
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Diễn giải phạm vi hoặc tiêu chí minh chứng…"
-                  />
-                </Field>
-              </div>
-            </details>
-          </div>
+            </Field>
+          </form>
         </Modal>
       )}
 
@@ -758,6 +824,7 @@ export const CourseOutcomesPanel: React.FC<{
                     padding: '8px 12px',
                     border: '1px solid var(--border-subtle)',
                     borderRadius: 'var(--radius-sm)',
+                    background: 'white',                  
                   }}
                 >
                   <div>

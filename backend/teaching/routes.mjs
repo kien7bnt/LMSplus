@@ -7,6 +7,7 @@ import { isUniqueViolation, isForeignKeyViolation, isCheckViolation } from '../d
 import { resolveJwtSecret, buildSecurityAndCorsHeaders } from '../common/security.mjs';
 import { createStorageAdapter } from '../storage/adapter.mjs';
 import { registerDepartmentRoutes } from '../organization/departments.mjs';
+import { registerTenantRoutes } from '../organization/tenants.mjs';
 import { registerUsersRoutes } from '../users/usersService.mjs';
 import { registerRbacRoutes } from '../users/rbacService.mjs';
 import { registerCourseRoutes } from './courses.mjs';
@@ -27,6 +28,7 @@ import { registerTeachingHoursRoutes } from './teachingHours.mjs';
 import { registerOutcomesAndMatrixRoutes } from './outcomesService.mjs';
 import { registerOutcomeEvaluatorRoutes } from './outcomeEvaluator.mjs';
 import { registerResourceCoreAndWorkflowRoutes } from './resourceCoreService.mjs';
+import { registerLearningIntelligenceRoutes } from './learningIntelligence.mjs';
 import { signQuestionMediaUrl } from './quizEngine.mjs';
 
 const UNSIGNED_QUESTION_MEDIA_URL_RE = /^\/api\/v1\/teaching\/banks\/question-media\/([A-Za-z0-9_-]+)(?:\?st=[^&\s]+)?$/;
@@ -82,6 +84,7 @@ export function createTeachingRouter({
     routes.push({ method, re, handler });
   };
   registerDepartmentRoutes(route);
+  registerTenantRoutes(route);
   registerUsersRoutes(route);
   registerRbacRoutes(route);
   registerCourseRoutes(route, { uploadsDir: store.baseDir, storage: store });
@@ -102,6 +105,7 @@ export function createTeachingRouter({
   registerOutcomesAndMatrixRoutes(route);
   registerOutcomeEvaluatorRoutes(route);
   registerResourceCoreAndWorkflowRoutes(route, { uploadsDir: store.baseDir, storage: store, jwtSecret });
+  registerLearningIntelligenceRoutes(route);
 
   /**
    * @returns {Promise<void>}

@@ -213,7 +213,8 @@ export async function ensureTrainingLifecycleSchema(db) {
 
     CREATE TABLE IF NOT EXISTS certificate_templates (
       id TEXT PRIMARY KEY,
-      code TEXT NOT NULL UNIQUE,
+      tenant_id TEXT NOT NULL DEFAULT 'ten_default',
+      code TEXT NOT NULL,
       title TEXT NOT NULL,
       issuer_name TEXT NOT NULL DEFAULT 'Trung tâm Đào tạo LMSPLUS',
       description TEXT,
@@ -222,7 +223,8 @@ export async function ensureTrainingLifecycleSchema(db) {
 
     CREATE TABLE IF NOT EXISTS campuses (
       id TEXT PRIMARY KEY,
-      code TEXT NOT NULL UNIQUE,
+      tenant_id TEXT NOT NULL DEFAULT 'ten_default',
+      code TEXT NOT NULL,
       name TEXT NOT NULL,
       address TEXT,
       open_time TEXT NOT NULL DEFAULT '07:00',
@@ -234,8 +236,9 @@ export async function ensureTrainingLifecycleSchema(db) {
 
     CREATE TABLE IF NOT EXISTS classrooms (
       id TEXT PRIMARY KEY,
+      tenant_id TEXT NOT NULL DEFAULT 'ten_default',
       campus_id TEXT NOT NULL REFERENCES campuses(id) ON DELETE CASCADE,
-      code TEXT NOT NULL UNIQUE,
+      code TEXT NOT NULL,
       name TEXT NOT NULL,
       floor TEXT DEFAULT '',
       room_type TEXT NOT NULL DEFAULT 'THEORY_ROOM' CHECK (room_type IN ('THEORY_ROOM','COMPUTER_LAB','ONLINE')),
@@ -248,7 +251,8 @@ export async function ensureTrainingLifecycleSchema(db) {
 
     CREATE TABLE IF NOT EXISTS shift_presets (
       id TEXT PRIMARY KEY,
-      code TEXT NOT NULL UNIQUE,
+      tenant_id TEXT NOT NULL DEFAULT 'ten_default',
+      code TEXT NOT NULL,
       title TEXT NOT NULL,
       start_time TEXT NOT NULL,
       end_time TEXT NOT NULL,
@@ -488,7 +492,8 @@ export async function ensureTrainingLifecycleSchema(db) {
     -- 8. Phase 3: Teaching Bank vs Exam Bank, Asset Core Độc Lập, Liên kết N:N & Workflow Engine
     CREATE TABLE IF NOT EXISTS workflow_configs (
       id TEXT PRIMARY KEY,
-      code TEXT NOT NULL UNIQUE,
+      tenant_id TEXT NOT NULL DEFAULT 'ten_default',
+      code TEXT NOT NULL,
       name TEXT NOT NULL,
       bank_scope TEXT NOT NULL CHECK (bank_scope IN ('TEACHING_BANK', 'EXAM_BANK')),
       asset_kind TEXT NOT NULL DEFAULT 'ALL',
@@ -761,6 +766,9 @@ export async function ensureTrainingLifecycleSchema(db) {
   await addColumn(db, 'class_exam_attempts', 'option_shuffles_json', "TEXT NOT NULL DEFAULT '{}'");
   await addColumn(db, 'exam_blueprints', 'matrix_config_json', "TEXT NOT NULL DEFAULT '{}'");
   await addColumn(db, 'course_exam_templates', 'bank_scope', "TEXT NOT NULL DEFAULT 'EXAM_BANK'");
+  await addColumn(db, 'course_exam_templates', 'workflow_status', "TEXT NOT NULL DEFAULT 'OFFICIAL'");
+  await addColumn(db, 'course_exam_templates', 'approved_by', 'TEXT NULL');
+  await addColumn(db, 'course_exam_templates', 'approved_at', 'TEXT NULL');
   await db.exec('CREATE INDEX IF NOT EXISTS idx_course_exam_templates_scope ON course_exam_templates(course_id, bank_scope, status, deleted_at)');
 
   await addColumn(db, 'subject_classes', 'class_origin', "TEXT NOT NULL DEFAULT 'COHORT_LINKED'");
@@ -1282,6 +1290,7 @@ async function ensureShortTermOutcomesSchema(db) {
   await db.exec(`
     CREATE TABLE IF NOT EXISTS outcome_groups (
       id TEXT PRIMARY KEY,
+      tenant_id TEXT NOT NULL DEFAULT 'ten_default',
       code TEXT NOT NULL,
       name TEXT NOT NULL,
       description TEXT NOT NULL DEFAULT '',
@@ -1291,7 +1300,6 @@ async function ensureShortTermOutcomesSchema(db) {
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
-    CREATE UNIQUE INDEX IF NOT EXISTS uq_outcome_groups_code ON outcome_groups(UPPER(code));
     CREATE INDEX IF NOT EXISTS idx_outcome_groups_active ON outcome_groups(is_active, sort_order);
 
     CREATE TABLE IF NOT EXISTS outcome_assessment_links (

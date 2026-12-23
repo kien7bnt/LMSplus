@@ -74,18 +74,19 @@ export const YouTubeEmbed: React.FC<{
                 left: '50%',
                 top: '50%',
                 transform: 'translate(-50%, -50%)',
-                width: 72,
-                height: 52,
+                width: 68,
+                height: 48,
                 borderRadius: 12,
                 background: 'var(--color-dark-950)',
                 color: 'var(--color-white)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                fontSize: 24,
               }}
             >
-              ▶
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M8 5v14l11-7z" />
+              </svg>
             </span>
           </button>
         )}
@@ -474,7 +475,7 @@ const TabsBlockView: React.FC<{
         {current.content_type === 'code' ? (
           <pre className="t-code" style={{ margin: 0 }}>
             {current.language && (
-              <span className="t-sub" style={{ display: 'block', marginBottom: 6, fontFamily: 'var(--font-mono)' }}>
+              <span className="t-sub" style={{ display: 'block', marginBottom: 6, fontFamily: 'var(--font-sans)' }}>
                 {current.language}
               </span>
             )}
@@ -917,7 +918,7 @@ const renderCoreBlock = (block: LessonBlock, ctx: RenderCtx): React.ReactNode =>
           {master.content_format === 'CODE' ? (
             <pre className="t-code" style={{ margin: 0 }}>
               {master.code_language && (
-                <span className="t-sub" style={{ display: 'block', marginBottom: 6, fontFamily: 'var(--font-mono)' }}>
+                <span className="t-sub" style={{ display: 'block', marginBottom: 6, fontFamily: 'var(--font-sans)' }}>
                   {master.code_language}
                 </span>
               )}

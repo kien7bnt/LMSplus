@@ -294,6 +294,7 @@ export function registerContentTreeAndSnapshotRoutes(route) {
       (await db.prepare("SELECT l.id FROM lessons l JOIN chapters ch ON ch.id = l.chapter_id WHERE ch.course_id = ? AND l.publish_status <> 'ARCHIVED'").all(course.id)).map((r) => r.id)
     );
 
+    const ungroupedChapters = Array.isArray(body.ungrouped_chapters) ? body.ungrouped_chapters : [];
     const seenT = new Set(); const seenC = new Set(); const seenL = new Set();
     for (const t of body.topics) {
       if (!ownTopics.has(t.id) || seenT.has(t.id)) fail(422, 'VALIDATION_ERROR', 'Danh sách chủ đề không khớp với môn học.');
@@ -305,6 +306,14 @@ export function registerContentTreeAndSnapshotRoutes(route) {
           if (!ownLessons.has(lid) || seenL.has(lid)) fail(422, 'VALIDATION_ERROR', 'Danh sách bài học không khớp với môn học.');
           seenL.add(lid);
         }
+      }
+    }
+    for (const ch of ungroupedChapters) {
+      if (!ownChaps.has(ch.id) || seenC.has(ch.id)) fail(422, 'VALIDATION_ERROR', 'Danh sách chương không khớp với môn học.');
+      seenC.add(ch.id);
+      for (const lid of ch.lesson_ids || []) {
+        if (!ownLessons.has(lid) || seenL.has(lid)) fail(422, 'VALIDATION_ERROR', 'Danh sách bài học không khớp với môn học.');
+        seenL.add(lid);
       }
     }
     if (seenT.size !== ownTopics.size || seenC.size !== ownChaps.size || seenL.size !== ownLessons.size) {
@@ -320,6 +329,12 @@ export function registerContentTreeAndSnapshotRoutes(route) {
           for (const [li, lid] of ((ch.lesson_ids || [])).entries()) {
             await db.prepare('UPDATE lessons SET chapter_id = ?, sort_order = ?, updated_at = ? WHERE id = ?').run(ch.id, (li + 1) * 10, now, lid);
           }
+        }
+      }
+      for (const [ci, ch] of ungroupedChapters.entries()) {
+        await db.prepare('UPDATE chapters SET topic_id = NULL, sort_order = ?, updated_at = ? WHERE id = ?').run((ci + 1) * 10, now, ch.id);
+        for (const [li, lid] of ((ch.lesson_ids || [])).entries()) {
+          await db.prepare('UPDATE lessons SET chapter_id = ?, sort_order = ?, updated_at = ? WHERE id = ?').run(ch.id, (li + 1) * 10, now, lid);
         }
       }
       await syncBankTreePaths(db, course.id);

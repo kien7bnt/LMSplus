@@ -7,7 +7,7 @@ import {
   fail, nowIso, text, intField, oneOf, dateField, timeField, tx, mapAsync,
 } from './http.mjs';
 import {
-  canApproveDepartmentAcademic, isAdmin, isStaff, isHeadOfDepartment, safeJson,
+  DEFAULT_TENANT_ID, canApproveDepartmentAcademic, isAdmin, isStaff, isHeadOfDepartment, safeJson, sameTenant, userTenantId,
 } from './scope.mjs';
 import { insertClassSession, vnDate, vnDateTime } from './schema.mjs';
 import { buildCourseSnapshotPayload } from './masterSchema.mjs';
@@ -945,7 +945,14 @@ export async function initializeOrGenerateCohortClasses(db, user, options) {
   let cohortSemester = cohortRow?.semester || 'Đợt 1';
   let cohortYear = cohortRow?.academic_year || `${new Date().getUTCFullYear()}`;
   let cohortLocation = cohortRow?.location_note || '';
-  let cohortDeptId = cohortRow?.department_id || curr.department_id || user.department_id || 'khoi_5';
+  const tenantId = curr?.tenant_id || userTenantId(user);
+  let cohortDeptId = cohortRow?.department_id || curr.department_id || user.department_id || '';
+  if (!cohortDeptId) {
+    const defDept = await db
+      .prepare(`SELECT id FROM departments WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? AND is_active = 1 ORDER BY CASE WHEN org_type = 'DEPARTMENT' THEN 0 ELSE 1 END, id LIMIT 1`)
+      .get(tenantId);
+    cohortDeptId = defDept?.id || 'khoi_5';
+  }
   let cohortStatus = cohortRow?.status || 'ACTIVE';
   let coordId = cohortRow?.coordinator_id || user.id;
   let coordName = cohortRow?.coordinator_name || user.full_name;
@@ -955,7 +962,7 @@ export async function initializeOrGenerateCohortClasses(db, user, options) {
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{1,39}$/.test(cohortCode)) {
       fail(422, 'VALIDATION_ERROR', 'Mã lớp khóa học chỉ gồm chữ, số, dấu chấm, gạch ngang.');
     }
-    if (await db.prepare('SELECT 1 FROM program_cohorts WHERE UPPER(code) = ?').get(cohortCode)) {
+    if (await db.prepare(`SELECT 1 FROM program_cohorts WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? AND UPPER(code) = UPPER(?)`).get(tenantId, cohortCode)) {
       fail(409, 'COHORT_CODE_EXISTS', `Mã lớp khóa học "${cohortCode}" đã tồn tại.`);
     }
     cohortTitle = text(body, 'title', { required: true, min: 3, max: 200, label: 'tên lớp khóa học' });
@@ -969,7 +976,7 @@ export async function initializeOrGenerateCohortClasses(db, user, options) {
     cohortSemester = text(body, 'semester', { max: 64, label: 'học kỳ' }) || text(body, 'intake_term', { max: 64, label: 'đợt tuyển sinh' }) || 'Đợt 1';
     cohortYear = text(body, 'academic_year', { max: 64, label: 'niên khóa' }) || `${new Date().getUTCFullYear()}`;
     cohortLocation = text(body, 'location_note', { max: 300, label: 'địa điểm' }) || '';
-    cohortDeptId = body.department_id || curr.department_id || user.department_id || 'khoi_5';
+    if (body.department_id) cohortDeptId = body.department_id;
     cohortStatus = oneOf(body, 'status', ['DRAFT', 'ACTIVE'], { fallback: 'ACTIVE', label: 'trạng thái' });
 
     if (body.coordinator_id) {
@@ -983,7 +990,7 @@ export async function initializeOrGenerateCohortClasses(db, user, options) {
 
   const defaultCampusRow = body.campus_id
     ? null
-    : await db.prepare('SELECT id FROM campuses WHERE is_active = 1 ORDER BY code, id LIMIT 1').get();
+    : await db.prepare(`SELECT id FROM campuses WHERE is_active = 1 AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? ORDER BY code, id LIMIT 1`).get(tenantId);
   const campusId = body.campus_id || defaultCampusRow?.id || null;
   const defaultClassroomId = body.classroom_id || null;
   const publishScheduleNow = Boolean(body.publish_schedule);
@@ -1003,13 +1010,14 @@ export async function initializeOrGenerateCohortClasses(db, user, options) {
     if (isCreateMode) {
       await db.prepare(
         `INSERT INTO program_cohorts (
-           id, curriculum_id, curriculum_version_id, curriculum_version_number, curriculum_version_label,
+           id, tenant_id, curriculum_id, curriculum_version_id, curriculum_version_number, curriculum_version_label,
            version_pin_status, tuition_fee_snapshot,
            code, title, academic_year, semester, start_date, end_date, delivery_mode, location_note,
            coordinator_id, coordinator_name, max_students, department_id, status, created_by, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, 'PINNED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         ) VALUES (?, ?, ?, ?, ?, ?, 'PINNED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
         cohortId,
+        tenantId,
         curr.id,
         targetCurrVer.id,
         targetCurrVer.version_number,
@@ -1097,7 +1105,7 @@ export async function initializeOrGenerateCohortClasses(db, user, options) {
         const taRows = (await mapAsync(taIds, async (tid) => await db.prepare('SELECT id, full_name FROM users WHERE id = ?').get(tid))).filter(Boolean);
 
         let clsCode = `${cohortCode.slice(0, 14)}-${(s.course_code || crs.code).slice(0, 14)}`.toUpperCase();
-        if (await db.prepare('SELECT 1 FROM subject_classes WHERE UPPER(code) = ?').get(clsCode)) {
+        if (await db.prepare(`SELECT 1 FROM subject_classes WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? AND UPPER(code) = UPPER(?)`).get(tenantId, clsCode)) {
           clsCode = `${clsCode}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`.slice(0, 40);
         }
         const clsId = `sc_${crypto.randomBytes(5).toString('hex')}`;
@@ -1106,14 +1114,15 @@ export async function initializeOrGenerateCohortClasses(db, user, options) {
 
         await db.prepare(
           `INSERT INTO subject_classes (
-             id, course_id, cohort_id, class_origin, course_version_id, course_version_number,
+             id, tenant_id, course_id, cohort_id, class_origin, course_version_id, course_version_number,
              curriculum_version_id, version_pin_status, required_room_type, assessment_components_json, planned_periods,
              code, title, subject, description, instructor_name, ta_names_json,
              schedule_text, room, student_count, start_date, end_date, max_students, delivery_mode, status,
              department_id, created_by, created_at, updated_at
-           ) VALUES (?, ?, ?, 'COHORT_LINKED', ?, ?, ?, 'PINNED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           ) VALUES (?, ?, ?, ?, 'COHORT_LINKED', ?, ?, ?, 'PINNED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         ).run(
           clsId,
+          tenantId,
           crs.id,
           cohortId,
           resolvedCv.id,
@@ -1188,7 +1197,9 @@ export async function initializeOrGenerateCohortClasses(db, user, options) {
       for (const raw of body.student_identifiers) {
         const key = String(raw).trim();
         if (!key) continue;
-        const st = await db.prepare('SELECT * FROM users WHERE id = ? OR UPPER(code) = UPPER(?) OR LOWER(email) = LOWER(?)').get(key, key, key);
+        const st = await db
+          .prepare(`SELECT * FROM users WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? AND (id = ? OR UPPER(code) = UPPER(?) OR LOWER(email) = LOWER(?))`)
+          .get(tenantId, key, key, key);
         if (st && JSON.parse(st.roles_json || '[]').includes('STUDENT')) {
           await db.prepare(
             `INSERT INTO cohort_enrollments (id, cohort_id, student_id, status, enrolled_at, note, updated_by)
@@ -1240,8 +1251,9 @@ export async function initializeOrGenerateCohortClasses(db, user, options) {
 
 /** Rà soát dữ liệu Lớp khóa học / Lớp môn học thiếu phiên bản Snapshot và đề xuất backfill an toàn theo bằng chứng lịch sử. */
 export async function inspectLegacyVersioning(db, user) {
-  const deptWhereCoh = isAdmin(user) ? '1=1' : (user.department_id ? 'pc.department_id = ?' : '1=0');
-  const deptParamsCoh = isAdmin(user) ? [] : (user.department_id ? [user.department_id] : []);
+  const tenantId = userTenantId(user);
+  const deptWhereCoh = isAdmin(user) ? `COALESCE(pc.tenant_id, '${DEFAULT_TENANT_ID}') = ?` : (user.department_id ? `COALESCE(pc.tenant_id, '${DEFAULT_TENANT_ID}') = ? AND pc.department_id = ?` : '1=0');
+  const deptParamsCoh = isAdmin(user) ? [tenantId] : (user.department_id ? [tenantId, user.department_id] : []);
   const cohorts = await db
     .prepare(
       `SELECT pc.*, c.code AS curriculum_code, c.title AS curriculum_title
@@ -1273,8 +1285,8 @@ export async function inspectLegacyVersioning(db, user) {
     });
   }
 
-  const deptWhereCls = isAdmin(user) ? '1=1' : (user.department_id ? 'sc.department_id = ?' : '1=0');
-  const deptParamsCls = isAdmin(user) ? [] : (user.department_id ? [user.department_id] : []);
+  const deptWhereCls = isAdmin(user) ? `COALESCE(sc.tenant_id, '${DEFAULT_TENANT_ID}') = ?` : (user.department_id ? `COALESCE(sc.tenant_id, '${DEFAULT_TENANT_ID}') = ? AND sc.department_id = ?` : '1=0');
+  const deptParamsCls = isAdmin(user) ? [tenantId] : (user.department_id ? [tenantId, user.department_id] : []);
   const classes = await db
     .prepare(
       `SELECT sc.*, c.code AS course_code, c.title AS course_title

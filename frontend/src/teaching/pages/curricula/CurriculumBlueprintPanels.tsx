@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   CurriculumItem,
@@ -9,26 +9,40 @@ import {
   RoomType,
   SessionPlanItem,
   masterApi,
+  teachingApi,
 } from '../../api';
-import { Badge,
+import {
+  Badge,
   Btn,
   Card,
+  CodeChip,
+  ContentTypeSymbol,
   EmptyState,
   ErrorState,
   Field,
   Loading,
   Modal,
+  SearchInput,
+  SegmentedControl,
+  SummaryRailLayout,
   Tabs,
+  ToggleOptionCard,
   Tone,
+  UiSelect,
+  WizardSheetModal,
   errMsg,
   fmtDateTime,
+  fmtDecimal,
   fmtMoney,
+  fmtMoneyNumber,
   label,
+  normalizeViText,
   todayVn,
   useAsync,
-  useToast, UiSelect } from '../../ui';
-import { IconBolt, IconCheck, IconEdit, IconPlus, IconRocket, IconSortOrder, IconTrash } from '../../components/Icons';
-import { MultiSearchSelect, SearchableSelect } from '../../components/SearchableSelect';
+  useToast,
+} from '../../ui';
+import { IconBolt, IconCalendar, IconCheck, IconEdit, IconLink, IconPlus, IconRocket, IconSearch, IconSortOrder, IconTrash, IconX } from '../../components/Icons';
+import { MultiSearchSelect, SearchableSelect, SelectOption } from '../../components/SearchableSelect';
 
 const STAGE_TYPE_LABELS: Record<'PHASE' | 'SEMESTER' | 'CUSTOM', string> = {
   PHASE: 'Giai đoạn',
@@ -70,8 +84,21 @@ export const CurriculumBlueprintWorkspace: React.FC<{
   curriculumId: string;
   section: 'overview' | 'structure' | 'sessions' | 'lifecycle';
   onChanged: () => void;
-  onOpenAddSubject?: () => void;
-}> = ({ curriculumId, section, onChanged, onOpenAddSubject }) => {
+  defaultCourseId?: string;
+  onOpenAddSubject?: (stageId?: string) => void;
+  onEditSubjectItem?: (subjectId: string) => void;
+  onRemoveSubjectItem?: (subjectId: string, title: string) => void;
+  onOpenSessionsForCourse?: (courseId: string) => void;
+}> = ({
+  curriculumId,
+  section,
+  onChanged,
+  defaultCourseId,
+  onOpenAddSubject,
+  onEditSubjectItem,
+  onRemoveSubjectItem,
+  onOpenSessionsForCourse,
+}) => {
   const toast = useToast();
   const req = useAsync(() => masterApi.getCurriculumBlueprint(curriculumId), [curriculumId]);
   const [overviewSubTab, setOverviewSubTab] = useState<'general' | 'tuition' | 'graduation'>('general');
@@ -189,6 +216,12 @@ export const CurriculumBlueprintWorkspace: React.FC<{
       setCoursePlans(req.data.session_plans_by_course?.[firstCourseId] || []);
     }
   }, [req.data]);
+
+  useEffect(() => {
+    if (defaultCourseId) {
+      setSelectedCourseId(defaultCourseId);
+    }
+  }, [defaultCourseId]);
 
   useEffect(() => {
     if (req.data && selectedCourseId) {
@@ -334,49 +367,61 @@ export const CurriculumBlueprintWorkspace: React.FC<{
   };
 
   if (section === 'overview') {
+    const effectiveTuition = isOverridden ? manualTuition : data.totals.auto_tuition_fee;
+    const overviewSubmitBtnId = 'curr-blueprint-overview-submit';
     return (
-      <form onSubmit={saveOverviewAndGraduation} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-        <div className="t-stats">
-          <div className="t-stat">
-            <span className="t-stat__label">Loại khung & Hình thức</span>
-            <strong className="t-stat__value" style={{ fontSize: 17 }}>{label('programType', programType)}</strong>
-            <span className="t-stat__hint">
-              {label('delivery', deliveryMode)} · {durationText.replace(/\s*\(\s*\d+\s*tiết\s*\)/i, '').trim() || `${durationMonths} tháng`}
-            </span>
+      <form onSubmit={saveOverviewAndGraduation}>
+        <SummaryRailLayout
+          railTitle="Tóm tắt Khung chương trình"
+          railBadge={<Badge kind="curriculumLifecycleStatus" value={data.curriculum.lifecycle_status} />}
+          metrics={[
+            { label: 'Phiên bản', value: data.curriculum.version || 'v1.0' },
+            { label: 'Loại chương trình', value: label('programType', programType) },
+            { label: 'Hình thức', value: label('delivery', deliveryMode) },
+            {
+              label: 'Tổng thời lượng',
+              value: `${data.totals.total_periods} tiết`,
+              hint: `${data.totals.total_hours} giờ (${data.totals.mandatory_count} bắt buộc · ${data.totals.elective_count} tự chọn)`,
+            },
+            {
+              label: 'Học phí áp dụng',
+              value: fmtMoney(effectiveTuition),
+              hint: `Môn ${fmtMoney(data.totals.subjects_tuition)} + Dịch vụ ${fmtMoney(data.totals.services_tuition)}`,
+            },
+          ]}
+          primaryAction={
+            canManage ? (
+              <Btn id={overviewSubmitBtnId} type="submit" variant="primary" loading={busy}>
+                Lưu cấu hình Khung CT
+              </Btn>
+            ) : undefined
+          }
+          secondaryAction={
+            canOperateLifecycle && effLifecycle === 'DRAFT' ? (
+              <Btn variant="secondary" loading={busy} onClick={() => runLifecycle('SUBMIT_REVIEW')}>
+                Gửi duyệt ban hành
+              </Btn>
+            ) : canApprove && effLifecycle === 'PENDING_APPROVAL' ? (
+              <Btn variant="primary" loading={busy} onClick={() => runLifecycle('APPROVE_PUBLISH')}>
+                <IconCheck size={15} /> Ban hành chính thức
+              </Btn>
+            ) : undefined
+          }
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+            <SegmentedControl
+              ariaLabel="Mục cấu hình tổng quan khung"
+              value={overviewSubTab}
+              onChange={setOverviewSubTab}
+              options={[
+                { value: 'general', label: 'Thông tin chung & Đầu vào' },
+                { value: 'tuition', label: 'Dịch vụ & Học phí', count: fees.length },
+                { value: 'graduation', label: 'Điều kiện tốt nghiệp' },
+              ]}
+            />
           </div>
-          <div className="t-stat">
-            <span className="t-stat__label">Tổng thời lượng toàn khung</span>
-            <strong className="t-stat__value tabular-nums">{data.totals.total_periods} tiết</strong>
-            <span className="t-stat__hint tabular-nums">{data.totals.total_hours} giờ ({data.totals.mandatory_count} bắt buộc · {data.totals.elective_count} tự chọn)</span>
-          </div>
-          <div className="t-stat">
-            <span className="t-stat__label">Học phí tự động cộng</span>
-            <strong className="t-stat__value tabular-nums" style={{ fontSize: 18, whiteSpace: 'nowrap' }}>{fmtMoney(data.totals.auto_tuition_fee)}</strong>
-            <span className="t-stat__hint tabular-nums">
-              Môn: <span style={{ whiteSpace: 'nowrap' }}>{fmtMoney(data.totals.subjects_tuition)}</span> + Dịch vụ:{' '}
-              <span style={{ whiteSpace: 'nowrap' }}>{fmtMoney(data.totals.services_tuition)}</span>
-            </span>
-          </div>
-          <div className="t-stat">
-            <span className="t-stat__label">Học phí áp dụng tuyển sinh</span>
-            <strong className="t-stat__value tabular-nums" style={{ fontSize: 18, whiteSpace: 'nowrap' }}>{fmtMoney(isOverridden ? manualTuition : data.totals.auto_tuition_fee)}</strong>
-            <span className="t-stat__hint"><Badge kind="curriculumLifecycleStatus" value={data.curriculum.lifecycle_status} /></span>
-          </div>
-        </div>
 
-        <div className="t-subpanel-layout">
-          <Tabs
-            orientation="vertical"
-            tabs={[
-              { id: 'general', label: 'Thông tin chung & Đầu vào' },
-              { id: 'tuition', label: 'Dịch vụ & Học phí', badge: fees.length },
-              { id: 'graduation', label: 'Điều kiện tốt nghiệp' },
-            ]}
-            active={overviewSubTab}
-            onChange={(id) => setOverviewSubTab(id as 'general' | 'tuition' | 'graduation')}
-          />
-
-          <div className="t-subpanel-content">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
 
         {/* 1.2.1 Thông tin chung */}
         {overviewSubTab === 'general' && (
@@ -432,12 +477,13 @@ export const CurriculumBlueprintWorkspace: React.FC<{
                   <table className="t-table">
                     <thead>
                       <tr>
-                        <th style={{ width: 56 }}>STT</th>
-                        <th style={{ width: 130 }}>Mã môn</th>
+                        <th className="t-num-col" style={{ width: 56 }}>STT</th>
+                        <th className="t-code-col" style={{ width: 130 }}>Mã môn</th>
                         <th>Tên môn học</th>
                         <th style={{ width: 140 }}>Tính vào tổng</th>
-                        <th className="num" style={{ width: 150 }}>Thời lượng</th>
-                        <th className="num" style={{ width: 190 }}>Học phí môn (VNĐ)</th>
+                        <th className="t-num-col" style={{ width: 96 }}>Số tiết</th>
+                        <th className="t-num-col" style={{ width: 96 }}>Số giờ (h)</th>
+                        <th className="t-num-col" style={{ width: 180 }}>Học phí môn (VNĐ)</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -445,30 +491,31 @@ export const CurriculumBlueprintWorkspace: React.FC<{
                         const stageInfo = s.stage_id ? stages.find((st) => st.id === s.stage_id) : null;
                         return (
                           <tr key={s.id || s.course_id}>
-                            <td className="tabular-nums t-muted">{idx + 1}</td>
-                            <td className="tabular-nums">
-                              <Link to={`/teaching/courses/${s.course_id}`} style={{ fontWeight: 700, color: 'var(--brand-primary)', textDecoration: 'none' }}>
+                            <td className="t-num-col tabular-nums t-muted">{idx + 1}</td>
+                            <td className="t-code-col">
+                              <Link to={`/teaching/courses/${s.course_id}`} style={{ fontWeight: 600, color: 'var(--brand-primary)', textDecoration: 'none' }}>
                                 {s.course_code}
                               </Link>
                             </td>
                             <td>
-                              <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{s.course_title}</div>
-                              {(stageInfo || s.course_department_name) && (
-                                <div className="t-small t-muted">
-                                  {[stageInfo ? `${stageInfo.code} · ${stageInfo.title}` : null, s.course_department_name].filter(Boolean).join(' · ')}
-                                </div>
-                              )}
+                              <div className="trn-cell-stack">
+                                <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{s.course_title}</div>
+                                {(stageInfo || s.course_department_name) && (
+                                  <div className="t-small t-muted">
+                                    {[stageInfo ? `${stageInfo.code} · ${stageInfo.title}` : null, s.course_department_name].filter(Boolean).join(' · ')}
+                                  </div>
+                                )}
+                              </div>
                             </td>
                             <td>
                               <Tone tone={s.is_mandatory ? 'info' : 'neutral'}>
                                 {s.is_mandatory ? 'Bắt buộc' : 'Tự chọn'}
                               </Tone>
                             </td>
-                            <td className="num tabular-nums t-muted">
-                              {s.effective_periods} tiết · {s.effective_hours} giờ
-                            </td>
-                            <td className="num tabular-nums" style={{ fontWeight: s.is_mandatory ? 700 : 500 }}>
-                              <div>{fmtMoney(s.reference_tuition_fee || 0)}</div>
+                            <td className="t-num-col tabular-nums">{s.effective_periods}</td>
+                            <td className="t-num-col tabular-nums">{fmtDecimal(s.effective_hours, 1)}</td>
+                            <td className="t-num-col tabular-nums" style={{ fontWeight: s.is_mandatory ? 700 : 500 }}>
+                              <div>{fmtMoneyNumber(s.reference_tuition_fee || 0)}</div>
                               {!s.is_mandatory && <div className="t-small t-muted">Không cộng tổng chuẩn</div>}
                             </td>
                           </tr>
@@ -477,11 +524,11 @@ export const CurriculumBlueprintWorkspace: React.FC<{
                     </tbody>
                     <tfoot>
                       <tr style={{ background: 'var(--bg-surface-subtle)' }}>
-                        <td colSpan={5} style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
+                        <td colSpan={6} style={{ fontWeight: 700, color: 'var(--text-primary)' }}>
                           Tổng học phí các môn bắt buộc ({data.totals.mandatory_count} môn)
                         </td>
-                        <td className="num tabular-nums" style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: 15 }}>
-                          {fmtMoney(data.totals.subjects_tuition)}
+                        <td className="t-num-col tabular-nums" style={{ fontWeight: 700, color: 'var(--text-primary)', fontSize: 15 }}>
+                          {fmtMoneyNumber(data.totals.subjects_tuition)}
                         </td>
                       </tr>
                     </tfoot>
@@ -516,9 +563,9 @@ export const CurriculumBlueprintWorkspace: React.FC<{
                   <thead>
                     <tr>
                       <th>Mã phí</th>
-                      <th>Tên dịch vụ / khoản phí kèm theo</th>
+                      <th>Khoản phí / Dịch vụ</th>
                       <th className="num">Mức phí (VNĐ)</th>
-                      <th>Tính vào học phí chuẩn</th>
+                      <th>Gộp học phí</th>
                       {canManage && <th className="t-actions-col">Thao tác</th>}
                     </tr>
                   </thead>
@@ -696,29 +743,22 @@ export const CurriculumBlueprintWorkspace: React.FC<{
           </Card>
         )}
 
-        {canManage && (
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <Btn type="submit" variant="primary" loading={busy}>
-              Lưu toàn bộ cấu hình Khung chương trình
-            </Btn>
           </div>
-        )}
-          </div>
-        </div>
+        </SummaryRailLayout>
       </form>
     );
   }
 
   if (section === 'structure') {
-    const stageById = new Map(data.stages.map((st) => [st.id, st]));
     const courseById = new Map(subjects.map((sub) => [sub.course_id, sub]));
+    const stageIdSet = new Set(stages.map((st) => st.id).filter(Boolean) as string[]);
 
     const handleAddStageSubmit = async (e: React.FormEvent) => {
       e.preventDefault();
       if (!newStageDraft.title.trim()) return;
-      const code = (newStageDraft.code.trim() || `GD${stages.length + 1}`).toUpperCase();
+      const stageCode = (newStageDraft.code.trim() || `GD${stages.length + 1}`).toUpperCase();
       await persistStagesList(
-        [...stages, { code, title: newStageDraft.title.trim(), stage_type: newStageDraft.stage_type }],
+        [...stages, { code: stageCode, title: newStageDraft.title.trim(), stage_type: newStageDraft.stage_type }],
         'Đã thêm nhóm / giai đoạn mới'
       );
     };
@@ -740,8 +780,160 @@ export const CurriculumBlueprintWorkspace: React.FC<{
       await persistStagesList(next, 'Đã xóa nhóm / giai đoạn');
     };
 
+    const renderSubjectTimelineCard = (sub: CurriculumStructureSubject, globalIdx: number, showConnectorBelow: boolean) => {
+      const prereqList = (sub.prerequisite_course_ids || [])
+        .map((pid) => courseById.get(pid))
+        .filter(Boolean) as CurriculumStructureSubject[];
+      const otherCount = subjects.length - 1;
+      const sessionPlanCount = data.session_plans_by_course?.[sub.course_id]?.length || 0;
+
+      return (
+        <div key={sub.id} className="trn-timeline-item-wrap">
+          <div className="trn-timeline-card">
+            <div className="trn-timeline-card__left">
+              <span className="trn-timeline-card__order" title={`Thứ tự học #${globalIdx + 1}`}>
+                #{globalIdx + 1}
+              </span>
+              <ContentTypeSymbol kind="course" size="md" />
+              <div className="trn-timeline-card__main">
+                <div className="trn-timeline-card__title-row">
+                  <CodeChip>{sub.course_code}</CodeChip>
+                  <Link className="trn-timeline-card__title" to={`/teaching/courses/${sub.course_id}`}>
+                    {sub.course_title}
+                  </Link>
+                  <Tone tone={sub.is_mandatory ? 'info' : 'neutral'}>
+                    {sub.is_mandatory ? 'Bắt buộc' : 'Tự chọn'}
+                  </Tone>
+                </div>
+
+                <div className="trn-timeline-card__meta">
+                  <span>{sub.effective_periods || sub.planned_periods} tiết ({sub.effective_hours} giờ)</span>
+                  <span>·</span>
+                  <span>{sub.instructor_name || 'Chưa phân công GV'}</span>
+                  {sub.course_department_name && (
+                    <>
+                      <span>·</span>
+                      <span>{sub.course_department_name}</span>
+                    </>
+                  )}
+                  <span>·</span>
+                  <span>{sessionPlanCount > 0 ? `${sessionPlanCount} buổi đã chia` : 'Chia buổi mặc định'}</span>
+                </div>
+
+                {(prereqList.length > 0 || sub.note) && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
+                    {prereqList.length > 0 && (
+                      <>
+                        <span className="t-muted t-small">Tiên quyết:</span>
+                        {prereqList.map((p) => (
+                          <CodeChip key={p.course_id}>{p.course_code}</CodeChip>
+                        ))}
+                      </>
+                    )}
+                    {sub.note && <span className="t-muted t-small">· Ghi chú: {sub.note}</span>}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="trn-timeline-card__actions">
+              {canManage && reorderMode ? (
+                <>
+                  <Btn
+                    small
+                    variant="secondary"
+                    disabled={globalIdx === 0}
+                    aria-label={`Chuyển môn ${sub.course_code} lên`}
+                    onClick={() => {
+                      const next = [...subjects];
+                      [next[globalIdx - 1], next[globalIdx]] = [next[globalIdx], next[globalIdx - 1]];
+                      setSubjects(next);
+                    }}
+                  >
+                    ↑ Lên
+                  </Btn>
+                  <Btn
+                    small
+                    variant="secondary"
+                    disabled={globalIdx === subjects.length - 1}
+                    aria-label={`Chuyển môn ${sub.course_code} xuống`}
+                    onClick={() => {
+                      const next = [...subjects];
+                      [next[globalIdx], next[globalIdx + 1]] = [next[globalIdx + 1], next[globalIdx]];
+                      setSubjects(next);
+                    }}
+                  >
+                    ↓ Xuống
+                  </Btn>
+                </>
+              ) : (
+                <>
+                  {onOpenSessionsForCourse && (
+                    <Btn
+                      small
+                      variant="ghost"
+                      title="Chia buổi học cho môn này"
+                      onClick={() => onOpenSessionsForCourse(sub.course_id)}
+                    >
+                      <IconCalendar size={14} /> Chia buổi
+                    </Btn>
+                  )}
+                  {canManage && (
+                    <>
+                      <Btn
+                        small
+                        variant="ghost"
+                        disabled={otherCount <= 0}
+                        title={otherCount <= 0 ? 'Cần ít nhất 2 môn để gắn tiên quyết' : 'Gán / sửa môn tiên quyết'}
+                        onClick={() =>
+                          setPrereqModal({
+                            subjectId: sub.id,
+                            courseId: sub.course_id,
+                            courseCode: sub.course_code,
+                            courseTitle: sub.course_title,
+                            selectedIds: sub.prerequisite_course_ids || [],
+                          })
+                        }
+                      >
+                        <IconLink size={14} /> Tiên quyết
+                      </Btn>
+                      {onEditSubjectItem && (
+                        <button
+                          type="button"
+                          className="t-icon-action"
+                          aria-label={`Sửa môn ${sub.course_title}`}
+                          title="Sửa thông tin môn trong khung"
+                          onClick={() => onEditSubjectItem(sub.id)}
+                        >
+                          <IconEdit size={15} />
+                        </button>
+                      )}
+                      {onRemoveSubjectItem && (
+                        <button
+                          type="button"
+                          className="t-icon-action t-icon-action--danger"
+                          aria-label={`Gỡ môn ${sub.course_title}`}
+                          title="Gỡ môn khỏi khung"
+                          onClick={() => onRemoveSubjectItem(sub.id, sub.course_title)}
+                        >
+                          <IconTrash size={15} />
+                        </button>
+                      )}
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+          {showConnectorBelow && <div className="trn-timeline-connector" aria-hidden="true" />}
+        </div>
+      );
+    };
+
+    const ungroupedSubjects = subjects.filter((s) => !s.stage_id || !stageIdSet.has(s.stage_id));
+
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
         {data.prerequisite_warnings.length > 0 && (
           <div className="m-semantic-notice" data-tone="warning" role="alert">
             <div>
@@ -755,124 +947,185 @@ export const CurriculumBlueprintWorkspace: React.FC<{
           </div>
         )}
 
-        <Card
-          title="Nhóm / Giai đoạn học tập (Học kỳ hoặc Đại cương – Chuyên ngành – Thực tập)"
-          actions={
-            canManage && (
-              <Btn
-                small
-                variant="primary"
-                onClick={() => {
-                  setEditingStageIdx(null);
-                  setEditingStageDraft(null);
-                  setNewStageDraft({
-                    code: `GD${stages.length + 1}`,
-                    title: '',
-                    stage_type: 'PHASE',
-                  });
-                  setAddingStage(true);
-                }}
-               icon={<IconPlus size={14} />}>
-                Thêm giai đoạn
-              </Btn>
-            )
-          }
+        {/* Action Toolbar */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 12,
+            padding: '12px 16px',
+            borderRadius: 'var(--radius-lg)',
+            border: '1px solid var(--border-subtle)',
+            background: 'var(--bg-surface)',
+          }}
         >
-          {canManage && addingStage && (
-            <form
-              onSubmit={handleAddStageSubmit}
-              style={{
-                marginBottom: 16,
-                padding: 16,
-                borderRadius: 'var(--radius-md)',
-                backgroundColor: 'var(--bg-surface-subtle)',
-                border: '1px solid var(--border-strong)',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: 12,
-              }}
-            >
-              <strong style={{ fontSize: 14 }}>Thêm nhóm / giai đoạn mới</strong>
-              <div className="t-form-grid">
-                <Field label="Mã giai đoạn" required>
-                  <input
-                    className="t-input tabular-nums"
-                    value={newStageDraft.code}
-                    maxLength={24}
-                    onChange={(e) => setNewStageDraft((p) => ({ ...p, code: e.target.value.toUpperCase() }))}
-                    placeholder="VD: GD1, HK1..."
-                    required
-                  />
-                </Field>
-                <Field label="Loại nhóm / giai đoạn" asDiv>
-                  <SearchableSelect
-                    value={newStageDraft.stage_type}
-                    onChange={(val) => setNewStageDraft((p) => ({ ...p, stage_type: val as 'SEMESTER' | 'PHASE' | 'CUSTOM' }))}
-                    options={STAGE_TYPE_OPTIONS}
-                    searchable={false}
-                    ariaLabel="Loại giai đoạn mới"
-                  />
-                </Field>
-                <Field label="Tên nhóm / giai đoạn" required wide>
-                  <input
-                    className="t-input"
-                    value={newStageDraft.title}
-                    maxLength={120}
-                    autoFocus
-                    onChange={(e) => setNewStageDraft((p) => ({ ...p, title: e.target.value }))}
-                    placeholder="VD: Giai đoạn 1 — Kiến thức nền tảng"
-                    required
-                  />
-                </Field>
-              </div>
-              <div className="t-actions">
-                <Btn type="submit" small variant="primary" loading={busy} disabled={!newStageDraft.title.trim()}>
-                  Lưu giai đoạn
-                </Btn>
-                <Btn type="button" small variant="ghost" disabled={busy} onClick={() => setAddingStage(false)}>
-                  Hủy
-                </Btn>
-              </div>
-            </form>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <strong style={{ fontSize: 15 }}>Trục lộ trình học tập</strong>
+            <span className="t-muted t-small tabular-nums">
+              {stages.length} giai đoạn · {subjects.length} môn học · {data.totals.total_periods} tiết
+            </span>
+          </div>
+
+          {canManage && (
+            <div className="t-actions">
+              {reorderMode ? (
+                <>
+                  <Btn
+                    small
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => {
+                      setSubjects(data.subjects || []);
+                      setReorderMode(false);
+                    }}
+                  >
+                    Hủy
+                  </Btn>
+                  <Btn
+                    small
+                    variant="primary"
+                    loading={busy}
+                    onClick={() => persistStructureSubjects(subjects, 'Đã lưu thứ tự môn học trong khung')}
+                  >
+                    Lưu thứ tự
+                  </Btn>
+                </>
+              ) : (
+                <>
+                  {subjects.length > 1 && (
+                    <Btn small variant="secondary" onClick={() => setReorderMode(true)}>
+                      <IconSortOrder size={15} /> Sắp xếp thứ tự
+                    </Btn>
+                  )}
+                  <Btn
+                    small
+                    variant="secondary"
+                    icon={<IconPlus size={14} />}
+                    onClick={() => {
+                      setEditingStageIdx(null);
+                      setEditingStageDraft(null);
+                      setNewStageDraft({
+                        code: `GD${stages.length + 1}`,
+                        title: '',
+                        stage_type: 'PHASE',
+                      });
+                      setAddingStage(true);
+                    }}
+                  >
+                    Thêm giai đoạn
+                  </Btn>
+                  {onOpenAddSubject && (
+                    <Btn small variant="primary" icon={<IconPlus size={14} />} onClick={() => onOpenAddSubject(stages[0]?.id)}>
+                      Chọn môn từ kho
+                    </Btn>
+                  )}
+                </>
+              )}
+            </div>
           )}
+        </div>
 
-          {stages.length === 0 && !addingStage ? (
-            <p className="t-sub" style={{ margin: 0 }}>
-              Chưa chia giai đoạn. Nhấn &quot;+ Thêm giai đoạn&quot; để chia theo Học kỳ hoặc Đại cương – Chuyên ngành – Thực tập.
-            </p>
-          ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(270px, 1fr))', gap: 12 }}>
-              {stages.map((st, idx) => {
-                const summary = data.stages.find((x) => x.id === st.id);
-                const isEditingThis = editingStageIdx === idx && editingStageDraft !== null;
+        {reorderMode && (
+          <div className="t-notice">
+            Đang ở chế độ <strong>Sắp xếp thứ tự</strong>: dùng nút <strong>↑ Lên / ↓ Xuống</strong> trên từng thẻ môn học, sau đó bấm <strong>Lưu thứ tự</strong>.
+          </div>
+        )}
 
-                if (isEditingThis && editingStageDraft) {
-                  return (
-                    <form
-                      key={st.id || idx}
-                      onSubmit={handleEditStageSubmit}
-                      style={{
-                        padding: 16,
-                        borderRadius: 'var(--radius-md)',
-                        backgroundColor: 'var(--bg-surface)',
-                        border: '1px solid var(--brand-primary)',
-                        boxShadow: 'var(--shadow-card)',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        gap: 10,
-                      }}
-                    >
-                      <div style={{ display: 'flex', gap: 8 }}>
-                        <input
-                          className="t-input tabular-nums"
-                          style={{ width: 92 }}
-                          aria-label="Mã giai đoạn"
-                          value={editingStageDraft.code}
-                          maxLength={24}
-                          onChange={(e) => setEditingStageDraft({ ...editingStageDraft, code: e.target.value.toUpperCase() })}
-                          required
-                        />
-                        <div style={{ flex: 1 }}>
+        {canManage && addingStage && (
+          <form
+            onSubmit={handleAddStageSubmit}
+            style={{
+              padding: 18,
+              borderRadius: 'var(--radius-lg)',
+              backgroundColor: 'var(--bg-surface)',
+              border: '1px solid var(--brand-primary)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 12,
+            }}
+          >
+            <strong style={{ fontSize: 14.5 }}>Thêm nhóm / giai đoạn mới</strong>
+            <div className="t-form-grid">
+              <Field label="Mã giai đoạn" required>
+                <input
+                  className="t-input tabular-nums"
+                  value={newStageDraft.code}
+                  maxLength={24}
+                  onChange={(e) => setNewStageDraft((p) => ({ ...p, code: e.target.value.toUpperCase() }))}
+                  placeholder="VD: GD1, HK1..."
+                  required
+                />
+              </Field>
+              <Field label="Loại nhóm / giai đoạn" asDiv>
+                <SearchableSelect
+                  value={newStageDraft.stage_type}
+                  onChange={(val) => setNewStageDraft((p) => ({ ...p, stage_type: val as 'SEMESTER' | 'PHASE' | 'CUSTOM' }))}
+                  options={STAGE_TYPE_OPTIONS}
+                  searchable={false}
+                  ariaLabel="Loại giai đoạn mới"
+                />
+              </Field>
+              <Field label="Tên nhóm / giai đoạn" required wide>
+                <input
+                  className="t-input"
+                  value={newStageDraft.title}
+                  maxLength={120}
+                  autoFocus
+                  onChange={(e) => setNewStageDraft((p) => ({ ...p, title: e.target.value }))}
+                  placeholder="VD: Giai đoạn 1 — Kiến thức nền tảng"
+                  required
+                />
+              </Field>
+            </div>
+            <div className="t-actions">
+              <Btn type="submit" small variant="primary" loading={busy} disabled={!newStageDraft.title.trim()}>
+                Lưu giai đoạn
+              </Btn>
+              <Btn type="button" small variant="ghost" disabled={busy} onClick={() => setAddingStage(false)}>
+                Hủy
+              </Btn>
+            </div>
+          </form>
+        )}
+
+        {stages.length === 0 && subjects.length === 0 ? (
+          <Card>
+            <EmptyState
+              title="Lộ trình chưa có giai đoạn hoặc môn học"
+              text="Hãy tạo giai đoạn học tập và chọn các môn học từ kho để hình thành lộ trình đào tạo."
+              action={
+                canManage && onOpenAddSubject ? (
+                  <Btn variant="primary" icon={<IconPlus size={15} />} onClick={() => onOpenAddSubject()}>
+                    Chọn môn từ kho
+                  </Btn>
+                ) : undefined
+              }
+            />
+          </Card>
+        ) : (
+          <div className="trn-timeline">
+            {stages.map((st, idx) => {
+              const summary = data.stages.find((x) => x.id === st.id);
+              const stageSubjects = subjects.filter((s) => s.stage_id === st.id);
+              const isEditingThis = editingStageIdx === idx && editingStageDraft !== null;
+
+              return (
+                <section key={st.id || idx} className="trn-stage-group" aria-label={st.title}>
+                  {isEditingThis && editingStageDraft ? (
+                    <form onSubmit={handleEditStageSubmit} className="trn-stage-group__head" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+                      <div className="t-form-grid">
+                        <Field label="Mã giai đoạn">
+                          <input
+                            className="t-input tabular-nums"
+                            value={editingStageDraft.code}
+                            maxLength={24}
+                            onChange={(e) => setEditingStageDraft({ ...editingStageDraft, code: e.target.value.toUpperCase() })}
+                            required
+                          />
+                        </Field>
+                        <Field label="Loại" asDiv>
                           <SearchableSelect
                             value={editingStageDraft.stage_type}
                             onChange={(val) => setEditingStageDraft({ ...editingStageDraft, stage_type: val as 'SEMESTER' | 'PHASE' | 'CUSTOM' })}
@@ -880,17 +1133,18 @@ export const CurriculumBlueprintWorkspace: React.FC<{
                             searchable={false}
                             ariaLabel="Loại giai đoạn"
                           />
-                        </div>
+                        </Field>
+                        <Field label="Tên giai đoạn" wide>
+                          <input
+                            className="t-input"
+                            value={editingStageDraft.title}
+                            maxLength={120}
+                            autoFocus
+                            onChange={(e) => setEditingStageDraft({ ...editingStageDraft, title: e.target.value })}
+                            required
+                          />
+                        </Field>
                       </div>
-                      <input
-                        className="t-input"
-                        aria-label="Tên giai đoạn"
-                        value={editingStageDraft.title}
-                        maxLength={120}
-                        autoFocus
-                        onChange={(e) => setEditingStageDraft({ ...editingStageDraft, title: e.target.value })}
-                        required
-                      />
                       <div className="t-actions">
                         <Btn type="submit" small variant="primary" loading={busy} disabled={!editingStageDraft.title.trim()}>
                           Lưu
@@ -909,31 +1163,26 @@ export const CurriculumBlueprintWorkspace: React.FC<{
                         </Btn>
                       </div>
                     </form>
-                  );
-                }
-
-                return (
-                  <div
-                    key={st.id || idx}
-                    style={{
-                      padding: 16,
-                      borderRadius: 'var(--radius-md)',
-                      backgroundColor: 'var(--bg-surface)',
-                      border: '1px solid var(--border-subtle)',
-                      boxShadow: 'var(--shadow-card)',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      justifyContent: 'space-between',
-                      gap: 10,
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                        <span className="t-code-pill">{st.code}</span>
-                        <span className="t-version-pill">{STAGE_TYPE_LABELS[st.stage_type] || st.stage_type}</span>
+                  ) : (
+                    <div className="trn-stage-group__head">
+                      <div className="trn-stage-group__title-wrap">
+                        <CodeChip>{st.code}</CodeChip>
+                        <h3 className="trn-stage-group__title">{st.title}</h3>
+                        <Tone tone="neutral">{STAGE_TYPE_LABELS[st.stage_type] || st.stage_type}</Tone>
+                        <span className="t-muted t-small tabular-nums">
+                          {summary
+                            ? `${summary.subjects_count} môn · ${summary.total_periods} tiết (${summary.total_hours} giờ)`
+                            : `${stageSubjects.length} môn`}
+                        </span>
                       </div>
-                      {canManage && (
-                        <div className="t-course-row-actions">
+
+                      {canManage && !reorderMode && (
+                        <div className="t-actions">
+                          {onOpenAddSubject && st.id && (
+                            <Btn small variant="secondary" icon={<IconPlus size={14} />} onClick={() => onOpenAddSubject(st.id)}>
+                              Thêm môn
+                            </Btn>
+                          )}
                           <button
                             type="button"
                             className="t-icon-action"
@@ -960,206 +1209,52 @@ export const CurriculumBlueprintWorkspace: React.FC<{
                         </div>
                       )}
                     </div>
-                    <strong style={{ fontSize: 15, color: 'var(--text-primary)', lineHeight: 1.35 }}>{st.title}</strong>
-                    <div className="t-sub tabular-nums" style={{ margin: 0 }}>
-                      {summary
-                        ? `${summary.subjects_count} môn · ${summary.total_periods} tiết (${summary.total_hours} giờ)`
-                        : '0 môn · 0 tiết'}
-                    </div>
+                  )}
+
+                  <div className="trn-stage-group__body">
+                    {stageSubjects.length === 0 ? (
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, padding: '6px 0' }}>
+                        <span className="t-muted t-small">Chưa có môn học nào trong giai đoạn này.</span>
+                        {canManage && onOpenAddSubject && st.id && (
+                          <Btn small variant="ghost" icon={<IconPlus size={14} />} onClick={() => onOpenAddSubject(st.id)}>
+                            Thêm môn vào giai đoạn này
+                          </Btn>
+                        )}
+                      </div>
+                    ) : (
+                      stageSubjects.map((sub, sIdx) => {
+                        const globalIdx = subjects.findIndex((x) => x.id === sub.id);
+                        return renderSubjectTimelineCard(sub, globalIdx >= 0 ? globalIdx : sIdx, sIdx < stageSubjects.length - 1);
+                      })
+                    )}
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </Card>
+                </section>
+              );
+            })}
 
-        <Card
-          title="Cấu trúc môn học, Thứ tự học & Tiên quyết trong Khung"
-          actions={
-            canManage && (
-              <div className="t-actions">
-                {reorderMode ? (
-                  <>
-                    <Btn
-                      small
-                      variant="ghost"
-                      disabled={busy}
-                      onClick={() => {
-                        setSubjects(data.subjects || []);
-                        setReorderMode(false);
-                      }}
-                    >
-                      Hủy
+            {ungroupedSubjects.length > 0 && (
+              <section className="trn-stage-group" aria-label="Môn học chưa phân giai đoạn">
+                <div className="trn-stage-group__head">
+                  <div className="trn-stage-group__title-wrap">
+                    <h3 className="trn-stage-group__title">Môn học chưa phân giai đoạn</h3>
+                    <span className="t-muted t-small tabular-nums">{ungroupedSubjects.length} môn</span>
+                  </div>
+                  {canManage && !reorderMode && onOpenAddSubject && (
+                    <Btn small variant="secondary" icon={<IconPlus size={14} />} onClick={() => onOpenAddSubject('')}>
+                      Thêm môn
                     </Btn>
-                    <Btn
-                      small
-                      variant="primary"
-                      loading={busy}
-                      onClick={() => persistStructureSubjects(subjects, 'Đã lưu thứ tự môn học trong khung')}
-                    >
-                      Lưu thứ tự
-                    </Btn>
-                  </>
-                ) : (
-                  <>
-                    {subjects.length > 1 && (
-                      <Btn small variant="secondary" onClick={() => setReorderMode(true)}>
-                        <IconSortOrder size={15} /> Sắp xếp thứ tự
-                      </Btn>
-                    )}
-                    {onOpenAddSubject && (
-                      <Btn small variant="primary" onClick={onOpenAddSubject} icon={<IconPlus size={14} />}>
-                        Thêm môn vào khung
-                      </Btn>
-                    )}
-                  </>
-                )}
-              </div>
-            )
-          }
-          padded={false}
-        >
-          {reorderMode && (
-            <div className="t-notice" style={{ margin: '12px 16px 0' }}>
-              Đang ở chế độ <strong>Sắp xếp thứ tự</strong>: dùng nút <strong>↑ / ↓</strong> ở cột Thứ tự để thay đổi vị trí môn học, sau đó bấm <strong>Lưu thứ tự</strong>.
-            </div>
-          )}
-          {subjects.length === 0 ? (
-            <div style={{ padding: 24 }}>
-              <EmptyState title="Chưa có môn học nào trong khung" />
-            </div>
-          ) : (
-            <div className="t-table-wrap">
-              <table className="t-table t-course-table" style={{ tableLayout: 'fixed', width: '100%' }}>
-                <colgroup>
-                  <col style={{ width: reorderMode ? '132px' : '76px' }} />
-                  <col style={{ width: '18%' }} />
-                  <col style={{ width: '28%' }} />
-                  <col style={{ width: '10%' }} />
-                  <col style={{ width: '11%' }} />
-                  <col style={{ width: 'auto' }} />
-                </colgroup>
-                <thead>
-                  <tr>
-                    <th className="t-num-col">Thứ tự</th>
-                    <th>Giai đoạn / Học kỳ</th>
-                    <th>Môn học</th>
-                    <th className="t-num-col">Số tiết</th>
-                    <th className="t-num-col">Loại</th>
-                    <th>Môn tiên quyết trong khung</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {subjects.map((sub, idx) => {
-                    const st = sub.stage_id ? stageById.get(sub.stage_id) : null;
-                    const stageLabel = st ? `${st.code} · ${st.title}` : `Học kỳ ${sub.semester_order}`;
-                    const prereqList = (sub.prerequisite_course_ids || [])
-                      .map((pid) => courseById.get(pid))
-                      .filter(Boolean) as CurriculumStructureSubject[];
-                    const otherCount = subjects.length - 1;
-
-                    return (
-                      <tr key={sub.id}>
-                        <td className="t-num-col tabular-nums">
-                          <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
-                            <strong>#{idx + 1}</strong>
-                            {canManage && reorderMode && (
-                              <>
-                                <button
-                                  type="button"
-                                  className="t-tree-icon-btn"
-                                  aria-label={`Chuyển môn ${sub.course_code} lên`}
-                                  title="Chuyển lên"
-                                  disabled={idx === 0}
-                                  onClick={() => {
-                                    const next = [...subjects];
-                                    [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
-                                    setSubjects(next);
-                                  }}
-                                >
-                                  ↑
-                                </button>
-                                <button
-                                  type="button"
-                                  className="t-tree-icon-btn"
-                                  aria-label={`Chuyển môn ${sub.course_code} xuống`}
-                                  title="Chuyển xuống"
-                                  disabled={idx === subjects.length - 1}
-                                  onClick={() => {
-                                    const next = [...subjects];
-                                    [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
-                                    setSubjects(next);
-                                  }}
-                                >
-                                  ↓
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </td>
-                        <td>
-                          <strong>{stageLabel}</strong>
-                        </td>
-                        <td>
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                              <span className="t-code-plain tabular-nums">{sub.course_code}</span>
-                              <Link className="t-course-table__link" to={`/teaching/courses/${sub.course_id}`}>
-                                <strong>{sub.course_title}</strong>
-                              </Link>
-                            </div>
-                            <div className="t-muted t-small">
-                              {sub.instructor_name || 'Chưa phân công'}
-                              {sub.course_department_name ? ` · ${sub.course_department_name}` : ''}
-                            </div>
-                          </div>
-                        </td>
-                        <td className="t-num-col tabular-nums t-nowrap">{sub.planned_periods} tiết</td>
-                        <td className="t-num-col t-nowrap">{sub.is_mandatory ? 'Bắt buộc' : 'Tự chọn'}</td>
-                        <td>
-                          <div style={{width: '100%'}}>
-                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', flex: 1, minWidth: 0, justifyContent: 'center', alignItems: 'center' }}>
-                              {prereqList.length === 0 ? (
-                                <span className="t-muted t-small">Chưa có</span>
-                              ) : (
-                                prereqList.map((p) => (
-                                  <span key={p.course_id} className="t-code-plain tabular-nums" title={`${p.course_code} — ${p.course_title}`}>
-                                    {p.course_code} - {p.course_title}
-                                  </span>
-                                ))
-                              )}
-                            </div>
-                            {canManage && !reorderMode && (
-                              <button
-                                type="button"
-                                className="t-icon-action"
-                                style={{width: '100%', marginTop: '2px'}}
-                                disabled={otherCount <= 0}
-                                aria-label={`Gán môn tiên quyết cho ${sub.course_code}`}
-                                title={otherCount <= 0 ? 'Cần ít nhất 2 môn trong khung để gắn môn tiên quyết' : 'Gán / sửa môn tiên quyết'}
-                                onClick={() =>
-                                  setPrereqModal({
-                                    subjectId: sub.id,
-                                    courseId: sub.course_id,
-                                    courseCode: sub.course_code,
-                                    courseTitle: sub.course_title,
-                                    selectedIds: sub.prerequisite_course_ids || [],
-                                  })
-                                }
-                              >
-                                Gán / Sửa môn tiên quyết
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
-                    );
+                  )}
+                </div>
+                <div className="trn-stage-group__body">
+                  {ungroupedSubjects.map((sub, sIdx) => {
+                    const globalIdx = subjects.findIndex((x) => x.id === sub.id);
+                    return renderSubjectTimelineCard(sub, globalIdx >= 0 ? globalIdx : sIdx, sIdx < ungroupedSubjects.length - 1);
                   })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Card>
+                </div>
+              </section>
+            )}
+          </div>
+        )}
 
         {prereqModal && (
           <Modal
@@ -1424,15 +1519,15 @@ export const CurriculumBlueprintWorkspace: React.FC<{
                           <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{sp.title}</div>
                           {sp.note && <div className="t-small t-muted">{sp.note}</div>}
                         </td>
-                        <td className="num tabular-nums">{sp.periods_count} tiết</td>
-                        <td className="num tabular-nums">{sp.duration_minutes} phút</td>
+                        <td className="num tabular-nums">{sp.periods_count}</td>
+                        <td className="num tabular-nums">{sp.duration_minutes}</td>
                         <td>
                           {(sp.lessons || []).length > 0 ? (
                             sp.lessons.map((l) => l.title).join(' + ')
                           ) : (sp.lesson_ids || []).length > 0 ? (
                             `${sp.lesson_ids.length} bài học`
                           ) : (
-                            <span className="t-muted">Chưa gắn bài học</span>
+                            <span className="t-muted">—</span>
                           )}
                         </td>
                         {canManage && (
@@ -1673,8 +1768,15 @@ export const CurriculumBlueprintWorkspace: React.FC<{
 };
 
 // ============================================================================
-// 1.3.1 WIZARD KHỞI TẠO KHÓA HỌC 5 BƯỚC TỪ KHUNG CHƯƠNG TRÌNH ĐÃ BAN HÀNH
+// 1.3.1 WIZARD KHỞI TẠO KHÓA HỌC 4 BƯỚC TỪ KHUNG CHƯƠNG TRÌNH ĐÃ BAN HÀNH
 // ============================================================================
+
+const COHORT_WIZARD_STEPS = [
+  { id: 'overview', title: 'Khung CT & Thông tin' },
+  { id: 'classes', title: 'Phân công GV & Phòng' },
+  { id: 'learners', title: 'Ghi danh Học viên' },
+  { id: 'completion', title: 'Lịch học & Công bố' },
+];
 
 export const CohortInitializeWizardModal: React.FC<{
   defaultCurriculumId?: string;
@@ -1682,8 +1784,10 @@ export const CohortInitializeWizardModal: React.FC<{
   onInitialized: (cohortId: string, title: string) => void;
 }> = ({ defaultCurriculumId = '', onClose, onInitialized }) => {
   const toast = useToast();
+  const [step, setStep] = useState(0);
   const curriculaReq = useAsync(() => masterApi.listCurricula({ status: 'ACTIVE', page_size: 100 }), []);
   const facilitiesReq = useAsync(() => masterApi.getFacilitiesOverview(), []);
+  const studentsReq = useAsync(() => teachingApi.users('STUDENT'), []);
 
   const publishedCurricula = (curriculaReq.data?.items || []).filter(
     (c: CurriculumItem) => c.status === 'ACTIVE' && (c.lifecycle_status || 'PUBLISHED') === 'PUBLISHED'
@@ -1704,6 +1808,9 @@ export const CohortInitializeWizardModal: React.FC<{
 
   const [code, setCode] = useState('');
   const [title, setTitle] = useState('');
+  const [academicYear, setAcademicYear] = useState('2026-2027');
+  const [semester, setSemester] = useState('Đợt 1');
+  const [deliveryMode, setDeliveryMode] = useState<DeliveryMode>('HYBRID');
   const [startDate, setStartDate] = useState(todayVn(7));
   const [endDate, setEndDate] = useState(todayVn(180));
   const [maxStudents, setMaxStudents] = useState(30);
@@ -1716,15 +1823,73 @@ export const CohortInitializeWizardModal: React.FC<{
   const [endTime, setEndTime] = useState('20:30');
   const [instructorOverrides, setInstructorOverrides] = useState<Record<string, string>>({});
   const [roomTypeOverrides, setRoomTypeOverrides] = useState<Record<string, RoomType>>({});
+  const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
+  const [learnerQuery, setLearnerQuery] = useState('');
   const [studentCodesText, setStudentCodesText] = useState('');
   const [publishNow, setPublishNow] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const curriculumSelectOptions = useMemo<SelectOption[]>(
+    () =>
+      publishedCurricula.map((c) => ({
+        value: c.id,
+        code: c.code,
+        label: `${c.title} (${c.version})`,
+        meta: `${c.subjects_count} môn · ${fmtMoney(c.final_tuition_fee || 0)}`,
+      })),
+    [publishedCurricula]
+  );
+
+  const currSubjects = bpReq.data?.subjects || [];
+  const hasEmptySubjects = Boolean(effectiveCurrId && !bpReq.loading && currSubjects.length === 0);
+
+  const allStudents = studentsReq.data?.items || [];
+  const selectedStudentSet = useMemo(() => new Set(selectedStudentIds), [selectedStudentIds]);
+  const studentById = useMemo(() => new Map(allStudents.map((u) => [u.id, u])), [allStudents]);
+
+  const filteredStudents = useMemo(() => {
+    const q = normalizeViText(learnerQuery);
+    if (!q) return allStudents;
+    const tokens = q.split(/\s+/).filter(Boolean);
+    return allStudents.filter((u) => {
+      const hay = normalizeViText(`${u.code} ${u.full_name} ${u.email}`);
+      return tokens.every((tk) => hay.includes(tk));
+    });
+  }, [allStudents, learnerQuery]);
+
+  const toggleStudent = (id: string) => {
+    setSelectedStudentIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const selectAllFilteredStudents = () => {
+    const next = new Set(selectedStudentIds);
+    for (const u of filteredStudents) next.add(u.id);
+    setSelectedStudentIds(Array.from(next));
+  };
+
+  const canAdvanceStep0 = Boolean(
+    effectiveCurrId &&
+      !bpReq.loading &&
+      !hasEmptySubjects &&
+      code.trim().length >= 2 &&
+      title.trim().length >= 2
+  );
+
+  const submitWizard = async () => {
     if (!effectiveCurrId) {
       setErr('Cần có ít nhất 1 Khung chương trình ở trạng thái "Đã ban hành" để mở lớp.');
+      setStep(0);
+      return;
+    }
+    if (hasEmptySubjects) {
+      setErr('Khung chương trình được chọn chưa có môn học nào để sinh lớp.');
+      setStep(0);
+      return;
+    }
+    if (!code.trim() || !title.trim()) {
+      setErr('Vui lòng nhập đầy đủ Mã khóa học và Tên khóa học.');
+      setStep(0);
       return;
     }
     setBusy(true);
@@ -1750,30 +1915,48 @@ export const CohortInitializeWizardModal: React.FC<{
               end_time: endTime,
             };
 
+      const pickedCodes = selectedStudentIds
+        .map((id) => studentById.get(id)?.code)
+        .filter((c): c is string => Boolean(c));
+      const pastedTokens = studentCodesText
+        .split(/[\n,;]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const dedupedIdentifiers: string[] = [];
+      const seenKeys = new Set<string>();
+      for (const tk of [...pickedCodes, ...pastedTokens]) {
+        const low = tk.toLowerCase();
+        if (!seenKeys.has(low)) {
+          seenKeys.add(low);
+          dedupedIdentifiers.push(tk);
+        }
+      }
+
       const res = await masterApi.initializeCohortWizard({
         curriculum_id: effectiveCurrId,
         curriculum_version_id: effectiveCurrVerId || undefined,
         code: code.trim(),
         title: title.trim(),
+        academic_year: academicYear.trim(),
+        semester: semester.trim(),
+        delivery_mode: deliveryMode,
         start_date: startDate,
         end_date: endDate || undefined,
         max_students: maxStudents,
         campus_id: effectiveCampusId,
-        publish_schedule: publishNow,
+        publish_schedule: recurrenceMode !== 'UNSCHEDULED' && publishNow,
         quick_schedule: quickSchedule,
         class_configs: classConfigs,
-        student_identifiers: studentCodesText
-          .split(/[\n,;]+/)
-          .map((s) => s.trim())
-          .filter(Boolean),
+        student_identifiers: dedupedIdentifiers,
       });
 
       toast({
         tone: 'success',
         title: `Đã khởi tạo Khóa học ${res.code} (${res.classes.length} lớp môn · ${res.sessions_created} buổi)`,
-        detail: publishNow
-          ? `Đã công bố TKB & quy đổi hạn nộp cho ${res.assignments_due_resolved} bài tập.`
-          : 'Các buổi học đã sinh ở Bản nháp/Khay chờ xếp lịch để điều phối thêm trên Thời khóa biểu.',
+        detail:
+          recurrenceMode !== 'UNSCHEDULED' && publishNow
+            ? `Đã công bố TKB & quy đổi hạn nộp cho ${res.assignments_due_resolved} bài tập.`
+            : 'Các buổi học đã sinh ở Bản nháp/Khay chờ xếp lịch để điều phối thêm trên Thời khóa biểu.',
       });
       onInitialized(res.cohort_id, res.title);
     } catch (ex) {
@@ -1782,202 +1965,526 @@ export const CohortInitializeWizardModal: React.FC<{
     }
   };
 
-  return (
-    <Modal
-      title="Khởi tạo lớp khóa học 5 bước từ Khung chương trình Đã ban hành"
-      onClose={onClose}
-      width={820}
-      footer={
-        <>
-          <Btn variant="ghost" onClick={onClose} disabled={busy}>Hủy</Btn>
-          <Btn variant="primary" type="submit" form="cohort-wiz-form" loading={busy}>
-            <IconRocket size={15} /> Mở lớp khóa học & Sinh lớp môn
-          </Btn>
-        </>
+  const handleNext = () => {
+    setErr(null);
+    if (step === 0) {
+      if (!canAdvanceStep0) {
+        setErr('Vui lòng chọn Khung chương trình Đã ban hành và nhập Mã khóa học, Tên khóa học.');
+        return;
       }
-    >
-      {publishedCurricula.length === 0 && !curriculaReq.loading ? (
-        <EmptyState
-          title="Chưa có Khung chương trình Đã ban hành"
-          text="Chỉ Khung chương trình ở trạng thái 'Đã ban hành' mới được mở khóa học. Vui lòng ban hành Khung chương trình trước."
-        />
-      ) : (
-        <form id="cohort-wiz-form" onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
-          <div className="t-form-grid">
-            <Field label="Bước 1: Chọn Khung chương trình Đã ban hành" required wide>
-              <UiSelect className="t-input" value={effectiveCurrId} onChange={(e) => { setCurriculumId(e.target.value); setCurriculumVersionId(''); }}>
-                {publishedCurricula.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.code} - {c.title} ({c.version} - {c.subjects_count} môn - {fmtMoney(c.final_tuition_fee || 0)})
-                  </option>
-                ))}
-              </UiSelect>
-            </Field>
-            {publishedVersions.length > 0 && (
-              <Field label="Phiên bản Snapshot áp dụng (Bất biến)" wide>
-                <UiSelect className="t-input" value={effectiveCurrVerId} onChange={(e) => setCurriculumVersionId(e.target.value)}>
-                  {publishedVersions.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.version_label} (#{v.version_number}) - Ban hành {fmtDateTime(v.published_at)}
-                    </option>
-                  ))}
-                </UiSelect>
-              </Field>
-            )}
-            <Field label="Mã khóa học" required hint="VD: FS-K02-2026">
-              <input className="t-input" value={code} onChange={(e) => setCode(e.target.value)} required maxLength={40} />
-            </Field>
-            <Field label="Sĩ số tối đa">
-              <input className="t-input tabular-nums" type="number" min={5} max={500} value={maxStudents} onChange={(e) => setMaxStudents(Number(e.target.value))} />
-            </Field>
-            <Field label="Tên khóa học / Lớp khóa học" required wide>
-              <input className="t-input" value={title} onChange={(e) => setTitle(e.target.value)} required placeholder="VD: Khóa Lập trình Fullstack K02 — Tối 2-4-6" />
-            </Field>
-            <Field label="Ngày khai giảng">
-              <input className="t-input" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
-            </Field>
-            <Field label="Ngày bế giảng dự kiến">
-              <input className="t-input" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
-            </Field>
-            <Field label="Cơ sở đào tạo mặc định" wide>
-              <UiSelect className="t-input" value={effectiveCampusId} onChange={(e) => setCampusId(e.target.value)}>
-                {(facilitiesReq.data?.campuses || []).map((cp) => (
-                  <option key={cp.id} value={cp.id}>{cp.code} - {cp.name}</option>
-                ))}
-              </UiSelect>
-            </Field>
-          </div>
+      setStep(1);
+      return;
+    }
+    if (step < COHORT_WIZARD_STEPS.length - 1) {
+      setStep((s) => s + 1);
+      return;
+    }
+    void submitWizard();
+  };
 
-          {/* Bước 2 & 3: Preview Lớp môn tự sinh + Phân công GV & Loại phòng */}
-          {bpReq.data && bpReq.data.subjects.length > 0 && (
-            <div style={{ padding: 14, borderRadius: 'var(--radius-md)', backgroundColor: 'var(--bg-surface-subtle)', border: '1px solid var(--border-subtle)' }}>
-              <strong style={{ display: 'block', marginBottom: 4 }}>
-                Bước 2 & 3: Tự động tạo {bpReq.data.subjects.length} Lớp môn học, sao chép Snapshot học liệu/bài tập/đầu điểm & gợi ý số buổi
-              </strong>
-              <div className="t-table-wrap" style={{ marginTop: 8 }}>
-                <table className="t-table">
-                  <thead>
-                    <tr>
-                      <th>Môn học</th>
-                      <th className="num">Số buổi gợi ý</th>
-                      <th>Giảng viên chính</th>
-                      <th>Loại phòng yêu cầu</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {bpReq.data.subjects.map((s) => {
-                      const planCount = bpReq.data?.session_plans_by_course?.[s.course_id]?.length || 0;
-                      return (
-                        <tr key={s.id}>
-                          <td>
-                            <strong>{s.course_code}</strong> — {s.course_title}
-                          </td>
-                          <td className="num tabular-nums">{planCount || 'Tự động theo bài'}</td>
-                          <td>
-                            <UiSelect
-                              className="t-input"
-                              aria-label={`Giảng viên cho ${s.course_code}`}
-                              value={instructorOverrides[s.course_id] || ''}
-                              onChange={(e) => setInstructorOverrides({ ...instructorOverrides, [s.course_id]: e.target.value })}
-                            >
-                              <option value="">-- Mặc định GV phụ trách môn --</option>
-                              {(facilitiesReq.data?.instructors || []).map((ins) => (
-                                <option key={ins.id} value={ins.id}>{ins.full_name} ({ins.code})</option>
-                              ))}
-                            </UiSelect>
-                          </td>
-                          <td>
-                            <UiSelect
-                              className="t-input"
-                              aria-label={`Loại phòng cho ${s.course_code}`}
-                              value={roomTypeOverrides[s.course_id] || s.required_room_type || 'THEORY_ROOM'}
-                              onChange={(e) => setRoomTypeOverrides({ ...roomTypeOverrides, [s.course_id]: e.target.value as RoomType })}
-                            >
-                              <option value="THEORY_ROOM">Phòng lý thuyết</option>
-                              <option value="COMPUTER_LAB">Phòng máy</option>
-                              <option value="ONLINE">Trực tuyến</option>
-                            </UiSelect>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+  const selectedCurr = publishedCurricula.find((c) => c.id === effectiveCurrId);
+
+  return (
+    <WizardSheetModal
+      title="Tạo khóa học"
+      stepIndex={step}
+      steps={COHORT_WIZARD_STEPS}
+      onClose={onClose}
+      onBack={step > 0 ? () => setStep((s) => Math.max(0, s - 1)) : undefined}
+      onStepSelect={(idx) => setStep(idx)}
+      onNext={handleNext}
+      onQuickFinish={() => void submitWizard()}
+      quickFinishLabel="Tạo nhanh"
+      quickFinishDisabled={publishedCurricula.length === 0 || !canAdvanceStep0}
+      nextDisabled={publishedCurricula.length === 0 || (step === 0 && !canAdvanceStep0)}
+      nextLabel={step === COHORT_WIZARD_STEPS.length - 1 ? 'Tạo khóa học' : 'Tiếp tục'}
+      busy={busy}
+    >
+      {err && (
+        <div className="m-semantic-notice" data-tone="warning" role="alert">
+          {err}
+        </div>
+      )}
+
+      {publishedCurricula.length === 0 && !curriculaReq.loading ? (
+        <div className="trn-doc-card">
+          <EmptyState
+            title="Chưa có Khung chương trình Đã ban hành"
+            text="Chỉ Khung chương trình ở trạng thái 'Đã ban hành' mới được mở khóa học. Vui lòng ban hành Khung chương trình trước."
+          />
+        </div>
+      ) : (
+        <>
+          {step === 0 && (
+            <div className="trn-doc-card">
+              <div className="t-form-grid">
+                <Field label="Tên khóa học" required wide>
+                  <input
+                    className="t-input"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder="VD: Khóa Fullstack K02 — Tối 2-4-6"
+                    maxLength={200}
+                    autoFocus
+                  />
+                </Field>
+
+                <Field label="Khung chương trình áp dụng" required wide={publishedVersions.length === 0} asDiv>
+                  <SearchableSelect
+                    value={effectiveCurrId}
+                    onChange={(val) => {
+                      setCurriculumId(val);
+                      setCurriculumVersionId('');
+                    }}
+                    options={curriculumSelectOptions}
+                    placeholder="Chọn Khung chương trình Đã ban hành..."
+                    searchPlaceholder="Tìm theo mã hoặc tên khung..."
+                    ariaLabel="Chọn Khung chương trình Đã ban hành"
+                  />
+                  {effectiveCurrId && (
+                    <div
+                      className="t-small"
+                      style={{ color: hasEmptySubjects ? 'var(--status-warning)' : 'var(--text-secondary)' }}
+                    >
+                      {bpReq.loading
+                        ? 'Đang kiểm tra danh sách môn học trong khung...'
+                        : hasEmptySubjects
+                          ? `Khung ${selectedCurr?.code || ''} chưa có môn học nào để sinh lớp.`
+                          : `Đóng gói 1-1 theo Khung: tự động sinh ${currSubjects.length} lớp môn học`}
+                    </div>
+                  )}
+                </Field>
+
+                {publishedVersions.length > 0 && (
+                  <Field label="Phiên bản Snapshot" asDiv>
+                    <SearchableSelect
+                      value={effectiveCurrVerId}
+                      onChange={setCurriculumVersionId}
+                      searchable={false}
+                      options={publishedVersions.map((v) => ({
+                        value: v.id,
+                        code: v.version_label,
+                        label: `Phiên bản #${v.version_number}`,
+                        meta: `Ban hành ${fmtDateTime(v.published_at)}`,
+                      }))}
+                      ariaLabel="Phiên bản Snapshot áp dụng"
+                    />
+                  </Field>
+                )}
+
+                <Field label="Mã khóa học" required>
+                  <input
+                    className="t-input tabular-nums"
+                    value={code}
+                    onChange={(e) => setCode(e.target.value.toUpperCase())}
+                    placeholder="VD: FS-K02-2026"
+                    maxLength={40}
+                    aria-label="Mã khóa học"
+                  />
+                </Field>
+
+                <Field label="Sĩ số tối đa">
+                  <input
+                    className="t-input tabular-nums"
+                    type="number"
+                    min={5}
+                    max={500}
+                    value={maxStudents}
+                    onChange={(e) => setMaxStudents(Math.max(5, Number(e.target.value) || 30))}
+                    aria-label="Sĩ số tối đa"
+                  />
+                </Field>
+
+                <Field label="Niên khóa">
+                  <input
+                    className="t-input tabular-nums"
+                    value={academicYear}
+                    onChange={(e) => setAcademicYear(e.target.value)}
+                    placeholder="VD: 2026-2027"
+                    aria-label="Niên khóa"
+                    maxLength={40}
+                  />
+                </Field>
+
+                <Field label="Học kỳ / Đợt đào tạo">
+                  <input
+                    className="t-input"
+                    value={semester}
+                    onChange={(e) => setSemester(e.target.value)}
+                    placeholder="VD: Học kỳ 1, Đợt 1..."
+                    aria-label="Học kỳ hoặc đợt đào tạo"
+                    maxLength={60}
+                  />
+                </Field>
+
+                <Field label="Ngày khai giảng">
+                  <input
+                    className="t-input tabular-nums"
+                    type="date"
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    aria-label="Ngày khai giảng"
+                  />
+                </Field>
+
+                <Field label="Ngày bế giảng dự kiến">
+                  <input
+                    className="t-input tabular-nums"
+                    type="date"
+                    value={endDate}
+                    onChange={(e) => setEndDate(e.target.value)}
+                    aria-label="Ngày bế giảng dự kiến"
+                  />
+                </Field>
+
+                <Field label="Cơ sở đào tạo" asDiv>
+                  <SearchableSelect
+                    value={effectiveCampusId}
+                    onChange={setCampusId}
+                    searchable={(facilitiesReq.data?.campuses?.length || 0) >= 6}
+                    options={(facilitiesReq.data?.campuses || []).map((cp) => ({
+                      value: cp.id,
+                      code: cp.code,
+                      label: cp.name,
+                    }))}
+                    placeholder="Chọn cơ sở đào tạo"
+                    ariaLabel="Cơ sở đào tạo mặc định"
+                  />
+                </Field>
+
+                <Field label="Hình thức tổ chức" asDiv>
+                  <SearchableSelect
+                    value={deliveryMode}
+                    onChange={(v) => setDeliveryMode(v as DeliveryMode)}
+                    searchable={false}
+                    options={[
+                      { value: 'HYBRID', label: 'Kết hợp (Hybrid)' },
+                      { value: 'OFFLINE', label: 'Trực tiếp' },
+                      { value: 'ONLINE', label: 'Trực tuyến' },
+                    ]}
+                    ariaLabel="Hình thức tổ chức khóa học"
+                  />
+                </Field>
               </div>
             </div>
           )}
 
-          {/* Bước 4 & 5: Xếp thời gian nhanh + Quy đổi hạn nộp tương đối */}
-          <div style={{ padding: 14, borderRadius: 'var(--radius-md)', backgroundColor: 'var(--bg-surface-subtle)', border: '1px solid var(--border-subtle)' }}>
-            <strong style={{ display: 'block', marginBottom: 10 }}>
-              Bước 4 & 5: Lên Thời khóa biểu nhanh (tự né ngày nghỉ lễ) & Chốt hạn nộp bài tập
-            </strong>
-            <div className="t-form-grid">
-              <Field label="Chế độ rải lịch buổi học" wide>
-                <UiSelect className="t-input" value={recurrenceMode} onChange={(e) => setRecurrenceMode(e.target.value as 'WEEKLY' | 'MONTHLY' | 'UNSCHEDULED')}>
-                  <option value="WEEKLY">Lặp nhanh theo Tuần (chọn các Thứ cố định)</option>
-                  <option value="MONTHLY">Lặp nhanh theo Tháng (chọn các ngày trong tháng)</option>
-                  <option value="UNSCHEDULED">Đưa vào Khay chờ xếp lịch để kéo thả trên bảng Thời khóa biểu</option>
-                </UiSelect>
-              </Field>
-
-              {recurrenceMode === 'WEEKLY' && (
-                <Field label="Các ngày học trong tuần" wide>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                    {WEEKDAY_LABELS.map((w) => {
-                      const active = weekdays.includes(w.v);
-                      return (
-                        <button
-                          key={w.v}
-                          type="button"
-                          className={`t-btn t-btn--small ${active ? 't-btn--primary' : ''}`}
-                          onClick={() =>
-                            setWeekdays((prev) => (prev.includes(w.v) ? prev.filter((x) => x !== w.v) : [...prev, w.v]))
-                          }
-                        >
-                          {w.l}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </Field>
-              )}
-
-              {recurrenceMode === 'MONTHLY' && (
-                <Field label="Các ngày trong tháng (phân cách bằng dấu phẩy)" wide>
-                  <input className="t-input tabular-nums" value={monthDaysText} onChange={(e) => setMonthDaysText(e.target.value)} placeholder="VD: 5, 15, 25" />
-                </Field>
-              )}
-
-              {recurrenceMode !== 'UNSCHEDULED' && (
-                <>
-                  <Field label="Giờ bắt đầu ca học">
-                    <input className="t-input tabular-nums" type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
-                  </Field>
-                  <Field label="Giờ kết thúc ca học">
-                    <input className="t-input tabular-nums" type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
-                  </Field>
-                </>
-              )}
-
-              <Field label="Ghi danh học viên ban đầu (tùy chọn — nhập mã hoặc email, cách nhau dấu phẩy/xuống dòng)" wide>
-                <textarea className="t-input" rows={2} value={studentCodesText} onChange={(e) => setStudentCodesText(e.target.value)} placeholder="VD: HS50101, HS50102..." />
-              </Field>
-
-              {recurrenceMode !== 'UNSCHEDULED' && (
-                <Field label="Công bố Thời khóa biểu ngay" wide>
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 32, cursor: 'pointer' }}>
-                    <input type="checkbox" checked={publishNow} onChange={(e) => setPublishNow(e.target.checked)} />
-                    <span>Công bố ngay cho Giảng viên/Học viên và tự động quy đổi hạn nộp tương đối của bài tập ra ngày cụ thể</span>
-                  </label>
-                </Field>
+          {step === 1 && (
+            <div className="trn-doc-card">
+              <div>
+                <strong style={{ fontSize: 16 }}>Phân công Giảng viên &amp; Loại phòng cho từng Lớp môn</strong>
+                <p className="t-sub" style={{ margin: '4px 0 0' }}>
+                  Hệ thống tự động sinh {bpReq.data?.subjects.length || 0} lớp môn học kèm Snapshot học liệu, bài tập và đầu điểm từ {selectedCurr?.code || 'Khung chương trình'}.
+                </p>
+              </div>
+              {bpReq.loading ? (
+                <Loading rows={4} />
+              ) : !bpReq.data || bpReq.data.subjects.length === 0 ? (
+                <EmptyState title="Khung chương trình chưa có môn học" text="Khung chương trình này chưa khai báo môn học thành phần." />
+              ) : (
+                <div className="t-table-wrap">
+                  <table className="t-table">
+                    <thead>
+                      <tr>
+                        <th className="t-code-col">Mã môn</th>
+                        <th>Tên môn học</th>
+                        <th className="num">Buổi gợi ý</th>
+                        <th>Giảng viên chính</th>
+                        <th>Loại phòng yêu cầu</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {bpReq.data.subjects.map((s) => {
+                        const planCount = bpReq.data?.session_plans_by_course?.[s.course_id]?.length || 0;
+                        return (
+                          <tr key={s.id}>
+                            <td className="t-code-col">{s.course_code}</td>
+                            <td><strong>{s.course_title}</strong></td>
+                            <td className="num tabular-nums">{planCount || '—'}</td>
+                            <td>
+                              <SearchableSelect
+                                size="sm"
+                                ariaLabel={`Giảng viên cho ${s.course_code}`}
+                                value={instructorOverrides[s.course_id] || ''}
+                                onChange={(val) => setInstructorOverrides({ ...instructorOverrides, [s.course_id]: val })}
+                                searchPlaceholder="Tìm mã hoặc tên giảng viên..."
+                                options={[
+                                  { value: '', label: 'Mặc định theo môn học' },
+                                  ...(facilitiesReq.data?.instructors || []).map((ins) => ({
+                                    value: ins.id,
+                                    code: ins.code,
+                                    label: ins.full_name,
+                                  })),
+                                ]}
+                              />
+                            </td>
+                            <td>
+                              <SearchableSelect
+                                size="sm"
+                                searchable={false}
+                                ariaLabel={`Loại phòng cho ${s.course_code}`}
+                                value={roomTypeOverrides[s.course_id] || s.required_room_type || 'THEORY_ROOM'}
+                                onChange={(val) => setRoomTypeOverrides({ ...roomTypeOverrides, [s.course_id]: val as RoomType })}
+                                options={[
+                                  { value: 'THEORY_ROOM', label: 'Phòng lý thuyết' },
+                                  { value: 'COMPUTER_LAB', label: 'Phòng máy' },
+                                  { value: 'ONLINE', label: 'Trực tuyến' },
+                                ]}
+                              />
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
-          </div>
+          )}
 
-          {err && <p className="t-field__error" role="alert">{err}</p>}
-        </form>
+          {step === 2 && (
+            <div className="trn-doc-card">
+              <div>
+                <strong style={{ fontSize: 16 }}>Ghi danh Học viên vào Khóa học</strong>
+                <p className="t-sub" style={{ margin: '4px 0 0' }}>
+                  Chọn nhanh từ thẻ học viên hoặc dán danh sách mã số/email để ghi danh đồng loạt vào tất cả lớp môn.
+                </p>
+              </div>
+
+              <div className="trn-picker-split">
+                <div className="trn-picker-left">
+                  <div className="trn-picker-toolbar">
+                    <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+                      <SearchInput
+                        value={learnerQuery}
+                        onChange={setLearnerQuery}
+                        placeholder="Tìm theo họ tên, mã số, email..."
+                        label="Tìm học viên để ghi danh"
+                      />
+                    </div>
+                    {filteredStudents.length > 0 && (
+                      <Btn small variant="secondary" onClick={selectAllFilteredStudents}>
+                        Chọn tất cả ({filteredStudents.length})
+                      </Btn>
+                    )}
+                  </div>
+
+                  <div className="trn-picker-scroll">
+                    {studentsReq.loading && !studentsReq.data ? (
+                      <Loading rows={4} />
+                    ) : filteredStudents.length === 0 ? (
+                      <EmptyState title="Không tìm thấy học viên" text="Thử từ khóa khác hoặc nhập mã số/email ở khung bên cạnh." icon={<IconSearch size={18} />} />
+                    ) : (
+                      <div className="trn-picker-card-grid">
+                        {filteredStudents.map((u) => {
+                          const isSel = selectedStudentSet.has(u.id);
+                          const initials = u.full_name
+                            .trim()
+                            .split(/\s+/)
+                            .slice(-2)
+                            .map((w) => w[0]?.toUpperCase() || '')
+                            .join('');
+                          return (
+                            <button
+                              key={u.id}
+                              type="button"
+                              className={`trn-picker-card${isSel ? ' is-selected' : ''}`}
+                              aria-pressed={isSel}
+                              onClick={() => toggleStudent(u.id)}
+                            >
+                              <span className="saas-avatar" aria-hidden="true">
+                                {initials || 'HV'}
+                              </span>
+                              <span style={{ display: 'flex', flexDirection: 'column', gap: 3, minWidth: 0, paddingRight: 22 }}>
+                                <strong style={{ fontSize: 13.5, lineHeight: 1.3 }}>{u.full_name}</strong>
+                                {u.code && <CodeChip>{u.code}</CodeChip>}
+                                <span className="t-muted t-small" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {u.email}
+                                </span>
+                              </span>
+                              <span className="trn-picker-card__check" aria-hidden="true">
+                                {isSel && <IconCheck size={12} />}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <aside className="trn-picker-right" aria-label="Học viên đã chọn">
+                  <div className="trn-picker-right__head">
+                    <span className="tabular-nums">Học viên đã gán ({selectedStudentIds.length})</span>
+                    {selectedStudentIds.length > 0 && (
+                      <button type="button" className="trn-filter-reset" onClick={() => setSelectedStudentIds([])}>
+                        Xóa hết
+                      </button>
+                    )}
+                  </div>
+                  {selectedStudentIds.length === 0 ? (
+                    <div className="t-muted t-small" style={{ padding: '18px 8px', textAlign: 'center' }}>
+                      Chưa chọn học viên nào (có thể bổ sung sau khi mở khóa học).
+                    </div>
+                  ) : (
+                    <div className="trn-picker-selected-list">
+                      {selectedStudentIds.map((id) => {
+                        const u = studentById.get(id);
+                        if (!u) return null;
+                        return (
+                          <div key={id} className="trn-picker-selected-chip">
+                            <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {u.code ? `${u.code} · ` : ''}{u.full_name}
+                            </span>
+                            <button
+                              type="button"
+                              className="t-icon-btn"
+                              aria-label={`Bỏ chọn ${u.full_name}`}
+                              onClick={() => toggleStudent(id)}
+                            >
+                              <IconX size={14} />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <Field label="Hoặc dán mã số / email hàng loạt" hint="Phân cách bằng dấu phẩy hoặc xuống dòng">
+                    <textarea
+                      className="t-input"
+                      rows={3}
+                      value={studentCodesText}
+                      onChange={(e) => setStudentCodesText(e.target.value)}
+                      placeholder="VD: HS50101, HS50102..."
+                    />
+                  </Field>
+                </aside>
+              </div>
+            </div>
+          )}
+
+          {step === 3 && (
+            <div className="trn-doc-card">
+              <div>
+                <strong style={{ fontSize: 16 }}>Cấu hình Lịch học &amp; Công bố Thời khóa biểu</strong>
+                <p className="t-sub" style={{ margin: '4px 0 0' }}>
+                  Chọn phương thức sinh buổi học tự động (tự né ngày nghỉ lễ) và quy đổi hạn nộp bài tập trước khi khởi tạo.
+                </p>
+              </div>
+
+              <div className="trn-toggle-list">
+                <ToggleOptionCard
+                  icon={<IconCalendar size={18} />}
+                  title="Tự động rải Thời khóa biểu định kỳ"
+                  description="Tắt để đưa toàn bộ buổi học vào Khay chờ xếp lịch kéo thả thủ công trên Thời khóa biểu."
+                  badge={
+                    <Tone tone={recurrenceMode === 'UNSCHEDULED' ? 'muted' : 'info'}>
+                      {recurrenceMode === 'UNSCHEDULED'
+                        ? 'Khay chờ xếp lịch'
+                        : recurrenceMode === 'WEEKLY'
+                          ? 'Lặp theo Tuần'
+                          : 'Lặp theo Tháng'}
+                    </Tone>
+                  }
+                  checked={recurrenceMode !== 'UNSCHEDULED'}
+                  onChange={(on) => setRecurrenceMode(on ? 'WEEKLY' : 'UNSCHEDULED')}
+                >
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    <div>
+                      <SegmentedControl
+                        size="sm"
+                        ariaLabel="Kiểu lặp lịch học"
+                        value={recurrenceMode === 'MONTHLY' ? 'MONTHLY' : 'WEEKLY'}
+                        onChange={(v) => setRecurrenceMode(v)}
+                        options={[
+                          { value: 'WEEKLY', label: 'Lặp theo Tuần' },
+                          { value: 'MONTHLY', label: 'Lặp theo Tháng' },
+                        ]}
+                      />
+                    </div>
+
+                    {recurrenceMode === 'WEEKLY' && (
+                      <Field label="Các ngày học trong tuần">
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          {WEEKDAY_LABELS.map((w) => {
+                            const active = weekdays.includes(w.v);
+                            return (
+                              <button
+                                key={w.v}
+                                type="button"
+                                className={`t-btn t-btn--small ${active ? 't-btn--primary' : ''}`}
+                                onClick={() =>
+                                  setWeekdays((prev) => (prev.includes(w.v) ? prev.filter((x) => x !== w.v) : [...prev, w.v]))
+                                }
+                              >
+                                {w.l}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </Field>
+                    )}
+
+                    {recurrenceMode === 'MONTHLY' && (
+                      <Field label="Các ngày trong tháng (phân cách bằng dấu phẩy)">
+                        <input
+                          className="t-input tabular-nums"
+                          value={monthDaysText}
+                          onChange={(e) => setMonthDaysText(e.target.value)}
+                          placeholder="VD: 5, 15, 25"
+                        />
+                      </Field>
+                    )}
+
+                    <div className="t-form-grid">
+                      <Field label="Giờ bắt đầu ca học">
+                        <input className="t-input tabular-nums" type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
+                      </Field>
+                      <Field label="Giờ kết thúc ca học">
+                        <input className="t-input tabular-nums" type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} />
+                      </Field>
+                    </div>
+                  </div>
+                </ToggleOptionCard>
+
+                <ToggleOptionCard
+                  icon={<IconRocket size={18} />}
+                  title="Công bố Thời khóa biểu &amp; Quy đổi hạn nộp ngay"
+                  description="Tự động hiển thị lịch cho Giảng viên/Học viên và chuyển đổi hạn nộp tương đối thành ngày cụ thể."
+                  disabled={recurrenceMode === 'UNSCHEDULED'}
+                  badge={
+                    <Tone tone={publishNow && recurrenceMode !== 'UNSCHEDULED' ? 'success' : 'muted'}>
+                      {publishNow && recurrenceMode !== 'UNSCHEDULED' ? 'Công bố ngay' : 'Lưu nháp'}
+                    </Tone>
+                  }
+                  checked={recurrenceMode !== 'UNSCHEDULED' && publishNow}
+                  onChange={setPublishNow}
+                />
+              </div>
+
+              <div
+                style={{
+                  padding: 14,
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--bg-surface-subtle)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 12,
+                }}
+              >
+                <div className="tabular-nums">
+                  <strong>Tóm tắt khởi tạo:</strong> {code.trim().toUpperCase()} — {title.trim()} ·{' '}
+                  {bpReq.data?.subjects.length || 0} lớp môn · {selectedStudentIds.length} học viên chọn sẵn
+                </div>
+                <Tone tone="info">Khởi tạo 1 lần</Tone>
+              </div>
+            </div>
+          )}
+        </>
       )}
-    </Modal>
+    </WizardSheetModal>
   );
 };

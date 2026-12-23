@@ -1,0 +1,9 @@
+/* ============================================================================
+ * TRENNING SAAS LMS UX × EDUDIGITAL PATTERNS (AZURE BLUE–WHITE THEME)
+ * Modular Barrel Entry — 100% Semantic Tokens from theme/tokens.css
+ * ============================================================================ */
+
+@import './shell.css';
+@import './primitives.css';
+@import './patterns.css';
+@import './wizards.css';

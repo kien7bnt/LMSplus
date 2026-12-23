@@ -68,7 +68,7 @@ export const TimetableFacilitiesPanel: React.FC<{
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <div>
               <h3 style={{ margin: 0, fontSize: 16 }}>Danh mục Cơ sở đào tạo</h3>
-              <p className="t-sub" style={{ margin: '4px 0 0' }}>Quản lý mã cơ sở, địa chỉ và khung giờ hoạt động phục vụ xếp lịch.</p>
+              <p className="t-sub tabular-nums" style={{ margin: '4px 0 0' }}>Tổng {data.campuses.length.toLocaleString('vi-VN')} cơ sở</p>
             </div>
             {canManage && (
               <Btn variant="primary" icon={<IconPlus size={16} />} onClick={() => setCampusModal({ open: true, editing: null })}>
@@ -94,10 +94,10 @@ export const TimetableFacilitiesPanel: React.FC<{
               <table className="t-table t-course-table">
                 <thead>
                   <tr>
-                    <th>Mã cơ sở</th>
+                    <th className="t-code-col">Mã cơ sở</th>
                     <th>Tên cơ sở</th>
                     <th>Địa chỉ</th>
-                    <th>Giờ hoạt động</th>
+                    <th className="t-date-col">Giờ hoạt động</th>
                     <th className="t-num-col">Số phòng</th>
                     {canManage && <th className="t-actions-col">Thao tác</th>}
                   </tr>
@@ -108,10 +108,10 @@ export const TimetableFacilitiesPanel: React.FC<{
                     const canDeleteCampus = roomCnt === 0;
                     return (
                     <tr key={cp.id}>
-                      <td><span className="t-code-plain tabular-nums">{cp.code}</span></td>
+                      <td className="t-code-col">{cp.code}</td>
                       <td><strong>{cp.name}</strong></td>
                       <td className="t-sub">{cp.address || '—'}</td>
-                      <td className="tabular-nums t-nowrap">{cp.open_time || '07:00'} – {cp.close_time || '21:30'}</td>
+                      <td className="t-date-col">{cp.open_time || '07:00'} – {cp.close_time || '21:30'}</td>
                       <td className="t-num-col tabular-nums">{roomCnt}</td>
                       {canManage && (
                         <td className="t-actions-col">
@@ -168,7 +168,7 @@ export const TimetableFacilitiesPanel: React.FC<{
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <div>
               <h3 style={{ margin: 0, fontSize: 16 }}>Danh mục Phòng học</h3>
-              <p className="t-sub" style={{ margin: '4px 0 0' }}>Quản lý phòng lý thuyết, phòng máy, sức chứa và thiết bị theo từng cơ sở.</p>
+              <p className="t-sub tabular-nums" style={{ margin: '4px 0 0' }}>Tổng {data.classrooms.length.toLocaleString('vi-VN')} phòng học</p>
             </div>
             {canManage && (
               <Btn variant="primary" icon={<IconPlus size={16} />} onClick={() => setRoomModal({ open: true, editing: null })}>
@@ -195,11 +195,11 @@ export const TimetableFacilitiesPanel: React.FC<{
                 <thead>
                   <tr>
                     <th>Cơ sở</th>
-                    <th>Mã phòng</th>
+                    <th className="t-code-col">Mã phòng</th>
                     <th>Tên phòng học</th>
                     <th>Tầng</th>
                     <th>Loại phòng</th>
-                    <th className="t-num-col">Sức chứa</th>
+                    <th className="t-num-col">Sức chứa (chỗ)</th>
                     <th>Thiết bị</th>
                     {canManage && <th className="t-actions-col">Thao tác</th>}
                   </tr>
@@ -214,11 +214,11 @@ export const TimetableFacilitiesPanel: React.FC<{
                         <span className="t-code-plain tabular-nums">{r.campus_code}</span>{' '}
                         <span className="t-nowrap">{r.campus_name}</span>
                       </td>
-                      <td><span className="t-code-plain tabular-nums">{r.code}</span></td>
+                      <td className="t-code-col">{r.code}</td>
                       <td><strong>{r.name}</strong></td>
                       <td className="t-nowrap">{r.floor || '—'}</td>
                       <td><Badge kind="roomType" value={r.room_type} /></td>
-                      <td className="t-num-col tabular-nums">{r.capacity} chỗ</td>
+                      <td className="t-num-col tabular-nums">{r.capacity}</td>
                       <td className="t-sub">{r.equipment_note || '—'}</td>
                       {canManage && (
                         <td className="t-actions-col">
@@ -275,7 +275,7 @@ export const TimetableFacilitiesPanel: React.FC<{
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <div>
               <h3 style={{ margin: 0, fontSize: 16 }}>Danh mục Ca học &amp; Khung giờ</h3>
-              <p className="t-sub" style={{ margin: '4px 0 0' }}>Cấu hình các ca học và khung giờ hiển thị trực tiếp trên lưới xếp thời khóa biểu.</p>
+              <p className="t-sub tabular-nums" style={{ margin: '4px 0 0' }}>Tổng {data.shifts.length.toLocaleString('vi-VN')} ca học</p>
             </div>
             {canManage && (
               <Btn variant="primary" icon={<IconPlus size={16} />} onClick={() => setShiftModal({ open: true, editing: null })}>
@@ -301,10 +301,10 @@ export const TimetableFacilitiesPanel: React.FC<{
               <table className="t-table t-course-table">
                 <thead>
                   <tr>
-                    <th>Mã ca</th>
+                    <th className="t-code-col">Mã ca</th>
                     <th>Tên ca học</th>
-                    <th>Giờ bắt đầu</th>
-                    <th>Giờ kết thúc</th>
+                    <th className="t-date-col">Giờ bắt đầu</th>
+                    <th className="t-date-col">Giờ kết thúc</th>
                     <th className="t-num-col">Số tiết</th>
                     {canManage && <th className="t-actions-col">Thao tác</th>}
                   </tr>
@@ -315,11 +315,11 @@ export const TimetableFacilitiesPanel: React.FC<{
                     const canDeleteShift = usedSessions === 0;
                     return (
                     <tr key={sh.id}>
-                      <td><span className="t-code-plain tabular-nums">{sh.code}</span></td>
+                      <td className="t-code-col">{sh.code}</td>
                       <td><strong>{sh.title}</strong></td>
-                      <td className="tabular-nums t-nowrap">{sh.start_time}</td>
-                      <td className="tabular-nums t-nowrap">{sh.end_time}</td>
-                      <td className="t-num-col tabular-nums">{sh.periods_count} tiết</td>
+                      <td className="t-date-col">{sh.start_time}</td>
+                      <td className="t-date-col">{sh.end_time}</td>
+                      <td className="t-num-col tabular-nums">{sh.periods_count}</td>
                       {canManage && (
                         <td className="t-actions-col">
                           <div className="t-course-row-actions">
@@ -375,7 +375,7 @@ export const TimetableFacilitiesPanel: React.FC<{
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <div>
               <h3 style={{ margin: 0, fontSize: 16 }}>Lịch nghỉ chung của Trung tâm</h3>
-              <p className="t-sub" style={{ margin: '4px 0 0' }}>Ngày lễ, Tết, sự kiện nghỉ — hệ thống tự động chặn và né lịch khi xếp thời khóa biểu.</p>
+              <p className="t-sub tabular-nums" style={{ margin: '4px 0 0' }}>Tổng {data.holidays.length.toLocaleString('vi-VN')} kỳ nghỉ</p>
             </div>
             {canManage && (
               <Btn variant="primary" icon={<IconPlus size={16} />} onClick={() => setHolidayModal({ open: true, editing: null })}>
@@ -402,8 +402,8 @@ export const TimetableFacilitiesPanel: React.FC<{
                 <thead>
                   <tr>
                     <th>Kỳ nghỉ lễ / Sự kiện</th>
-                    <th>Từ ngày</th>
-                    <th>Đến ngày</th>
+                    <th className="t-date-col">Từ ngày</th>
+                    <th className="t-date-col">Đến ngày</th>
                     {canManage && <th className="t-actions-col">Thao tác</th>}
                   </tr>
                 </thead>
@@ -411,8 +411,8 @@ export const TimetableFacilitiesPanel: React.FC<{
                   {data.holidays.map((h: AcademicHolidayItem) => (
                     <tr key={h.id}>
                       <td><strong>{h.title}</strong></td>
-                      <td className="tabular-nums t-nowrap">{fmtDate(h.start_date)}</td>
-                      <td className="tabular-nums t-nowrap">{fmtDate(h.end_date)}</td>
+                      <td className="t-date-col">{fmtDate(h.start_date)}</td>
+                      <td className="t-date-col">{fmtDate(h.end_date)}</td>
                       {canManage && (
                         <td className="t-actions-col">
                           <div className="t-course-row-actions">
@@ -466,7 +466,7 @@ export const TimetableFacilitiesPanel: React.FC<{
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <div>
               <h3 style={{ margin: 0, fontSize: 16 }}>Lịch bận / Lịch rảnh Giảng viên</h3>
-              <p className="t-sub" style={{ margin: '4px 0 0' }}>Đăng ký các khung giờ bận cố định hàng tuần của giảng viên để cảnh báo trùng lịch.</p>
+              <p className="t-sub tabular-nums" style={{ margin: '4px 0 0' }}>Tổng {data.availabilities.length.toLocaleString('vi-VN')} lịch bận</p>
             </div>
             <Btn variant="primary" icon={<IconPlus size={16} />} onClick={() => setAvailModal({ open: true, editing: null })}>
               Đăng ký lịch bận
@@ -489,8 +489,8 @@ export const TimetableFacilitiesPanel: React.FC<{
                 <thead>
                   <tr>
                     <th>Giảng viên</th>
-                    <th>Thứ / Ngày</th>
-                    <th>Khung giờ bận</th>
+                    <th className="t-date-col">Thứ / Ngày</th>
+                    <th className="t-date-col">Khung giờ bận</th>
                     <th>Lý do</th>
                     <th className="t-actions-col">Thao tác</th>
                   </tr>
@@ -502,8 +502,8 @@ export const TimetableFacilitiesPanel: React.FC<{
                         <span className="t-code-plain tabular-nums">{av.instructor_code}</span>{' '}
                         <strong>{av.instructor_name}</strong>
                       </td>
-                      <td>{av.rule_type === 'WEEKLY' ? WEEKDAYS.find((w) => w.v === av.weekday)?.l : fmtDate(av.specific_date)}</td>
-                      <td className="tabular-nums t-nowrap">{av.start_time} – {av.end_time}</td>
+                      <td className="t-date-col">{av.rule_type === 'WEEKLY' ? WEEKDAYS.find((w) => w.v === av.weekday)?.l : fmtDate(av.specific_date)}</td>
+                      <td className="t-date-col">{av.start_time} – {av.end_time}</td>
                       <td className="t-sub">{av.note || '—'}</td>
                       <td className="t-actions-col">
                         <div className="t-course-row-actions">

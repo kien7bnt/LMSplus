@@ -4,12 +4,13 @@ import { Btn, SearchInput, label, useAsync } from '../ui';
 import { MathText } from './LatexSupport';
 
 export interface BankQuestionAttachment {
-  kind: 'BANK_QUESTION';
+  kind: 'BANK_QUESTION' | 'INLINE_ESSAY';
   bank_question_id: string;
   prompt: string;
   question_type: QuestionType;
   points: number;
   options: Array<{ id: string; text: string }>;
+  sample_answer?: string;
 }
 
 const OPTION_LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
@@ -28,21 +29,32 @@ export function toBankQuestionAttachment(q: BankQuestionRow): BankQuestionAttach
 export function extractBankQuestionAttachments(raw: unknown): BankQuestionAttachment[] {
   if (!Array.isArray(raw)) return [];
   return raw
-    .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && (item as { kind?: unknown }).kind === 'BANK_QUESTION')
-    .map((item) => ({
-      kind: 'BANK_QUESTION' as const,
-      bank_question_id: String(item.bank_question_id || ''),
-      prompt: String(item.prompt || ''),
-      question_type: (item.question_type as QuestionType) || 'SINGLE_CHOICE',
-      points: Number(item.points) || 1,
-      options: Array.isArray(item.options)
-        ? item.options.map((opt) => ({
-            id: String((opt as { id?: unknown })?.id || ''),
-            text: String((opt as { text?: unknown })?.text || ''),
-          }))
-        : [],
-    }))
-    .filter((item) => Boolean(item.bank_question_id) && Boolean(item.prompt));
+    .filter((item): item is Record<string, unknown> => {
+      if (!item || typeof item !== 'object') return false;
+      const k = (item as { kind?: unknown }).kind;
+      return k === 'BANK_QUESTION' || k === 'INLINE_ESSAY' || 'prompt' in item;
+    })
+    .map((item, idx) => {
+      const rawKind = (item as { kind?: unknown }).kind;
+      const kind: 'BANK_QUESTION' | 'INLINE_ESSAY' = rawKind === 'INLINE_ESSAY' ? 'INLINE_ESSAY' : 'BANK_QUESTION';
+      return {
+        kind,
+        bank_question_id: String(item.bank_question_id || (kind === 'INLINE_ESSAY' ? `inline_${idx + 1}` : '')),
+        prompt: String(item.prompt || ''),
+        question_type: (item.question_type as QuestionType) || (kind === 'INLINE_ESSAY' ? 'SHORT_ANSWER' : 'SINGLE_CHOICE'),
+        points: Number(item.points) || 1,
+        options: Array.isArray(item.options)
+          ? item.options.map((opt) => ({
+              id: String((opt as { id?: unknown })?.id || ''),
+              text: String((opt as { text?: unknown })?.text || ''),
+            }))
+          : [],
+        ...(typeof item.sample_answer === 'string' && item.sample_answer.trim()
+          ? { sample_answer: item.sample_answer.trim() }
+          : {}),
+      };
+    })
+    .filter((item) => Boolean(item.prompt));
 }
 
 export function formatQuestionsForInstructions(items: BankQuestionAttachment[]): string {
@@ -74,6 +86,7 @@ export interface BankQuestionPickerProps {
   selected: BankQuestionAttachment[];
   onChange: (next: BankQuestionAttachment[]) => void;
   onInsertPrompt?: (text: string, totalPoints: number) => void;
+  embedded?: boolean;
 }
 
 export const BankQuestionPicker: React.FC<BankQuestionPickerProps> = ({
@@ -81,7 +94,7 @@ export const BankQuestionPicker: React.FC<BankQuestionPickerProps> = ({
   lessonId,
   selected,
   onChange,
-  onInsertPrompt,
+  embedded = false,
 }) => {
   const [search, setSearch] = useState('');
   const [onlyCurrentLesson, setOnlyCurrentLesson] = useState(false);
@@ -118,46 +131,25 @@ export const BankQuestionPicker: React.FC<BankQuestionPickerProps> = ({
 
   if (!courseId) return null;
 
-  return (
-    <div
-      className="t-field t-field--wide"
-      style={{
-        padding: 12,
-        borderRadius: 'var(--radius-md)',
-        background: 'var(--bg-surface-subtle)',
-        border: '1px solid var(--border-subtle)',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: 12,
-      }}
-    >
-      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-        <div>
-          <span className="t-field__label">Lấy câu hỏi từ Ngân hàng câu hỏi (tùy chọn)</span>
-          <div className="t-sub tabular-nums">
-            {selected.length > 0
-              ? `Đã chọn ${selected.length} câu · Tổng ${totalPoints} điểm`
-              : 'Chọn nhanh các câu hỏi có sẵn để gắn vào đề bài tập'}
+  const content = (
+    <>
+      {!embedded && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <div>
+            <span className="t-field__label">Lấy câu hỏi từ Ngân hàng câu hỏi (tùy chọn)</span>
+            <div className="t-sub tabular-nums">
+              {selected.length > 0
+                ? `Đã chọn ${selected.length} câu · Tổng ${totalPoints} điểm`
+                : 'Chọn nhanh các câu hỏi có sẵn để gắn vào đề bài tập'}
+            </div>
           </div>
-        </div>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          {selected.length > 0 && onInsertPrompt && (
-            <Btn
-              type="button"
-              variant="secondary"
-              small
-              onClick={() => onInsertPrompt(formatQuestionsForInstructions(selected), totalPoints)}
-            >
-              Chèn vào hướng dẫn ({totalPoints}đ)
-            </Btn>
-          )}
           {selected.length > 0 && (
             <Btn type="button" variant="ghost" small onClick={() => onChange([])}>
               Bỏ chọn ({selected.length})
             </Btn>
           )}
         </div>
-      </div>
+      )}
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
         <SearchInput
@@ -242,6 +234,27 @@ export const BankQuestionPicker: React.FC<BankQuestionPickerProps> = ({
             );
           })}
       </div>
+    </>
+  );
+
+  if (embedded) {
+    return <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>{content}</div>;
+  }
+
+  return (
+    <div
+      className="t-field t-field--wide"
+      style={{
+        padding: 12,
+        borderRadius: 'var(--radius-md)',
+        background: 'var(--bg-surface-subtle)',
+        border: '1px solid var(--border-subtle)',
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 12,
+      }}
+    >
+      {content}
     </div>
   );
 };

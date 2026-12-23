@@ -18,8 +18,8 @@ import {
   mapAsync,
 } from './http.mjs';
 import {
-  isAdmin, isStaff, isHeadOfDepartment, isInstructor, isStudent,
-  classScopeSql, assertDepartmentScope, requireRbacPermission, sameDept, userDepartmentIds, safeJson, isCourseAuthor,
+  DEFAULT_TENANT_ID, isAdmin, isStaff, isHeadOfDepartment, isInstructor, isStudent,
+  classScopeSql, assertDepartmentScope, requireRbacPermission, sameDept, sameTenant, userDepartmentIds, userTenantId, safeJson, isCourseAuthor,
 } from './scope.mjs';
 import { insertClassSession, vnDate, vnDateTime } from './schema.mjs';
 import { resolveRelativeAssignmentDueDates, getEffectiveSessionPlan } from './trainingPrep.mjs';
@@ -45,12 +45,16 @@ function requireSchedulerAccess(user, deptId = null) {
   }
 }
 
-async function resolveDefaultCampusId(db, candidateCampusId) {
+async function resolveDefaultCampusId(db, candidateCampusId, tenantId = DEFAULT_TENANT_ID) {
   if (candidateCampusId) {
-    const exists = await db.prepare('SELECT id FROM campuses WHERE id = ?').get(candidateCampusId);
+    const exists = await db
+      .prepare(`SELECT id FROM campuses WHERE id = ? AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?`)
+      .get(candidateCampusId, tenantId);
     if (exists) return exists.id;
   }
-  const row = await db.prepare('SELECT id FROM campuses WHERE is_active = 1 ORDER BY code, id LIMIT 1').get();
+  const row = await db
+    .prepare(`SELECT id FROM campuses WHERE is_active = 1 AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? ORDER BY code, id LIMIT 1`)
+    .get(tenantId);
   return row?.id || null;
 }
 
@@ -141,7 +145,7 @@ export async function seedUnscheduledSessionsForClass(db, cls, { user = null, ca
   const plans = await resolveClassSessionPlans(db, cls);
   if (plans.length === 0) return { created: 0, reason: 'NO_PLAN' };
 
-  const resolvedCampusId = await resolveDefaultCampusId(db, campusId);
+  const resolvedCampusId = await resolveDefaultCampusId(db, campusId, cls.tenant_id || DEFAULT_TENANT_ID);
   const primaryStaff = await db
     .prepare(
       `SELECT u.id, u.full_name FROM teaching_staff_assignments t
@@ -216,9 +220,11 @@ function overlaps(startA, endA, startB, endB) {
   return startA < endB && startB < endA;
 }
 
-export async function findHolidayOnDate(db, dateStr, campusId = null) {
+export async function findHolidayOnDate(db, dateStr, campusId = null, tenantId = DEFAULT_TENANT_ID) {
   const mmdd = dateStr.slice(5);
-  const rows = await db.prepare('SELECT * FROM academic_holidays WHERE campus_id IS NULL OR campus_id = ?').all(campusId || '');
+  const rows = await db
+    .prepare(`SELECT * FROM academic_holidays WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? AND (campus_id IS NULL OR campus_id = ?)`)
+    .all(tenantId, campusId || '');
   for (const h of rows) {
     if (h.start_date <= dateStr && dateStr <= h.end_date) return h;
     if (h.is_recurring_yearly) {
@@ -254,13 +260,14 @@ export async function evaluateCandidateConstraints(db, candidate, extraVirtualSe
     return conflicts;
   }
 
-  const campusId = await resolveDefaultCampusId(db, candidate.campus_id);
+  const clsTenantId = cls.tenant_id || DEFAULT_TENANT_ID;
+  const campusId = await resolveDefaultCampusId(db, candidate.campus_id, clsTenantId);
   const campus = await db.prepare('SELECT * FROM campuses WHERE id = ?').get(campusId);
   const classroom = candidate.classroom_id ? await db.prepare('SELECT * FROM classrooms WHERE id = ?').get(candidate.classroom_id) : null;
   const instructorId = candidate.instructor_id || null;
 
   // Ràng buộc 4a: Không xếp vào ngày nghỉ lễ
-  const holiday = await findHolidayOnDate(db, dateStr, campus?.id || null);
+  const holiday = await findHolidayOnDate(db, dateStr, campus?.id || null, clsTenantId);
   if (holiday) {
     conflicts.push({
       code: 'HOLIDAY_CONFLICT',
@@ -340,11 +347,12 @@ export async function evaluateCandidateConstraints(db, candidate, extraVirtualSe
       `SELECT s.*, sc.cohort_id, sc.student_count AS cls_student_count, sc.max_students AS cls_max_students
        FROM sessions s
        JOIN subject_classes sc ON sc.id = s.subject_class_id
-       WHERE substr(s.scheduled_start_at, 1, 10) = ?
+       WHERE COALESCE(sc.tenant_id, '${DEFAULT_TENANT_ID}') = ?
+         AND substr(s.scheduled_start_at, 1, 10) = ?
          AND s.session_status <> 'CANCELLED'
          AND COALESCE(s.schedule_state, 'PUBLISHED') <> 'UNSCHEDULED'`
     )
-    .all(dateStr);
+    .all(clsTenantId, dateStr);
 
   const allSameDay = [...dbSessionsSameDay, ...extraVirtualSessions.filter((x) => (x.date || extractDate(x.scheduled_start_at)) === dateStr)];
 
@@ -516,51 +524,64 @@ export function registerTimetableRoutes(route) {
     if (isStudent(user) && !isAdmin(user) && !isStaff(user) && !isInstructor(user)) {
       fail(403, 'ACCESS_DENIED', 'Học viên không truy cập danh mục điều phối phòng học.');
     }
+    const tenantId = userTenantId(user);
     const baseData = await appCache.remember(
       db,
       'facilities',
-      'overview',
+      `${tenantId}:overview`,
       async () => {
         const [rawCampuses, rawClassrooms, rawShifts, holidays, instructors, availabilities, roomUsageRows, shiftUsageRows] = await Promise.all([
-          db.prepare('SELECT * FROM campuses WHERE is_active = 1 ORDER BY code').all(),
+          db.prepare(`SELECT * FROM campuses WHERE is_active = 1 AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? ORDER BY code`).all(tenantId),
           db
             .prepare(
               `SELECT r.*, cp.code AS campus_code, cp.name AS campus_name
                FROM classrooms r JOIN campuses cp ON cp.id = r.campus_id
-               WHERE r.is_active = 1 ORDER BY cp.code, r.code`
+               WHERE r.is_active = 1 AND COALESCE(cp.tenant_id, '${DEFAULT_TENANT_ID}') = ? ORDER BY cp.code, r.code`
             )
-            .all(),
-          db.prepare('SELECT * FROM shift_presets ORDER BY sort_order, start_time').all(),
-          db.prepare('SELECT * FROM academic_holidays ORDER BY start_date DESC').all(),
+            .all(tenantId),
+          db.prepare(`SELECT * FROM shift_presets WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? ORDER BY sort_order, start_time`).all(tenantId),
+          db.prepare(`SELECT * FROM academic_holidays WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? ORDER BY start_date DESC`).all(tenantId),
           db
-            .prepare("SELECT id, code, full_name, email, department_id FROM users WHERE roles_json LIKE '%\"INSTRUCTOR\"%' ORDER BY full_name")
-            .all(),
+            .prepare(
+              `SELECT id, code, full_name, email, department_id
+               FROM users u
+               WHERE roles_json LIKE '%"INSTRUCTOR"%'
+                 AND COALESCE(u.is_active, 1) = 1
+                 AND (COALESCE(u.tenant_id, '${DEFAULT_TENANT_ID}') = ? OR EXISTS (SELECT 1 FROM user_tenant_memberships utm WHERE utm.user_id = u.id AND utm.tenant_id = ? AND utm.is_active = 1))
+               ORDER BY full_name`
+            )
+            .all(tenantId, tenantId),
           db
             .prepare(
               `SELECT ia.*, u.full_name AS instructor_name, u.code AS instructor_code
                FROM instructor_availabilities ia JOIN users u ON u.id = ia.instructor_id
+               WHERE (COALESCE(u.tenant_id, '${DEFAULT_TENANT_ID}') = ? OR EXISTS (SELECT 1 FROM user_tenant_memberships utm WHERE utm.user_id = u.id AND utm.tenant_id = ? AND utm.is_active = 1))
                ORDER BY u.full_name, ia.rule_type, ia.weekday, ia.specific_date`
             )
-            .all(),
+            .all(tenantId, tenantId),
           db
             .prepare(
-              `SELECT classroom_id, COUNT(*) AS cnt
-               FROM sessions
-               WHERE classroom_id IS NOT NULL
-                 AND session_status <> 'CANCELLED'
-                 AND COALESCE(schedule_state, 'PUBLISHED') <> 'UNSCHEDULED'
-               GROUP BY classroom_id`
+              `SELECT s.classroom_id, COUNT(*) AS cnt
+               FROM sessions s
+               JOIN subject_classes sc ON sc.id = s.subject_class_id
+               WHERE s.classroom_id IS NOT NULL
+                 AND COALESCE(sc.tenant_id, '${DEFAULT_TENANT_ID}') = ?
+                 AND s.session_status <> 'CANCELLED'
+                 AND COALESCE(s.schedule_state, 'PUBLISHED') <> 'UNSCHEDULED'
+               GROUP BY s.classroom_id`
             )
-            .all(),
+            .all(tenantId),
           db
             .prepare(
-              `SELECT shift_code, substr(scheduled_start_at, 12, 5) AS st, substr(scheduled_end_at, 12, 5) AS et, COUNT(*) AS cnt
-               FROM sessions
-               WHERE session_status <> 'CANCELLED'
-                 AND COALESCE(schedule_state, 'PUBLISHED') <> 'UNSCHEDULED'
-               GROUP BY shift_code, substr(scheduled_start_at, 12, 5), substr(scheduled_end_at, 12, 5)`
+              `SELECT s.shift_code, substr(s.scheduled_start_at, 12, 5) AS st, substr(s.scheduled_end_at, 12, 5) AS et, COUNT(*) AS cnt
+               FROM sessions s
+               JOIN subject_classes sc ON sc.id = s.subject_class_id
+               WHERE COALESCE(sc.tenant_id, '${DEFAULT_TENANT_ID}') = ?
+                 AND s.session_status <> 'CANCELLED'
+                 AND COALESCE(s.schedule_state, 'PUBLISHED') <> 'UNSCHEDULED'
+               GROUP BY s.shift_code, substr(s.scheduled_start_at, 12, 5), substr(s.scheduled_end_at, 12, 5)`
             )
-            .all(),
+            .all(tenantId),
         ]);
         const roomUsageMap = new Map(roomUsageRows.map((r) => [r.classroom_id, Number(r.cnt || 0)]));
         const classroomsCountByCampus = new Map();
@@ -601,7 +622,10 @@ export function registerTimetableRoutes(route) {
 
   route('POST', '/facilities/campuses', async ({ db, user, body }) => {
     requireSchedulerAccess(user);
+    const tenantId = userTenantId(user);
     const code = text(body, 'code', { required: true, max: 32, label: 'mã cơ sở' }).toUpperCase();
+    const dup = await db.prepare(`SELECT 1 FROM campuses WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? AND UPPER(code) = UPPER(?)`).get(tenantId, code);
+    if (dup) fail(409, 'CAMPUS_CODE_EXISTS', `Mã cơ sở "${code}" đã tồn tại.`);
     const name = text(body, 'name', { required: true, max: 200, label: 'tên cơ sở' });
     const address = text(body, 'address', { max: 300, label: 'địa chỉ' }) || '';
     const openTime = body.open_time ? timeField(body, 'open_time', { label: 'giờ mở cửa' }) : '07:00';
@@ -609,9 +633,9 @@ export function registerTimetableRoutes(route) {
     const buffers = body.travel_buffers && typeof body.travel_buffers === 'object' ? body.travel_buffers : {};
     const id = `cp_${crypto.randomBytes(4).toString('hex')}`;
     await db.prepare(
-      `INSERT INTO campuses (id, code, name, address, open_time, close_time, travel_buffers_json, is_active, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)`
-    ).run(id, code, name, address, openTime, closeTime, JSON.stringify(buffers), nowIso());
+      `INSERT INTO campuses (id, tenant_id, code, name, address, open_time, close_time, travel_buffers_json, is_active, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
+    ).run(id, tenantId, code, name, address, openTime, closeTime, JSON.stringify(buffers), nowIso());
     appCache.invalidatePrefix(db, 'facilities');
     return [201, await db.prepare('SELECT * FROM campuses WHERE id = ?').get(id)];
   });
@@ -620,6 +644,7 @@ export function registerTimetableRoutes(route) {
     requireSchedulerAccess(user);
     const existing = await db.prepare('SELECT * FROM campuses WHERE id = ?').get(params.id);
     if (!existing) fail(404, 'CAMPUS_NOT_FOUND', 'Không tìm thấy cơ sở đào tạo.');
+    if (!sameTenant(user, existing)) fail(403, 'OUT_OF_SCOPE', 'Cơ sở đào tạo thuộc trung tâm khác.');
     const code = 'code' in body ? text(body, 'code', { required: true, max: 32, label: 'mã cơ sở' }).toUpperCase() : existing.code;
     const name = 'name' in body ? text(body, 'name', { required: true, max: 200, label: 'tên cơ sở' }) : existing.name;
     const address = 'address' in body ? (text(body, 'address', { max: 300, label: 'địa chỉ' }) || '') : (existing.address || '');
@@ -636,6 +661,7 @@ export function registerTimetableRoutes(route) {
     requireSchedulerAccess(user);
     const existing = await db.prepare('SELECT * FROM campuses WHERE id = ?').get(params.id);
     if (!existing) fail(404, 'CAMPUS_NOT_FOUND', 'Không tìm thấy cơ sở đào tạo.');
+    if (!sameTenant(user, existing)) fail(403, 'OUT_OF_SCOPE', 'Cơ sở đào tạo thuộc trung tâm khác.');
     const roomCnt = Number((await db.prepare('SELECT COUNT(*) AS n FROM classrooms WHERE campus_id = ?').get(params.id))?.n || 0);
     if (roomCnt > 0) {
       fail(409, 'CAMPUS_IN_USE', `Không thể xóa cơ sở "${existing.name}" vì đang có ${roomCnt} phòng học trực thuộc.`);
@@ -647,9 +673,13 @@ export function registerTimetableRoutes(route) {
 
   route('POST', '/facilities/classrooms', async ({ db, user, body }) => {
     requireSchedulerAccess(user);
+    const tenantId = userTenantId(user);
     const campusId = text(body, 'campus_id', { required: true, max: 64, label: 'cơ sở' });
-    if (!await db.prepare('SELECT 1 FROM campuses WHERE id = ?').get(campusId)) fail(404, 'CAMPUS_NOT_FOUND', 'Không tìm thấy cơ sở.');
+    const campus = await db.prepare('SELECT id, tenant_id FROM campuses WHERE id = ?').get(campusId);
+    if (!campus || !sameTenant(user, campus)) fail(404, 'CAMPUS_NOT_FOUND', 'Không tìm thấy cơ sở trong trung tâm.');
     const code = text(body, 'code', { required: true, max: 32, label: 'mã phòng' }).toUpperCase();
+    const dup = await db.prepare(`SELECT 1 FROM classrooms WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? AND UPPER(code) = UPPER(?)`).get(tenantId, code);
+    if (dup) fail(409, 'CLASSROOM_CODE_EXISTS', `Mã phòng "${code}" đã tồn tại.`);
     const name = text(body, 'name', { required: true, max: 200, label: 'tên phòng' });
     const floor = text(body, 'floor', { max: 40, label: 'tầng' }) || '';
     const roomType = oneOf(body, 'room_type', ['THEORY_ROOM', 'COMPUTER_LAB', 'ONLINE'], { fallback: 'THEORY_ROOM', label: 'loại phòng' });
@@ -657,9 +687,9 @@ export function registerTimetableRoutes(route) {
     const note = text(body, 'equipment_note', { max: 300, label: 'thiết bị' }) || '';
     const id = `rm_${crypto.randomBytes(4).toString('hex')}`;
     await db.prepare(
-      `INSERT INTO classrooms (id, campus_id, code, name, floor, room_type, capacity, equipment_note, is_active, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
-    ).run(id, campusId, code, name, floor, roomType, capacity, note, nowIso());
+      `INSERT INTO classrooms (id, tenant_id, campus_id, code, name, floor, room_type, capacity, equipment_note, is_active, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`
+    ).run(id, tenantId, campusId, code, name, floor, roomType, capacity, note, nowIso());
     appCache.invalidatePrefix(db, 'facilities');
     return [201, await db.prepare('SELECT * FROM classrooms WHERE id = ?').get(id)];
   });
@@ -668,8 +698,10 @@ export function registerTimetableRoutes(route) {
     requireSchedulerAccess(user);
     const existing = await db.prepare('SELECT * FROM classrooms WHERE id = ?').get(params.id);
     if (!existing) fail(404, 'CLASSROOM_NOT_FOUND', 'Không tìm thấy phòng học.');
+    if (!sameTenant(user, existing)) fail(403, 'OUT_OF_SCOPE', 'Phòng học thuộc trung tâm khác.');
     const campusId = 'campus_id' in body ? text(body, 'campus_id', { required: true, max: 64, label: 'cơ sở' }) : existing.campus_id;
-    if (!await db.prepare('SELECT 1 FROM campuses WHERE id = ?').get(campusId)) fail(404, 'CAMPUS_NOT_FOUND', 'Không tìm thấy cơ sở.');
+    const campus = await db.prepare('SELECT id, tenant_id FROM campuses WHERE id = ?').get(campusId);
+    if (!campus || !sameTenant(user, campus)) fail(404, 'CAMPUS_NOT_FOUND', 'Không tìm thấy cơ sở trong trung tâm.');
     const code = 'code' in body ? text(body, 'code', { required: true, max: 32, label: 'mã phòng' }).toUpperCase() : existing.code;
     const name = 'name' in body ? text(body, 'name', { required: true, max: 200, label: 'tên phòng' }) : existing.name;
     const floor = 'floor' in body ? (text(body, 'floor', { max: 40, label: 'tầng' }) || '') : (existing.floor || '');
@@ -701,6 +733,7 @@ export function registerTimetableRoutes(route) {
     requireSchedulerAccess(user);
     const existing = await db.prepare('SELECT * FROM classrooms WHERE id = ?').get(params.id);
     if (!existing) fail(404, 'CLASSROOM_NOT_FOUND', 'Không tìm thấy phòng học.');
+    if (!sameTenant(user, existing)) fail(403, 'OUT_OF_SCOPE', 'Phòng học thuộc trung tâm khác.');
     const usedCnt = Number(
       (await db.prepare(
         `SELECT COUNT(*) AS n FROM sessions
@@ -719,6 +752,7 @@ export function registerTimetableRoutes(route) {
 
   route('POST', '/facilities/holidays', async ({ db, user, body }) => {
     requireSchedulerAccess(user);
+    const tenantId = userTenantId(user);
     const title = text(body, 'title', { required: true, max: 200, label: 'tên kỳ nghỉ' });
     const startDate = dateField(body, 'start_date', { required: true, label: 'ngày bắt đầu nghỉ' });
     const endDate = dateField(body, 'end_date', { required: true, label: 'ngày kết thúc nghỉ' });
@@ -727,15 +761,16 @@ export function registerTimetableRoutes(route) {
     const recurring = body.is_recurring_yearly ? 1 : 0;
     const id = `hol_${crypto.randomBytes(4).toString('hex')}`;
     await db.prepare(
-      `INSERT INTO academic_holidays (id, campus_id, title, start_date, end_date, is_recurring_yearly, note, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(id, campusId, title, startDate, endDate, recurring, text(body, 'note', { max: 300, label: 'ghi chú' }) || '', nowIso());
+      `INSERT INTO academic_holidays (id, tenant_id, campus_id, title, start_date, end_date, is_recurring_yearly, note, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(id, tenantId, campusId, title, startDate, endDate, recurring, text(body, 'note', { max: 300, label: 'ghi chú' }) || '', nowIso());
     appCache.invalidatePrefix(db, 'facilities');
     return [201, await db.prepare('SELECT * FROM academic_holidays WHERE id = ?').get(id)];
   });
 
   route('POST', '/facilities/shifts', async ({ db, user, body }) => {
     requireSchedulerAccess(user);
+    const tenantId = userTenantId(user);
     const code = text(body, 'code', { required: true, max: 32, label: 'mã ca học' }).toUpperCase();
     const title = text(body, 'title', { required: true, max: 200, label: 'tên ca học' });
     const startTime = timeField(body, 'start_time', { required: true, label: 'giờ bắt đầu' });
@@ -745,17 +780,17 @@ export function registerTimetableRoutes(route) {
     if (!Number.isFinite(periodsRaw) || periodsRaw <= 0 || periodsRaw > 20) {
       fail(422, 'VALIDATION_ERROR', 'Số tiết của ca học phải lớn hơn 0 và không quá 20.');
     }
-    const existing = await db.prepare('SELECT 1 FROM shift_presets WHERE UPPER(code) = ?').get(code);
+    const existing = await db.prepare(`SELECT 1 FROM shift_presets WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? AND UPPER(code) = UPPER(?)`).get(tenantId, code);
     if (existing) fail(409, 'SHIFT_CODE_EXISTS', `Mã ca học "${code}" đã tồn tại.`);
-    const maxSortRow = await db.prepare('SELECT COALESCE(MAX(sort_order), 0) AS m FROM shift_presets').get();
+    const maxSortRow = await db.prepare(`SELECT COALESCE(MAX(sort_order), 0) AS m FROM shift_presets WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?`).get(tenantId);
     const sortOrder = body.sort_order !== undefined && body.sort_order !== '' && body.sort_order !== null
       ? intField(body, 'sort_order', { min: 0, max: 9999, label: 'thứ tự' })
       : Number(maxSortRow?.m || 0) + 10;
     const id = `sh_${crypto.randomBytes(4).toString('hex')}`;
     await db.prepare(
-      `INSERT INTO shift_presets (id, code, title, start_time, end_time, periods_count, sort_order)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    ).run(id, code, title, startTime, endTime, periodsRaw, sortOrder);
+      `INSERT INTO shift_presets (id, tenant_id, code, title, start_time, end_time, periods_count, sort_order)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(id, tenantId, code, title, startTime, endTime, periodsRaw, sortOrder);
     appCache.invalidatePrefix(db, 'facilities');
     return [201, await db.prepare('SELECT * FROM shift_presets WHERE id = ?').get(id)];
   });
@@ -764,6 +799,8 @@ export function registerTimetableRoutes(route) {
     requireSchedulerAccess(user);
     const existing = await db.prepare('SELECT * FROM shift_presets WHERE id = ?').get(params.id);
     if (!existing) fail(404, 'SHIFT_NOT_FOUND', 'Không tìm thấy ca học.');
+    if (!sameTenant(user, existing)) fail(403, 'OUT_OF_SCOPE', 'Ca học thuộc trung tâm khác.');
+    const shiftTenantId = existing.tenant_id || DEFAULT_TENANT_ID;
     const code = 'code' in body ? text(body, 'code', { required: true, max: 32, label: 'mã ca học' }).toUpperCase() : existing.code;
     const title = 'title' in body ? text(body, 'title', { required: true, max: 200, label: 'tên ca học' }) : existing.title;
     const startTime = 'start_time' in body ? timeField(body, 'start_time', { required: true, label: 'giờ bắt đầu' }) : existing.start_time;
@@ -774,7 +811,7 @@ export function registerTimetableRoutes(route) {
       fail(422, 'VALIDATION_ERROR', 'Số tiết của ca học phải lớn hơn 0 và không quá 20.');
     }
     if (code !== existing.code) {
-      const dup = await db.prepare('SELECT 1 FROM shift_presets WHERE UPPER(code) = ? AND id <> ?').get(code, params.id);
+      const dup = await db.prepare(`SELECT 1 FROM shift_presets WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? AND UPPER(code) = UPPER(?) AND id <> ?`).get(shiftTenantId, code, params.id);
       if (dup) fail(409, 'SHIFT_CODE_EXISTS', `Mã ca học "${code}" đã tồn tại.`);
     }
     const sortOrder = 'sort_order' in body && body.sort_order !== '' && body.sort_order !== null
@@ -785,7 +822,7 @@ export function registerTimetableRoutes(route) {
         `UPDATE shift_presets SET code = ?, title = ?, start_time = ?, end_time = ?, periods_count = ?, sort_order = ? WHERE id = ?`
       ).run(code, title, startTime, endTime, periodsRaw, sortOrder, params.id);
       if (code !== existing.code) {
-        await db.prepare('UPDATE sessions SET shift_code = ? WHERE shift_code = ?').run(code, existing.code);
+        await db.prepare('UPDATE sessions SET shift_code = ? WHERE shift_code = ? AND subject_class_id IN (SELECT id FROM subject_classes WHERE COALESCE(tenant_id, ?) = ?)').run(code, existing.code, DEFAULT_TENANT_ID, shiftTenantId);
       }
     });
     appCache.invalidatePrefix(db, 'facilities');
@@ -796,6 +833,7 @@ export function registerTimetableRoutes(route) {
     requireSchedulerAccess(user);
     const existing = await db.prepare('SELECT * FROM shift_presets WHERE id = ?').get(params.id);
     if (!existing) fail(404, 'SHIFT_NOT_FOUND', 'Không tìm thấy ca học.');
+    if (!sameTenant(user, existing)) fail(403, 'OUT_OF_SCOPE', 'Ca học thuộc trung tâm khác.');
     const usedCnt = Number(
       (await db.prepare(
         `SELECT COUNT(*) AS n FROM sessions
@@ -925,17 +963,18 @@ export function registerTimetableRoutes(route) {
     const shiftCode = url.searchParams.get('shift_code') || '';
     const stateFilter = url.searchParams.get('schedule_state') || '';
 
+    const tenantId = userTenantId(user);
     // Tự động nạp buổi chờ xếp vào Khay chờ xếp nếu lớp môn học đã có cấu hình chia buổi học trong Khung CT
     if (isAdmin(user) || isStaff(user)) {
-      const seedWhere = ["status IN ('DRAFT', 'UPCOMING', 'ACTIVE')", 'course_id IS NOT NULL'];
-      const seedParams = [];
-      if (classId) { seedWhere.push('id = ?'); seedParams.push(classId); }
-      if (cohortId) { seedWhere.push('cohort_id = ?'); seedParams.push(cohortId); }
-      if (courseId) { seedWhere.push('course_id = ?'); seedParams.push(courseId); }
+      const seedWhere = [`COALESCE(sc.tenant_id, '${DEFAULT_TENANT_ID}') = ?`, "sc.status IN ('DRAFT', 'UPCOMING', 'ACTIVE')", 'sc.course_id IS NOT NULL'];
+      const seedParams = [tenantId];
+      if (classId) { seedWhere.push('sc.id = ?'); seedParams.push(classId); }
+      if (cohortId) { seedWhere.push('sc.cohort_id = ?'); seedParams.push(cohortId); }
+      if (courseId) { seedWhere.push('sc.course_id = ?'); seedParams.push(courseId); }
       if (!isAdmin(user)) {
         const depts = userDepartmentIds(user);
         if (depts.length) {
-          seedWhere.push(`department_id IN (${depts.map(() => '?').join(',')})`);
+          seedWhere.push(`sc.department_id IN (${depts.map(() => '?').join(',')})`);
           seedParams.push(...depts);
         }
       }
@@ -949,7 +988,7 @@ export function registerTimetableRoutes(route) {
         )
         .all(...seedParams);
       if (unseededClasses.length > 0) {
-        const defaultCampusId = await resolveDefaultCampusId(db, campusId || null);
+        const defaultCampusId = await resolveDefaultCampusId(db, campusId || null, tenantId);
         for (const cls of unseededClasses) {
           try {
             await tx(db, async () => {
@@ -962,8 +1001,8 @@ export function registerTimetableRoutes(route) {
       }
     }
 
-    const where = ['1 = 1'];
-    const params = [];
+    const where = [`COALESCE(sc.tenant_id, '${DEFAULT_TENANT_ID}') = ?`];
+    const params = [tenantId];
 
     if (isStudent(user) && !isAdmin(user) && !isStaff(user) && !isHeadOfDepartment(user) && !isInstructor(user)) {
       where.push(`s.subject_class_id IN (SELECT subject_class_id FROM class_enrollments WHERE student_id = ? AND status = 'ACTIVE')`);
@@ -1005,8 +1044,8 @@ export function registerTimetableRoutes(route) {
     // Khay các buổi học chưa xếp thời gian (UNSCHEDULED) cho người điều phối
     let unscheduled = [];
     if (isAdmin(user) || isStaff(user)) {
-      const uWhere = ["COALESCE(s.schedule_state, 'PUBLISHED') = 'UNSCHEDULED'", "s.session_status <> 'CANCELLED'"];
-      const uParams = [];
+      const uWhere = [`COALESCE(sc.tenant_id, '${DEFAULT_TENANT_ID}') = ?`, "COALESCE(s.schedule_state, 'PUBLISHED') = 'UNSCHEDULED'", "s.session_status <> 'CANCELLED'"];
+      const uParams = [tenantId];
       if (!isAdmin(user)) {
         const depts = userDepartmentIds(user);
         if (depts.length) {
@@ -1086,14 +1125,16 @@ export function registerTimetableRoutes(route) {
     const classId = session?.subject_class_id || text({ class_id: body.subject_class_id || body.class_id }, 'class_id', { required: true, max: 64, label: 'lớp môn học' });
     const cls = await db.prepare('SELECT * FROM subject_classes WHERE id = ?').get(classId);
     if (!cls) fail(404, 'CLASS_NOT_FOUND', 'Không tìm thấy lớp môn học.');
+    if (!sameTenant(user, cls)) fail(403, 'OUT_OF_SCOPE', 'Lớp môn học thuộc trung tâm đào tạo khác.');
     requireSchedulerAccess(user, cls.department_id);
 
+    const clsTenantId = cls.tenant_id || DEFAULT_TENANT_ID;
     const dates = Array.isArray(body.dates) && body.dates.length
       ? body.dates.slice(0, 14)
       : Array.from({ length: 7 }, (_, i) => vnDate(new Date(Date.parse(`${body.week_start || vnDate()}T12:00:00+07:00`) + i * 86400000)));
-    const shifts = await db.prepare('SELECT * FROM shift_presets ORDER BY sort_order, start_time').all();
+    const shifts = await db.prepare(`SELECT * FROM shift_presets WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? ORDER BY sort_order, start_time`).all(clsTenantId);
 
-    const campusId = await resolveDefaultCampusId(db, body.campus_id || session?.campus_id);
+    const campusId = await resolveDefaultCampusId(db, body.campus_id || session?.campus_id, clsTenantId);
     const classroomId = body.classroom_id !== undefined ? body.classroom_id : session?.classroom_id || null;
     const primaryStaff = await db
       .prepare("SELECT user_id FROM teaching_staff_assignments WHERE subject_class_id = ? AND staff_role = 'PRIMARY_INSTRUCTOR' AND is_active = 1 LIMIT 1")
@@ -1133,17 +1174,21 @@ export function registerTimetableRoutes(route) {
     requireSchedulerAccess(user);
     const ses = await db.prepare('SELECT * FROM sessions WHERE session_id = ?').get(params.id);
     if (!ses) fail(404, 'SESSION_NOT_FOUND', 'Không tìm thấy buổi học.');
-    const sesCls = await db.prepare('SELECT department_id FROM subject_classes WHERE id = ?').get(ses.subject_class_id);
-    if (sesCls) requireSchedulerAccess(user, sesCls.department_id);
+    const sesCls = await db.prepare('SELECT department_id, tenant_id FROM subject_classes WHERE id = ?').get(ses.subject_class_id);
+    if (sesCls) {
+      if (!sameTenant(user, sesCls)) fail(403, 'OUT_OF_SCOPE', 'Buổi học thuộc trung tâm đào tạo khác.');
+      requireSchedulerAccess(user, sesCls.department_id);
+    }
     if (ses.timesheet_locked_id) {
       fail(409, 'SESSION_TIMESHEET_LOCKED', 'Buổi học đã chốt bảng giờ giảng chuyển Tài chính, không thể dời lịch.');
     }
 
+    const sesTenantId = sesCls?.tenant_id || userTenantId(user);
     const date = dateField(body, 'date', { required: true, label: 'ngày học mới' });
-    const shift = body.shift_code ? await db.prepare('SELECT * FROM shift_presets WHERE code = ?').get(body.shift_code) : null;
+    const shift = body.shift_code ? await db.prepare(`SELECT * FROM shift_presets WHERE code = ? AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?`).get(body.shift_code, sesTenantId) : null;
     const startTime = shift ? shift.start_time : timeField(body, 'start_time', { required: true, label: 'giờ bắt đầu' });
     const endTime = shift ? shift.end_time : timeField(body, 'end_time', { required: true, label: 'giờ kết thúc' });
-    const campusId = await resolveDefaultCampusId(db, body.campus_id || ses.campus_id);
+    const campusId = await resolveDefaultCampusId(db, body.campus_id || ses.campus_id, sesTenantId);
     const classroomId = body.classroom_id !== undefined ? body.classroom_id : ses.classroom_id;
     const instructorId = body.instructor_id || ses.actual_instructor_id || ses.scheduled_instructor_id;
 
@@ -1208,19 +1253,25 @@ export function registerTimetableRoutes(route) {
 
   route('POST', '/timetable/seed-unscheduled', async ({ db, user, body }) => {
     requireSchedulerAccess(user);
+    const tenantId = userTenantId(user);
     const classId = body?.class_id ? text(body, 'class_id', { max: 80 }) : null;
     const cohortId = body?.cohort_id ? text(body, 'cohort_id', { max: 80 }) : null;
-    const campusId = await resolveDefaultCampusId(db, body?.campus_id || null);
+    const campusId = await resolveDefaultCampusId(db, body?.campus_id || null, tenantId);
 
     let targetClasses = [];
     if (classId) {
       const cls = await db.prepare('SELECT * FROM subject_classes WHERE id = ?').get(classId);
       if (!cls) fail(404, 'CLASS_NOT_FOUND', 'Không tìm thấy lớp môn học.');
+      if (!sameTenant(user, cls)) fail(403, 'TENANT_ACCESS_DENIED', 'Lớp môn học thuộc trung tâm đào tạo khác.');
       requireSchedulerAccess(user, cls.department_id);
       targetClasses = [cls];
     } else {
-      const where = ["status IN ('DRAFT', 'UPCOMING', 'ACTIVE')", 'course_id IS NOT NULL'];
-      const params = [];
+      const where = [
+        "status IN ('DRAFT', 'UPCOMING', 'ACTIVE')",
+        'course_id IS NOT NULL',
+        `COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?`,
+      ];
+      const params = [tenantId];
       if (cohortId) {
         where.push('cohort_id = ?');
         params.push(cohortId);
@@ -1269,28 +1320,35 @@ export function registerTimetableRoutes(route) {
 
   route('POST', '/timetable/generate-recurrence', async ({ db, user, body }) => {
     requireSchedulerAccess(user);
+    const tenantId = userTenantId(user);
     const classId = text({ class_id: body.subject_class_id || body.class_id }, 'class_id', { required: true, max: 64, label: 'lớp môn học' });
     const cls = await db.prepare('SELECT * FROM subject_classes WHERE id = ?').get(classId);
     if (!cls) fail(404, 'CLASS_NOT_FOUND', 'Không tìm thấy lớp môn học.');
+    if (!sameTenant(user, cls)) fail(403, 'TENANT_ACCESS_DENIED', 'Lớp môn học thuộc trung tâm đào tạo khác.');
     requireSchedulerAccess(user, cls.department_id);
 
     const startDate = dateField(body, 'start_date', { required: true, label: 'ngày bắt đầu' });
     const weekdays = Array.isArray(body.weekdays) ? body.weekdays.map(Number).filter((d) => d >= 0 && d <= 6) : [];
     if (!weekdays.length) fail(422, 'VALIDATION_ERROR', 'Vui lòng chọn ít nhất một thứ trong tuần.');
 
-    const shift = body.shift_code ? await db.prepare('SELECT * FROM shift_presets WHERE code = ?').get(body.shift_code) : null;
+    const shift = body.shift_code
+      ? await db.prepare(`SELECT * FROM shift_presets WHERE code = ? AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?`).get(body.shift_code, tenantId)
+      : null;
     const startTime = shift ? shift.start_time : timeField(body, 'start_time', { required: true, label: 'giờ bắt đầu' });
     const endTime = shift ? shift.end_time : timeField(body, 'end_time', { required: true, label: 'giờ kết thúc' });
     const periodsPerSession = Number(body.periods_per_session || shift?.periods_count || 2);
-    const campusId = await resolveDefaultCampusId(db, body.campus_id);
+    const campusId = await resolveDefaultCampusId(db, body.campus_id, tenantId);
     const classroomId = body.classroom_id || null;
-    const room = classroomId ? await db.prepare('SELECT * FROM classrooms WHERE id = ?').get(classroomId) : null;
+    const room = classroomId
+      ? await db.prepare(`SELECT * FROM classrooms WHERE id = ? AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?`).get(classroomId, tenantId)
+      : null;
+    if (classroomId && !room) fail(404, 'CLASSROOM_NOT_FOUND', 'Không tìm thấy phòng học trong trung tâm.');
 
     const primaryStaff = await db
       .prepare("SELECT u.id, u.full_name FROM teaching_staff_assignments t JOIN users u ON u.id = t.user_id WHERE t.subject_class_id = ? AND t.staff_role = 'PRIMARY_INSTRUCTOR' AND t.is_active = 1 LIMIT 1")
       .get(cls.id);
     const instr = body.instructor_id
-      ? await db.prepare('SELECT id, full_name FROM users WHERE id = ?').get(body.instructor_id)
+      ? await db.prepare(`SELECT id, full_name FROM users WHERE id = ? AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?`).get(body.instructor_id, tenantId)
       : primaryStaff;
 
     // Ưu tiên xếp các buổi UNSCHEDULED sẵn có; nếu chưa có thì sinh từ session_plan của môn học
@@ -1430,14 +1488,19 @@ export function registerTimetableRoutes(route) {
     const endDate = dateField({ end_date: body.end_date || body.to_date }, 'end_date', { required: true, label: 'đến ngày' });
     if (endDate < startDate) fail(422, 'VALIDATION_ERROR', 'Khoảng thời gian xếp tự động không hợp lệ.');
 
+    const tenantId = userTenantId(user);
     let classIds = Array.isArray(body.class_ids) ? body.class_ids.filter(Boolean) : [];
     if (!classIds.length && body.cohort_id) {
-      classIds = (await db.prepare("SELECT id FROM subject_classes WHERE cohort_id = ? AND status = 'ACTIVE'").all(body.cohort_id)).map((r) => r.id);
+      classIds = (
+        await db
+          .prepare(`SELECT id FROM subject_classes WHERE cohort_id = ? AND status = 'ACTIVE' AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?`)
+          .all(body.cohort_id, tenantId)
+      ).map((r) => r.id);
     }
     if (!classIds.length) fail(422, 'VALIDATION_ERROR', 'Vui lòng chọn ít nhất một lớp học hoặc khóa học để xếp tự động.');
 
-    const campusId = await resolveDefaultCampusId(db, body.campus_id);
-    const shifts = await db.prepare('SELECT * FROM shift_presets ORDER BY sort_order, start_time').all();
+    const campusId = await resolveDefaultCampusId(db, body.campus_id, tenantId);
+    const shifts = await db.prepare(`SELECT * FROM shift_presets WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? ORDER BY sort_order, start_time`).all(tenantId);
     const rooms = await db.prepare('SELECT * FROM classrooms WHERE campus_id = ? AND is_active = 1 ORDER BY capacity ASC').all(campusId);
 
     // Ưu tiên lớp yêu cầu phòng máy & sĩ số đông trước (Most-Constrained-First)
@@ -1449,6 +1512,7 @@ export function registerTimetableRoutes(route) {
         return scoreB - scoreA;
       });
     for (const c of classes) {
+      if (!sameTenant(user, c)) fail(403, 'TENANT_ACCESS_DENIED', 'Danh sách lớp chứa lớp thuộc trung tâm đào tạo khác.');
       requireSchedulerAccess(user, c.department_id);
     }
 

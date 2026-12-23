@@ -12,9 +12,11 @@ import {
   teachingApi,
 } from '../../api';
 import {
+  ActionMenu,
   Badge,
   Btn,
   Card,
+  CodeChip,
   ConfirmDialog,
   EmptyState,
   ErrorState,
@@ -23,15 +25,18 @@ import {
   Modal,
   PageHeader,
   ProgressMeter,
+  SegmentedControl,
   StatCard,
+  Tabs,
   UiSelect,
   errMsg,
   fmtDate,
   fmtDateTime,
+  fmtDecimal,
   useAsync,
   useToast,
 } from '../../ui';
-import { IconArrowRight, IconBan, IconCheck, IconEdit, IconPlus, IconRocket } from '../../components/Icons';
+import { IconArrowRight, IconBan, IconCheck, IconEdit, IconEye, IconPlus, IconRocket } from '../../components/Icons';
 import { CohortOutcomesTab } from './CohortOutcomesTab';
 import { getCohortTransitionState } from './cohortHelpers';
 import {
@@ -39,6 +44,8 @@ import {
   EditCohortModal,
   EditCohortSubjectClassModal,
 } from './CohortModals';
+
+type CohortTopTab = 'learners' | 'classes_staff' | 'schedule' | 'program' | 'insights';
 
 const COHORT_TAB_LABELS: Record<string, string> = {
   students: 'Học viên',
@@ -51,6 +58,15 @@ const COHORT_TAB_LABELS: Record<string, string> = {
   statistics: 'Thống kê',
   audit: 'Nhật ký',
 };
+
+function resolveCohortTopTab(raw: string): CohortTopTab {
+  if (raw === 'progress' || raw === 'students') return 'learners';
+  if (raw === 'classes' || raw === 'instructors') return 'classes_staff';
+  if (raw === 'schedule') return 'schedule';
+  if (raw === 'curriculum' || raw === 'outcomes') return 'program';
+  if (raw === 'statistics' || raw === 'audit') return 'insights';
+  return 'learners';
+}
 
 export const CohortDetailPage: React.FC = () => {
   const { cohortId = '' } = useParams();
@@ -149,59 +165,133 @@ export const CohortDetailPage: React.FC = () => {
     { id: 'audit', label: 'Nhật ký', count: c.audit_logs.length },
   ];
 
+  const topTab = resolveCohortTopTab(tab);
+
+  const setTopTab = (nextTop: CohortTopTab) => {
+    if (nextTop === 'learners') setTab('students');
+    else if (nextTop === 'classes_staff') setTab('classes');
+    else if (nextTop === 'schedule') setTab('schedule');
+    else if (nextTop === 'program') setTab('curriculum');
+    else setTab('statistics');
+  };
+
   return (
     <div className="t-page">
       <PageHeader
         title={
           <span className="t-title-inline">
-            {c.title} <Badge kind="cohort" value={c.status} />
+            {c.title}
+            <Badge kind="cohort" value={c.status} />
+            <CodeChip>{c.code}</CodeChip>
           </span>
         }
         subtitle={`Khung: ${c.curriculum?.title || '—'}${c.curriculum_version_label || c.pinned_curriculum_version?.version_label ? ` (${c.curriculum_version_label || c.pinned_curriculum_version?.version_label})` : ''} · ${c.academic_year || ''} · ${c.semester || ''} · Sĩ số thực ${c.statistics.distinct_active_students} học viên`}
         actions={
           c.capabilities.can_manage ? (
             <>
-              {c.status === 'DRAFT' && (
+              {c.status === 'DRAFT' ? (
                 <Btn
-                  variant="secondary"
+                  variant="primary"
                   loading={busyAction}
                   disabled={!transition.canStart}
                   title={transition.startBlockedReason || 'Chuyển khóa học sang trạng thái Đang đào tạo'}
                   onClick={() => handleTransitionStatus('ACTIVE')}
                 >
-                  <IconCheck size={15} /> Chuyển sang Đang đào tạo
+                  <IconCheck size={15} /> Bắt đầu đào tạo
                 </Btn>
-              )}
-              {c.status === 'ACTIVE' && (
+              ) : c.status === 'ACTIVE' ? (
                 <Btn
-                  variant="secondary"
+                  variant="primary"
                   loading={busyAction}
                   disabled={!transition.canComplete}
                   title={transition.completeBlockedReason || 'Chuyển khóa học sang trạng thái Hoàn thành'}
                   onClick={() => handleTransitionStatus('COMPLETED')}
                 >
-                  <IconCheck size={15} /> Chuyển sang Hoàn thành
+                  <IconCheck size={15} /> Hoàn thành khóa
+                </Btn>
+              ) : (
+                <Btn variant="primary" onClick={() => setImportOpen(true)} icon={<IconPlus size={15} />}>
+                  Thêm học viên
                 </Btn>
               )}
-              <Btn onClick={() => setEditingCohort(true)}>
-                Cập nhật khóa
-              </Btn>
+              <ActionMenu
+                items={[
+                  {
+                    id: 'edit-cohort',
+                    label: 'Cập nhật thông tin khóa',
+                    icon: <IconEdit size={15} />,
+                    onClick: () => setEditingCohort(true),
+                  },
+                  {
+                    id: 'add-students',
+                    label: 'Ghi danh học viên vào khóa',
+                    icon: <IconPlus size={15} />,
+                    onClick: () => setImportOpen(true),
+                  },
+                ]}
+              />
             </>
           ) : undefined
         }
       />
 
-      <div className="t-split">
-        <nav className="t-sidenav" aria-label="Mục quản lý khóa học">
-          {navItems.map((s) => (
-            <button key={s.id} type="button" aria-current={tab === s.id} onClick={() => setTab(s.id)}>
-              {s.label}
-              <span className="t-sub tabular-nums" style={{ margin: 0 }}>
-                {s.count !== undefined ? s.count : ''}
-              </span>
-            </button>
-          ))}
-        </nav>
+      <Tabs
+        active={topTab}
+        onChange={(id) => setTopTab(id as CohortTopTab)}
+        tabs={[
+          { id: 'learners', label: 'Học viên & Tiến độ', badge: c.students.length },
+          { id: 'classes_staff', label: 'Lớp môn & Giảng viên', badge: c.subject_classes.length },
+          { id: 'schedule', label: 'Lịch học', badge: c.schedule.length },
+          { id: 'program', label: 'Khung CT & Chuẩn đầu ra', badge: c.curriculum_subjects.length },
+          { id: 'insights', label: 'Thống kê & Nhật ký' },
+        ]}
+      />
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        {topTab === 'learners' && (
+          <SegmentedControl
+            ariaLabel="Chế độ xem học viên"
+            value={tab === 'progress' ? 'progress' : 'students'}
+            onChange={setTab}
+            options={[
+              { value: 'students', label: 'Danh sách học viên', count: c.students.length },
+              { value: 'progress', label: 'Tiến độ học tập', count: c.progress.length },
+            ]}
+          />
+        )}
+        {topTab === 'classes_staff' && (
+          <SegmentedControl
+            ariaLabel="Chế độ xem lớp môn hoặc giảng viên"
+            value={tab === 'instructors' ? 'instructors' : 'classes'}
+            onChange={setTab}
+            options={[
+              { value: 'classes', label: 'Lớp môn học', count: c.subject_classes.length },
+              { value: 'instructors', label: 'Đội ngũ giảng viên', count: c.instructors.length },
+            ]}
+          />
+        )}
+        {topTab === 'program' && (
+          <SegmentedControl
+            ariaLabel="Chế độ xem khung chương trình hoặc chuẩn đầu ra"
+            value={tab === 'outcomes' ? 'outcomes' : 'curriculum'}
+            onChange={setTab}
+            options={[
+              { value: 'curriculum', label: 'Môn học trong khung', count: c.curriculum_subjects.length },
+              { value: 'outcomes', label: 'Chuẩn đầu ra' },
+            ]}
+          />
+        )}
+        {topTab === 'insights' && (
+          <SegmentedControl
+            ariaLabel="Chế độ xem thống kê hoặc nhật ký"
+            value={tab === 'audit' ? 'audit' : 'statistics'}
+            onChange={setTab}
+            options={[
+              { value: 'statistics', label: 'Thống kê tổng hợp' },
+              { value: 'audit', label: 'Nhật ký vận hành', count: c.audit_logs.length },
+            ]}
+          />
+        )}
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 24, minWidth: 0 }}>
           {tab === 'students' && (
@@ -234,28 +324,29 @@ export const CohortDetailPage: React.FC = () => {
                   <table className="t-table t-sub-compact">
                     <thead>
                       <tr>
+                        <th className="t-code-col">Mã HV</th>
                         <th>Học viên</th>
                         <th>Trạng thái</th>
-                        <th className="t-num-col">Chuyên cần</th>
+                        <th className="t-num-col">Chuyên cần (%)</th>
                         <th>Tiến độ tổng</th>
-                        <th>Ngày vào</th>
+                        <th className="t-date-col">Ngày vào</th>
                         <th className="t-actions-col">Thao tác</th>
                       </tr>
                     </thead>
                     <tbody>
                       {c.students.map((s) => (
                         <tr key={s.student_id}>
-                          <td style={{ minWidth: 190 }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                              <span className="t-code-plain tabular-nums">{s.code}</span>
-                              <strong className="t-nowrap">{s.full_name}</strong>
+                          <td className="t-code-col">{s.code}</td>
+                          <td>
+                            <div className="trn-cell-stack">
+                              <strong>{s.full_name}</strong>
+                              <div className="t-sub" style={{ margin: 0, overflowWrap: 'anywhere' }}>{s.email}</div>
                             </div>
-                            <div className="t-sub t-nowrap" style={{ margin: '2px 0 0' }}>{s.email}</div>
                           </td>
                           <td><Badge kind="cohortStudent" value={s.status} /></td>
-                          <td className="t-num-col tabular-nums">{s.attendance_rate !== null ? `${s.attendance_rate}%` : '—'}</td>
+                          <td className="t-num-col tabular-nums">{s.attendance_rate !== null ? fmtDecimal(s.attendance_rate, 1) : '—'}</td>
                           <td style={{ minWidth: 112 }}><ProgressMeter value={s.completed_lessons} total={Math.max(1, s.total_lessons)} /></td>
-                          <td className="tabular-nums t-nowrap">{fmtDate(s.enrolled_at)}</td>
+                          <td className="t-date-col">{fmtDate(s.enrolled_at)}</td>
                           <td className="t-actions-col">
                             {c.capabilities.can_manage && s.status === 'ACTIVE' && (
                               <div className="t-course-row-actions">
@@ -313,13 +404,14 @@ export const CohortDetailPage: React.FC = () => {
                     <thead>
                       <tr>
                         <th>Giai đoạn / Học kỳ</th>
-                        <th>Mã môn</th>
+                        <th className="t-code-col">Mã môn</th>
                         <th>Tên môn</th>
                         <th className="t-num-col">Số tiết</th>
-                        <th className="t-num-col">Số giờ</th>
+                        <th className="t-num-col">Số giờ (h)</th>
                         <th>Phiên bản</th>
                         <th>Trạng thái</th>
                         <th>Loại</th>
+                        <th className="t-actions-col">Thao tác</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -337,16 +429,14 @@ export const CohortDetailPage: React.FC = () => {
                             <td>
                               <strong>{stageText}</strong>
                             </td>
-                            <td>
-                              <span className="t-code-plain tabular-nums">{cs.course_code}</span>
-                            </td>
+                            <td className="t-code-col">{cs.course_code}</td>
                             <td>
                               <Link to={`/teaching/courses/${cs.course_id}`} className="t-course-table__link">
                                 <strong>{cs.course_title}</strong>
                               </Link>
                             </td>
-                            <td className="t-num-col tabular-nums t-nowrap">{cs.planned_periods} tiết</td>
-                            <td className="t-num-col tabular-nums t-nowrap">{cs.planned_hours} giờ</td>
+                            <td className="t-num-col tabular-nums">{cs.planned_periods}</td>
+                            <td className="t-num-col tabular-nums">{fmtDecimal(cs.planned_hours, 1)}</td>
                             <td>
                               <span className="t-version-pill tabular-nums">{verText}</span>
                             </td>
@@ -354,6 +444,18 @@ export const CohortDetailPage: React.FC = () => {
                               {cs.course_status ? <Badge kind="course" value={cs.course_status} /> : '—'}
                             </td>
                             <td className="t-nowrap">{cs.is_mandatory ? 'Bắt buộc' : 'Tự chọn'}</td>
+                            <td className="t-actions-col">
+                              <div className="t-course-row-actions">
+                                <Link
+                                  to={`/teaching/courses/${cs.course_id}`}
+                                  className="t-icon-action"
+                                  aria-label={`Xem chi tiết môn ${cs.course_title}`}
+                                  title="Xem chi tiết môn học"
+                                >
+                                  <IconEye size={15} />
+                                </Link>
+                              </div>
+                            </td>
                           </tr>
                         );
                       })}
@@ -371,8 +473,15 @@ export const CohortDetailPage: React.FC = () => {
               title={`Lớp môn học theo Khung chương trình (${c.subject_classes.length}/${c.curriculum_subjects.length} môn)`}
               actions={
                 c.capabilities.can_manage && c.subject_classes.length < c.curriculum_subjects.length ? (
-                  <Btn small variant="primary" loading={busyAction} onClick={handleSyncMissingClasses} icon={<IconPlus size={14} />}>
-                    Sinh đủ {c.curriculum_subjects.length} lớp môn từ Khung
+                  <Btn
+                    small
+                    variant="primary"
+                    loading={busyAction}
+                    onClick={handleSyncMissingClasses}
+                    icon={<IconPlus size={14} />}
+                    title={`Sinh đủ ${c.curriculum_subjects.length} lớp môn học từ Khung chương trình`}
+                  >
+                    Đồng bộ lớp môn ({c.curriculum_subjects.length})
                   </Btn>
                 ) : undefined
               }
@@ -386,8 +495,14 @@ export const CohortDetailPage: React.FC = () => {
                   text="Khóa học này chưa có lớp môn đồng bộ từ khung chương trình. Nhấn nút bên dưới để khởi tạo đủ lớp môn theo khung."
                   action={
                     c.capabilities.can_manage && c.curriculum_subjects.length > 0 ? (
-                      <Btn variant="primary" loading={busyAction} onClick={handleSyncMissingClasses} icon={<IconPlus size={16} />}>
-                        Sinh đủ {c.curriculum_subjects.length} lớp môn từ Khung
+                      <Btn
+                        variant="primary"
+                        loading={busyAction}
+                        onClick={handleSyncMissingClasses}
+                        icon={<IconPlus size={16} />}
+                        title={`Sinh đủ ${c.curriculum_subjects.length} lớp môn học từ Khung chương trình`}
+                      >
+                        Đồng bộ lớp môn ({c.curriculum_subjects.length})
                       </Btn>
                     ) : undefined
                   }
@@ -397,13 +512,12 @@ export const CohortDetailPage: React.FC = () => {
                   <table className="t-table t-table--outcomes t-sub-compact">
                     <thead>
                       <tr>
-                        <th style={{ width: 128 }}>Mã lớp</th>
-                        <th style={{ minWidth: 170 }}>Môn học &amp; Lớp môn</th>
-                        <th style={{ width: 92 }}>Phiên bản</th>
-                        <th style={{ width: 92 }}>Bắt đầu</th>
-                        <th style={{ width: 92 }}>Kết thúc</th>
-                        <th style={{ width: 96 }}>Trạng thái</th>
-                        {c.capabilities.can_manage && <th className="t-actions-col">Thao tác</th>}
+                        <th className="t-code-col">Mã lớp</th>
+                        <th>Môn học &amp; Lớp môn</th>
+                        <th>Phiên bản</th>
+                        <th className="t-date-col">Thời gian</th>
+                        <th>Trạng thái</th>
+                        <th className="t-actions-col">Thao tác</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -411,44 +525,66 @@ export const CohortDetailPage: React.FC = () => {
                         const isDraft = sc.status === 'DRAFT';
                         return (
                           <tr key={sc.id}>
-                            <td><span className="t-code-plain tabular-nums">{sc.code}</span></td>
+                            <td className="t-code-col">{sc.code}</td>
                             <td>
-                              <Link to={`/teaching/classes/${sc.id}`} className="t-row-link"><strong>{sc.title}</strong></Link>
-                              <div className="t-muted t-small">{sc.course_code} · GV: {sc.instructor_name}</div>
+                              <div className="trn-cell-stack">
+                                <Link to={`/teaching/classes/${sc.id}`} className="t-row-link"><strong>{sc.title}</strong></Link>
+                                <div className="t-muted t-small">{sc.course_code} · GV: {sc.instructor_name}</div>
+                              </div>
                             </td>
                             <td>
-                              <span className="t-code-plain tabular-nums">{sc.pinned_version_label}</span>
-                              {sc.has_newer_version && <div className="t-small t-muted">Đã có bản v{sc.latest_version_number}.0 mới hơn</div>}
+                              <div className="trn-cell-stack">
+                                <span className="tabular-nums">{sc.pinned_version_label}</span>
+                                {sc.has_newer_version && <div className="t-small t-muted">Đã có bản v{sc.latest_version_number}.0 mới hơn</div>}
+                              </div>
                             </td>
-                            <td className="tabular-nums t-nowrap">{sc.start_date ? fmtDate(sc.start_date) : '—'}</td>
-                            <td className="tabular-nums t-nowrap">{sc.end_date ? fmtDate(sc.end_date) : '—'}</td>
+                            <td className="t-date-col">
+                              {sc.start_date || sc.end_date ? (
+                                <div className="trn-cell-dates">
+                                  {sc.start_date && <span>{fmtDate(sc.start_date)}</span>}
+                                  {sc.end_date && <span className="t-muted t-small">{fmtDate(sc.end_date)}</span>}
+                                </div>
+                              ) : (
+                                '—'
+                              )}
+                            </td>
                             <td><Badge kind="class" value={sc.status} /></td>
-                            {c.capabilities.can_manage && (
-                              <td className="t-actions-col">
-                                <div className="t-course-row-actions">
-                                  <button
-                                    type="button"
-                                    className="t-icon-action"
-                                    title="Sửa lớp môn học"
-                                    aria-label={`Sửa lớp ${sc.code}`}
-                                    onClick={() => setEditingClass(sc)}
-                                  >
-                                    <IconEdit size={15} />
-                                  </button>
-                                  {isDraft && (
+                            <td className="t-actions-col">
+                              <div className="t-course-row-actions">
+                                <Link
+                                  to={`/teaching/classes/${sc.id}`}
+                                  className="t-icon-action"
+                                  title="Xem chi tiết lớp môn học"
+                                  aria-label={`Xem chi tiết lớp ${sc.code}`}
+                                >
+                                  <IconEye size={15} />
+                                </Link>
+                                {c.capabilities.can_manage && (
+                                  <>
                                     <button
                                       type="button"
-                                      className="t-icon-action t-icon-action--primary"
-                                      title="Mở lớp (chuyển sang Đang học)"
-                                      aria-label={`Mở lớp ${sc.code}`}
-                                      onClick={() => setOpeningClass(sc)}
+                                      className="t-icon-action"
+                                      title="Sửa lớp môn học"
+                                      aria-label={`Sửa lớp ${sc.code}`}
+                                      onClick={() => setEditingClass(sc)}
                                     >
-                                      <IconRocket size={15} />
+                                      <IconEdit size={15} />
                                     </button>
-                                  )}
-                                </div>
-                              </td>
-                            )}
+                                    {isDraft && (
+                                      <button
+                                        type="button"
+                                        className="t-icon-action t-icon-action--primary"
+                                        title="Mở lớp (chuyển sang Đang học)"
+                                        aria-label={`Mở lớp ${sc.code}`}
+                                        onClick={() => setOpeningClass(sc)}
+                                      >
+                                        <IconRocket size={15} />
+                                      </button>
+                                    )}
+                                  </>
+                                )}
+                              </div>
+                            </td>
                           </tr>
                         );
                       })}
@@ -506,23 +642,36 @@ export const CohortDetailPage: React.FC = () => {
                   <table className="t-table">
                     <thead>
                       <tr>
-                        <th>Thời gian</th>
-                        <th>Lớp môn học</th>
+                        <th className="t-date-col">Thời gian</th>
+                        <th className="t-code-col">Mã lớp</th>
                         <th>Buổi học</th>
                         <th>Hình thức</th>
                         <th>Phòng / Link</th>
                         <th>Trạng thái</th>
+                        <th className="t-actions-col">Thao tác</th>
                       </tr>
                     </thead>
                     <tbody>
                       {c.schedule.map((ses) => (
                         <tr key={ses.id}>
-                          <td className="tabular-nums">{fmtDateTime(ses.start_at)}</td>
-                          <td><Link to={`/teaching/classes/${ses.class_id}`} className="t-row-link"><span className="t-code-plain tabular-nums">{ses.class_code}</span></Link></td>
+                          <td className="t-date-col">{fmtDateTime(ses.start_at)}</td>
+                          <td className="t-code-col"><Link to={`/teaching/classes/${ses.class_id}`} className="t-row-link">{ses.class_code}</Link></td>
                           <td>{ses.title}</td>
                           <td><Badge kind="delivery" value={ses.delivery_mode} /></td>
                           <td>{ses.room_or_link || '—'}</td>
                           <td><Badge kind="sessionStatus" value={ses.session_status} /></td>
+                          <td className="t-actions-col">
+                            <div className="t-course-row-actions">
+                              <Link
+                                to={`/teaching/classes/${ses.class_id}`}
+                                className="t-icon-action"
+                                aria-label={`Xem lớp ${ses.class_code}`}
+                                title="Xem chi tiết lớp môn học"
+                              >
+                                <IconEye size={15} />
+                              </Link>
+                            </div>
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -541,21 +690,21 @@ export const CohortDetailPage: React.FC = () => {
                   <table className="t-table">
                     <thead>
                       <tr>
-                        <th>Mã HV</th>
+                        <th className="t-code-col">Mã HV</th>
                         <th>Học viên</th>
-                        <th>Bài đã hoàn thành</th>
+                        <th className="t-num-col">Bài đã hoàn thành</th>
                         <th>Tỷ lệ hoàn thành</th>
-                        <th>Chuyên cần</th>
+                        <th className="t-num-col">Chuyên cần (%)</th>
                       </tr>
                     </thead>
                     <tbody>
                       {c.progress.map((p) => (
                         <tr key={p.student_id}>
-                          <td><span className="t-code-plain tabular-nums">{p.code}</span></td>
-                          <td><strong className="t-nowrap">{p.full_name}</strong></td>
-                          <td className="tabular-nums">{p.completed_lessons}/{p.total_lessons}</td>
+                          <td className="t-code-col">{p.code}</td>
+                          <td><strong>{p.full_name}</strong></td>
+                          <td className="t-num-col tabular-nums">{p.completed_lessons}/{p.total_lessons}</td>
                           <td><ProgressMeter value={p.completion_pct} /></td>
-                          <td className="tabular-nums">{p.attendance_rate !== null ? `${p.attendance_rate}%` : '—'}</td>
+                          <td className="t-num-col tabular-nums">{p.attendance_rate !== null ? fmtDecimal(p.attendance_rate, 1) : '—'}</td>
                         </tr>
                       ))}
                     </tbody>

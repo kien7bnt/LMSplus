@@ -10,18 +10,47 @@ import {
   assertDepartmentScope,
   canApproveDepartmentAcademic,
   canViewCourse,
+  DEFAULT_TENANT_ID,
   isAdmin,
   isHeadOfDepartment,
   isPersonnelRoles,
   isStaff,
   safeJson,
   sameDept,
+  sameTenant,
   sqlPersonnelRolesPredicate,
   userDepartmentIds,
+  userTenantId,
 } from '../teaching/scope.mjs';
 
 const VALID_ORG_TYPES = ['ORGANIZATION', 'FACULTY', 'DEPARTMENT', 'CENTER'];
 const SQL_PERSONNEL_USER = sqlPersonnelRolesPredicate('u');
+
+function resolvePersonnelPositionLabel(member, headUserId = null) {
+  const custom = String(member?.position_title || '').trim();
+  if (custom) return custom;
+  if (headUserId && member?.id && String(member.id) === String(headUserId)) {
+    return 'Trưởng đơn vị';
+  }
+  const roles = Array.isArray(member?.roles) ? member.roles : safeJson(member?.roles_json, []);
+  if (roles.includes('HEAD_OF_DEPARTMENT')) return 'Trưởng đơn vị';
+  if (roles.includes('SUPER_ADMIN')) return 'Quản trị tối cao';
+  if (roles.includes('ADMIN')) return 'Quản trị hệ thống';
+  if (roles.includes('ACADEMIC_STAFF')) return 'Giáo vụ đào tạo';
+  if (roles.includes('INSTRUCTOR')) return 'Giảng viên';
+  if (roles.includes('TEACHING_ASSISTANT') || roles.includes('ASSISTANT')) return 'Trợ giảng';
+  if (roles.includes('CONTENT_ADMIN')) return 'Quản trị học liệu';
+  if (roles.includes('FINANCE')) return 'Cán bộ tài chính';
+  if (roles.includes('AUDITOR')) return 'Thanh tra / Kiểm định';
+  return 'Cán bộ chuyên môn';
+}
+
+function isPureStudentRoles(rolesInput) {
+  const roles = Array.isArray(rolesInput) ? rolesInput : safeJson(rolesInput, []);
+  if (!Array.isArray(roles) || roles.length === 0) return false;
+  if (isPersonnelRoles(roles)) return false;
+  return roles.some((r) => String(r || '').trim().toUpperCase() === 'STUDENT');
+}
 
 export function registerDepartmentRoutes(route) {
   route('GET', '/departments', async ({ db, user, url }) => {
@@ -30,34 +59,43 @@ export function registerDepartmentRoutes(route) {
     }
     const activeOnly = url.searchParams.get('active_only') === '1';
     const q = (url.searchParams.get('q') || '').trim().toLowerCase();
+    const tenantId = userTenantId(user);
     const myDepts = userDepartmentIds(user);
     const scopeKey = isAdmin(user)
-      ? `ADMIN:${activeOnly ? 1 : 0}`
+      ? `${tenantId}:ADMIN:${activeOnly ? 1 : 0}`
       : (isHeadOfDepartment(user) || isStaff(user))
-        ? `DEPT:${myDepts.sort().join(',') || 'NONE'}:${activeOnly ? 1 : 0}`
-        : `OTHER:${activeOnly ? 1 : 0}`;
+        ? `${tenantId}:DEPT:${myDepts.sort().join(',') || 'NONE'}:${activeOnly ? 1 : 0}`
+        : `${tenantId}:OTHER:${activeOnly ? 1 : 0}`;
 
     const basePayload = await appCache.remember(db, 'departments', scopeKey, async () => {
-      const [rows, courseCounts, userRows, classCounts] = await Promise.all([
+      const [rows, courseCounts, userRows, classCounts, currCounts, cohortCounts, studentRows] = await Promise.all([
         db
           .prepare(
             `SELECT d.*, p.name AS parent_name, p.org_type AS parent_org_type,
-                    u.full_name AS head_user_name, u.code AS head_user_code, u.email AS head_user_email
+                    u.full_name AS head_user_name, u.code AS head_user_code, u.email AS head_user_email,
+                    u.roles_json AS head_user_roles_json, COALESCE(u.is_active, 1) AS head_user_is_active
              FROM departments d
              LEFT JOIN departments p ON p.id = d.parent_id
              LEFT JOIN users u ON u.id = d.head_user_id
+             WHERE COALESCE(d.tenant_id, '${DEFAULT_TENANT_ID}') = ?
              ORDER BY CASE WHEN d.parent_id IS NULL THEN 0 ELSE 1 END, LOWER(d.name) ASC`
           )
-          .all(),
+          .all(tenantId),
         db
           .prepare(
             `SELECT dept_id AS department_id, COUNT(DISTINCT crs_id) AS cnt FROM (
-               SELECT department_id AS dept_id, id AS crs_id FROM courses WHERE department_id IS NOT NULL AND department_id <> ''
+               SELECT department_id AS dept_id, id AS crs_id FROM courses
+               WHERE department_id IS NOT NULL AND department_id <> ''
+                 AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?
                UNION
-               SELECT department_id AS dept_id, course_id AS crs_id FROM course_department_relations WHERE is_active = 1
+               SELECT cdr.department_id AS dept_id, cdr.course_id AS crs_id
+               FROM course_department_relations cdr
+               JOIN courses c ON c.id = cdr.course_id
+               WHERE cdr.is_active = 1
+                 AND COALESCE(c.tenant_id, '${DEFAULT_TENANT_ID}') = ?
              ) sub GROUP BY dept_id`
           )
-          .all(),
+          .all(tenantId, tenantId),
         db
           .prepare(
             `SELECT dept_id AS department_id, usr_id, roles_json FROM (
@@ -65,46 +103,140 @@ export function registerDepartmentRoutes(route) {
                FROM users u
                WHERE COALESCE(u.is_active, 1) = 1
                  AND u.department_id IS NOT NULL AND u.department_id <> ''
+                 AND COALESCE(u.tenant_id, '${DEFAULT_TENANT_ID}') = ?
                  AND ${SQL_PERSONNEL_USER}
                UNION
                SELECT dm.department_id AS dept_id, dm.user_id AS usr_id, u.roles_json AS roles_json
                FROM department_memberships dm
                JOIN users u ON u.id = dm.user_id
+               JOIN departments d ON d.id = dm.department_id
                WHERE dm.is_active = 1 AND COALESCE(u.is_active, 1) = 1
+                 AND COALESCE(d.tenant_id, '${DEFAULT_TENANT_ID}') = ?
                  AND ${SQL_PERSONNEL_USER}
              ) sub`
           )
-          .all(),
+          .all(tenantId, tenantId),
         db
           .prepare(
-            `SELECT COALESCE(NULLIF(sc.department_id, ''), c.department_id) AS department_id, COUNT(*) AS cnt
+            `SELECT COALESCE(NULLIF(sc.department_id, ''), NULLIF(c.department_id, ''), pc.department_id) AS department_id,
+                    COUNT(DISTINCT sc.id) AS cnt
              FROM subject_classes sc
              LEFT JOIN courses c ON c.id = sc.course_id
+             LEFT JOIN program_cohorts pc ON pc.id = sc.cohort_id
              WHERE sc.status IN ('ACTIVE', 'UPCOMING')
-               AND COALESCE(NULLIF(sc.department_id, ''), c.department_id) IS NOT NULL
-               AND COALESCE(NULLIF(sc.department_id, ''), c.department_id) <> ''
-             GROUP BY COALESCE(NULLIF(sc.department_id, ''), c.department_id)`
+               AND COALESCE(sc.tenant_id, '${DEFAULT_TENANT_ID}') = ?
+               AND COALESCE(NULLIF(sc.department_id, ''), NULLIF(c.department_id, ''), pc.department_id) IS NOT NULL
+               AND COALESCE(NULLIF(sc.department_id, ''), NULLIF(c.department_id, ''), pc.department_id) <> ''
+             GROUP BY COALESCE(NULLIF(sc.department_id, ''), NULLIF(c.department_id, ''), pc.department_id)`
           )
-          .all(),
+          .all(tenantId),
+        db
+          .prepare(
+            `SELECT department_id, COUNT(*) AS cnt
+             FROM curricula
+             WHERE department_id IS NOT NULL AND department_id <> ''
+               AND status <> 'ARCHIVED'
+               AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?
+             GROUP BY department_id`
+          )
+          .all(tenantId),
+        db
+          .prepare(
+            `SELECT COALESCE(NULLIF(pc.department_id, ''), cu.department_id) AS department_id,
+                    COUNT(DISTINCT pc.id) AS cnt
+             FROM program_cohorts pc
+             LEFT JOIN curricula cu ON cu.id = pc.curriculum_id
+             WHERE pc.status <> 'ARCHIVED'
+               AND COALESCE(pc.tenant_id, '${DEFAULT_TENANT_ID}') = ?
+               AND COALESCE(NULLIF(pc.department_id, ''), cu.department_id) IS NOT NULL
+               AND COALESCE(NULLIF(pc.department_id, ''), cu.department_id) <> ''
+             GROUP BY COALESCE(NULLIF(pc.department_id, ''), cu.department_id)`
+          )
+          .all(tenantId),
+        db
+          .prepare(
+            `SELECT dept_id AS department_id, usr_id, roles_json FROM (
+               SELECT COALESCE(NULLIF(pc.department_id, ''), cu.department_id) AS dept_id, ce.student_id AS usr_id, u.roles_json AS roles_json
+               FROM cohort_enrollments ce
+               JOIN program_cohorts pc ON pc.id = ce.cohort_id
+               LEFT JOIN curricula cu ON cu.id = pc.curriculum_id
+               JOIN users u ON u.id = ce.student_id
+               WHERE ce.status = 'ACTIVE' AND pc.status <> 'ARCHIVED'
+                 AND COALESCE(u.is_active, 1) = 1
+                 AND COALESCE(pc.tenant_id, '${DEFAULT_TENANT_ID}') = ?
+                 AND COALESCE(NULLIF(pc.department_id, ''), cu.department_id) IS NOT NULL
+                 AND COALESCE(NULLIF(pc.department_id, ''), cu.department_id) <> ''
+               UNION
+               SELECT COALESCE(NULLIF(sc.department_id, ''), NULLIF(c.department_id, ''), pc.department_id) AS dept_id, cle.student_id AS usr_id, u.roles_json AS roles_json
+               FROM class_enrollments cle
+               JOIN subject_classes sc ON sc.id = cle.subject_class_id
+               LEFT JOIN courses c ON c.id = sc.course_id
+               LEFT JOIN program_cohorts pc ON pc.id = sc.cohort_id
+               JOIN users u ON u.id = cle.student_id
+               WHERE cle.status = 'ACTIVE' AND sc.status NOT IN ('ARCHIVED', 'CANCELLED')
+                 AND COALESCE(u.is_active, 1) = 1
+                 AND COALESCE(sc.tenant_id, '${DEFAULT_TENANT_ID}') = ?
+                 AND COALESCE(NULLIF(sc.department_id, ''), NULLIF(c.department_id, ''), pc.department_id) IS NOT NULL
+                 AND COALESCE(NULLIF(sc.department_id, ''), NULLIF(c.department_id, ''), pc.department_id) <> ''
+               UNION
+               SELECT u.department_id AS dept_id, u.id AS usr_id, u.roles_json AS roles_json
+               FROM users u
+               WHERE COALESCE(u.is_active, 1) = 1
+                 AND u.department_id IS NOT NULL AND u.department_id <> ''
+                 AND COALESCE(u.tenant_id, '${DEFAULT_TENANT_ID}') = ?
+                 AND u.roles_json LIKE '%"STUDENT"%'
+                 AND NOT ${SQL_PERSONNEL_USER}
+             ) sub`
+          )
+          .all(tenantId, tenantId, tenantId),
       ]);
 
       const cMap = new Map(courseCounts.map((r) => [r.department_id, Number(r.cnt || 0)]));
       const staffIdSetsByDept = {};
+      const instructorIdSetsByDept = {};
       for (const r of userRows) {
         if (!r.department_id || !r.usr_id || !isPersonnelRoles(r.roles_json)) continue;
         if (!staffIdSetsByDept[r.department_id]) staffIdSetsByDept[r.department_id] = new Set();
         staffIdSetsByDept[r.department_id].add(r.usr_id);
+        if (safeJson(r.roles_json, []).includes('INSTRUCTOR')) {
+          if (!instructorIdSetsByDept[r.department_id]) instructorIdSetsByDept[r.department_id] = new Set();
+          instructorIdSetsByDept[r.department_id].add(r.usr_id);
+        }
+      }
+      for (const d of rows) {
+        if (d.head_user_id && Number(d.head_user_is_active ?? 1) === 1 && isPersonnelRoles(d.head_user_roles_json)) {
+          if (!staffIdSetsByDept[d.id]) staffIdSetsByDept[d.id] = new Set();
+          staffIdSetsByDept[d.id].add(d.head_user_id);
+          if (safeJson(d.head_user_roles_json, []).includes('INSTRUCTOR')) {
+            if (!instructorIdSetsByDept[d.id]) instructorIdSetsByDept[d.id] = new Set();
+            instructorIdSetsByDept[d.id].add(d.head_user_id);
+          }
+        }
       }
       const staffIdsByDept = Object.fromEntries(
         Object.entries(staffIdSetsByDept).map(([deptId, idSet]) => [deptId, [...idSet]])
       );
       const scMap = new Map(classCounts.map((r) => [r.department_id, Number(r.cnt || 0)]));
+      const currMap = new Map(currCounts.map((r) => [r.department_id, Number(r.cnt || 0)]));
+      const cohortMap = new Map(cohortCounts.map((r) => [r.department_id, Number(r.cnt || 0)]));
+      const studentSetsByDept = new Map();
+      for (const r of studentRows) {
+        if (!r.department_id || !r.usr_id || !isPureStudentRoles(r.roles_json)) continue;
+        if (!studentSetsByDept.has(r.department_id)) studentSetsByDept.set(r.department_id, new Set());
+        studentSetsByDept.get(r.department_id).add(r.usr_id);
+      }
 
       let items = rows.map((d) => ({
         ...d,
+        head_user_roles_json: undefined,
+        head_user_is_active: undefined,
         is_active: Number(d.is_active ?? 1) === 1,
         courses_count: cMap.get(d.id) || 0,
+        curricula_count: currMap.get(d.id) || 0,
+        cohorts_count: cohortMap.get(d.id) || 0,
         members_count: (staffIdsByDept[d.id] || []).length,
+        instructors_count: instructorIdSetsByDept[d.id]?.size || 0,
+        students_count: studentSetsByDept.get(d.id)?.size || 0,
         active_classes_count: scMap.get(d.id) || 0,
       }));
 
@@ -137,6 +269,7 @@ export function registerDepartmentRoutes(route) {
       items: filtered,
       capabilities: {
         can_manage: isAdmin(user),
+        can_delete: isAdmin(user),
       },
       summary: {
         total_unique_staff: uniqueStaffIds.size,
@@ -159,6 +292,7 @@ export function registerDepartmentRoutes(route) {
       )
       .get(params.id);
     if (!dept) fail(404, 'DEPARTMENT_NOT_FOUND', 'Không tìm thấy đơn vị/bộ môn.');
+    if (!sameTenant(user, dept)) fail(403, 'TENANT_ACCESS_DENIED', 'Đơn vị này thuộc trung tâm đào tạo khác.');
     if (!isAdmin(user)) {
       assertDepartmentScope(user, dept.id, 'Bạn không có quyền xem tổng hợp bộ môn khác.');
     }
@@ -205,7 +339,7 @@ export function registerDepartmentRoutes(route) {
       )
       .all(dept.id);
 
-    const members = [
+    const rawMembers = [
       ...membersFromTable,
       ...fallbackUsers
         .filter((u) => !seenMemberIds.has(u.id))
@@ -219,24 +353,126 @@ export function registerDepartmentRoutes(route) {
           effective_to: null,
           ...u,
         })),
-    ]
-      .filter((m) => isPersonnelRoles(safeJson(m.roles_json, [])))
-      .map((m) => ({
-        ...m,
-        is_primary_dept: m.membership_type === 'PRIMARY' || m.department_id === dept.id,
-        roles: safeJson(m.roles_json, []),
-        roles_json: undefined,
-      }));
+    ];
 
-    const activeClsRow = await db
-      .prepare(
-        `SELECT COUNT(*) AS cnt
-         FROM subject_classes sc
-         LEFT JOIN courses c ON c.id = sc.course_id
-         WHERE sc.status IN ('ACTIVE', 'UPCOMING')
-           AND COALESCE(NULLIF(sc.department_id, ''), c.department_id) = ?`
-      )
-      .get(dept.id);
+    if (dept.head_user_id && !rawMembers.some((m) => m.id === dept.head_user_id)) {
+      const headUser = await db
+        .prepare(
+          `SELECT id, code, email, full_name, roles_json, department_id, tenant_id, is_active
+           FROM users
+           WHERE id = ? AND COALESCE(is_active, 1) = 1`
+        )
+        .get(dept.head_user_id);
+      if (headUser && sameTenant(user, headUser) && isPersonnelRoles(headUser.roles_json)) {
+        rawMembers.unshift({
+          membership_id: null,
+          user_id: headUser.id,
+          membership_type: 'PRIMARY',
+          position_title: 'Trưởng đơn vị',
+          position_code: null,
+          effective_from: null,
+          effective_to: null,
+          ...headUser,
+        });
+      }
+    }
+
+    const members = rawMembers
+      .filter((m) => isPersonnelRoles(safeJson(m.roles_json, [])))
+      .map((m) => {
+        const rolesList = safeJson(m.roles_json, []);
+        return {
+          ...m,
+          is_primary_dept: m.membership_type === 'PRIMARY' || m.department_id === dept.id,
+          roles: rolesList,
+          roles_json: undefined,
+          position_label: resolvePersonnelPositionLabel({ ...m, roles: rolesList }, dept.head_user_id),
+        };
+      });
+
+    const posCounts = new Map();
+    for (const m of members) {
+      const lbl = m.position_label || 'Cán bộ chuyên môn';
+      posCounts.set(lbl, (posCounts.get(lbl) || 0) + 1);
+    }
+    const personnel_positions = [...posCounts.entries()]
+      .map(([title, count]) => ({ title, count }))
+      .sort((a, b) => b.count - a.count || a.title.localeCompare(b.title, 'vi'));
+
+    const deptTenantId = dept.tenant_id || userTenantId(user);
+    const [activeClsRow, currCountRow, cohortsCountRow, studentRows] = await Promise.all([
+      db
+        .prepare(
+          `SELECT COUNT(DISTINCT sc.id) AS cnt
+           FROM subject_classes sc
+           LEFT JOIN courses c ON c.id = sc.course_id
+           LEFT JOIN program_cohorts pc ON pc.id = sc.cohort_id
+           WHERE sc.status IN ('ACTIVE', 'UPCOMING')
+             AND COALESCE(sc.tenant_id, '${DEFAULT_TENANT_ID}') = ?
+             AND COALESCE(NULLIF(sc.department_id, ''), NULLIF(c.department_id, ''), pc.department_id) = ?`
+        )
+        .get(deptTenantId, dept.id),
+      db
+        .prepare(
+          `SELECT COUNT(*) AS cnt
+           FROM curricula
+           WHERE department_id = ? AND status <> 'ARCHIVED'
+             AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?`
+        )
+        .get(dept.id, deptTenantId),
+      db
+        .prepare(
+          `SELECT COUNT(DISTINCT pc.id) AS cnt
+           FROM program_cohorts pc
+           LEFT JOIN curricula cu ON cu.id = pc.curriculum_id
+           WHERE pc.status <> 'ARCHIVED'
+             AND COALESCE(pc.tenant_id, '${DEFAULT_TENANT_ID}') = ?
+             AND COALESCE(NULLIF(pc.department_id, ''), cu.department_id) = ?`
+        )
+        .get(deptTenantId, dept.id),
+      db
+        .prepare(
+          `SELECT DISTINCT usr_id, roles_json FROM (
+             SELECT ce.student_id AS usr_id, u.roles_json AS roles_json
+             FROM cohort_enrollments ce
+             JOIN program_cohorts pc ON pc.id = ce.cohort_id
+             LEFT JOIN curricula cu ON cu.id = pc.curriculum_id
+             JOIN users u ON u.id = ce.student_id
+             WHERE ce.status = 'ACTIVE' AND pc.status <> 'ARCHIVED'
+               AND COALESCE(u.is_active, 1) = 1
+               AND COALESCE(pc.tenant_id, '${DEFAULT_TENANT_ID}') = ?
+               AND COALESCE(NULLIF(pc.department_id, ''), cu.department_id) = ?
+             UNION
+             SELECT cle.student_id AS usr_id, u.roles_json AS roles_json
+             FROM class_enrollments cle
+             JOIN subject_classes sc ON sc.id = cle.subject_class_id
+             LEFT JOIN courses c ON c.id = sc.course_id
+             LEFT JOIN program_cohorts pc ON pc.id = sc.cohort_id
+             JOIN users u ON u.id = cle.student_id
+             WHERE cle.status = 'ACTIVE' AND sc.status NOT IN ('ARCHIVED', 'CANCELLED')
+               AND COALESCE(u.is_active, 1) = 1
+               AND COALESCE(sc.tenant_id, '${DEFAULT_TENANT_ID}') = ?
+               AND COALESCE(NULLIF(sc.department_id, ''), NULLIF(c.department_id, ''), pc.department_id) = ?
+             UNION
+             SELECT u.id AS usr_id, u.roles_json AS roles_json
+             FROM users u
+             WHERE u.department_id = ?
+               AND COALESCE(u.is_active, 1) = 1
+               AND COALESCE(u.tenant_id, '${DEFAULT_TENANT_ID}') = ?
+               AND u.roles_json LIKE '%"STUDENT"%'
+               AND NOT ${SQL_PERSONNEL_USER}
+           ) sub`
+        )
+        .all(deptTenantId, dept.id, deptTenantId, dept.id, dept.id, deptTenantId),
+    ]);
+
+    const studentsSet = new Set();
+    for (const r of studentRows) {
+      if (r.usr_id && isPureStudentRoles(r.roles_json)) {
+        studentsSet.add(r.usr_id);
+      }
+    }
+    const instructorsCount = members.filter((m) => Array.isArray(m.roles) && m.roles.includes('INSTRUCTOR')).length;
 
     const children = await db
       .prepare('SELECT id, code, name, org_type, head_user_id, is_active FROM departments WHERE parent_id = ? ORDER BY LOWER(name) ASC')
@@ -263,7 +499,13 @@ export function registerDepartmentRoutes(route) {
       department: {
         ...dept,
         is_active: Number(dept.is_active ?? 1) === 1,
+        cohorts_count: Number(cohortsCountRow?.cnt || 0),
         active_classes_count: Number(activeClsRow?.cnt || 0),
+        courses_count: courses.length,
+        curricula_count: Number(currCountRow?.cnt || 0),
+        instructors_count: instructorsCount,
+        students_count: studentsSet.size,
+        members_count: members.length,
       },
       children,
       courses,
@@ -272,6 +514,7 @@ export function registerDepartmentRoutes(route) {
       ),
       pending_curricula: pendingCurricula,
       members,
+      personnel_positions,
       can_approve_academic: isAdmin(user) || isHeadOfDepartment(user) || isStaff(user),
     };
   });
@@ -288,12 +531,17 @@ export function registerDepartmentRoutes(route) {
     const description = text(body, 'description', { max: 1000, label: 'mô tả' }) || '';
     const isActive = body.is_active === undefined ? 1 : (body.is_active ? 1 : 0);
 
-    const dup = await db.prepare('SELECT id FROM departments WHERE LOWER(code) = LOWER(?)').get(code);
-    if (dup) fail(409, 'DUPLICATE', `Mã đơn vị "${code}" đã tồn tại.`);
+    const tenantId = userTenantId(user);
+    const dup = await db
+      .prepare(`SELECT id FROM departments WHERE LOWER(code) = LOWER(?) AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?`)
+      .get(code, tenantId);
+    if (dup) fail(409, 'DUPLICATE', `Mã đơn vị "${code}" đã tồn tại trong trung tâm.`);
 
     if (headUserId) {
-      const head = await db.prepare('SELECT id, roles_json FROM users WHERE id = ? AND COALESCE(is_active, 1) = 1').get(headUserId);
-      if (!head) fail(404, 'USER_NOT_FOUND', 'Không tìm thấy nhân sự được bổ nhiệm làm Trưởng bộ môn.');
+      const head = await db
+        .prepare(`SELECT id, roles_json, tenant_id FROM users WHERE id = ? AND COALESCE(is_active, 1) = 1`)
+        .get(headUserId);
+      if (!head || !sameTenant(user, head)) fail(404, 'USER_NOT_FOUND', 'Không tìm thấy nhân sự được bổ nhiệm làm Trưởng bộ môn.');
       if (!isPersonnelRoles(head.roles_json)) {
         fail(422, 'INVALID_DEPARTMENT_HEAD', 'Không thể bổ nhiệm tài khoản Học viên làm Trưởng đơn vị/Bộ môn.');
       }
@@ -304,10 +552,10 @@ export function registerDepartmentRoutes(route) {
     await tx(db, async () => {
       await db
         .prepare(
-          `INSERT INTO departments (id, code, name, parent_id, org_type, head_user_id, description, is_active, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          `INSERT INTO departments (id, tenant_id, code, name, parent_id, org_type, head_user_id, description, is_active, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
-        .run(id, code, name, parentId, orgType, headUserId, description, isActive, now, now);
+        .run(id, tenantId, code, name, parentId, orgType, headUserId, description, isActive, now, now);
     });
 
     appCache.invalidatePrefix(db, 'departments');
@@ -321,12 +569,16 @@ export function registerDepartmentRoutes(route) {
     }
     const existing = await db.prepare('SELECT * FROM departments WHERE id = ?').get(params.id);
     if (!existing) fail(404, 'DEPARTMENT_NOT_FOUND', 'Không tìm thấy đơn vị/bộ môn.');
+    if (!sameTenant(user, existing)) fail(403, 'TENANT_ACCESS_DENIED', 'Đơn vị này thuộc trung tâm đào tạo khác.');
+    const tenantId = existing.tenant_id || userTenantId(user);
 
     const updates = {};
     if ('code' in body) {
       const nextCode = text(body, 'code', { required: true, min: 2, max: 40, label: 'mã đơn vị' }).toUpperCase();
-      const dup = await db.prepare('SELECT id FROM departments WHERE LOWER(code) = LOWER(?) AND id <> ?').get(nextCode, existing.id);
-      if (dup) fail(409, 'DUPLICATE', `Mã đơn vị "${nextCode}" đã tồn tại.`);
+      const dup = await db
+        .prepare(`SELECT id FROM departments WHERE LOWER(code) = LOWER(?) AND id <> ? AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?`)
+        .get(nextCode, existing.id, tenantId);
+      if (dup) fail(409, 'DUPLICATE', `Mã đơn vị "${nextCode}" đã tồn tại trong trung tâm.`);
       updates.code = nextCode;
     }
     if ('name' in body) updates.name = text(body, 'name', { required: true, min: 2, max: 160, label: 'tên đơn vị' });
@@ -371,37 +623,102 @@ export function registerDepartmentRoutes(route) {
 
   route('DELETE', '/departments/:id', async ({ db, user, params, log }) => {
     if (!isAdmin(user)) {
-      fail(403, 'FORBIDDEN', 'Chỉ Quản trị viên mới được xóa/ngừng hoạt động đơn vị.');
+      fail(403, 'FORBIDDEN', 'Chỉ Quản trị viên hệ thống mới có quyền xóa đơn vị.');
     }
     const existing = await db.prepare('SELECT * FROM departments WHERE id = ?').get(params.id);
     if (!existing) fail(404, 'DEPARTMENT_NOT_FOUND', 'Không tìm thấy đơn vị/bộ môn.');
+    if (!sameTenant(user, existing)) fail(403, 'TENANT_ACCESS_DENIED', 'Đơn vị này thuộc trung tâm đào tạo khác.');
 
-    const deptUserRows = await db
-      .prepare(
-        `SELECT u.id, u.roles_json
-         FROM users u
-         WHERE u.department_id = ? AND COALESCE(u.is_active, 1) = 1
-         UNION
-         SELECT u.id, u.roles_json
-         FROM department_memberships dm
-         JOIN users u ON u.id = dm.user_id
-         WHERE dm.department_id = ? AND dm.is_active = 1 AND COALESCE(u.is_active, 1) = 1`
-      )
-      .all(existing.id, existing.id);
-    const personnelUserIds = new Set(deptUserRows.filter((u) => isPersonnelRoles(u.roles_json)).map((u) => u.id));
-    const userCnt = personnelUserIds.size;
-    const courseCnt = Number((await db.prepare('SELECT COUNT(*) AS n FROM courses WHERE department_id = ?').get(existing.id))?.n || 0);
-    if (userCnt > 0 || courseCnt > 0) {
-      fail(
-        409,
-        'DEPARTMENT_IN_USE',
-        `Đơn vị đang có ${userCnt} nhân sự và ${courseCnt} môn học. Hãy chuyển dữ liệu trước khi xóa.`
-      );
+    const now = nowIso();
+    const nullableTables = [
+      'curricula',
+      'program_cohorts',
+      'subject_classes',
+      'teaching_timesheets',
+      'workflow_configs',
+      'resource_assets',
+      'outcome_groups',
+    ];
+    const nullableColsMap = new Map();
+    for (const tbl of nullableTables) {
+      nullableColsMap.set(tbl, typeof db.columnNames === 'function' ? await db.columnNames(tbl) : []);
     }
+    const transferCols = typeof db.columnNames === 'function' ? await db.columnNames('course_ownership_transfers') : [];
 
-    await db.prepare('DELETE FROM departments WHERE id = ?').run(existing.id);
+    await tx(db, async () => {
+      await db.prepare('UPDATE departments SET parent_id = NULL, updated_at = ? WHERE parent_id = ?').run(now, existing.id);
+
+      const affectedUserRows = await db
+        .prepare('SELECT id FROM users WHERE department_id = ?')
+        .all(existing.id);
+      await db.prepare('DELETE FROM department_memberships WHERE department_id = ?').run(existing.id);
+
+      for (const uRow of affectedUserRows) {
+        const nextPrimary = await db
+          .prepare(
+            `SELECT id, department_id
+             FROM department_memberships
+             WHERE user_id = ? AND is_active = 1
+             ORDER BY CASE WHEN membership_type = 'PRIMARY' THEN 0 ELSE 1 END, created_at ASC
+             LIMIT 1`
+          )
+          .get(uRow.id);
+        if (nextPrimary) {
+          await db.prepare("UPDATE department_memberships SET membership_type = 'PRIMARY', updated_at = ? WHERE id = ?").run(now, nextPrimary.id);
+          await db.prepare('UPDATE users SET department_id = ? WHERE id = ?').run(nextPrimary.department_id, uRow.id);
+        } else {
+          await db.prepare('UPDATE users SET department_id = NULL WHERE id = ?').run(uRow.id);
+        }
+      }
+
+      const affectedCourses = await db
+        .prepare('SELECT id FROM courses WHERE department_id = ?')
+        .all(existing.id);
+      await db.prepare('DELETE FROM course_department_relations WHERE department_id = ?').run(existing.id);
+
+      for (const crs of affectedCourses) {
+        const fallbackRel = await db
+          .prepare(
+            `SELECT cdr.id, cdr.department_id, d.name AS department_name
+             FROM course_department_relations cdr
+             JOIN departments d ON d.id = cdr.department_id
+             WHERE cdr.course_id = ? AND cdr.relation_type = 'CO_TEACHING' AND cdr.is_active = 1
+             ORDER BY cdr.created_at ASC
+             LIMIT 1`
+          )
+          .get(crs.id);
+        if (fallbackRel) {
+          await db.prepare("UPDATE course_department_relations SET relation_type = 'OWNER', updated_at = ? WHERE id = ?").run(now, fallbackRel.id);
+          await db
+            .prepare('UPDATE courses SET department_id = ?, department_name = ? WHERE id = ?')
+            .run(fallbackRel.department_id, fallbackRel.department_name || '', crs.id);
+        } else {
+          // Cột department_id và department_name trên courses là NOT NULL ở cả SQLite và PostgreSQL
+          await db
+            .prepare("UPDATE courses SET department_id = '', department_name = '' WHERE id = ?")
+            .run(crs.id);
+        }
+      }
+
+      if (transferCols.length > 0) {
+        await db.prepare('UPDATE course_ownership_transfers SET from_department_id = NULL WHERE from_department_id = ?').run(existing.id);
+        await db.prepare('DELETE FROM course_ownership_transfers WHERE to_department_id = ?').run(existing.id);
+      }
+
+      for (const tbl of nullableTables) {
+        const cols = nullableColsMap.get(tbl) || [];
+        if (cols.includes('department_id')) {
+          await db.prepare(`UPDATE ${tbl} SET department_id = NULL WHERE department_id = ?`).run(existing.id);
+        }
+      }
+
+      await db.prepare('DELETE FROM departments WHERE id = ?').run(existing.id);
+    });
+
     appCache.invalidatePrefix(db, 'departments');
-    log('INFO', `[org] department deleted ${existing.id} by ${user.id}`);
+    appCache.invalidatePrefix(db, 'courses');
+    appCache.invalidatePrefix(db, 'dashboard');
+    log('INFO', `[org] department deleted ${existing.id} (${existing.org_type}) by ${user.id}`);
     return { deleted_id: existing.id };
   });
 
@@ -413,8 +730,9 @@ export function registerDepartmentRoutes(route) {
     if (!isPersonnelRoles(user.roles)) {
       fail(403, 'FORBIDDEN', 'Học viên không có quyền truy cập dữ liệu tổ chức và nhân sự Khoa/Bộ môn.');
     }
-    const dept = await db.prepare('SELECT id, name, code FROM departments WHERE id = ?').get(params.id);
+    const dept = await db.prepare('SELECT id, name, code, tenant_id FROM departments WHERE id = ?').get(params.id);
     if (!dept) fail(404, 'DEPARTMENT_NOT_FOUND', 'Không tìm thấy đơn vị/bộ môn.');
+    if (!sameTenant(user, dept)) fail(403, 'TENANT_ACCESS_DENIED', 'Đơn vị này thuộc trung tâm đào tạo khác.');
     if (!isAdmin(user)) {
       assertDepartmentScope(user, dept.id, 'Bạn không có quyền xem danh sách nhân sự ngoài đơn vị phụ trách.');
     }
@@ -436,11 +754,12 @@ export function registerDepartmentRoutes(route) {
     if (!isAdmin(user)) {
       fail(403, 'FORBIDDEN', 'Chỉ Quản trị viên mới được phân công/điều chuyển nhân sự giữa các Khoa/Bộ môn.');
     }
-    const dept = await db.prepare('SELECT id, name FROM departments WHERE id = ?').get(params.id);
+    const dept = await db.prepare('SELECT id, name, tenant_id FROM departments WHERE id = ?').get(params.id);
     if (!dept) fail(404, 'DEPARTMENT_NOT_FOUND', 'Không tìm thấy đơn vị/bộ môn.');
+    if (!sameTenant(user, dept)) fail(403, 'TENANT_ACCESS_DENIED', 'Đơn vị này thuộc trung tâm đào tạo khác.');
     const targetUserId = text(body, 'user_id', { required: true, max: 64, label: 'nhân sự/giảng viên' });
-    const targetUser = await db.prepare('SELECT id, department_id, full_name, roles_json FROM users WHERE id = ? AND COALESCE(is_active, 1) = 1').get(targetUserId);
-    if (!targetUser) fail(404, 'USER_NOT_FOUND', 'Không tìm thấy nhân sự đang hoạt động.');
+    const targetUser = await db.prepare('SELECT id, department_id, full_name, roles_json, tenant_id FROM users WHERE id = ? AND COALESCE(is_active, 1) = 1').get(targetUserId);
+    if (!targetUser || !sameTenant(user, targetUser)) fail(404, 'USER_NOT_FOUND', 'Không tìm thấy nhân sự đang hoạt động trong trung tâm.');
     if (!isPersonnelRoles(targetUser.roles_json)) {
       fail(422, 'STUDENT_NOT_DEPARTMENT_STAFF', 'Tài khoản Học viên không thuộc danh sách nhân sự Khoa/Bộ môn. Vui lòng quản lý học viên theo Lớp khóa học hoặc Lớp môn học.');
     }
@@ -502,6 +821,9 @@ export function registerDepartmentRoutes(route) {
     if (!isAdmin(user)) {
       fail(403, 'FORBIDDEN', 'Chỉ Quản trị viên mới được thu hồi phân công đơn vị.');
     }
+    const dept = await db.prepare('SELECT id, tenant_id FROM departments WHERE id = ?').get(params.id);
+    if (!dept) fail(404, 'DEPARTMENT_NOT_FOUND', 'Không tìm thấy đơn vị/bộ môn.');
+    if (!sameTenant(user, dept)) fail(403, 'TENANT_ACCESS_DENIED', 'Đơn vị này thuộc trung tâm đào tạo khác.');
     const row = await db
       .prepare('SELECT * FROM department_memberships WHERE id = ? AND department_id = ? AND is_active = 1')
       .get(params.membershipId, params.id);
@@ -530,8 +852,9 @@ export function registerDepartmentRoutes(route) {
   });
 
   route('GET', '/users/:id/memberships', async ({ db, user, params }) => {
-    const target = await db.prepare('SELECT id, code, full_name, department_id, roles_json FROM users WHERE id = ?').get(params.id);
+    const target = await db.prepare('SELECT id, code, full_name, department_id, roles_json, tenant_id FROM users WHERE id = ?').get(params.id);
     if (!target) fail(404, 'USER_NOT_FOUND', 'Không tìm thấy tài khoản.');
+    if (!sameTenant(user, target)) fail(403, 'TENANT_ACCESS_DENIED', 'Nhân sự thuộc trung tâm đào tạo khác.');
     if (!isAdmin(user) && user.id !== target.id) {
       if (!isPersonnelRoles(user.roles)) {
         fail(403, 'FORBIDDEN', 'Học viên không có quyền xem đơn vị công tác của nhân sự khác.');
@@ -563,8 +886,9 @@ export function registerDepartmentRoutes(route) {
     if (!isAdmin(user)) {
       fail(403, 'FORBIDDEN', 'Chỉ Quản trị viên mới được cập nhật danh sách đơn vị công tác của nhân sự.');
     }
-    const target = await db.prepare('SELECT id, department_id, roles_json FROM users WHERE id = ?').get(params.id);
+    const target = await db.prepare('SELECT id, department_id, roles_json, tenant_id FROM users WHERE id = ?').get(params.id);
     if (!target) fail(404, 'USER_NOT_FOUND', 'Không tìm thấy tài khoản.');
+    if (!sameTenant(user, target)) fail(403, 'TENANT_ACCESS_DENIED', 'Nhân sự thuộc trung tâm đào tạo khác.');
     const rawItems = Array.isArray(body.items) ? body.items : [];
     const seenDepts = new Set();
     let primaryCount = 0;
@@ -572,8 +896,8 @@ export function registerDepartmentRoutes(route) {
     for (const it of rawItems) {
       const deptId = text(it || {}, 'department_id', { required: true, max: 64, label: 'đơn vị/bộ môn' });
       if (seenDepts.has(deptId)) fail(422, 'DUPLICATE_DEPARTMENT', 'Không thể gắn trùng cùng một đơn vị cho nhân sự.');
-      const dept = await db.prepare('SELECT id FROM departments WHERE id = ? AND is_active = 1').get(deptId);
-      if (!dept) fail(404, 'DEPARTMENT_NOT_FOUND', `Đơn vị (${deptId}) không tồn tại hoặc đã ngừng hoạt động.`);
+      const dept = await db.prepare('SELECT id, tenant_id FROM departments WHERE id = ? AND is_active = 1').get(deptId);
+      if (!dept || !sameTenant(user, dept)) fail(404, 'DEPARTMENT_NOT_FOUND', `Đơn vị (${deptId}) không tồn tại trong trung tâm hoặc đã ngừng hoạt động.`);
       seenDepts.add(deptId);
       const mType = oneOf(it || {}, 'membership_type', ['PRIMARY', 'CONCURRENT'], { fallback: 'CONCURRENT', label: 'loại phân công' });
       if (mType === 'PRIMARY') primaryCount++;
@@ -653,6 +977,7 @@ export function registerDepartmentRoutes(route) {
   route('GET', '/courses/:id/ownership', async ({ db, user, params }) => {
     const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(params.id);
     if (!course) fail(404, 'COURSE_NOT_FOUND', 'Không tìm thấy môn học.');
+    if (!sameTenant(user, course)) fail(403, 'TENANT_ACCESS_DENIED', 'Môn học thuộc trung tâm đào tạo khác.');
     if (!await canViewCourse(db, user, course)) fail(403, 'COURSE_ACCESS_DENIED', 'Bạn không có quyền xem thông tin chủ quản môn học.');
 
     const relations = await db
@@ -697,6 +1022,7 @@ export function registerDepartmentRoutes(route) {
   route('PUT', '/courses/:id/collaborators', async ({ db, user, body, params, log }) => {
     const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(params.id);
     if (!course) fail(404, 'COURSE_NOT_FOUND', 'Không tìm thấy môn học.');
+    if (!sameTenant(user, course)) fail(403, 'TENANT_ACCESS_DENIED', 'Môn học thuộc trung tâm đào tạo khác.');
     if (!canApproveDepartmentAcademic(user, course.department_id)) {
       fail(403, 'FORBIDDEN', 'Chỉ đơn vị sở hữu chính hoặc Quản trị viên mới được phân công đơn vị phối hợp/sử dụng.');
     }
@@ -724,8 +1050,8 @@ export function registerDepartmentRoutes(route) {
       const key = `${deptId}:${relType}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      const dept = await db.prepare('SELECT id FROM departments WHERE id = ? AND is_active = 1').get(deptId);
-      if (!dept) fail(404, 'DEPARTMENT_NOT_FOUND', `Đơn vị (${deptId}) không tồn tại hoặc đã ngừng hoạt động.`);
+      const dept = await db.prepare('SELECT id, tenant_id FROM departments WHERE id = ? AND is_active = 1').get(deptId);
+      if (!dept || !sameTenant(user, dept)) fail(404, 'DEPARTMENT_NOT_FOUND', `Đơn vị (${deptId}) không tồn tại trong trung tâm hoặc đã ngừng hoạt động.`);
       normalized.push({
         department_id: deptId,
         relation_type: relType,
@@ -768,13 +1094,14 @@ export function registerDepartmentRoutes(route) {
   route('POST', '/courses/:id/ownership-transfer', async ({ db, user, body, params, log }) => {
     const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(params.id);
     if (!course) fail(404, 'COURSE_NOT_FOUND', 'Không tìm thấy môn học.');
+    if (!sameTenant(user, course)) fail(403, 'TENANT_ACCESS_DENIED', 'Môn học thuộc trung tâm đào tạo khác.');
     if (!canApproveDepartmentAcademic(user, course.department_id) && course.instructor_id !== user.id) {
       fail(403, 'FORBIDDEN', 'Bạn không có quyền đề xuất chuyển giao quyền sở hữu môn học này.');
     }
 
     const toDeptId = text(body, 'to_department_id', { required: true, max: 64, label: 'đơn vị tiếp nhận sở hữu' });
-    const toDept = await db.prepare('SELECT id, name FROM departments WHERE id = ? AND is_active = 1').get(toDeptId);
-    if (!toDept) fail(404, 'DEPARTMENT_NOT_FOUND', 'Đơn vị tiếp nhận không tồn tại hoặc đã ngừng hoạt động.');
+    const toDept = await db.prepare('SELECT id, name, tenant_id FROM departments WHERE id = ? AND is_active = 1').get(toDeptId);
+    if (!toDept || !sameTenant(user, toDept)) fail(404, 'DEPARTMENT_NOT_FOUND', 'Đơn vị tiếp nhận không tồn tại trong trung tâm hoặc đã ngừng hoạt động.');
 
     const currentOwner = await db
       .prepare("SELECT department_id FROM course_department_relations WHERE course_id = ? AND relation_type = 'OWNER' AND is_active = 1")
@@ -840,6 +1167,7 @@ export function registerDepartmentRoutes(route) {
     }
     const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(params.id);
     if (!course) fail(404, 'COURSE_NOT_FOUND', 'Không tìm thấy môn học.');
+    if (!sameTenant(user, course)) fail(403, 'TENANT_ACCESS_DENIED', 'Môn học thuộc trung tâm đào tạo khác.');
     const trRow = await db.prepare('SELECT * FROM course_ownership_transfers WHERE id = ? AND course_id = ?').get(params.transferId, course.id);
     if (!trRow) fail(404, 'TRANSFER_NOT_FOUND', 'Không tìm thấy yêu cầu chuyển giao.');
     if (trRow.status !== 'PENDING') {

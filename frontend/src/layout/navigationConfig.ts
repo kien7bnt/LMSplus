@@ -1,6 +1,8 @@
 import { NavIconKey } from '../teaching/components/Icons';
 import { UserRole } from '../types/elearning';
 
+export type NavLayoutMode = 'vertical' | 'horizontal';
+
 export interface NavChildItem {
   id: string;
   to: string;
@@ -77,6 +79,13 @@ export const TEACHING_NAV_GROUPS: NavGroupConfig[] = [
         label: 'Lịch giảng dạy',
         icon: 'schedule',
         keywords: ['lich giang day', 'thoi khoa bieu', 'lich day', 'schedule', 'phong hoc'],
+      },
+      {
+        id: 'teaching-intelligence',
+        to: '/teaching/intelligence',
+        label: 'Phân tích học tập',
+        icon: 'analytics',
+        keywords: ['phan tich hoc tap', 'learning intelligence', 'toeic', 'diem yeu', 'diem manh', 'ca nhan hoa'],
       },
     ],
   },
@@ -160,12 +169,20 @@ export const TEACHING_NAV_GROUPS: NavGroupConfig[] = [
         keywords: ['don xin nghi', 'phep', 'vang co phep', 'leave'],
       },
       {
+        id: 'admin-centers',
+        to: '/admin/centers',
+        label: 'Trung tâm đào tạo',
+        icon: 'departments',
+        allowedRoles: ['ADMIN', 'SUPER_ADMIN'],
+        keywords: ['trung tam', 'chi nhanh', 'co so', 'tenant', 'centers'],
+      },
+      {
         id: 'admin-departments',
         to: '/admin/departments',
-        label: 'Đơn vị',
+        label: 'Cơ cấu Đơn vị',
         icon: 'departments',
         allowedRoles: GOVERNANCE_ROLES,
-        keywords: ['khoa', 'bo mon', 'don vi', 'truong bo mon', 'departments'],
+        keywords: ['co cau don vi', 'khoa', 'bo mon', 'don vi', 'truong bo mon', 'departments'],
       },
       {
         id: 'admin-accounts',
@@ -182,6 +199,14 @@ export const TEACHING_NAV_GROUPS: NavGroupConfig[] = [
         icon: 'shield',
         allowedRoles: GOVERNANCE_ROLES,
         keywords: ['vai tro', 'phan quyen', 'quyen han', 'nhom quyen', 'roles'],
+      },
+      {
+        id: 'admin-li-settings',
+        to: '/admin/learning-intelligence',
+        label: 'Cài đặt Learning Intelligence',
+        icon: 'analytics',
+        allowedRoles: ['ADMIN', 'SUPER_ADMIN'],
+        keywords: ['cai dat learning intelligence', 'phan tich hoc tap', 'gan khoa hoc', 'toeic setting'],
       },
     ],
   },
@@ -221,6 +246,13 @@ export const STUDENT_NAV_GROUPS: NavGroupConfig[] = [
         keywords: ['thi', 'kiem tra', 'trac nghiem', 'phuc khao'],
       },
       {
+        id: 'learn-intelligence',
+        to: '/learn/intelligence',
+        label: 'Phân tích học tập',
+        icon: 'analytics',
+        keywords: ['phan tich hoc tap', 'learning intelligence', 'toeic', 'diem yeu', 'diem manh', 'ca nhan hoa'],
+      },
+      {
         id: 'learn-assignments',
         to: '/learn/assignments',
         label: 'Bài tập',
@@ -243,20 +275,35 @@ function hasRoleIntersection(userRoles: UserRole[], allowed?: UserRole[]): boole
   return userRoles.some((r) => allowed.includes(r));
 }
 
-export function getVisibleNavGroups(roles: UserRole[]): NavGroupConfig[] {
+export interface NavVisibilityOptions {
+  showLearningIntelligence?: boolean;
+}
+
+export function getVisibleNavGroups(roles: UserRole[], options?: NavVisibilityOptions): NavGroupConfig[] {
   const hasStudent = roles.includes('STUDENT');
   const isStudentOnly = hasStudent && roles.every((r) => r === 'STUDENT');
   const isAdmin = roles.includes('ADMIN') || roles.includes('SUPER_ADMIN');
+  const allowLi = options?.showLearningIntelligence ?? isAdmin;
+
+  const isItemVisible = (item: NavItemConfig) => {
+    if ((item.id === 'teaching-intelligence' || item.id === 'learn-intelligence') && !allowLi) {
+      return false;
+    }
+    return hasRoleIntersection(roles, item.allowedRoles);
+  };
 
   if (isStudentOnly) {
-    return STUDENT_NAV_GROUPS;
+    return STUDENT_NAV_GROUPS.map((group) => ({
+      ...group,
+      items: group.items.filter(isItemVisible),
+    })).filter((g) => g.items.length > 0);
   }
 
   const teachingGroups = TEACHING_NAV_GROUPS.filter((g) => hasRoleIntersection(roles, g.allowedRoles))
     .map((group) => ({
       ...group,
       items: group.items
-        .filter((item) => hasRoleIntersection(roles, item.allowedRoles))
+        .filter(isItemVisible)
         .map((item) => {
           const dynamicLabel =
             item.id === 'admin-accounts' && !isAdmin ? 'Nhân sự bộ môn' : item.label;
@@ -271,14 +318,17 @@ export function getVisibleNavGroups(roles: UserRole[]): NavGroupConfig[] {
     .filter((g) => g.items.length > 0);
 
   if (hasStudent) {
-    return [
-      ...teachingGroups,
-      {
-        id: 'learn-portal',
-        title: 'Không gian học viên',
-        items: STUDENT_NAV_GROUPS.flatMap((g) => g.items),
-      },
-    ];
+    const learnItems = STUDENT_NAV_GROUPS.flatMap((g) => g.items).filter(isItemVisible);
+    if (learnItems.length > 0) {
+      return [
+        ...teachingGroups,
+        {
+          id: 'learn-portal',
+          title: 'Không gian học viên',
+          items: learnItems,
+        },
+      ];
+    }
   }
 
   return teachingGroups;
@@ -392,8 +442,8 @@ const EXTRA_SEARCH_SHORTCUTS: SearchShortcutSeed[] = [
   },
 ];
 
-export function getSearchableActions(roles: UserRole[]): SearchableActionItem[] {
-  const groups = getVisibleNavGroups(roles);
+export function getSearchableActions(roles: UserRole[], options?: NavVisibilityOptions): SearchableActionItem[] {
+  const groups = getVisibleNavGroups(roles, options);
   const items: SearchableActionItem[] = [];
   for (const g of groups) {
     for (const item of g.items) {
@@ -502,7 +552,6 @@ export function resolveBreadcrumbs(
   }
 
   if (pathname === '/learn') {
-    if (view === 'classes') crumbs.push({ label: 'Lớp học của tôi' });
     appendExtraTrail();
     return crumbs;
   }
@@ -558,14 +607,22 @@ export function resolveBreadcrumbs(
     else crumbs.push({ label: 'Thống kê & Ghi nhận buổi dạy' });
   } else if (pathname.startsWith('/teaching/leave-requests')) {
     crumbs.push({ label: 'Đơn xin nghỉ', to: '/teaching/leave-requests' });
+  } else if (pathname.startsWith('/teaching/intelligence')) {
+    crumbs.push({ label: 'Phân tích học tập', to: '/teaching/intelligence' });
+  } else if (pathname.startsWith('/admin/centers')) {
+    crumbs.push({ label: 'Trung tâm đào tạo', to: '/admin/centers' });
+  } else if (pathname.startsWith('/admin/learning-intelligence')) {
+    crumbs.push({ label: 'Cài đặt Learning Intelligence', to: '/admin/learning-intelligence' });
   } else if (pathname.startsWith('/admin/departments')) {
-    crumbs.push({ label: 'Đơn vị', to: '/admin/departments' });
+    crumbs.push({ label: 'Cơ cấu Đơn vị', to: '/admin/departments' });
   } else if (pathname.startsWith('/admin/accounts')) {
     crumbs.push({ label: accountsLabel, to: '/admin/accounts' });
   } else if (pathname.startsWith('/admin/roles')) {
     crumbs.push({ label: 'Vai trò & Phân quyền', to: '/admin/roles' });
   } else if (pathname.startsWith('/learn/exams')) {
     crumbs.push({ label: 'Bài kiểm tra', to: '/learn/exams' });
+  } else if (pathname.startsWith('/learn/intelligence')) {
+    crumbs.push({ label: 'Phân tích học tập', to: '/learn/intelligence' });
   } else if (pathname.startsWith('/learn/assignments')) {
     crumbs.push({ label: 'Bài tập', to: '/learn/assignments' });
   } else if (pathname.startsWith('/learn/schedule')) {
@@ -602,14 +659,22 @@ const TOP_DIRECT_IDS = [
   'teaching-classes',
 ] as const;
 
-const TOP_ACADEMIC_IDS = ['teaching-curricula', 'teaching-cohorts', 'teaching-banks', 'teaching-exam-bank'] as const;
+const TOP_ACADEMIC_IDS = [
+  'teaching-curricula',
+  'teaching-cohorts',
+  'teaching-banks',
+  'teaching-exam-bank',
+  'teaching-intelligence',
+] as const;
 const TOP_OPERATIONS_IDS = [
   'teaching-timetable',
   'teaching-hours',
   'teaching-leave',
+  'admin-centers',
   'admin-departments',
   'admin-accounts',
   'admin-roles',
+  'admin-li-settings',
 ] as const;
 
 function pushGroupOrSingleLink(
@@ -627,13 +692,13 @@ function pushGroupOrSingleLink(
 }
 
 /** Chuyển cấu hình điều hướng theo RBAC sang thanh menu ngang gọn trên 1 hàng header. */
-export function getTopNavEntries(roles: UserRole[]): TopNavEntry[] {
+export function getTopNavEntries(roles: UserRole[], options?: NavVisibilityOptions): TopNavEntry[] {
   const hasStudent = roles.includes('STUDENT');
   const isStudentOnly = hasStudent && roles.every((r) => r === 'STUDENT');
   const isGovernance = roles.some((r) =>
     ['ADMIN', 'SUPER_ADMIN', 'ACADEMIC_STAFF', 'HEAD_OF_DEPARTMENT'].includes(r)
   );
-  const visibleGroups = getVisibleNavGroups(roles);
+  const visibleGroups = getVisibleNavGroups(roles, options);
 
   if (isStudentOnly) {
     return visibleGroups.flatMap((g) => g.items).map((item) => ({

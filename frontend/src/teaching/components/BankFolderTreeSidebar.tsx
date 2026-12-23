@@ -5,7 +5,15 @@
  */
 import React, { useMemo, useState } from 'react';
 import type { BankScope, BankTreeCourse } from '../api';
-import { ErrorState, Loading, SearchInput, UiSelect } from '../ui';
+import { Btn, ErrorState, Loading, SearchInput, UiSelect } from '../ui';
+import {
+  IconBookOpen,
+  IconChevronDown,
+  IconChevronRight,
+  IconFile,
+  IconFolderTree,
+  IconLayers,
+} from './Icons';
 
 export type BankTreeSelectedNode =
   | { level: 'ALL' }
@@ -41,7 +49,7 @@ export function countExamTemplatesInNode(courses: BankTreeCourse[], node: BankTr
 
 interface BankFolderTreeSidebarProps {
   bankScope: BankScope;
-  activeTab?: 'questions' | 'assignments' | 'exam_templates' | 'resources' | 'assets';
+  activeTab?: 'questions' | 'assignments' | 'exam_templates' | 'resources';
   courses: BankTreeCourse[];
   loading: boolean;
   error: unknown;
@@ -126,6 +134,20 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
     setExpanded((prev) => ({ ...prev, [id]: !isExpanded(id, prev) }));
   };
 
+  const setAllExpanded = (open: boolean) => {
+    const next: Record<string, boolean> = {};
+    for (const crs of courses) {
+      next[crs.id] = open;
+      for (const tp of crs.topics) {
+        next[tp.id] = open;
+        for (const ch of tp.chapters) {
+          next[ch.id] = open;
+        }
+      }
+    }
+    setExpanded(next);
+  };
+
   const filteredCourses = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return displayedCourses;
@@ -183,50 +205,30 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
         ? 'Tất cả bài kiểm tra'
         : activeTab === 'resources'
           ? 'Tất cả tài liệu'
-          : activeTab === 'assets'
-            ? 'Tất cả môn (Kho dùng chung)'
-            : activeFocusedCourseId
-              ? 'Tất cả câu hỏi'
-              : bankScope === 'EXAM_BANK'
-                ? 'Tất cả câu hỏi thi'
-                : 'Tất cả câu hỏi';
+          : activeFocusedCourseId
+            ? 'Tất cả câu hỏi'
+            : bankScope === 'EXAM_BANK'
+              ? 'Tất cả câu hỏi thi'
+              : 'Tất cả câu hỏi';
 
   const isRootActive =
-    activeTab !== 'assets' &&
-    (selected.level === 'ALL' ||
-      (Boolean(activeFocusedCourseId) && selected.level === 'COURSE' && selected.courseId === activeFocusedCourseId) ||
-      (hideCourseHeader && selected.level === 'COURSE'));
+    selected.level === 'ALL' ||
+    (Boolean(activeFocusedCourseId) && selected.level === 'COURSE' && selected.courseId === activeFocusedCourseId) ||
+    (hideCourseHeader && selected.level === 'COURSE');
 
   return (
     <aside className={`em-tree-card ${className}`} aria-label="Cây đề cương ngân hàng câu hỏi">
-      <div className="em-tree-head">
-        <div className="em-tree-head-title">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-            <line x1="8" y1="6" x2="21" y2="6" />
-            <line x1="8" y1="12" x2="21" y2="12" />
-            <line x1="8" y1="18" x2="21" y2="18" />
-            <line x1="3" y1="6" x2="3.01" y2="6" />
-            <line x1="3" y1="12" x2="3.01" y2="12" />
-            <line x1="3" y1="18" x2="3.01" y2="18" />
-          </svg>
-          <span>Đề cương</span>
-        </div>
-        {onCloseMobile && (
-          <div className="em-tree-head-actions">
-            <button
-              type="button"
-              className="em-tree-tool-btn"
-              onClick={onCloseMobile}
-              aria-label="Đóng cây đề cương"
-            >
+      <div className="trn-master-pane__toolbar">
+        <div className="em-tree-head">
+          <strong style={{ fontSize: 14 }}>Cây đề cương</strong>
+          {onCloseMobile && (
+            <Btn small variant="ghost" onClick={onCloseMobile} aria-label="Đóng cây đề cương">
               Đóng
-            </button>
-          </div>
-        )}
-      </div>
+            </Btn>
+          )}
+        </div>
 
-      {courses.length > 1 && (
-        <div>
+        {courses.length > 1 && (
           <UiSelect
             className="t-input em-tree-course-select"
             aria-label="Chọn môn học hiển thị đề cương"
@@ -240,23 +242,39 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
               </option>
             ))}
           </UiSelect>
-        </div>
-      )}
+        )}
 
-      <div>
         <SearchInput
           value={search}
           onChange={setSearch}
           placeholder="Tìm nhánh đề cương…"
           label="Tìm nhánh đề cương"
         />
+
+        {courses.length > 0 && (
+          <div className="trn-master-pane__controls">
+            <div style={{ display: 'inline-flex', gap: 4 }}>
+              <Btn small variant="ghost" onClick={() => setAllExpanded(true)}>
+                Mở hết
+              </Btn>
+              <Btn small variant="ghost" onClick={() => setAllExpanded(false)}>
+                Gập hết
+              </Btn>
+            </div>
+          </div>
+        )}
       </div>
 
-      <div className={`em-tree-scroll${loading && courses.length > 0 ? ' em-refreshing' : ''}`}>
+      <div
+        className={`trn-master-pane__scroll${loading && courses.length > 0 ? ' em-refreshing' : ''}`}
+        role="tree"
+        aria-label="Cấu trúc đề cương"
+      >
         <button
           type="button"
-          className={`em-tree-item em-tree-item--root ${isRootActive ? 'is-active' : ''}`}
+          className={`trn-tree-node${isRootActive ? ' is-selected' : ''}`}
           title={rootLabel}
+          aria-current={isRootActive ? 'true' : undefined}
           onClick={() => {
             if (activeFocusedCourseId) {
               const crs = courses.find((c) => c.id === activeFocusedCourseId);
@@ -273,7 +291,8 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
             selectAndClose({ level: 'ALL' });
           }}
         >
-          <span className="em-tree-item__name">{rootLabel}</span>
+          <IconBookOpen size={14} />
+          <span className="trn-tree-node__label">{rootLabel}</span>
         </button>
 
         {loading && courses.length === 0 && <Loading rows={4} />}
@@ -293,27 +312,14 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                 const tpClean = stripNodePrefix(tp.title, 'topic');
                 const tpDisplay = tpTag ? `${tpTag}: ${tpClean}` : tpClean;
                 return (
-                  <div key={tp.id} className="em-tree-branch" style={{ paddingLeft: showCourseHeader ? 12 : 0 }}>
-                    <div className="em-tree-row">
-                      {tp.chapters.length > 0 ? (
-                        <button
-                          type="button"
-                          className="em-tree-chevron"
-                          aria-label={tpOpen ? `Thu gọn ${tpDisplay}` : `Mở rộng ${tpDisplay}`}
-                          aria-expanded={tpOpen}
-                          onClick={() => toggleExpand(tp.id)}
-                        >
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                            {tpOpen ? <path d="m6 9 6 6 6-6" /> : <path d="m9 6 6 6-6 6" />}
-                          </svg>
-                        </button>
-                      ) : (
-                        <span className="em-tree-spacer" />
-                      )}
+                  <div key={tp.id} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', marginLeft: showCourseHeader ? 20 : 0 }}>
                       <button
                         type="button"
-                        className={`em-tree-item ${tpActive ? 'is-active' : ''}`}
+                        className={`trn-tree-node${tpActive ? ' is-selected' : ''}`}
+                        style={{ flex: 1, minWidth: 0 }}
                         title={tpDisplay}
+                        aria-current={tpActive ? 'true' : undefined}
                         onClick={() =>
                           selectAndClose({
                             level: 'TOPIC',
@@ -324,7 +330,24 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                           })
                         }
                       >
-                        <span className="em-tree-item__name">{tpDisplay}</span>
+                        {tp.chapters.length > 0 ? (
+                          <span
+                            role="button"
+                            tabIndex={-1}
+                            aria-label={tpOpen ? `Thu gọn ${tpDisplay}` : `Mở rộng ${tpDisplay}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleExpand(tp.id);
+                            }}
+                            style={{ display: 'inline-flex', alignItems: 'center', color: 'var(--text-muted)' }}
+                          >
+                            {tpOpen ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
+                          </span>
+                        ) : (
+                          <span aria-hidden="true" style={{ width: 14, flexShrink: 0 }} />
+                        )}
+                        <IconFolderTree size={14} />
+                        <span className="trn-tree-node__label">{tpDisplay}</span>
                       </button>
                     </div>
 
@@ -336,27 +359,14 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                         const chClean = stripNodePrefix(ch.title, 'chapter');
                         const chDisplay = chTag ? `${chTag}: ${chClean}` : chClean;
                         return (
-                          <div key={ch.id} className="em-tree-branch em-tree-indent">
-                            <div className="em-tree-row">
-                              {ch.lessons.length > 0 ? (
-                                <button
-                                  type="button"
-                                  className="em-tree-chevron"
-                                  aria-label={chOpen ? `Thu gọn ${chDisplay}` : `Mở rộng ${chDisplay}`}
-                                  aria-expanded={chOpen}
-                                  onClick={() => toggleExpand(ch.id)}
-                                >
-                                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                                    {chOpen ? <path d="m6 9 6 6 6-6" /> : <path d="m9 6 6 6-6 6" />}
-                                  </svg>
-                                </button>
-                              ) : (
-                                <span className="em-tree-spacer" />
-                              )}
+                          <div key={ch.id} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                            <div style={{ display: 'flex', alignItems: 'center', marginLeft: showCourseHeader ? 40 : 20 }}>
                               <button
                                 type="button"
-                                className={`em-tree-item ${chActive ? 'is-active' : ''}`}
+                                className={`trn-tree-node${chActive ? ' is-selected' : ''}`}
+                                style={{ flex: 1, minWidth: 0 }}
                                 title={chDisplay}
+                                aria-current={chActive ? 'true' : undefined}
                                 onClick={() =>
                                   selectAndClose({
                                     level: 'CHAPTER',
@@ -368,7 +378,24 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                                   })
                                 }
                               >
-                                <span className="em-tree-item__name">{chDisplay}</span>
+                                {ch.lessons.length > 0 ? (
+                                  <span
+                                    role="button"
+                                    tabIndex={-1}
+                                    aria-label={chOpen ? `Thu gọn ${chDisplay}` : `Mở rộng ${chDisplay}`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      toggleExpand(ch.id);
+                                    }}
+                                    style={{ display: 'inline-flex', alignItems: 'center', color: 'var(--text-muted)' }}
+                                  >
+                                    {chOpen ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
+                                  </span>
+                                ) : (
+                                  <span aria-hidden="true" style={{ width: 14, flexShrink: 0 }} />
+                                )}
+                                <IconLayers size={14} />
+                                <span className="trn-tree-node__label">{chDisplay}</span>
                               </button>
                             </div>
 
@@ -379,11 +406,16 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                                 const lClean = stripNodePrefix(l.title, 'lesson');
                                 const lDisplay = lTag ? `${lTag}: ${lClean}` : lClean;
                                 return (
-                                  <div key={l.id} className="em-tree-indent-leaf">
+                                  <div
+                                    key={l.id}
+                                    style={{ display: 'flex', alignItems: 'center', marginLeft: showCourseHeader ? 64 : 48 }}
+                                  >
                                     <button
                                       type="button"
-                                      className={`em-tree-item ${lActive ? 'is-active' : ''}`}
+                                      className={`trn-tree-node${lActive ? ' is-selected' : ''}`}
+                                      style={{ flex: 1, minWidth: 0 }}
                                       title={lDisplay}
+                                      aria-current={lActive ? 'true' : undefined}
                                       onClick={() =>
                                         selectAndClose({
                                           level: 'LESSON',
@@ -396,7 +428,8 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                                         })
                                       }
                                     >
-                                      <span className="em-tree-item__name">{lDisplay}</span>
+                                      <IconFile size={13} />
+                                      <span className="trn-tree-node__label">{lDisplay}</span>
                                     </button>
                                   </div>
                                 );
@@ -410,29 +443,33 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
 
             const crsDisplay = `${crs.code} - ${crs.title}`;
             return (
-              <div key={crs.id} className="em-tree-branch">
+              <div key={crs.id} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
                 {showCourseHeader && (
-                  <div className="em-tree-row">
+                  <div style={{ display: 'flex', alignItems: 'center' }}>
                     <button
                       type="button"
-                      className="em-tree-chevron"
-                      aria-label={crsOpen ? `Thu gọn ${crs.title}` : `Mở rộng ${crs.title}`}
-                      aria-expanded={crsOpen}
-                      onClick={() => toggleExpand(crs.id)}
-                    >
-                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                        {crsOpen ? <path d="m6 9 6 6 6-6" /> : <path d="m9 6 6 6-6 6" />}
-                      </svg>
-                    </button>
-                    <button
-                      type="button"
-                      className={`em-tree-item ${crsActive ? 'is-active' : ''}`}
+                      className={`trn-tree-node${crsActive ? ' is-selected' : ''}`}
+                      style={{ flex: 1, minWidth: 0 }}
                       title={crsDisplay}
+                      aria-current={crsActive ? 'true' : undefined}
                       onClick={() =>
                         selectAndClose({ level: 'COURSE', courseId: crs.id, title: crs.title, canEdit: crs.can_edit })
                       }
                     >
-                      <span className="em-tree-item__name">
+                      <span
+                        role="button"
+                        tabIndex={-1}
+                        aria-label={crsOpen ? `Thu gọn ${crs.title}` : `Mở rộng ${crs.title}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleExpand(crs.id);
+                        }}
+                        style={{ display: 'inline-flex', alignItems: 'center', color: 'var(--text-muted)' }}
+                      >
+                        {crsOpen ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
+                      </span>
+                      <IconBookOpen size={14} />
+                      <span className="trn-tree-node__label">
                         <strong>{crs.code}</strong> - {crs.title}
                       </span>
                     </button>

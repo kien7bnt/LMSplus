@@ -1,14 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useBreadcrumbTrail } from '../../../layout/BreadcrumbContext';
 import { ApiHttpError } from '../../../api/elearningClient';
 import { CourseStatus, masterApi, teachingApi } from '../../api';
 import {
+  ActionMenu,
   Btn,
+  CodeChip,
   ConfirmDialog,
   ErrorState,
   Loading,
   PageHeader,
+  SummaryRailLayout,
+  Tabs,
   errMsg,
   fmtDate,
   fmtMoney,
@@ -32,16 +36,16 @@ import { CourseInfoSubTab, CourseInfoTab } from './tab/CourseInfoTab';
 import { CourseOutlineTab } from './tab/CourseOutlineTab';
 import { CourseVersionsTab } from './tab/CourseVersionsTab';
 
-type Section = 'info' | 'content' | 'banks' | 'exam-bank' | 'versions' | 'wiki' | 'classes';
+type Section = 'info' | 'content' | 'banks' | 'exam-bank' | 'classes' | 'versions' | 'wiki';
 
-const SECTIONS: Array<{ id: Section; label: string }> = [
-  { id: 'info', label: 'Thông tin môn học' },
-  { id: 'classes', label: 'Lớp môn học sử dụng' },
-  { id: 'versions', label: 'Phiên bản & Ban hành' },
-  { id: 'content', label: 'Đề cương' },
+const COURSE_SECTIONS: Array<{ id: Section; label: string }> = [
+  { id: 'info', label: 'Thông tin & Chuẩn đầu ra' },
+  { id: 'content', label: 'Đề cương & Bài giảng' },
   { id: 'banks', label: 'Ngân hàng học liệu' },
-  { id: 'exam-bank', label: 'Kho Đề thi' },
+  { id: 'exam-bank', label: 'Kho đề thi' },
+  { id: 'classes', label: 'Lớp sử dụng' },
   { id: 'wiki', label: 'Wiki thuật ngữ' },
+  { id: 'versions', label: 'Phiên bản & Ban hành' },
 ];
 
 function resolveSection(raw: string | null, scope?: string | null): Section {
@@ -56,13 +60,12 @@ function resolveSection(raw: string | null, scope?: string | null): Section {
 }
 
 function resolveInfoSubTab(raw: string | null): CourseInfoSubTab {
-  if (raw === 'schedule_fee' || raw === 'ownership' || raw === 'prereq' || raw === 'clo' || raw === 'assessment') return raw;
+  if (raw === 'ownership' || raw === 'prereq' || raw === 'clo' || raw === 'assessment') return raw;
   return 'general';
 }
 
 const COURSE_INFO_SUB_LABELS: Record<CourseInfoSubTab, string> = {
-  general: 'Thông tin môn học',
-  schedule_fee: 'Thời lượng, phòng học, học phí',
+  general: 'Thông tin chung',
   ownership: 'Đơn vị chủ quản & Phân quyền',
   prereq: 'Môn tiên quyết',
   clo: 'Chuẩn đầu ra',
@@ -74,7 +77,6 @@ const COURSE_BANK_TAB_LABELS: Record<string, string> = {
   assignments: 'Ngân hàng bài tập',
   exam_templates: 'Ngân hàng bài kiểm tra',
   resources: 'Ngân hàng tài liệu',
-  assets: 'Kho dùng chung & Độc lập',
 };
 
 const COURSE_EXAM_BANK_TAB_LABELS: Record<string, string> = {
@@ -98,19 +100,17 @@ function formatUnofficialCoursePublishError(ex: unknown): string {
   return errMsg(ex);
 }
 
-// ------------------------------------------------------------------ Status dropdown (header quick switcher)
-
 const COURSE_STATUS_MENU: Array<{
   value: CourseStatus;
   label: string;
   desc: string;
   tone: 'warning' | 'success' | 'danger' | 'muted';
 }> = [
-    { value: 'DRAFT', label: 'Bản nháp', desc: 'Chưa công bố cho học viên', tone: 'warning' },
-    { value: 'PUBLISHED', label: 'Đã xuất bản', desc: 'Hiển thị với học viên các lớp sử dụng', tone: 'success' },
-    { value: 'INACTIVE', label: 'Ngừng hoạt động', desc: 'Tạm ngừng, không liên kết lớp mới', tone: 'danger' },
-    { value: 'ARCHIVED', label: 'Đã lưu trữ', desc: 'Ẩn khỏi danh sách mặc định, giữ dữ liệu', tone: 'muted' },
-  ];
+  { value: 'DRAFT', label: 'Bản nháp', desc: 'Chưa công bố cho học viên', tone: 'warning' },
+  { value: 'PUBLISHED', label: 'Đã xuất bản', desc: 'Hiển thị với học viên các lớp sử dụng', tone: 'success' },
+  { value: 'INACTIVE', label: 'Ngừng hoạt động', desc: 'Tạm ngừng, không liên kết lớp mới', tone: 'danger' },
+  { value: 'ARCHIVED', label: 'Đã lưu trữ', desc: 'Ẩn khỏi danh sách mặc định, giữ dữ liệu', tone: 'muted' },
+];
 
 const CourseStatusDropdown: React.FC<{
   status: CourseStatus;
@@ -188,8 +188,6 @@ const CourseStatusDropdown: React.FC<{
   );
 };
 
-// ------------------------------------------------------------------ Page Shell
-
 export const CourseDetailPage: React.FC = () => {
   const { courseId = '' } = useParams();
   const [params, setParams] = useSearchParams();
@@ -229,7 +227,10 @@ export const CourseDetailPage: React.FC = () => {
           { label: COURSE_EXAM_BANK_TAB_LABELS[bankSubTab] || 'Câu hỏi Khảo thí' },
         ];
       }
-      return [...base, { label: SECTIONS.find((s) => s.id === section)?.label || 'Thông tin môn học' }];
+      if (section === 'wiki') return [...base, { label: 'Wiki thuật ngữ' }];
+      if (section === 'versions') return [...base, { label: 'Phiên bản & Ban hành' }];
+      if (section === 'classes') return [...base, { label: 'Lớp môn học sử dụng' }];
+      return [...base, { label: 'Đề cương & Bài giảng' }];
     })()
   );
 
@@ -290,145 +291,168 @@ export const CourseDetailPage: React.FC = () => {
     ARCHIVED: 'Khóa học được lưu trữ, ẩn khỏi danh sách mặc định. Dữ liệu được giữ nguyên.',
   };
 
+  const menuActions = [
+    ...(isDraftEditable
+      ? [
+          {
+            id: 'edit-course',
+            label: 'Sửa thông tin môn học',
+            icon: <IconPencil size={15} />,
+            onClick: () => setEditOpen(true),
+          },
+        ]
+      : []),
+    ...(c.capabilities.can_duplicate
+      ? [
+          {
+            id: 'dup-course',
+            label: 'Sao chép thành môn mới',
+            icon: <IconCopy size={15} />,
+            onClick: () => setDupOpen(true),
+          },
+        ]
+      : []),
+    ...(canDeletePerm
+      ? [
+          {
+            id: 'del-course',
+            label: 'Xóa môn học',
+            icon: <IconTrash size={15} />,
+            tone: 'danger' as const,
+            disabled: !canDeleteCourse,
+            title: c.classes.length > 0 ? 'Không thể xóa môn học đã đưa vào sử dụng cho lớp học' : 'Xóa môn học',
+            onClick: () => setDeleteOpen(true),
+          },
+        ]
+      : []),
+  ];
+
   return (
     <div className="t-page t-course-detail-page">
-      <div className="t-course-hero">
-        <PageHeader
-          title={c.title}
-          subtitle={
-            <span className="t-course-hero__meta">
-              <span className="t-code-plain tabular-nums">{c.code}</span>
-              {c.department_name && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>{c.department_name}</span>
-                </>
-              )}
-              <span aria-hidden="true">·</span>
-              <span className="tabular-nums">Cập nhật {fmtDate(c.updated_at)}</span>
-            </span>
-          }
-          actions={
-            <>
-              {canManage && (
-                <CourseStatusDropdown
-                  status={c.status}
-                  disabled={lifecycleStatus === 'PENDING_APPROVAL'}
-                  onSelect={(next) => setStatusConfirm(next)}
-                />
-              )}
-              {canManage && lifecycleStatus === 'PUBLISHED' && (
-                <Btn variant="primary" loading={openingVersion} onClick={openNewDraftVersion} icon={<IconPlus size={15} />}>
-                  Mở phiên bản biên soạn mới
-                </Btn>
-              )}
-              {isDraftEditable && (
-                <Btn variant="primary" icon={<IconPencil size={15} />} onClick={() => setEditOpen(true)}>
-                  Sửa thông tin
-                </Btn>
-              )}
-              {c.capabilities.can_duplicate && (
-                <Btn variant="secondary" icon={<IconCopy size={15} />} onClick={() => setDupOpen(true)}>
-                  Sao chép
-                </Btn>
-              )}
-              {canDeletePerm && (
-                <Btn
-                  variant="danger"
-                  icon={<IconTrash size={15} />}
-                  disabled={!canDeleteCourse}
-                  onClick={() => setDeleteOpen(true)}
-                  title={
-                    c.classes.length > 0
-                      ? 'Không thể xóa môn học đã đưa vào sử dụng cho lớp học'
-                      : 'Xóa môn học'
-                  }
-                >
-                  Xóa môn học
-                </Btn>
-              )}
-            </>
-          }
-        />
-
-        <nav className="t-sidenav t-course-nav" aria-label="Mục quản lý môn học">
-          {SECTIONS.map((s) => (
-            <button key={s.id} type="button" aria-current={section === s.id} onClick={() => setParams({ section: s.id })}>
-              {s.label}
-            </button>
-          ))}
-        </nav>
-      </div>
-
-      {section !== 'banks' && section !== 'exam-bank' && section !== 'wiki' && section !== 'content' && (
-      <div className="t-stats t-course-stats">
-        <div className="t-stat t-course-stat">
-          <span className="t-stat__label">Đề cương môn học</span>
-          <div className="t-stat__triple tabular-nums">
-            <span className="t-stat__triple-item">
-              <strong>{topicsCount}</strong>
-              <span>chủ đề</span>
-            </span>
-            <span className="t-stat__triple-sep" aria-hidden="true">·</span>
-            <span className="t-stat__triple-item">
-              <strong>{c.chapters_count}</strong>
-              <span>chương</span>
-            </span>
-            <span className="t-stat__triple-sep" aria-hidden="true">·</span>
-            <span className="t-stat__triple-item">
-              <strong>{c.lessons_count}</strong>
-              <span>bài học</span>
-            </span>
-          </div>
-          <span className="t-stat__hint tabular-nums">{c.classes.length} lớp học đang sử dụng</span>
-        </div>
-
-        <div className="t-stat t-course-stat">
-          <span className="t-stat__label">Trạng thái &amp; Phiên bản</span>
-          <strong className="t-stat__value">{label('course', c.status)}</strong>
-          <span className="t-stat__hint tabular-nums">
-            {label('lifecycleStatus', lifecycleStatus)} ({versionCode})
+      <PageHeader
+        title={c.title}
+        subtitle={
+          <span className="t-course-hero__meta">
+            <CodeChip>{c.code}</CodeChip>
+            {c.department_name && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{c.department_name}</span>
+              </>
+            )}
+            <span aria-hidden="true">·</span>
+            <span className="tabular-nums">Cập nhật {fmtDate(c.updated_at)}</span>
           </span>
-        </div>
+        }
+        actions={
+          <>
+            {canManage && (
+              <CourseStatusDropdown
+                status={c.status}
+                disabled={lifecycleStatus === 'PENDING_APPROVAL'}
+                onSelect={(next) => setStatusConfirm(next)}
+              />
+            )}
+            {canManage && lifecycleStatus === 'PUBLISHED' ? (
+              <Btn variant="primary" loading={openingVersion} onClick={openNewDraftVersion} icon={<IconPlus size={15} />}>
+                Mở phiên bản mới
+              </Btn>
+            ) : (
+              <Link className="t-btn t-btn--primary" to={`/teaching/courses/${c.id}/studio`}>
+                Mở Lesson Studio
+              </Link>
+            )}
+            <ActionMenu items={menuActions} />
+          </>
+        }
+      />
 
-        <div className="t-stat t-course-stat">
-          <span className="t-stat__label">Số tiết môn học</span>
-          <strong className="t-stat__value tabular-nums">{totalClassPeriods} tiết</strong>
-          <span className="t-stat__hint tabular-nums">
-            {totalHours} giờ ({theoryPeriods} LT · {practicePeriods} TH) + {selfStudyPeriods} tự học
-          </span>
-        </div>
+      <Tabs
+        active={section}
+        onChange={(id) => {
+          const next = id as Section;
+          setParams({ section: next });
+        }}
+        tabs={COURSE_SECTIONS}
+      />
 
-        <div className="t-stat t-course-stat">
-          <span className="t-stat__label">Học phí tham khảo</span>
-          <strong className="t-stat__value tabular-nums">{fmtMoney(tuitionFee)}</strong>
-          <span className="t-stat__hint">Cộng tự động vào Khung CT</span>
-        </div>
-      </div>
-      )}
-
-      <div className="t-split"> 
-        {section === 'info' && (
+      {section === 'info' &&
+        (infoSubTab === 'clo' || infoSubTab === 'assessment' ? (
           <CourseInfoTab
             course={c}
             activeSubTab={infoSubTab}
             onSubTabChange={(next) => setParams({ section: 'info', sub: next })}
             onChanged={reloadAll}
           />
-        )}
-        {section === 'content' && (
-          <CourseOutlineTab
-            course={c}
-            onChanged={reloadAll}
-            setOutline={(o) => setData({ ...c, outline: o })}
-          />
-        )}
-        {section === 'banks' && <BanksPage key={`course-banks-${c.id}`} embeddedCourseId={c.id} lockedScope="TEACHING_BANK" />}
-        {section === 'exam-bank' && <BanksPage key={`course-exam-bank-${c.id}`} embeddedCourseId={c.id} lockedScope="EXAM_BANK" />}
-        {section === 'wiki' && <CourseWikiPanel courseId={c.id} />}
-        {section === 'classes' && <CourseClassesTab course={c} />}
-        {section === 'versions' && <CourseVersionsTab course={c} onCourseChanged={reloadAll} />}
-      </div>
+        ) : (
+          <SummaryRailLayout
+            railTitle="Tóm tắt môn học"
+            railBadge={<span className="t-version-pill tabular-nums">{versionCode}</span>}
+            metrics={[
+              {
+                label: 'Cấu trúc đề cương',
+                value: `${topicsCount} chủ đề · ${c.chapters_count} chương`,
+                hint: `${c.lessons_count} bài học · ${c.classes.length} lớp đang sử dụng`,
+              },
+              {
+                label: 'Trạng thái',
+                value: label('course', c.status),
+                hint: `${label('lifecycleStatus', lifecycleStatus)} (${versionCode})`,
+              },
+              {
+                label: 'Thời lượng chuẩn',
+                value: `${totalClassPeriods} tiết (${totalHours} giờ)`,
+                hint: `${theoryPeriods} LT · ${practicePeriods} TH + ${selfStudyPeriods} tự học`,
+              },
+              {
+                label: 'Học phí tham khảo',
+                value: fmtMoney(tuitionFee),
+                hint: 'Cộng tự động vào Khung CT',
+              },
+            ]}
+            primaryAction={
+              <Link className="t-btn t-btn--primary" to={`/teaching/courses/${c.id}/studio`}>
+                Mở Lesson Studio
+              </Link>
+            }
+            secondaryAction={
+              isDraftEditable ? (
+                <Btn variant="secondary" onClick={() => setEditOpen(true)}>
+                  Sửa thông tin cơ bản
+                </Btn>
+              ) : undefined
+            }
+          >
+            <CourseInfoTab
+              course={c}
+              activeSubTab={infoSubTab}
+              onSubTabChange={(next) => setParams({ section: 'info', sub: next })}
+              onChanged={reloadAll}
+            />
+          </SummaryRailLayout>
+        ))}
+
+      {section === 'content' && (
+        <CourseOutlineTab
+          course={c}
+          onChanged={reloadAll}
+          setOutline={(o) => setData({ ...c, outline: o })}
+        />
+      )}
+
+      {section === 'banks' && (
+        <BanksPage key={`course-banks-${c.id}`} embeddedCourseId={c.id} lockedScope="TEACHING_BANK" />
+      )}
+
+      {section === 'exam-bank' && (
+        <BanksPage key={`course-exam-bank-${c.id}`} embeddedCourseId={c.id} lockedScope="EXAM_BANK" />
+      )}
+
+      {section === 'classes' && <CourseClassesTab course={c} />}
+
+      {section === 'versions' && <CourseVersionsTab course={c} onCourseChanged={reloadAll} />}
+
+      {section === 'wiki' && <CourseWikiPanel courseId={c.id} />}
 
       {editOpen && me.data && (
         <CourseFormModal

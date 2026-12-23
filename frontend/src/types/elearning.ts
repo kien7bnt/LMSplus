@@ -12,7 +12,7 @@ export type UserRole =
   | 'ADMIN'
   | 'SUPER_ADMIN';
 
-export type ThemeMode = 'airbnb-light' | 'cinema-dark' | 'babu-academy';
+export type ThemeMode = 'airbnb-light';
 
 export interface TAPermissionFlags {
   can_manage_materials: boolean;

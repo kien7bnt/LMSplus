@@ -7,7 +7,7 @@ import { apiRequest, apiDownload } from '../api/elearningClient';
 
 const T = '/api/v1/teaching';
 
-import type { CourseStatus, ClassStatus, ClassOrigin, DeliveryMode, AttendanceStatus, LessonStatus, CompletionRule, QuestionType, MarkerBehavior, QuizKind, Paged, AttendancePolicy, TeachingMe, Course, OutlineLesson, EnrollmentSource, CourseTopicSummary, OutlineChapter, CourseDetail, CourseStats, BlockType, BlockDisplayConfig, LessonBlock, QuestionOptionSpec, QuestionSpec, QuestionBankItem, VideoQuizMarker, StudentVideoMarker, VideoWatchProgress, QuizBlockState, MarkerSubmitResult, QuizSubmitResult, LessonEditorData, Resource, StudioCourseData, StudioClassData, StudioClassLessonData, LessonVersionItem, VideoLinkValidation, ClassQuizAnalytics, YouTubeCheck, StaffMember, SessionSummary, VirtualProviderType, VirtualAttendanceStatus, VirtualSyncStatus, VirtualRoomSummary, VirtualProviderConfig, VirtualParticipantSession, VirtualMergedInterval, VirtualAttendanceRow, VirtualAttendanceRules, VirtualSessionDetail, VirtualJoinResult, VirtualAttendanceHistory, ClassCapabilities, ClassSummary, ClassDetail, RosterStudent, EnrollResult, AttendanceRow, AttendanceSheet, AttendanceHistoryItem, AttendanceStats, QrState, Dashboard, LearnClass, LearnClassDetail, LearnLesson, CurriculumStatus, CohortStatus, ExamScopeType, ScoringPolicy, AssignmentSubmissionType, LeaveRequestStatus, LeaveReasonCategory, ForumCategory, CurriculumItem, CurriculumSubjectItem, CohortSummary, CurriculumDetail, CohortStudentProgressRow, CohortDetail, ContentTreeLesson, ContentTreeChapter, ContentTreeTopic, CourseVersionSummary, WikiPageItem, WikiPageDetail, BankTreeCourse, BankQuestionRow, AssignmentBankItem, BankResourceItem, ClassExamItem, StudentExamItem, RubricItem, RubricScoreItem, GradeAppealItem, ClassAssignmentItem, AssignmentSubmissionRow, StudentAssignmentItem, LeaveRequestItem, ForumInfo, ForumThreadItem, ForumReplyItem, NotificationItem, StudentOverviewData, ExamAttemptDetail, LifecycleStatus, RoomType, AssessmentSourceType, AssessmentComponentItem, SessionPlanItem, CourseTrainingProfile, CourseSyllabusData, CourseVersionCompareData, CurriculumStageItem, CurriculumStructureSubject, CurriculumServiceFeeItem, CurriculumStructureTotals, CurriculumBlueprintData, CurriculumVersionCompareData, CampusItem, ClassroomItem, ShiftPresetItem, AcademicHolidayItem, InstructorAvailabilityItem, FacilitiesOverview, TimetableSessionItem, UnscheduledSessionItem, TimetableGridData, TimetableSlotHint, TimetableAuditReport, InstructorQuotaRow, TeachingHoursAnalytics, TeachingTimesheetItem, TeachingTimesheetLineItem, DepartmentMembershipItem, CourseOwnershipData, CourseOwnershipTransferItem, CourseDepartmentRelationItem, CourseCloItem, CurriculumPloItem, PloCloMatrixData, PloCloMappingItem, PloCloCoverageData, BloomLevel, BankScope, AssetKind, AssetWorkflowStatus, ShareMode, AssetPermissionRole, ResourceRole, WorkflowLevelDef, WorkflowConfigItem, ResourceAssetItem, ResourceAssetDetail, ExamBankInventory, ExamMatrix2DConfig, ExamBlueprintValidationResult, ExamBlueprintRule, ExamBlueprintItem, ExamBlueprintPreview, ExamPaperSetItem, ExamPaperSetDetail, ExamPaperVariantItem, ExamPaperVariantDetail, PaperSetOverlapSimulation, DuplicateQuestionScanResult, CourseExamTemplateItem, OutcomeGroupItem, CourseOutcomesData, CourseOutcomeItem, AssessmentSourceCandidate, AssessmentSourceLinkItem, OutcomeSourceType, CurriculumOutcomesData, ProgramOutcomeItem, ClassOutcomesData, OutcomeEvaluationLogItem, CohortOutcomesReportData, CohortOutcomeSyncPreview, CohortCompletionCheckData, StudentCohortOutcomesItem, StudentClassOutcomesData } from './apiTypes';
+import type { CourseStatus, ClassStatus, ClassOrigin, DeliveryMode, AttendanceStatus, LessonStatus, CompletionRule, QuestionType, MarkerBehavior, QuizKind, Paged, AttendancePolicy, TeachingMe, TenantSettings, TenantSummary, TenantMemberItem, Course, OutlineLesson, EnrollmentSource, CourseTopicSummary, OutlineChapter, CourseDetail, CourseStats, BlockType, BlockDisplayConfig, LessonBlock, QuestionOptionSpec, QuestionSpec, QuestionBankItem, VideoQuizMarker, StudentVideoMarker, VideoWatchProgress, QuizBlockState, MarkerSubmitResult, QuizSubmitResult, LessonEditorData, Resource, StudioCourseData, StudioClassData, StudioClassLessonData, LessonVersionItem, VideoLinkValidation, ClassQuizAnalytics, YouTubeCheck, StaffMember, SessionSummary, VirtualProviderType, VirtualAttendanceStatus, VirtualSyncStatus, VirtualRoomSummary, VirtualProviderConfig, VirtualParticipantSession, VirtualMergedInterval, VirtualAttendanceRow, VirtualAttendanceRules, VirtualSessionDetail, VirtualJoinResult, VirtualAttendanceHistory, ClassCapabilities, ClassSummary, ClassDetail, RosterStudent, EnrollResult, AttendanceRow, AttendanceSheet, AttendanceHistoryItem, AttendanceStats, QrState, Dashboard, LearnClass, LearnClassDetail, LearnLesson, CurriculumStatus, CohortStatus, ExamScopeType, ScoringPolicy, AssignmentSubmissionType, LeaveRequestStatus, LeaveReasonCategory, ForumCategory, ForumReactionType, CurriculumItem, CurriculumSubjectItem, CohortSummary, CurriculumDetail, CohortStudentProgressRow, CohortDetail, ContentTreeLesson, ContentTreeChapter, ContentTreeTopic, CourseVersionSummary, WikiPageItem, WikiPageDetail, BankTreeCourse, BankQuestionRow, AssignmentBankItem, BankResourceItem, ClassExamItem, StudentExamItem, RubricItem, RubricScoreItem, GradeAppealItem, ClassAssignmentItem, AssignmentSubmissionRow, StudentAssignmentItem, LeaveRequestItem, ForumInfo, ForumThreadItem, ForumReplyItem, NotificationItem, StudentOverviewData, ExamAttemptDetail, LifecycleStatus, RoomType, AssessmentSourceType, AssessmentComponentItem, SessionPlanItem, CourseTrainingProfile, CourseSyllabusData, CourseVersionCompareData, CurriculumStageItem, CurriculumStructureSubject, CurriculumServiceFeeItem, CurriculumStructureTotals, CurriculumBlueprintData, CurriculumVersionCompareData, CampusItem, ClassroomItem, ShiftPresetItem, AcademicHolidayItem, InstructorAvailabilityItem, FacilitiesOverview, TimetableSessionItem, UnscheduledSessionItem, TimetableGridData, TimetableSlotHint, TimetableAuditReport, InstructorQuotaRow, TeachingHoursAnalytics, TeachingTimesheetItem, TeachingTimesheetLineItem, DepartmentMembershipItem, CourseOwnershipData, CourseOwnershipTransferItem, CourseDepartmentRelationItem, CourseCloItem, CurriculumPloItem, PloCloMatrixData, PloCloMappingItem, PloCloCoverageData, BloomLevel, BankScope, AssetKind, AssetWorkflowStatus, ShareMode, AssetPermissionRole, ResourceRole, WorkflowLevelDef, WorkflowConfigItem, ResourceAssetItem, ResourceAssetDetail, ExamBankInventory, ExamMatrix2DConfig, ExamBlueprintValidationResult, ExamBlueprintRule, ExamBlueprintItem, ExamBlueprintPreview, ExamPaperSetItem, ExamPaperSetDetail, ExamPaperVariantItem, ExamPaperVariantDetail, PaperSetOverlapSimulation, DuplicateQuestionScanResult, CourseExamTemplateItem, OutcomeGroupItem, CourseOutcomesData, CourseOutcomeItem, AssessmentSourceCandidate, AssessmentSourceLinkItem, OutcomeSourceType, CurriculumOutcomesData, ProgramOutcomeItem, ClassOutcomesData, OutcomeEvaluationLogItem, CohortOutcomesReportData, CohortOutcomeSyncPreview, CohortCompletionCheckData, StudentCohortOutcomesItem, StudentClassOutcomesData } from './apiTypes';
 export * from './apiTypes';
 
 const qs = (params: Record<string, string | number | boolean | undefined | null>) => {
@@ -47,7 +47,11 @@ export interface DepartmentItem {
   description: string;
   is_active: boolean;
   courses_count?: number;
+  curricula_count?: number;
+  cohorts_count?: number;
   members_count?: number;
+  instructors_count?: number;
+  students_count?: number;
   active_classes_count?: number;
   created_at: string;
   updated_at: string;
@@ -91,11 +95,13 @@ export interface DepartmentSummary {
     membership_id?: string | null;
     membership_type?: 'PRIMARY' | 'CONCURRENT';
     position_title?: string;
+    position_label?: string;
     position_code?: string | null;
     effective_from?: string | null;
     effective_to?: string | null;
     is_primary_dept?: boolean;
   }>;
+  personnel_positions?: Array<{ title: string; count: number }>;
   can_approve_academic: boolean;
 }
 
@@ -211,7 +217,7 @@ export const teachingApi = {
 
   // Tổ chức / Khoa / Bộ môn
   listDepartments: (p: { q?: string; active_only?: 1 | 0 } = {}) =>
-    get<{ items: DepartmentItem[]; capabilities: { can_manage: boolean }; summary?: { total_unique_staff: number } }>(`/departments${qs(p)}`),
+    get<{ items: DepartmentItem[]; capabilities: { can_manage: boolean; can_delete?: boolean }; summary?: { total_unique_staff: number } }>(`/departments${qs(p)}`),
   getDepartmentSummary: (id: string) => get<DepartmentSummary>(`/departments/${id}/summary`),
   createDepartment: (body: { code: string; name: string; org_type?: DepartmentItem['org_type']; parent_id?: string | null; head_user_id?: string | null; description?: string; is_active?: boolean }) =>
     send<DepartmentItem>('POST', '/departments', body),
@@ -660,6 +666,13 @@ export const masterApi = {
   updateTopic: (topicId: string, body: Partial<{ code: string; title: string; description: string; status: LessonStatus; sort_order: number }>) =>
     send<CourseTopicSummary>('PATCH', `/topics/${topicId}`, body),
   deleteTopic: (topicId: string) => send<{ deleted_id: string }>('DELETE', `/topics/${topicId}`),
+  reorderCourseTree: (
+    courseId: string,
+    body: {
+      topics: Array<{ id: string; chapters: Array<{ id: string; lesson_ids: string[] }> }>;
+      ungrouped_chapters?: Array<{ id: string; lesson_ids: string[] }>;
+    }
+  ) => send<{ topics: ContentTreeTopic[] }>('PUT', `/courses/${courseId}/tree-reorder`, body),
   listCourseVersions: (courseId: string) =>
     get<{ course_id: string; has_unpublished_snapshot_changes: boolean; items: CourseVersionSummary[] }>(`/courses/${courseId}/versions`),
   publishCourseVersion: (courseId: string, body: { version_label?: string; changelog_note?: string }) =>
@@ -695,6 +708,7 @@ export const masterApi = {
     bank_scope?: BankScope | 'ALL';
     workflow_status?: AssetWorkflowStatus | '';
     calibration_status?: 'all' | 'calibrated' | 'uncalibrated';
+    min_responses?: number;
     clo_id?: string;
     bloom_level?: BloomLevel;
     only_official?: boolean | number;
@@ -735,7 +749,7 @@ export const masterApi = {
   }) => send<DuplicateQuestionScanResult>('POST', '/banks/questions/check-duplicates', body),
   bulkActionQuestions: (body: {
     ids: string[];
-    action: 'delete' | 'set_difficulty' | 'submit_review' | 'move_curriculum';
+    action: 'delete' | 'set_difficulty' | 'submit_review' | 'approve' | 'move_curriculum';
     difficulty?: 'EASY' | 'MEDIUM' | 'HARD' | 'VERY_HARD';
     topic_id?: string | null;
     chapter_id?: string | null;
@@ -757,6 +771,7 @@ export const masterApi = {
     page_size?: number;
   } = {}) =>
     get<Paged<AssignmentBankItem>>(`/banks/assignments${qs(p)}`),
+  getAssignmentBankItem: (id: string) => get<AssignmentBankItem>(`/banks/assignments/${id}`),
   createAssignmentBankItem: (body: Record<string, unknown> & { bank_scope?: BankScope; lesson_id?: string | null }) =>
     send<AssignmentBankItem>('POST', '/banks/assignments', body),
   updateAssignmentBankItem: (id: string, body: Record<string, unknown>) => send<AssignmentBankItem>('PATCH', `/banks/assignments/${id}`, body),
@@ -913,13 +928,21 @@ export const masterApi = {
       course_forum: r.course_forum ? { ...r.course_forum, forum: normalizeForum(r.course_forum.forum) } : null,
     };
   },
-  createForumThread: (forumId: string, body: { category: ForumCategory; title: string; body: string; lesson_id?: string | null; is_pinned?: boolean }) =>
+  createForumThread: (forumId: string, body: { category: ForumCategory; title?: string; body: string; image_url?: string | null; lesson_id?: string | null; is_pinned?: boolean }) =>
     send<ForumThreadItem>('POST', `/forums/${forumId}/threads`, body),
   getForumThread: async (threadId: string) => {
     const r = await get<{ forum: RawForumDto; can_moderate: boolean; thread: ForumThreadItem; replies: ForumReplyItem[] }>(`/forum-threads/${threadId}`);
     return { ...r, forum: normalizeForum(r.forum) };
   },
-  createForumReply: (threadId: string, body: string) => send<ForumReplyItem>('POST', `/forum-threads/${threadId}/replies`, { body }),
+  createForumReply: (threadId: string, body: string, parentReplyId?: string | null) =>
+    send<ForumReplyItem>('POST', `/forum-threads/${threadId}/replies`, {
+      body,
+      parent_reply_id: parentReplyId || undefined,
+    }),
+  deleteForumThread: (threadId: string) =>
+    send<{ deleted_id: string }>('DELETE', `/forum-threads/${threadId}`),
+  deleteForumReply: (replyId: string) =>
+    send<{ deleted_id: string }>('DELETE', `/forum-replies/${replyId}`),
   moderateForumThread: (
     threadId: string,
     body: { is_pinned?: boolean; is_locked?: boolean; is_hidden?: boolean; action?: 'PIN' | 'UNPIN' | 'LOCK' | 'UNLOCK' | 'HIDE' | 'UNHIDE'; reason?: string },
@@ -941,8 +964,15 @@ export const masterApi = {
         : undefined);
     return send<ForumReplyItem>('POST', `/forum-replies/${replyId}/moderate`, { action, reason: body.reason });
   },
-  toggleForumHelpful: (target_type: 'THREAD' | 'REPLY', target_id: string) =>
-    send<{ helpful_by_me: boolean; helpful_count: number }>('POST', '/forum-helpful', { target_type, target_id }),
+  toggleForumHelpful: (target_type: 'THREAD' | 'REPLY', target_id: string, reaction_type?: ForumReactionType) =>
+    send<{
+      target_type: 'THREAD' | 'REPLY';
+      target_id: string;
+      helpful_by_me: boolean;
+      helpful_count: number;
+      my_reaction: ForumReactionType | null;
+      reactions: Partial<Record<ForumReactionType, number>>;
+    }>('POST', '/forum-helpful', { target_type, target_id, reaction_type }),
   createForumReport: (body: { target_type: 'THREAD' | 'REPLY'; target_id: string; reason: string }) =>
     send<unknown>('POST', '/forum-reports', body),
   listForumReports: (forumId: string) =>
@@ -1486,6 +1516,14 @@ export const masterApi = {
       outcome_ids: string[];
     }>
   ) => send<CourseExamTemplateItem>('PATCH', `/courses/${courseId}/exam-templates/${templateId}`, body),
+  getCourseExamTemplateDetail: (courseId: string, templateId: string) =>
+    get<import('./apiTypes').CourseExamTemplateDetail>(`/courses/${courseId}/exam-templates/${templateId}`),
+  approveCourseExamTemplate: (
+    courseId: string,
+    templateId: string,
+    action: 'SUBMIT_REVIEW' | 'APPROVE' | 'RETURN_DRAFT' = 'APPROVE'
+  ) =>
+    send<CourseExamTemplateItem>('POST', `/courses/${courseId}/exam-templates/${templateId}/approve`, { action }),
   deleteCourseExamTemplate: (courseId: string, templateId: string) =>
     send<{ deleted_id: string }>('DELETE', `/courses/${courseId}/exam-templates/${templateId}`),
   syncClassTemplates: (classId: string) =>
@@ -1513,6 +1551,7 @@ export const masterApi = {
   createCourseOutcome: (
     courseId: string,
     body: {
+      code?: string;
       name: string;
       description?: string;
       group_id?: string | null;
@@ -1526,6 +1565,7 @@ export const masterApi = {
   updateCourseOutcome: (
     outcomeId: string,
     body: Partial<{
+      code: string;
       name: string;
       description: string;
       group_id: string | null;
@@ -1634,6 +1674,90 @@ export const masterApi = {
 
 };
 
+/** API quản trị đa trung tâm đào tạo ngắn hạn (Multi-Tenant Training Centers). */
+export const tenantsApi = {
+  list: (p: { q?: string; include_inactive?: boolean | number } = {}) =>
+    get<{
+      items: TenantSummary[];
+      current_tenant_id: string;
+      capabilities: { can_create: boolean; can_manage_current: boolean; can_switch: boolean };
+    }>(`/tenants${qs({ q: p.q, include_inactive: p.include_inactive ? 1 : undefined })}`),
+  current: () =>
+    get<{
+      tenant: TenantSummary;
+      capabilities: { can_create: boolean; can_manage_current: boolean; can_switch: boolean };
+    }>('/tenants/current'),
+  create: (body: {
+    code: string;
+    name: string;
+    short_name?: string;
+    center_type?: string;
+    contact_email?: string;
+    contact_phone?: string;
+    address?: string;
+    timezone?: string;
+    max_active_students?: number;
+    settings?: TenantSettings;
+    admin_email?: string;
+    admin_password?: string;
+    admin_full_name?: string;
+    admin_code?: string;
+    admin_user?: { full_name: string; email: string; code?: string; password: string };
+  }) =>
+    send<{
+      tenant: TenantSummary;
+      admin_user: { id: string; code: string; email: string; full_name: string; roles: string[] } | null;
+    }>('POST', '/tenants', body),
+  update: (
+    id: string,
+    body: Partial<{
+      name: string;
+      short_name: string;
+      center_type: string;
+      contact_email: string;
+      contact_phone: string;
+      address: string;
+      timezone: string;
+      max_active_students: number;
+      is_active: boolean;
+      settings: TenantSettings;
+    }>
+  ) => send<{ tenant: TenantSummary }>('PATCH', `/tenants/${id}`, body),
+  listMembers: (id: string) =>
+    get<{ tenant: { id: string; code: string; name: string }; items: TenantMemberItem[] }>(`/tenants/${id}/members`),
+  assignMember: (id: string, body: { user_id?: string; email?: string; roles?: string[] }) =>
+    send<{ user_id: string; tenant_id: string; roles: string[]; email: string; full_name: string }>('POST', `/tenants/${id}/members`, body),
+  removeMember: (id: string, userId: string) =>
+    send<{ removed_user_id: string; tenant_id: string }>('DELETE', `/tenants/${id}/members/${userId}`),
+};
+
+
+export const learningIntelligenceApi = {
+  access: () =>
+    get<{ visible: boolean; can_manage_settings: boolean; enabled: boolean; course_count: number | null; reason: string }>(
+      '/learning-intelligence/access'
+    ),
+  me: (params?: { target_score?: number; student_id?: string }) => {
+    const q = new URLSearchParams();
+    if (params?.target_score) q.set('target_score', String(params.target_score));
+    if (params?.student_id) q.set('student_id', params.student_id);
+    const qs = q.toString();
+    return get<import('./apiTypes').LearningIntelligenceReport>(`/learning-intelligence/me${qs ? `?${qs}` : ''}`);
+  },
+  overview: (params?: { target_score?: number }) => {
+    const q = new URLSearchParams();
+    if (params?.target_score) q.set('target_score', String(params.target_score));
+    const qs = q.toString();
+    return get<import('./apiTypes').LearningIntelligenceOverview>(`/learning-intelligence/overview${qs ? `?${qs}` : ''}`);
+  },
+  getSettings: () =>
+    get<import('./apiTypes').LearningIntelligenceSettings>('/learning-intelligence/settings'),
+  updateSettings: (body: {
+    enabled: boolean;
+    default_target_score: number;
+    courses: Array<{ course_id: string; skill_mode: import('./apiTypes').LearningIntelligenceSkillMode }>;
+  }) => send<Partial<import('./apiTypes').LearningIntelligenceSettings>>('PUT', '/learning-intelligence/settings', body),
+};
 
 /** Tải Blob xuống máy người dùng. */
 export function saveBlob(result: { blob: Blob; filename: string } | { url: string }) {

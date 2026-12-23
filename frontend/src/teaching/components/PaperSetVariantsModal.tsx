@@ -245,7 +245,7 @@ export const PaperSetVariantsModal: React.FC<PaperSetVariantsModalProps> = ({
                       onClick={() => inspectVariant(v.id)}
                     >
                       <span className="t-small t-muted">Mã đề</span>
-                      <strong className="tabular-nums" style={{ fontSize: 18, fontFamily: 'var(--font-mono)' }}>
+                      <strong className="tabular-nums" style={{ fontSize: 18, fontFamily: 'var(--font-sans)' }}>
                         {v.variant_code}
                       </strong>
                       <span className="t-small tabular-nums">

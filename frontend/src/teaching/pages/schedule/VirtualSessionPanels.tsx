@@ -277,7 +277,7 @@ export const ConfigureVirtualRoomModal: React.FC<{
         {mode === 'EDIT_CURRENT' && currentRoom?.is_sandbox_room && (
           <div className="t-notice t-notice--warning t-field--wide">
             <strong>Phòng hiện tại đang dùng link mô phỏng (Sandbox):</strong> Đường dẫn{' '}
-            <code style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>{currentRoom.join_url}</code> là link thử nghiệm nội bộ
+            <code style={{ fontFamily: 'var(--font-sans)', fontSize: 12 }}>{currentRoom.join_url}</code> là link thử nghiệm nội bộ
             {currentRoom.provider === 'ZOOM' ? <> (mở trên Zoom thật sẽ báo lỗi <code>3.001</code>)</> : null}. Hãy dán link phòng học thật của bạn vào ô bên dưới để thay thế.
           </div>
         )}

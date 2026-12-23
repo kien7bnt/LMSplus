@@ -14,6 +14,17 @@ import type {
   WikiTermPopoverData,
 } from '../types/elearning';
 
+export interface TenantBrief {
+  id: string;
+  code: string;
+  name: string;
+  short_name?: string;
+  center_type?: string;
+  primary_color?: string;
+  is_active?: boolean;
+  roles?: string[];
+}
+
 export interface AuthenticatedUser {
   id: string;
   code: string;
@@ -24,6 +35,10 @@ export interface AuthenticatedUser {
   role_labels?: Record<string, string>;
   permissions?: string[];
   department_id: string | null;
+  tenant_id?: string | null;
+  home_tenant_id?: string | null;
+  tenant?: TenantBrief | null;
+  available_tenants?: TenantBrief[];
 }
 
 export interface LeaveRequestRecord {
@@ -61,10 +76,12 @@ export interface BootstrapPayload {
 }
 
 const AUTH_STORAGE_KEY = 'lmsplus_auth_session_v2';
+const TENANT_STORAGE_KEY = 'lmsplus_active_tenant_id_v1';
 
 let currentJwtToken: string | null = null;
 let currentRefreshToken: string | null = null;
 let currentAuthUser: AuthenticatedUser | null = null;
+let currentTenantId: string | null = null;
 let inflightRefreshPromise: Promise<boolean> | null = null;
 
 try {
@@ -75,14 +92,49 @@ try {
     currentRefreshToken = parsed.refresh_token || null;
     currentAuthUser = parsed.user || null;
   }
+  const savedTenant = localStorage.getItem(TENANT_STORAGE_KEY);
+  if (savedTenant) {
+    currentTenantId = savedTenant.trim() || null;
+  }
 } catch {
   // ignore storage errors
+}
+
+export function getActiveTenantId(): string | null {
+  return currentTenantId || currentAuthUser?.tenant_id || null;
+}
+
+export function setActiveTenantId(tenantId: string | null, reloadPage = false): void {
+  const normalized = tenantId ? String(tenantId).trim() : null;
+  currentTenantId = normalized || null;
+  try {
+    if (currentTenantId) {
+      localStorage.setItem(TENANT_STORAGE_KEY, currentTenantId);
+    } else {
+      localStorage.removeItem(TENANT_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+  if (currentAuthUser && currentTenantId) {
+    syncSavedAuthUser({ tenant_id: currentTenantId });
+  }
+  if (typeof window !== 'undefined') {
+    if (reloadPage) {
+      window.location.reload();
+    } else {
+      window.dispatchEvent(new Event('lmsplus:auth-refresh'));
+    }
+  }
 }
 
 function saveAuthSession(accessToken: string | null, user: AuthenticatedUser | null, refreshToken: string | null = currentRefreshToken) {
   currentJwtToken = accessToken;
   currentRefreshToken = accessToken ? refreshToken : null;
   currentAuthUser = user;
+  if (!accessToken) {
+    currentTenantId = null;
+  }
   try {
     if (accessToken && user) {
       localStorage.setItem(
@@ -91,6 +143,7 @@ function saveAuthSession(accessToken: string | null, user: AuthenticatedUser | n
       );
     } else {
       localStorage.removeItem(AUTH_STORAGE_KEY);
+      localStorage.removeItem(TENANT_STORAGE_KEY);
     }
   } catch {
     // ignore storage errors
@@ -194,6 +247,10 @@ async function requestJson<T>(
   if (currentJwtToken) {
     headers['Authorization'] = `Bearer ${currentJwtToken}`;
   }
+  const activeTenantId = getActiveTenantId();
+  if (activeTenantId && !headers['X-Tenant-Id']) {
+    headers['X-Tenant-Id'] = activeTenantId;
+  }
 
   const candidateBases = IS_LOCAL_DEV_HOST
     ? ['/api/v1/elearning', 'http://localhost:8000/api/v1/elearning']
@@ -269,6 +326,10 @@ export async function apiRequest<T>(absPath: string, options: RequestInit = {}):
     ...((options.headers as Record<string, string>) || {}),
   };
   if (currentJwtToken) headers['Authorization'] = `Bearer ${currentJwtToken}`;
+  const activeTenantId = getActiveTenantId();
+  if (activeTenantId && !headers['X-Tenant-Id']) {
+    headers['X-Tenant-Id'] = activeTenantId;
+  }
   let lastError: unknown = null;
   for (const origin of API_ORIGINS) {
     try {
@@ -317,6 +378,8 @@ export async function apiRequest<T>(absPath: string, options: RequestInit = {}):
 export async function apiDownload(absPath: string): Promise<{ blob: Blob; filename: string } | { url: string }> {
   const headers: Record<string, string> = {};
   if (currentJwtToken) headers['Authorization'] = `Bearer ${currentJwtToken}`;
+  const activeTenantId = getActiveTenantId();
+  if (activeTenantId) headers['X-Tenant-Id'] = activeTenantId;
   let lastError: unknown = null;
   for (const origin of API_ORIGINS) {
     try {

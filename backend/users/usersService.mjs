@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import { appCache } from '../common/cache.mjs';
 import { fail, nowIso, text, tx } from '../teaching/http.mjs';
 import {
+  DEFAULT_TENANT_ID,
   isAdmin,
   isHeadOfDepartment,
   isPersonnelRoles,
@@ -17,6 +18,7 @@ import {
   isSuperAdmin,
   safeJson,
   userDepartmentIds,
+  userTenantId,
 } from '../teaching/scope.mjs';
 import { hashPasswordScrypt, isProductionRuntime, validatePasswordStrength } from '../common/security.mjs';
 import { loadCustomRoles, ROLE_CATALOG } from './rbacService.mjs';
@@ -53,8 +55,8 @@ async function normalizeRolesInput(db, user, body) {
   if (!rawList || rawList.length === 0) {
     fail(422, 'VALIDATION_ERROR', 'Vui lòng chọn ít nhất một vai trò hợp lệ.', { field: 'roles' });
   }
-  const customRoles = await loadCustomRoles(db);
-  const customMap = new Map(customRoles.map((c) => [c.key, c]));
+  const customRoles = await loadCustomRoles(db, userTenantId(user));
+  const customMap = new Map(customRoles.map((r) => [r.key, r]));
   const unique = [...new Set(rawList.map((r) => String(r).trim()).filter(Boolean))];
   for (const r of unique) {
     if (!VALID_ROLES.includes(r) && !customMap.has(r)) {
@@ -77,41 +79,50 @@ export function registerUsersRoutes(route) {
     const roleFilter = (url.searchParams.get('role') || '').trim();
     const deptFilter = (url.searchParams.get('department_id') || '').trim();
     const includeInactive = url.searchParams.get('include_inactive') === '1';
+    const tenantId = userTenantId(user);
+    const tenantFilterSql = `(COALESCE(u.tenant_id, '${DEFAULT_TENANT_ID}') = ? OR EXISTS (SELECT 1 FROM user_tenant_memberships utm WHERE utm.user_id = u.id AND utm.tenant_id = ? AND utm.is_active = 1))`;
 
     let rows;
     if (isAdmin(user)) {
       rows = await db
         .prepare(
-          `SELECT id, code, email, full_name, roles_json, department_id, is_active, token_version
-           FROM users
-           ORDER BY LOWER(full_name) ASC`
+          `SELECT u.id, u.code, u.email, u.full_name, u.roles_json, u.department_id, u.tenant_id, u.is_active, u.token_version
+           FROM users u
+           WHERE ${tenantFilterSql}
+           ORDER BY LOWER(u.full_name) ASC`
         )
-        .all();
+        .all(tenantId, tenantId);
+      if (!isSuperAdmin(user)) {
+        rows = rows.filter((r) => !safeJson(r.roles_json, []).includes('SUPER_ADMIN') || (r.tenant_id || DEFAULT_TENANT_ID) === tenantId);
+      }
     } else {
       const myDepts = userDepartmentIds(user);
       if (myDepts.length === 0) {
         return { items: [], total: 0, capabilities: { can_create: false, can_manage: false } };
       }
       const ph = myDepts.map(() => '?').join(',');
-      // Giáo vụ / Trưởng bộ môn chỉ thấy nhân sự thuộc đơn vị (chính hoặc kiêm nhiệm) hoặc học viên trong lớp thuộc bộ môn mình
+      // Giáo vụ / Trưởng bộ môn chỉ thấy nhân sự thuộc đơn vị (chính hoặc kiêm nhiệm) hoặc học viên trong lớp thuộc bộ môn mình trong cùng trung tâm
       rows = await db
         .prepare(
-          `SELECT u.id, u.code, u.email, u.full_name, u.roles_json, u.department_id, u.is_active, u.token_version
+          `SELECT u.id, u.code, u.email, u.full_name, u.roles_json, u.department_id, u.tenant_id, u.is_active, u.token_version
            FROM users u
-           WHERE u.department_id IN (${ph})
-              OR EXISTS (
-                SELECT 1 FROM department_memberships dm
-                WHERE dm.user_id = u.id AND dm.is_active = 1 AND dm.department_id IN (${ph})
-              )
-              OR EXISTS (
-                SELECT 1 FROM class_enrollments ce
-                JOIN subject_classes sc ON sc.id = ce.subject_class_id
-                JOIN courses c ON c.id = sc.course_id
-                WHERE ce.student_id = u.id AND ce.status = 'ACTIVE' AND c.department_id IN (${ph})
-              )
+           WHERE ${tenantFilterSql}
+             AND (
+               u.department_id IN (${ph})
+               OR EXISTS (
+                 SELECT 1 FROM department_memberships dm
+                 WHERE dm.user_id = u.id AND dm.is_active = 1 AND dm.department_id IN (${ph})
+               )
+               OR EXISTS (
+                 SELECT 1 FROM class_enrollments ce
+                 JOIN subject_classes sc ON sc.id = ce.subject_class_id
+                 JOIN courses c ON c.id = sc.course_id
+                 WHERE ce.student_id = u.id AND ce.status = 'ACTIVE' AND c.department_id IN (${ph})
+               )
+             )
            ORDER BY LOWER(u.full_name) ASC`
         )
-        .all(...myDepts, ...myDepts, ...myDepts);
+        .all(tenantId, tenantId, ...myDepts, ...myDepts, ...myDepts);
     }
 
     let membershipsByUser = new Map();
@@ -122,10 +133,10 @@ export function registerUsersRoutes(route) {
                   dm.effective_from, dm.effective_to, d.code AS department_code, d.name AS department_name, d.org_type
            FROM department_memberships dm
            JOIN departments d ON d.id = dm.department_id
-           WHERE dm.is_active = 1
+           WHERE dm.is_active = 1 AND COALESCE(d.tenant_id, '${DEFAULT_TENANT_ID}') = ?
            ORDER BY CASE WHEN dm.membership_type = 'PRIMARY' THEN 0 ELSE 1 END, LOWER(d.name) ASC`
         )
-        .all();
+        .all(tenantId);
       for (const m of mRows) {
         if (!membershipsByUser.has(m.user_id)) membershipsByUser.set(m.user_id, []);
         membershipsByUser.get(m.user_id).push(m);
@@ -152,7 +163,7 @@ export function registerUsersRoutes(route) {
       );
     }
 
-    const customRoles = await loadCustomRoles(db);
+    const customRoles = await loadCustomRoles(db, tenantId);
     const roleLabels = {};
     for (const r of ROLE_CATALOG) roleLabels[r.key] = r.name;
     for (const c of customRoles) roleLabels[c.key] = c.name;
@@ -172,6 +183,7 @@ export function registerUsersRoutes(route) {
     if (!isAdmin(user)) {
       fail(403, 'FORBIDDEN', 'Chỉ Quản trị viên mới được tạo tài khoản người dùng.');
     }
+    const tenantId = userTenantId(user);
     const fullName = text(body, 'full_name', { required: true, min: 2, max: 160, label: 'họ và tên' });
     const email = text(body, 'email', { required: true, min: 5, max: 180, label: 'email' }).toLowerCase();
     if (!email.includes('@')) {
@@ -182,21 +194,45 @@ export function registerUsersRoutes(route) {
     if (!pwdCheck.ok) {
       fail(422, 'WEAK_PASSWORD', pwdCheck.message, { field: 'password' });
     }
+    if (roles.includes('STUDENT') && !isPersonnelRoles(roles)) {
+      const tRow = await db.prepare('SELECT max_active_students FROM tenants WHERE id = ?').get(tenantId);
+      const maxStudents = Number(tRow?.max_active_students || 0);
+      if (maxStudents > 0) {
+        const curStudents = Number(
+          (await db
+            .prepare(
+              `SELECT COUNT(*) AS cnt FROM users
+               WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? AND COALESCE(is_active, 1) = 1
+                 AND roles_json LIKE '%"STUDENT"%'`
+            )
+            .get(tenantId))?.cnt || 0
+        );
+        if (curStudents >= maxStudents) {
+          fail(422, 'TENANT_STUDENT_QUOTA_EXCEEDED', `Trung tâm đã đạt giới hạn tối đa ${maxStudents} học viên hoạt động.`);
+        }
+      }
+    }
     const departmentId = body.department_id ? text(body, 'department_id', { max: 64, label: 'đơn vị/bộ môn' }) : null;
     if (departmentId) {
-      const dept = await db.prepare('SELECT id FROM departments WHERE id = ?').get(departmentId);
-      if (!dept) fail(404, 'DEPARTMENT_NOT_FOUND', 'Đơn vị/bộ môn không tồn tại.');
+      const dept = await db
+        .prepare(`SELECT id FROM departments WHERE id = ? AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?`)
+        .get(departmentId, tenantId);
+      if (!dept) fail(404, 'DEPARTMENT_NOT_FOUND', 'Đơn vị/bộ môn không tồn tại trong trung tâm hiện tại.');
     }
 
     const code =
       (body.code ? text(body, 'code', { max: 40, label: 'mã định danh' }) : null) ||
       `USR${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
-    const existing = await db
-      .prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?) OR LOWER(code) = LOWER(?)')
-      .get(email, code);
-    if (existing) {
-      fail(409, 'DUPLICATE', 'Email hoặc mã định danh đã tồn tại trong hệ thống.');
+    const existingEmail = await db.prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?)').get(email);
+    if (existingEmail) {
+      fail(409, 'DUPLICATE', 'Email đã tồn tại trong hệ thống.');
+    }
+    const existingCode = await db
+      .prepare(`SELECT id FROM users WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? AND UPPER(code) = UPPER(?)`)
+      .get(tenantId, code);
+    if (existingCode) {
+      fail(409, 'DUPLICATE', 'Mã định danh đã tồn tại trong trung tâm.');
     }
 
     const id = `usr_${crypto.randomBytes(6).toString('hex')}`;
@@ -205,17 +241,23 @@ export function registerUsersRoutes(route) {
     await tx(db, async () => {
       await db
         .prepare(
-          `INSERT INTO users (id, code, email, full_name, password_hash, roles_json, department_id, assigned_course_ids_json, enrolled_subject_class_ids_json, token_version, is_active)
-           VALUES (?, ?, ?, ?, ?, ?, ?, '[]', '[]', 1, 1)`
+          `INSERT INTO users (id, tenant_id, code, email, full_name, password_hash, roles_json, department_id, assigned_course_ids_json, enrolled_subject_class_ids_json, token_version, is_active)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', 1, 1)`
         )
-        .run(id, code, email, fullName, pwdHash, JSON.stringify(roles), departmentId);
+        .run(id, tenantId, code, email, fullName, pwdHash, JSON.stringify(roles), departmentId);
+      const now = nowIso();
+      await db
+        .prepare(
+          `INSERT INTO user_tenant_memberships (id, user_id, tenant_id, roles_json, is_primary, is_active, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 1, 1, ?, ?) ON CONFLICT (user_id, tenant_id) DO NOTHING`
+        )
+        .run(`utm_${id}_${tenantId}`, id, tenantId, JSON.stringify(roles), now, now);
       const resolvedForPersonnel = roles.flatMap((r) => {
         const custom = customMap.get(r);
         if (!custom) return [r];
         return custom.base_role_key ? [r, custom.base_role_key] : [r, 'INSTRUCTOR'];
       });
       if (departmentId && isPersonnelRoles(resolvedForPersonnel)) {
-        const now = nowIso();
         await db
           .prepare(
             `INSERT INTO department_memberships (id, user_id, department_id, membership_type, position_title, effective_from, is_active, assigned_by, created_at, updated_at)
@@ -236,8 +278,12 @@ export function registerUsersRoutes(route) {
     if (!isAdmin(user)) {
       fail(403, 'FORBIDDEN', 'Chỉ Quản trị viên mới được chỉnh sửa tài khoản.');
     }
+    const tenantId = userTenantId(user);
     const target = await db.prepare('SELECT * FROM users WHERE id = ?').get(params.id);
     if (!target) fail(404, 'USER_NOT_FOUND', 'Không tìm thấy tài khoản.');
+    if (!isSuperAdmin(user) && (target.tenant_id || DEFAULT_TENANT_ID) !== tenantId) {
+      fail(403, 'OUT_OF_SCOPE', 'Bạn không có quyền chỉnh sửa tài khoản của trung tâm khác.');
+    }
     const targetRoles = safeJson(target.roles_json, []);
     if (targetRoles.includes('SUPER_ADMIN') && !isSuperAdmin(user)) {
       fail(403, 'FORBIDDEN', 'Không có quyền sửa tài khoản Quản trị tối cao.');
@@ -260,8 +306,11 @@ export function registerUsersRoutes(route) {
     }
     if ('code' in body && body.code) {
       const nextCode = text(body, 'code', { required: true, min: 2, max: 40, label: 'mã định danh' });
-      const dup = await db.prepare('SELECT id FROM users WHERE LOWER(code) = LOWER(?) AND id <> ?').get(nextCode, target.id);
-      if (dup) fail(409, 'DUPLICATE', 'Mã định danh đã tồn tại.');
+      const targetTid = target.tenant_id || DEFAULT_TENANT_ID;
+      const dup = await db
+        .prepare(`SELECT id FROM users WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? AND UPPER(code) = UPPER(?) AND id <> ?`)
+        .get(targetTid, nextCode, target.id);
+      if (dup) fail(409, 'DUPLICATE', 'Mã định danh đã tồn tại trong trung tâm.');
       sets.push('code = ?');
       args.push(nextCode);
     }
@@ -275,8 +324,11 @@ export function registerUsersRoutes(route) {
     if ('department_id' in body) {
       const nextDept = body.department_id ? text(body, 'department_id', { max: 64, label: 'đơn vị/bộ môn' }) : null;
       if (nextDept) {
-        const dept = await db.prepare('SELECT id FROM departments WHERE id = ?').get(nextDept);
-        if (!dept) fail(404, 'DEPARTMENT_NOT_FOUND', 'Đơn vị/bộ môn không tồn tại.');
+        const targetTid = target.tenant_id || DEFAULT_TENANT_ID;
+        const dept = await db
+          .prepare(`SELECT id FROM departments WHERE id = ? AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?`)
+          .get(nextDept, targetTid);
+        if (!dept) fail(404, 'DEPARTMENT_NOT_FOUND', 'Đơn vị/bộ môn không tồn tại trong trung tâm.');
       }
       sets.push('department_id = ?');
       args.push(nextDept);
@@ -357,8 +409,12 @@ export function registerUsersRoutes(route) {
     if (params.id === user.id) {
       fail(422, 'CANNOT_DELETE_SELF', 'Không thể tự vô hiệu hóa chính mình.');
     }
+    const tenantId = userTenantId(user);
     const target = await db.prepare('SELECT * FROM users WHERE id = ?').get(params.id);
     if (!target) fail(404, 'USER_NOT_FOUND', 'Không tìm thấy tài khoản.');
+    if (!isSuperAdmin(user) && (target.tenant_id || DEFAULT_TENANT_ID) !== tenantId) {
+      fail(403, 'OUT_OF_SCOPE', 'Bạn không có quyền vô hiệu hóa tài khoản của trung tâm khác.');
+    }
     const roles = safeJson(target.roles_json, []);
     if (roles.includes('SUPER_ADMIN') && !isSuperAdmin(user)) {
       fail(403, 'FORBIDDEN', 'Không có quyền vô hiệu hóa tài khoản Quản trị tối cao.');

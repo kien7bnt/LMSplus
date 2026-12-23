@@ -636,7 +636,7 @@ export const LatexInputControl: React.FC<LatexInputControlProps> = ({
           ref={inputRef}
           id={id}
           className={className}
-          style={mode === 'raw' ? { fontFamily: 'var(--font-mono)', ...style } : style}
+          style={mode === 'raw' ? { fontFamily: 'var(--font-sans)', ...style } : style}
           disabled={disabled}
           required={required}
           value={value}
@@ -650,7 +650,7 @@ export const LatexInputControl: React.FC<LatexInputControlProps> = ({
           id={id}
           rows={rows}
           className={className}
-          style={mode === 'raw' ? { fontFamily: 'var(--font-mono)', ...style } : style}
+          style={mode === 'raw' ? { fontFamily: 'var(--font-sans)', ...style } : style}
           disabled={disabled}
           required={required}
           value={value}

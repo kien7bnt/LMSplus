@@ -2862,8 +2862,12 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
     const rows = await db
       .prepare(
         `SELECT cet.*, t.title AS topic_title, ch.title AS chapter_title, l.title AS lesson_title,
-                ps.code AS paper_set_code, ps.title AS paper_set_title, COALESCE(ps_ra.workflow_status, ps.workflow_status) AS paper_set_status,
-                bp.code AS blueprint_code, bp.title AS blueprint_title, COALESCE(bp_ra.workflow_status, bp.workflow_status) AS blueprint_status
+                ps.code AS paper_set_code, ps.title AS paper_set_title, ps.asset_id AS paper_set_asset_id,
+                ps.total_questions AS paper_set_total_questions, ps.total_points AS paper_set_total_points,
+                COALESCE(ps_ra.workflow_status, ps.workflow_status) AS paper_set_status,
+                bp.code AS blueprint_code, bp.title AS blueprint_title, bp.asset_id AS blueprint_asset_id,
+                bp.total_questions AS blueprint_total_questions, bp.total_points AS blueprint_total_points,
+                COALESCE(bp_ra.workflow_status, bp.workflow_status) AS blueprint_status
          FROM course_exam_templates cet
          LEFT JOIN course_topics t ON t.id = cet.topic_id
          LEFT JOIN chapters ch ON ch.id = cet.chapter_id
@@ -2877,16 +2881,26 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
       )
       .all(...qParams);
     const tplOutMap = await getSourceOutcomeIdsMap(db, 'EXAM', rows.map((r) => r.id));
+    const canApprove = Boolean(isAdmin(user) || canApproveDepartmentAcademic(user, course.department_id || null));
     return {
       items: rows.map((r) => {
         const outs = tplOutMap.get(r.id) || [];
+        const qIds = safeJson(r.question_ids_json, []);
+        const questionsCount = r.paper_set_id
+          ? Number(r.paper_set_total_questions || 0)
+          : r.blueprint_id
+            ? Number(r.blueprint_total_questions || 0)
+            : Array.isArray(qIds) ? qIds.length : 0;
         return {
           ...r,
           bank_scope: r.bank_scope || 'EXAM_BANK',
           shuffle_questions: Boolean(r.shuffle_questions),
           is_mandatory: Boolean(r.is_mandatory),
-          question_ids: safeJson(r.question_ids_json, []),
+          question_ids: qIds,
           question_ids_json: undefined,
+          questions_count: questionsCount,
+          workflow_status: r.workflow_status || 'DRAFT',
+          can_approve: canApprove,
           outcomes: outs,
           outcome_ids: outs.map((o) => o.id),
         };
@@ -2937,8 +2951,8 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
       `INSERT INTO course_exam_templates (
          id, course_id, bank_scope, scope_type, topic_id, chapter_id, lesson_id, paper_set_id, blueprint_id, question_ids_json,
          title, description, time_limit_minutes, max_attempts, shuffle_questions, scoring_policy, pass_score_pct,
-         is_mandatory, sort_order, status, created_by, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?)`
+         is_mandatory, sort_order, status, workflow_status, created_by, created_at, updated_at
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 'DRAFT', ?, ?, ?)`
     ).run(
       id, course.id, bankScope, scopeLinks.scope_type, scopeLinks.topic_id, scopeLinks.chapter_id, scopeLinks.lesson_id,
       paperSetId, blueprintId, JSON.stringify(questionIds),
@@ -2957,6 +2971,149 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
     }
     const outs = (await getSourceOutcomeIdsMap(db, 'EXAM', [id])).get(id) || [];
     return [201, { ...created, bank_scope: created.bank_scope || bankScope, shuffle_questions: Boolean(created.shuffle_questions), is_mandatory: Boolean(created.is_mandatory), question_ids: safeJson(created.question_ids_json, []), question_ids_json: undefined, outcomes: outs, outcome_ids: outs.map((o) => o.id) }];
+  });
+
+  route('GET', '/courses/:id/exam-templates/:templateId', async ({ db, user, params }) => {
+    const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(params.id);
+    if (!course) fail(404, 'COURSE_NOT_FOUND', 'Không tìm thấy môn học.');
+    if (!await canViewCourse(db, user, course)) fail(403, 'COURSE_ACCESS_DENIED', 'Bạn không có quyền xem bài kiểm tra này.');
+    const tpl = await db
+      .prepare(
+        `SELECT cet.*, t.title AS topic_title, ch.title AS chapter_title, l.title AS lesson_title,
+                ps.code AS paper_set_code, ps.title AS paper_set_title, ps.asset_id AS paper_set_asset_id,
+                ps.total_questions AS paper_set_total_questions, ps.total_points AS paper_set_total_points,
+                COALESCE(ps_ra.workflow_status, ps.workflow_status) AS paper_set_status,
+                bp.code AS blueprint_code, bp.title AS blueprint_title, bp.asset_id AS blueprint_asset_id,
+                bp.total_questions AS blueprint_total_questions, bp.total_points AS blueprint_total_points,
+                bp.rules_json AS blueprint_rules_json,
+                COALESCE(bp_ra.workflow_status, bp.workflow_status) AS blueprint_status,
+                au.full_name AS approved_by_name
+         FROM course_exam_templates cet
+         LEFT JOIN course_topics t ON t.id = cet.topic_id
+         LEFT JOIN chapters ch ON ch.id = cet.chapter_id
+         LEFT JOIN lessons l ON l.id = cet.lesson_id
+         LEFT JOIN exam_paper_sets ps ON ps.id = cet.paper_set_id AND ps.deleted_at IS NULL
+         LEFT JOIN resource_assets ps_ra ON ps_ra.id = ps.asset_id
+         LEFT JOIN exam_blueprints bp ON bp.id = cet.blueprint_id AND bp.deleted_at IS NULL
+         LEFT JOIN resource_assets bp_ra ON bp_ra.id = bp.asset_id
+         LEFT JOIN users au ON au.id = cet.approved_by
+         WHERE cet.id = ? AND cet.course_id = ? AND cet.deleted_at IS NULL`
+      )
+      .get(params.templateId, course.id);
+    if (!tpl) fail(404, 'TEMPLATE_NOT_FOUND', 'Không tìm thấy mẫu bài kiểm tra.');
+
+    const qIds = safeJson(tpl.question_ids_json, []);
+    let questions = [];
+    if (tpl.paper_set_id) {
+      const psRows = await db
+        .prepare(
+          `SELECT psq.bank_question_id AS id, psq.points, psq.question_snapshot_json,
+                  qb.prompt, qb.question_type, qb.difficulty
+           FROM exam_paper_set_questions psq
+           LEFT JOIN question_bank_items qb ON qb.id = psq.bank_question_id
+           WHERE psq.paper_set_id = ?
+           ORDER BY psq.sort_order ASC`
+        )
+        .all(tpl.paper_set_id);
+      questions = psRows.map((row) => {
+        const snap = safeJson(row.question_snapshot_json, {});
+        return {
+          id: row.id,
+          prompt: row.prompt || snap?.prompt || 'Câu hỏi',
+          question_type: row.question_type || snap?.question_type || 'SINGLE_CHOICE',
+          difficulty: row.difficulty || snap?.difficulty || 'MEDIUM',
+          points: Number(row.points || snap?.points || 1),
+        };
+      });
+    } else if (Array.isArray(qIds) && qIds.length > 0) {
+      const placeholders = qIds.map(() => '?').join(',');
+      const qbRows = await db
+        .prepare(
+          `SELECT id, prompt, question_type, difficulty, points
+           FROM question_bank_items
+           WHERE id IN (${placeholders}) AND deleted_at IS NULL`
+        )
+        .all(...qIds);
+      const byId = new Map(qbRows.map((r) => [r.id, r]));
+      questions = qIds.map((id) => byId.get(id)).filter(Boolean).map((row) => ({
+        id: row.id,
+        prompt: row.prompt,
+        question_type: row.question_type,
+        difficulty: row.difficulty,
+        points: Number(row.points || 1),
+      }));
+    }
+
+    const outs = (await getSourceOutcomeIdsMap(db, 'EXAM', [tpl.id])).get(tpl.id) || [];
+    const questionsCount = tpl.paper_set_id
+      ? Number(tpl.paper_set_total_questions || questions.length || 0)
+      : tpl.blueprint_id
+        ? Number(tpl.blueprint_total_questions || 0)
+        : questions.length || (Array.isArray(qIds) ? qIds.length : 0);
+
+    return {
+      ...tpl,
+      bank_scope: tpl.bank_scope || 'EXAM_BANK',
+      shuffle_questions: Boolean(tpl.shuffle_questions),
+      is_mandatory: Boolean(tpl.is_mandatory),
+      question_ids: qIds,
+      question_ids_json: undefined,
+      blueprint_rules: safeJson(tpl.blueprint_rules_json, []),
+      blueprint_rules_json: undefined,
+      questions_count: questionsCount,
+      questions,
+      workflow_status: tpl.workflow_status || 'DRAFT',
+      outcomes: outs,
+      outcome_ids: outs.map((o) => o.id),
+      can_edit: await canEditCourseDraft(db, user, course),
+      can_approve: Boolean(isAdmin(user) || canApproveDepartmentAcademic(user, course.department_id || null)),
+    };
+  });
+
+  route('POST', '/courses/:id/exam-templates/:templateId/approve', async ({ db, user, body, params }) => {
+    const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(params.id);
+    if (!course) fail(404, 'COURSE_NOT_FOUND', 'Không tìm thấy môn học.');
+    const tpl = await db
+      .prepare('SELECT * FROM course_exam_templates WHERE id = ? AND course_id = ? AND deleted_at IS NULL')
+      .get(params.templateId, course.id);
+    if (!tpl) fail(404, 'TEMPLATE_NOT_FOUND', 'Không tìm thấy mẫu bài kiểm tra.');
+
+    const action = oneOf(body || {}, 'action', ['SUBMIT_REVIEW', 'APPROVE', 'RETURN_DRAFT'], {
+      fallback: 'APPROVE',
+      label: 'hành động phê duyệt',
+    });
+
+    if (action === 'SUBMIT_REVIEW') {
+      if (!await canEditCourseDraft(db, user, course)) {
+        fail(403, 'CONTENT_EDIT_FORBIDDEN', 'Bạn không có quyền gửi duyệt bài kiểm tra này.');
+      }
+    } else if (!isAdmin(user) && !canApproveDepartmentAcademic(user, course.department_id || null)) {
+      fail(403, 'APPROVE_FORBIDDEN', 'Bạn không có quyền phê duyệt bài kiểm tra này.');
+    }
+
+    const now = nowIso();
+    const nextStatus = action === 'SUBMIT_REVIEW' ? 'REVIEW' : action === 'RETURN_DRAFT' ? 'DRAFT' : 'OFFICIAL';
+    await db
+      .prepare(
+        `UPDATE course_exam_templates
+         SET workflow_status = ?,
+             approved_by = CASE WHEN ? = 'OFFICIAL' THEN ? ELSE NULL END,
+             approved_at = CASE WHEN ? = 'OFFICIAL' THEN ? ELSE NULL END,
+             updated_at = ?
+         WHERE id = ?`
+      )
+      .run(nextStatus, nextStatus, user.id, nextStatus, now, now, tpl.id);
+
+    const updated = await db.prepare('SELECT * FROM course_exam_templates WHERE id = ?').get(tpl.id);
+    return {
+      ...updated,
+      bank_scope: updated.bank_scope || 'EXAM_BANK',
+      shuffle_questions: Boolean(updated.shuffle_questions),
+      is_mandatory: Boolean(updated.is_mandatory),
+      question_ids: safeJson(updated.question_ids_json, []),
+      question_ids_json: undefined,
+      workflow_status: updated.workflow_status || nextStatus,
+    };
   });
 
   route('PATCH', '/courses/:id/exam-templates/:templateId', async ({ db, user, body, params }) => {

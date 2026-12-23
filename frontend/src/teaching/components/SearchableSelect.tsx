@@ -13,9 +13,7 @@ export interface SelectOption {
   group?: string;
 }
 
-function formatOptionDisplay(opt: SelectOption): string {
-  return [opt.code, opt.label, opt.meta].filter(Boolean).join(' - ');
-}
+export type SelectSize = 'sm' | 'md';
 
 function matchesOption(opt: SelectOption, query: string): boolean {
   const q = query.trim().toLowerCase();
@@ -24,10 +22,58 @@ function matchesOption(opt: SelectOption, query: string): boolean {
   return hay.includes(q);
 }
 
+const SelectSearchBar: React.FC<{
+  inputRef: React.RefObject<HTMLInputElement>;
+  query: string;
+  onChange: (next: string) => void;
+  placeholder: string;
+  onKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+}> = ({ inputRef, query, onChange, placeholder, onKeyDown }) => (
+  <div className="t-select-search">
+    <IconSearch size={15} className="t-select-search__icon" />
+    <input
+      ref={inputRef}
+      type="text"
+      className="t-select-search__input"
+      value={query}
+      onChange={(e) => onChange(e.target.value)}
+      onKeyDown={onKeyDown}
+      placeholder={placeholder}
+      aria-label={placeholder}
+    />
+    {query.length > 0 && (
+      <button
+        type="button"
+        className="t-select-search__clear"
+        aria-label="Xóa từ khóa"
+        onClick={() => {
+          onChange('');
+          inputRef.current?.focus();
+        }}
+      >
+        <IconX size={13} />
+      </button>
+    )}
+  </div>
+);
+
+const SelectOptionBody: React.FC<{ option: SelectOption }> = ({ option }) => {
+  const subText = [option.meta, option.sublabel].filter(Boolean).join(' · ');
+  return (
+    <span className="t-select-option__body">
+      <span className="t-select-option__main">
+        {option.code && <span className="t-select-option__code">{option.code}</span>}
+        <span className="t-select-option__label">{option.label}</span>
+      </span>
+      {subText && <span className="t-select-option__sub">{subText}</span>}
+    </span>
+  );
+};
+
 /** Tính toán vị trí fixed cho popover (portal ra document.body) để không bao giờ bị cắt bởi modal hoặc container overflow. */
 function usePortalPopoverPosition(
   open: boolean,
-  triggerRef: React.RefObject<HTMLButtonElement | null>
+  triggerRef: React.RefObject<HTMLElement | null>
 ): React.CSSProperties | null {
   const [style, setStyle] = useState<React.CSSProperties | null>(null);
 
@@ -35,8 +81,8 @@ function usePortalPopoverPosition(
     const el = triggerRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    const gap = 4;
-    const estHeight = 300;
+    const gap = 6;
+    const estHeight = 320;
     const spaceBelow = window.innerHeight - rect.bottom - gap - 12;
     const spaceAbove = rect.top - gap - 12;
     const openUp = spaceBelow < 210 && spaceAbove > spaceBelow;
@@ -51,7 +97,7 @@ function usePortalPopoverPosition(
         bottom: window.innerHeight - rect.top + gap,
         width,
         maxHeight,
-        zIndex: 200,
+        zIndex: 260,
       });
     } else {
       setStyle({
@@ -60,7 +106,7 @@ function usePortalPopoverPosition(
         top: rect.bottom + gap,
         width,
         maxHeight,
-        zIndex: 200,
+        zIndex: 260,
       });
     }
   }, [triggerRef]);
@@ -97,6 +143,7 @@ export const SearchableSelect: React.FC<{
   disabled?: boolean;
   ariaLabel?: string;
   className?: string;
+  size?: SelectSize;
 }> = ({
   value,
   onChange,
@@ -108,13 +155,16 @@ export const SearchableSelect: React.FC<{
   disabled = false,
   ariaLabel,
   className = '',
+  size = 'md',
 }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(-1);
   const wrapRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const portalStyle = usePortalPopoverPosition(open, triggerRef);
 
   const selected = useMemo(() => options.find((o) => o.value === value), [options, value]);
@@ -123,8 +173,11 @@ export const SearchableSelect: React.FC<{
   useEffect(() => {
     if (!open) {
       setQuery('');
+      setActiveIndex(-1);
       return undefined;
     }
+    const selIdx = options.findIndex((o) => o.value === value && !o.disabled);
+    setActiveIndex(selIdx >= 0 ? selIdx : options.findIndex((o) => !o.disabled));
     if (searchable) {
       window.setTimeout(() => searchRef.current?.focus(), 0);
     }
@@ -134,7 +187,10 @@ export const SearchableSelect: React.FC<{
       setOpen(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     };
     document.addEventListener('mousedown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
@@ -144,8 +200,44 @@ export const SearchableSelect: React.FC<{
     };
   }, [open, searchable]);
 
+  const moveActive = useCallback(
+    (delta: 1 | -1) => {
+      if (filtered.length === 0) return;
+      let next = activeIndex;
+      for (let i = 0; i < filtered.length; i++) {
+        next = (next + delta + filtered.length) % filtered.length;
+        if (!filtered[next].disabled) {
+          setActiveIndex(next);
+          const itemEl = listRef.current?.querySelector<HTMLElement>(`[data-option-idx="${next}"]`);
+          itemEl?.scrollIntoView({ block: 'nearest' });
+          break;
+        }
+      }
+    },
+    [activeIndex, filtered]
+  );
+
+  const handleListKeyDown = (e: React.KeyboardEvent) => {
+    if (!open) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      moveActive(1);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      moveActive(-1);
+    } else if (e.key === 'Enter' && activeIndex >= 0 && filtered[activeIndex] && !filtered[activeIndex].disabled) {
+      e.preventDefault();
+      onChange(filtered[activeIndex].value);
+      setOpen(false);
+      triggerRef.current?.focus();
+    }
+  };
+
   return (
-    <div ref={wrapRef} className={`t-select-box${open ? ' is-open' : ''}${disabled ? ' is-disabled' : ''} ${className}`}>
+    <div
+      ref={wrapRef}
+      className={`t-select-box${size === 'sm' ? ' t-select-box--sm' : ''}${open ? ' is-open' : ''}${disabled ? ' is-disabled' : ''} ${className}`.trim()}
+    >
       <button
         ref={triggerRef}
         type="button"
@@ -155,11 +247,22 @@ export const SearchableSelect: React.FC<{
         aria-expanded={open}
         aria-label={ariaLabel || placeholder}
         onClick={() => !disabled && setOpen((prev) => !prev)}
+        onKeyDown={handleListKeyDown}
       >
-        <span className={`t-select-trigger__text${selected ? '' : ' is-placeholder'}`}>
-          {selected ? formatOptionDisplay(selected) : placeholder}
+        <span
+          className={`t-select-trigger__text${selected ? '' : ' is-placeholder'}`}
+          title={selected ? selected.label : undefined}
+        >
+          {selected ? (
+            <>
+              {selected.code && <span className="t-select-trigger__code">{selected.code}</span>}
+              <span className="t-select-trigger__label">{selected.label}</span>
+            </>
+          ) : (
+            placeholder
+          )}
         </span>
-        <IconChevronDown size={16} className="t-select-trigger__chevron" />
+        <IconChevronDown size={15} className="t-select-trigger__chevron" />
       </button>
 
       {open && portalStyle && createPortal(
@@ -169,27 +272,28 @@ export const SearchableSelect: React.FC<{
           style={portalStyle}
           role="listbox"
           aria-label={ariaLabel || placeholder}
+          onKeyDown={handleListKeyDown}
         >
           {searchable && (
-            <div className="t-select-search">
-              <input
-                ref={searchRef}
-                type="text"
-                className="t-select-search__input"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={searchPlaceholder}
-                aria-label={searchPlaceholder}
-              />
-              <IconSearch size={15} className="t-select-search__icon" />
-            </div>
+            <SelectSearchBar
+              inputRef={searchRef}
+              query={query}
+              onChange={(next) => {
+                setQuery(next);
+                const firstEnabled = options.filter((o) => matchesOption(o, next)).findIndex((o) => !o.disabled);
+                setActiveIndex(firstEnabled);
+              }}
+              placeholder={searchPlaceholder}
+              onKeyDown={handleListKeyDown}
+            />
           )}
-          <div className="t-select-list">
+          <div ref={listRef} className="t-select-list">
             {filtered.length === 0 ? (
               <div className="t-select-empty">{emptyText}</div>
             ) : (
               filtered.map((opt, idx) => {
                 const active = opt.value === value;
+                const isNavActive = idx === activeIndex;
                 const prevGroup = idx > 0 ? filtered[idx - 1].group : undefined;
                 const showGroup = Boolean(opt.group && opt.group !== prevGroup);
                 return (
@@ -198,31 +302,18 @@ export const SearchableSelect: React.FC<{
                     <button
                       type="button"
                       role="option"
+                      data-option-idx={idx}
                       disabled={opt.disabled}
                       aria-selected={active}
-                      className={`t-select-option${active ? ' is-selected' : ''}`}
+                      className={`t-select-option${active ? ' is-selected' : ''}${isNavActive ? ' is-active' : ''}`}
+                      onMouseEnter={() => setActiveIndex(idx)}
                       onClick={() => {
                         if (opt.disabled) return;
                         onChange(opt.value);
                         setOpen(false);
                       }}
                     >
-                      <span className="t-select-option__content">
-                        {opt.code && (
-                          <>
-                            <span className="t-select-option__code">{opt.code}</span>
-                            <span className="t-select-option__sep" aria-hidden="true">-</span>
-                          </>
-                        )}
-                        <span className="t-select-option__label">{opt.label}</span>
-                        {opt.meta && (
-                          <>
-                            <span className="t-select-option__sep" aria-hidden="true">-</span>
-                            <span className="t-select-option__meta">{opt.meta}</span>
-                          </>
-                        )}
-                        {opt.sublabel && <span className="t-select-option__sub">{opt.sublabel}</span>}
-                      </span>
+                      <SelectOptionBody option={opt} />
                       {active && <IconCheck size={15} className="t-select-option__check" />}
                     </button>
                   </React.Fragment>
@@ -238,7 +329,7 @@ export const SearchableSelect: React.FC<{
 };
 
 /**
- * Dropdown chọn nhiều mục (Multi-Select) với checkbox và thanh tìm kiếm nhanh theo mã hoặc tên.
+ * Dropdown chọn nhiều mục (Multi-Select) với checkbox, tìm kiếm nhanh và chip gọn trong khung chọn.
  */
 export const MultiSearchSelect: React.FC<{
   values: string[];
@@ -251,6 +342,7 @@ export const MultiSearchSelect: React.FC<{
   disabled?: boolean;
   ariaLabel?: string;
   className?: string;
+  size?: SelectSize;
 }> = ({
   values,
   onChange,
@@ -262,11 +354,12 @@ export const MultiSearchSelect: React.FC<{
   disabled = false,
   ariaLabel,
   className = '',
+  size = 'md',
 }) => {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const wrapRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const triggerRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const portalStyle = usePortalPopoverPosition(open, triggerRef);
@@ -289,7 +382,10 @@ export const MultiSearchSelect: React.FC<{
       setOpen(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
+      if (e.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
     };
     document.addEventListener('mousedown', onPointerDown);
     window.addEventListener('keydown', onKeyDown);
@@ -307,47 +403,76 @@ export const MultiSearchSelect: React.FC<{
     }
   };
 
+  const visibleChips = selectedOptions.slice(0, 3);
+  const overflowCount = Math.max(0, selectedOptions.length - 3);
+
   return (
-    <div ref={wrapRef} className={`t-select-box${open ? ' is-open' : ''}${disabled ? ' is-disabled' : ''} ${className}`}>
-      <button
+    <div
+      ref={wrapRef}
+      className={`t-select-box${size === 'sm' ? ' t-select-box--sm' : ''}${open ? ' is-open' : ''}${disabled ? ' is-disabled' : ''} ${className}`.trim()}
+    >
+      <div
         ref={triggerRef}
-        type="button"
-        className="t-select-trigger"
-        disabled={disabled}
+        role="combobox"
+        tabIndex={disabled ? -1 : 0}
+        className="t-select-trigger t-select-trigger--multi"
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-disabled={disabled}
         aria-label={ariaLabel || placeholder}
         onClick={() => !disabled && setOpen((prev) => !prev)}
+        onKeyDown={(e) => {
+          if (!disabled && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            setOpen((prev) => !prev);
+          }
+        }}
       >
-        <span className={`t-select-trigger__text${selectedOptions.length > 0 ? '' : ' is-placeholder'}`}>
-          {selectedOptions.length === 0
-            ? placeholder
-            : selectedOptions.length === 1
-              ? formatOptionDisplay(selectedOptions[0])
-              : `Đã chọn ${selectedOptions.length} mục`}
+        {selectedOptions.length === 0 ? (
+          <span className="t-select-trigger__text is-placeholder">{placeholder}</span>
+        ) : (
+          <div className="t-select-inline-tags">
+            {visibleChips.map((opt) => (
+              <span key={opt.value} className="t-select-chip" title={opt.label}>
+                <span className="t-select-chip__text">{opt.code ? `${opt.code} · ${opt.label}` : opt.label}</span>
+                {!disabled && (
+                  <button
+                    type="button"
+                    className="t-select-chip__remove"
+                    aria-label={`Bỏ chọn ${opt.label}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggle(opt.value);
+                    }}
+                  >
+                    <IconX size={11} />
+                  </button>
+                )}
+              </span>
+            ))}
+            {overflowCount > 0 && (
+              <span className="t-select-chip t-select-chip--more tabular-nums">+{overflowCount}</span>
+            )}
+          </div>
+        )}
+        <span className="t-select-trigger__end">
+          {!disabled && selectedOptions.length > 1 && (
+            <button
+              type="button"
+              className="t-select-trigger__clear"
+              aria-label="Bỏ chọn tất cả"
+              title="Bỏ chọn tất cả"
+              onClick={(e) => {
+                e.stopPropagation();
+                onChange([]);
+              }}
+            >
+              <IconX size={13} />
+            </button>
+          )}
+          <IconChevronDown size={15} className="t-select-trigger__chevron" />
         </span>
-        <IconChevronDown size={16} className="t-select-trigger__chevron" />
-      </button>
-
-      {selectedOptions.length > 0 && (
-        <div className="t-select-chips">
-          {selectedOptions.map((opt) => (
-            <span key={opt.value} className="t-select-chip">
-              <span>{formatOptionDisplay(opt)}</span>
-              {!disabled && (
-                <button
-                  type="button"
-                  className="t-select-chip__remove"
-                  aria-label={`Bỏ chọn ${opt.label}`}
-                  onClick={() => toggle(opt.value)}
-                >
-                  <IconX size={12} />
-                </button>
-              )}
-            </span>
-          ))}
-        </div>
-      )}
+      </div>
 
       {open && portalStyle && createPortal(
         <div
@@ -359,18 +484,12 @@ export const MultiSearchSelect: React.FC<{
           aria-label={ariaLabel || placeholder}
         >
           {searchable && (
-            <div className="t-select-search">
-              <input
-                ref={searchRef}
-                type="text"
-                className="t-select-search__input"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder={searchPlaceholder}
-                aria-label={searchPlaceholder}
-              />
-              <IconSearch size={15} className="t-select-search__icon" />
-            </div>
+            <SelectSearchBar
+              inputRef={searchRef}
+              query={query}
+              onChange={setQuery}
+              placeholder={searchPlaceholder}
+            />
           )}
           <div className="t-select-list">
             {filtered.length === 0 ? (
@@ -386,22 +505,7 @@ export const MultiSearchSelect: React.FC<{
                       checked={checked}
                       onChange={() => toggle(opt.value)}
                     />
-                    <span className="t-select-option__content">
-                      {opt.code && (
-                        <>
-                          <span className="t-select-option__code">{opt.code}</span>
-                          <span className="t-select-option__sep" aria-hidden="true">-</span>
-                        </>
-                      )}
-                      <span className="t-select-option__label">{opt.label}</span>
-                      {opt.meta && (
-                        <>
-                          <span className="t-select-option__sep" aria-hidden="true">-</span>
-                          <span className="t-select-option__meta">{opt.meta}</span>
-                        </>
-                      )}
-                      {opt.sublabel && <span className="t-select-option__sub">{opt.sublabel}</span>}
-                    </span>
+                    <SelectOptionBody option={opt} />
                   </label>
                 );
               })
@@ -436,6 +540,7 @@ export interface UiSelectProps {
   searchable?: boolean;
   placeholder?: string;
   searchPlaceholder?: string;
+  size?: SelectSize;
 }
 
 function extractNodeText(node: React.ReactNode): string {
@@ -447,6 +552,8 @@ function extractNodeText(node: React.ReactNode): string {
   }
   return '';
 }
+
+const OPTION_CODE_PREFIX_RE = /^([A-Z0-9][A-Z0-9._-]{1,24})\s+-\s+(.+)$/;
 
 function parseSelectChildren(children: React.ReactNode, group?: string): SelectOption[] {
   const out: SelectOption[] = [];
@@ -463,11 +570,14 @@ function parseSelectChildren(children: React.ReactNode, group?: string): SelectO
     }
     if (child.type === 'option') {
       const p = child.props as { value?: string | number; disabled?: boolean; children?: React.ReactNode };
-      const labelText = extractNodeText(p.children).trim();
-      const val = p.value !== undefined ? String(p.value) : labelText;
+      const rawLabel = extractNodeText(p.children).trim();
+      const cleanedLabel = rawLabel.replace(/^--\s*|\s*--$/g, '').trim();
+      const val = p.value !== undefined ? String(p.value) : rawLabel;
+      const codeMatch = val !== '' ? cleanedLabel.match(OPTION_CODE_PREFIX_RE) : null;
       out.push({
         value: val,
-        label: labelText || val,
+        code: codeMatch ? codeMatch[1] : undefined,
+        label: codeMatch ? codeMatch[2].trim() : (cleanedLabel || val),
         disabled: Boolean(p.disabled),
         group,
       });
@@ -497,6 +607,7 @@ export const UiSelect: React.FC<UiSelectProps> = ({
   searchable,
   placeholder = 'Chọn...',
   searchPlaceholder = 'Tìm kiếm lựa chọn...',
+  size,
 }) => {
   const options = useMemo(() => parseSelectChildren(children), [children]);
   const [uncontrolledVal, setUncontrolledVal] = useState<string>(
@@ -506,9 +617,10 @@ export const UiSelect: React.FC<UiSelectProps> = ({
   const currentValue = isControlled ? String(value ?? '') : uncontrolledVal;
   const effectiveSearchable = searchable !== undefined ? searchable : options.length >= 8;
 
-  const cleanedClassName = className
-    .split(/\s+/)
-    .filter((c) => c && c !== 't-input' && c !== 't-select')
+  const classTokens = className.split(/\s+/).filter(Boolean);
+  const effectiveSize: SelectSize = size ?? (classTokens.includes('t-input--sm') ? 'sm' : 'md');
+  const cleanedClassName = classTokens
+    .filter((c) => c !== 't-input' && c !== 't-input--sm' && c !== 't-select')
     .join(' ');
 
   const handleSelect = (nextVal: string) => {
@@ -520,7 +632,7 @@ export const UiSelect: React.FC<UiSelectProps> = ({
   };
 
   return (
-    <div className={`t-ui-select-host ${cleanedClassName}`} style={style} title={title} id={id}>
+    <div className={`t-ui-select-host ${cleanedClassName}`.trim()} style={style} title={title} id={id}>
       <SearchableSelect
         value={currentValue}
         onChange={handleSelect}
@@ -529,6 +641,7 @@ export const UiSelect: React.FC<UiSelectProps> = ({
         searchPlaceholder={searchPlaceholder}
         searchable={effectiveSearchable}
         disabled={disabled}
+        size={effectiveSize}
         ariaLabel={ariaLabel || ariaLabelProp || title || placeholder}
       />
       {required && (

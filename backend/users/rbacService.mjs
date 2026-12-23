@@ -6,7 +6,7 @@
 
 import crypto from 'node:crypto';
 import { fail, nowIso, oneOf, text, tx } from '../teaching/http.mjs';
-import { isAdmin, isHeadOfDepartment, isStaff, isSuperAdmin } from '../teaching/scope.mjs';
+import { DEFAULT_TENANT_ID, isAdmin, isHeadOfDepartment, isStaff, isSuperAdmin, userTenantId } from '../teaching/scope.mjs';
 
 export const PERMISSION_GROUPS = [
   {
@@ -177,6 +177,16 @@ export const PERMISSION_GROUPS = [
         label: 'Chốt & mở lại kết quả chuẩn đầu ra',
         description: 'Chốt chính thức, mở lại hoặc điều chỉnh kết quả chuẩn đầu ra đã chốt và xem xét hoàn thành khóa học.',
       },
+      {
+        key: 'intelligence.view',
+        label: 'Xem Phân tích học tập (Learning Intelligence)',
+        description: 'Xem đánh giá điểm mạnh/yếu theo Part, tiến độ, chuyên cần và lộ trình luyện tập cá nhân hóa.',
+      },
+      {
+        key: 'intelligence.settings.manage',
+        label: 'Cấu hình khóa học Learning Intelligence',
+        description: 'Bật/tắt toàn trung tâm, chọn mục tiêu mặc định và gắn/gỡ Learning Intelligence cho từng khóa học.',
+      },
     ],
   },
   {
@@ -260,6 +270,7 @@ export const ROLE_CATALOG = [
       'outcomes.manage',
       'outcomes.evaluate',
       'outcomes.finalize',
+      'intelligence.view',
     ],
   },
   {
@@ -292,6 +303,7 @@ export const ROLE_CATALOG = [
       'outcomes.manage',
       'outcomes.evaluate',
       'outcomes.finalize',
+      'intelligence.view',
     ],
   },
   {
@@ -317,6 +329,7 @@ export const ROLE_CATALOG = [
       'teaching.hours.confirm',
       'outcomes.view',
       'outcomes.evaluate',
+      'intelligence.view',
     ],
   },
   {
@@ -334,6 +347,7 @@ export const ROLE_CATALOG = [
       'classes.attendance.mark',
       'classes.grading.manage',
       'outcomes.view',
+      'intelligence.view',
     ],
   },
   {
@@ -350,6 +364,7 @@ export const ROLE_CATALOG = [
       'courses.view',
       'learn.portal.access',
       'outcomes.view',
+      'intelligence.view',
     ],
   },
 ];
@@ -391,16 +406,21 @@ function canViewRbacMatrix(user) {
   return isAdmin(user) || isStaff(user) || isHeadOfDepartment(user);
 }
 
-export async function loadCustomRoles(db) {
+function storedRolePermCode(roleKey, tenantId = DEFAULT_TENANT_ID) {
+  return !tenantId || tenantId === DEFAULT_TENANT_ID ? roleKey : `${tenantId}::${roleKey}`;
+}
+
+export async function loadCustomRoles(db, tenantId = DEFAULT_TENANT_ID) {
   try {
     const rows = await db
       .prepare(
         `SELECT role_code, name, summary, data_scope_label, base_role_key, tone, is_system, is_active, created_at, updated_at
          FROM rbac_roles
          WHERE is_active = 1 AND is_system = 0
+           AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?
          ORDER BY created_at ASC, LOWER(name) ASC`
       )
-      .all();
+      .all(tenantId);
     return rows.map((row) => {
       const baseDef = row.base_role_key ? ROLE_MAP.get(row.base_role_key) : null;
       return {
@@ -425,9 +445,11 @@ export async function loadCustomRoles(db) {
   }
 }
 
-async function computeRoleCounts(db, allRoleKeys) {
+async function computeRoleCounts(db, allRoleKeys, tenantId = DEFAULT_TENANT_ID) {
   const counts = new Map(allRoleKeys.map((key) => [key, { total: 0, active: 0 }]));
-  const rows = await db.prepare(`SELECT roles_json, is_active FROM users`).all();
+  const rows = await db
+    .prepare(`SELECT roles_json, is_active FROM users WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?`)
+    .all(tenantId);
   for (const row of rows) {
     const roles = new Set(parseRolesJson(row.roles_json));
     const active = Number(row.is_active) === 1;
@@ -441,23 +463,33 @@ async function computeRoleCounts(db, allRoleKeys) {
   return counts;
 }
 
-async function loadRoleOverrides(db) {
+async function loadRoleOverrides(db, tenantId = DEFAULT_TENANT_ID) {
   const overrides = new Map();
   const updatedAtMap = new Map();
   try {
+    const prefix = `${tenantId}::`;
+    const isDefault = !tenantId || tenantId === DEFAULT_TENANT_ID;
     const rows = await db
       .prepare(`SELECT role_code, permission_key, granted, updated_at FROM rbac_role_permissions`)
       .all();
     for (const row of rows) {
-      let roleMap = overrides.get(row.role_code);
+      let decodedRoleCode = null;
+      if (isDefault) {
+        if (String(row.role_code || '').includes('::')) continue;
+        decodedRoleCode = row.role_code;
+      } else {
+        if (!String(row.role_code || '').startsWith(prefix)) continue;
+        decodedRoleCode = String(row.role_code).slice(prefix.length);
+      }
+      let roleMap = overrides.get(decodedRoleCode);
       if (!roleMap) {
         roleMap = new Map();
-        overrides.set(row.role_code, roleMap);
+        overrides.set(decodedRoleCode, roleMap);
       }
       roleMap.set(row.permission_key, Number(row.granted) === 1);
-      const prevTs = updatedAtMap.get(row.role_code) || '';
+      const prevTs = updatedAtMap.get(decodedRoleCode) || '';
       if (row.updated_at && row.updated_at > prevTs) {
-        updatedAtMap.set(row.role_code, row.updated_at);
+        updatedAtMap.set(decodedRoleCode, row.updated_at);
       }
     }
   } catch {
@@ -511,11 +543,11 @@ function buildRolePayload(def, countsMap, overrides, updatedAtMap, viewer) {
  * Tạo ngữ cảnh vai trò thực thi (`effective_roles`), nhãn hiển thị tiếng Việt (`role_labels`)
  * và tập quyền đã tổng hợp (`permissions`) cho phiên người dùng.
  */
-export async function buildUserRoleContext(db, rolesArray) {
+export async function buildUserRoleContext(db, rolesArray, tenantId = DEFAULT_TENANT_ID) {
   const rawRoles = Array.isArray(rolesArray) ? rolesArray : [];
-  const customRoles = await loadCustomRoles(db);
+  const customRoles = await loadCustomRoles(db, tenantId);
   const customMap = new Map(customRoles.map((r) => [r.key, r]));
-  const { overrides } = await loadRoleOverrides(db);
+  const { overrides } = await loadRoleOverrides(db, tenantId);
 
   const effectiveSet = new Set();
   const roleLabels = {};
@@ -590,10 +622,11 @@ export function registerRbacRoutes(route) {
     if (!canViewRbacMatrix(user)) {
       fail(403, 'FORBIDDEN', 'Bạn không có quyền xem cấu hình vai trò và phân quyền.');
     }
-    const customRoles = await loadCustomRoles(db);
+    const tenantId = userTenantId(user);
+    const customRoles = await loadCustomRoles(db, tenantId);
     const allDefs = [...ROLE_CATALOG, ...customRoles];
-    const countsMap = await computeRoleCounts(db, allDefs.map((d) => d.key));
-    const { overrides, updatedAtMap } = await loadRoleOverrides(db);
+    const countsMap = await computeRoleCounts(db, allDefs.map((d) => d.key), tenantId);
+    const { overrides, updatedAtMap } = await loadRoleOverrides(db, tenantId);
     const roles = allDefs.map((def) =>
       buildRolePayload(def, countsMap, overrides, updatedAtMap, user)
     );
@@ -613,6 +646,7 @@ export function registerRbacRoutes(route) {
     if (!isAdmin(user)) {
       fail(403, 'FORBIDDEN', 'Chỉ Quản trị hệ thống mới được tạo vai trò tùy biến.');
     }
+    const tenantId = userTenantId(user);
     const name = text(body, 'name', { required: true, min: 2, max: 80, label: 'tên vai trò' });
     const summary = text(body, 'summary', { max: 300, label: 'mô tả vai trò' }) || '';
     const dataScopeLabel =
@@ -621,13 +655,13 @@ export function registerRbacRoutes(route) {
     const baseRoleKey = validateBaseRoleKey(body?.base_role_key);
     const tone = oneOf(body, 'tone', VALID_TONES, { fallback: 'info', label: 'nhãn hiển thị' });
 
-    const existingCustom = await loadCustomRoles(db);
+    const existingCustom = await loadCustomRoles(db, tenantId);
     const lowerName = name.toLowerCase();
     if (
       ROLE_CATALOG.some((r) => r.name.toLowerCase() === lowerName) ||
       existingCustom.some((r) => r.name.toLowerCase() === lowerName)
     ) {
-      fail(409, 'DUPLICATE', 'Tên vai trò này đã tồn tại trong hệ thống.');
+      fail(409, 'DUPLICATE', 'Tên vai trò này đã tồn tại trong trung tâm.');
     }
 
     const baseDef = baseRoleKey ? ROLE_MAP.get(baseRoleKey) : null;
@@ -637,15 +671,16 @@ export function registerRbacRoutes(route) {
     );
 
     const roleCode = `CUSTOM_${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    const storedCode = storedRolePermCode(roleCode, tenantId);
     const now = nowIso();
 
     await tx(db, async (txDb) => {
       await txDb
         .prepare(
-          `INSERT INTO rbac_roles (role_code, name, summary, data_scope_label, base_role_key, tone, is_system, is_active, created_by, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?)`
+          `INSERT INTO rbac_roles (role_code, tenant_id, name, summary, data_scope_label, base_role_key, tone, is_system, is_active, created_by, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 0, 1, ?, ?, ?)`
         )
-        .run(roleCode, name, summary, dataScopeLabel, baseRoleKey, tone, user.id, now, now);
+        .run(roleCode, tenantId, name, summary, dataScopeLabel, baseRoleKey, tone, user.id, now, now);
 
       const enabledSet = new Set(initialPermissions);
       for (const permKey of ALL_PERMISSION_KEYS) {
@@ -654,16 +689,16 @@ export function registerRbacRoutes(route) {
             `INSERT INTO rbac_role_permissions (role_code, permission_key, granted, updated_by, updated_at)
              VALUES (?, ?, ?, ?, ?)`
           )
-          .run(roleCode, permKey, enabledSet.has(permKey) ? 1 : 0, user.id, now);
+          .run(storedCode, permKey, enabledSet.has(permKey) ? 1 : 0, user.id, now);
       }
     });
 
-    log('INFO', `[rbac] custom role created (${roleCode}: "${name}") by ${user.id}`);
+    log('INFO', `[rbac] custom role created (${roleCode}: "${name}" tenant=${tenantId}) by ${user.id}`);
 
-    const updatedCustom = await loadCustomRoles(db);
+    const updatedCustom = await loadCustomRoles(db, tenantId);
     const createdDef = updatedCustom.find((r) => r.key === roleCode);
-    const countsMap = await computeRoleCounts(db, [roleCode]);
-    const { overrides, updatedAtMap } = await loadRoleOverrides(db);
+    const countsMap = await computeRoleCounts(db, [roleCode], tenantId);
+    const { overrides, updatedAtMap } = await loadRoleOverrides(db, tenantId);
     return [201, { role: buildRolePayload(createdDef, countsMap, overrides, updatedAtMap, user) }];
   });
 
@@ -672,12 +707,13 @@ export function registerRbacRoutes(route) {
     if (!isAdmin(user)) {
       fail(403, 'FORBIDDEN', 'Chỉ Quản trị hệ thống mới được chỉnh sửa vai trò tùy biến.');
     }
+    const tenantId = userTenantId(user);
     const roleKey = String(params.roleKey || '').trim().toUpperCase();
     if (ROLE_MAP.has(roleKey)) {
       fail(422, 'VALIDATION_ERROR', 'Không thể thay đổi tên hoặc cấu trúc cơ bản của vai trò mặc định hệ thống.');
     }
 
-    const customRoles = await loadCustomRoles(db);
+    const customRoles = await loadCustomRoles(db, tenantId);
     const existing = customRoles.find((r) => r.key === roleKey);
     if (!existing) {
       fail(404, 'NOT_FOUND', 'Không tìm thấy vai trò tùy biến được yêu cầu.');
@@ -692,7 +728,7 @@ export function registerRbacRoutes(route) {
       ROLE_CATALOG.some((r) => r.name.toLowerCase() === lowerName) ||
       customRoles.some((r) => r.key !== roleKey && r.name.toLowerCase() === lowerName)
     ) {
-      fail(409, 'DUPLICATE', 'Tên vai trò này đã tồn tại trong hệ thống.');
+      fail(409, 'DUPLICATE', 'Tên vai trò này đã tồn tại trong trung tâm.');
     }
 
     const nextSummary =
@@ -717,16 +753,16 @@ export function registerRbacRoutes(route) {
       .prepare(
         `UPDATE rbac_roles
          SET name = ?, summary = ?, data_scope_label = ?, base_role_key = ?, tone = ?, updated_at = ?
-         WHERE role_code = ? AND is_system = 0`
+         WHERE role_code = ? AND is_system = 0 AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?`
       )
-      .run(nextName, nextSummary, nextScope, nextBaseKey, nextTone, now, roleKey);
+      .run(nextName, nextSummary, nextScope, nextBaseKey, nextTone, now, roleKey, tenantId);
 
     log('INFO', `[rbac] custom role updated (${roleKey}: "${nextName}") by ${user.id}`);
 
-    const refreshed = await loadCustomRoles(db);
+    const refreshed = await loadCustomRoles(db, tenantId);
     const updatedDef = refreshed.find((r) => r.key === roleKey);
-    const countsMap = await computeRoleCounts(db, [roleKey]);
-    const { overrides, updatedAtMap } = await loadRoleOverrides(db);
+    const countsMap = await computeRoleCounts(db, [roleKey], tenantId);
+    const { overrides, updatedAtMap } = await loadRoleOverrides(db, tenantId);
     return { role: buildRolePayload(updatedDef, countsMap, overrides, updatedAtMap, user) };
   });
 
@@ -735,18 +771,19 @@ export function registerRbacRoutes(route) {
     if (!isAdmin(user)) {
       fail(403, 'FORBIDDEN', 'Chỉ Quản trị hệ thống mới được xóa vai trò tùy biến.');
     }
+    const tenantId = userTenantId(user);
     const roleKey = String(params.roleKey || '').trim().toUpperCase();
     if (ROLE_MAP.has(roleKey)) {
       fail(422, 'VALIDATION_ERROR', 'Không thể xóa vai trò mặc định của hệ thống.');
     }
 
-    const customRoles = await loadCustomRoles(db);
+    const customRoles = await loadCustomRoles(db, tenantId);
     const existing = customRoles.find((r) => r.key === roleKey);
     if (!existing) {
       fail(404, 'NOT_FOUND', 'Không tìm thấy vai trò tùy biến cần xóa.');
     }
 
-    const countsMap = await computeRoleCounts(db, [roleKey]);
+    const countsMap = await computeRoleCounts(db, [roleKey], tenantId);
     const assignedCount = countsMap.get(roleKey)?.total || 0;
     if (assignedCount > 0) {
       fail(
@@ -756,9 +793,10 @@ export function registerRbacRoutes(route) {
       );
     }
 
+    const storedCode = storedRolePermCode(roleKey, tenantId);
     await tx(db, async (txDb) => {
-      await txDb.prepare(`DELETE FROM rbac_role_permissions WHERE role_code = ?`).run(roleKey);
-      await txDb.prepare(`DELETE FROM rbac_roles WHERE role_code = ? AND is_system = 0`).run(roleKey);
+      await txDb.prepare(`DELETE FROM rbac_role_permissions WHERE role_code = ?`).run(storedCode);
+      await txDb.prepare(`DELETE FROM rbac_roles WHERE role_code = ? AND is_system = 0 AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ?`).run(roleKey, tenantId);
     });
 
     log('INFO', `[rbac] custom role deleted (${roleKey}: "${existing.name}") by ${user.id}`);
@@ -770,8 +808,9 @@ export function registerRbacRoutes(route) {
     if (!isAdmin(user)) {
       fail(403, 'FORBIDDEN', 'Chỉ Quản trị hệ thống mới được chỉnh sửa phân quyền vai trò.');
     }
+    const tenantId = userTenantId(user);
     const roleKey = String(params.roleKey || '').trim().toUpperCase();
-    const customRoles = await loadCustomRoles(db);
+    const customRoles = await loadCustomRoles(db, tenantId);
     const roleDef = ROLE_MAP.get(roleKey) || customRoles.find((r) => r.key === roleKey);
     if (!roleDef) {
       fail(404, 'NOT_FOUND', 'Không tìm thấy vai trò được yêu cầu.');
@@ -794,6 +833,7 @@ export function registerRbacRoutes(route) {
       }
     }
 
+    const storedCode = storedRolePermCode(roleKey, tenantId);
     const now = nowIso();
     await tx(db, async (txDb) => {
       for (const permKey of ALL_PERMISSION_KEYS) {
@@ -805,14 +845,14 @@ export function registerRbacRoutes(route) {
              ON CONFLICT (role_code, permission_key)
              DO UPDATE SET granted = EXCLUDED.granted, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at`
           )
-          .run(roleKey, permKey, granted, user.id, now);
+          .run(storedCode, permKey, granted, user.id, now);
       }
     });
 
-    log('INFO', `[rbac] role=${roleKey} permissions=${nextSet.size} updated by ${user.id}`);
+    log('INFO', `[rbac] role=${roleKey} tenant=${tenantId} permissions=${nextSet.size} updated by ${user.id}`);
 
-    const countsMap = await computeRoleCounts(db, [roleKey]);
-    const { overrides, updatedAtMap } = await loadRoleOverrides(db);
+    const countsMap = await computeRoleCounts(db, [roleKey], tenantId);
+    const { overrides, updatedAtMap } = await loadRoleOverrides(db, tenantId);
     return {
       role: buildRolePayload(roleDef, countsMap, overrides, updatedAtMap, user),
     };

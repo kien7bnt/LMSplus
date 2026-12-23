@@ -6,9 +6,9 @@ import crypto from 'node:crypto';
 import { appCache } from '../common/cache.mjs';
 import { CLASS_STATUSES, DELIVERY_MODES, insertClassSession, vnIso, vnDate, vnDateTime } from './schema.mjs';
 import {
-  canCreateClass, classCapabilities, classScopeSql, canViewCourse, courseScopeSql,
+  DEFAULT_TENANT_ID, canCreateClass, classCapabilities, classScopeSql, canViewCourse, courseScopeSql,
   isAdmin, isStaff, isHeadOfDepartment, isInstructor, isStudent, INSTRUCTOR_CAN_MANAGE_ROSTER,
-  staffAssignments, safeJson, userDepartmentIds, parseCourseAuthorIds,
+  staffAssignments, safeJson, sameTenant, userDepartmentIds, userTenantId, parseCourseAuthorIds,
 } from './scope.mjs';
 import {
   fail, pageParams, nowIso, nowVn, text, intField, oneOf, dateField, timeField, tx, publicUser,
@@ -38,9 +38,16 @@ const CLASS_CODE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
 const CLASS_ORIGINS = ['COHORT_LINKED', 'STANDALONE'];
 
 async function resolveClassInstructor(db, user, instructorId, courseId = null) {
+  const tenantId = userTenantId(user);
   const instructor = await db.prepare('SELECT * FROM users WHERE id = ?').get(instructorId);
   if (!instructor || !safeJson(instructor.roles_json, []).includes('INSTRUCTOR')) {
     fail(422, 'VALIDATION_ERROR', 'Giảng viên phụ trách không hợp lệ.', { field: 'instructor_id' });
+  }
+  const sameCenter =
+    String(instructor.tenant_id || DEFAULT_TENANT_ID) === tenantId ||
+    Boolean(await db.prepare('SELECT 1 FROM user_tenant_memberships WHERE user_id = ? AND tenant_id = ? AND is_active = 1').get(instructor.id, tenantId).catch(() => null));
+  if (!sameCenter) {
+    fail(403, 'OUT_OF_SCOPE', 'Giảng viên không thuộc trung tâm đào tạo hiện tại.');
   }
   if (!isAdmin(user)) {
     const allowedDepts = new Set(userDepartmentIds(user));
@@ -138,7 +145,7 @@ async function classCounters(db, cls) {
          ORDER BY scheduled_start_at LIMIT 1`
       )
       .get(cls.id, now),
-    getAttendancePolicy(db),
+    getAttendancePolicy(db, cls.tenant_id || 'ten_default'),
   ]);
   const students = stuRow?.n || 0;
   return {
@@ -294,13 +301,15 @@ async function sessionDto(db, s, rosterSize = null) {
   return res;
 }
 
-async function findUsersByIdentifiers(db, identifiers) {
+async function findUsersByIdentifiers(db, identifiers, tenantId = DEFAULT_TENANT_ID) {
   const found = [];
   const notFound = [];
   for (const raw of identifiers) {
     const key = String(raw).trim();
     if (!key) continue;
-    const u = await db.prepare('SELECT * FROM users WHERE id = ? OR UPPER(code) = UPPER(?) OR LOWER(email) = LOWER(?)').get(key, key, key);
+    const u = await db
+      .prepare(`SELECT * FROM users WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? AND (id = ? OR UPPER(code) = UPPER(?) OR LOWER(email) = LOWER(?))`)
+      .get(tenantId, key, key, key);
     if (!u || !JSON.parse(u.roles_json).includes('STUDENT')) notFound.push(key);
     else found.push(u);
   }
@@ -318,7 +327,7 @@ async function refreshClassStudentCount(db, classId) {
 async function enrollStudents(db, user, cls, identifiers, log, enrollmentSource = 'ACADEMIC_ASSIGNED') {
   if (identifiers.length === 0) fail(422, 'VALIDATION_ERROR', 'Danh sách học viên trống.');
   if (identifiers.length > 1000) fail(422, 'VALIDATION_ERROR', 'Tối đa 1000 học viên mỗi lần.');
-  const { found, notFound } = await findUsersByIdentifiers(db, identifiers);
+  const { found, notFound } = await findUsersByIdentifiers(db, identifiers, cls.tenant_id || userTenantId(user));
   const result = { added: [], reactivated: [], already_enrolled: [], not_found: notFound };
   await tx(db, async () => {
     for (const u of found) {
@@ -364,12 +373,18 @@ export function registerClassRoutes(route) {
       department_id: user.department_id,
       department_ids: user.department_ids || (user.department_id ? [user.department_id] : []),
       memberships: user.memberships || [],
+      tenant_id: user.tenant_id || DEFAULT_TENANT_ID,
+      home_tenant_id: user.home_tenant_id || user.tenant_id || DEFAULT_TENANT_ID,
+      tenant: user.tenant || null,
+      available_tenants: user.available_tenants || [],
     },
+    tenant: user.tenant || null,
+    available_tenants: user.available_tenants || [],
     can_create_course: canCreateClass(user),
     can_create_class: canCreateClass(user),
     can_pick_instructor: isAdmin(user) || isStaff(user) || isHeadOfDepartment(user),
     instructor_can_manage_roster: INSTRUCTOR_CAN_MANAGE_ROSTER,
-    attendance_policy: await getAttendancePolicy(db),
+    attendance_policy: await getAttendancePolicy(db, userTenantId(user)),
   }));
 
   // ---------- Tra cứu người dùng (phục vụ chọn giảng viên / thêm học viên)
@@ -383,8 +398,9 @@ export function registerClassRoutes(route) {
       (role === 'STUDENT' && isInstructor(user) && INSTRUCTOR_CAN_MANAGE_ROSTER);
     if (!allowed) fail(403, 'USER_LOOKUP_FORBIDDEN', 'Bạn không có quyền tra cứu danh sách người dùng.');
     const q = (url.searchParams.get('q') || '').trim();
-    const params = [`%"${role}"%`];
-    let where = "LOWER(u.roles_json) LIKE LOWER(?)";
+    const tenantId = userTenantId(user);
+    const params = [tenantId, tenantId, `%"${role}"%`];
+    let where = `(COALESCE(u.tenant_id, '${DEFAULT_TENANT_ID}') = ? OR EXISTS (SELECT 1 FROM user_tenant_memberships utm WHERE utm.user_id = u.id AND utm.tenant_id = ? AND utm.is_active = 1)) AND LOWER(u.roles_json) LIKE LOWER(?)`;
     if (!isAdmin(user)) {
       const depts = userDepartmentIds(user);
       if (isHeadOfDepartment(user) && depts.length === 0) {
@@ -520,7 +536,8 @@ export function registerClassRoutes(route) {
   route('PATCH', '/classes/:id', async ({ db, user, body, params, log }) => {
     const { cls } = await requireClassAccess(db, user, params.id, 'can_manage_class');
     const f = await readClassFields(db, user, body, { partial: true });
-    if (f.code && f.code !== cls.code && await db.prepare('SELECT 1 FROM subject_classes WHERE UPPER(code) = ? AND id <> ?').get(f.code, cls.id)) {
+    const clsTenantId = cls.tenant_id || DEFAULT_TENANT_ID;
+    if (f.code && f.code !== cls.code && await db.prepare(`SELECT 1 FROM subject_classes WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? AND UPPER(code) = UPPER(?) AND id <> ?`).get(clsTenantId, f.code, cls.id)) {
       fail(409, 'CLASS_CODE_EXISTS', `Mã lớp "${f.code}" đã tồn tại.`, { field: 'code' });
     }
     assertDates(f.start_date ?? cls.start_date, f.end_date ?? cls.end_date);
@@ -677,7 +694,7 @@ export function registerClassRoutes(route) {
       .all(cls.id);
     if (status !== 'ALL') rows = rows.filter((r) => r.status === status);
     if (q) rows = rows.filter((r) => `${r.code} ${r.full_name} ${r.email}`.toLowerCase().includes(q));
-    const policy = await getAttendancePolicy(db);
+    const policy = await getAttendancePolicy(db, userTenantId(user));
     const att = await db
       .prepare(
         `SELECT ar.student_id, ar.attendance_status st, COUNT(*) n FROM attendance_records ar
@@ -1229,7 +1246,7 @@ export function registerClassRoutes(route) {
     ]);
 
     // Cảnh báo chuyên cần thấp
-    const policy = await getAttendancePolicy(db);
+    const policy = await getAttendancePolicy(db, userTenantId(user));
     const lowAttendance = [];
     if (classIds.length) {
       const rows = await db

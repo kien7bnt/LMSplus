@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { RbacRoleInfo, teachingApi } from '../../api';
-import { Btn,
+import { ActionMenu, Btn,
   Card,
+  CodeChip,
   ConfirmDialog,
   EmptyState,
   ErrorState,
@@ -11,13 +12,15 @@ import { Btn,
   Modal,
   PageHeader,
   SearchInput,
+  SearchableSelect,
   StatCard,
   Tone,
   errMsg,
+  normalizeViText,
   useAsync,
   useToast,
   useUnsavedWarning, UiSelect } from '../../ui';
-import { IconPlus } from '../../components/Icons';
+import { IconEdit, IconPlus, IconTrash } from '../../components/Icons';
 
 const SAME_SET = (a: Set<string>, b: string[]) => {
   if (a.size !== b.length) return false;
@@ -37,10 +40,14 @@ const TONE_OPTIONS: Array<{ value: RbacRoleInfo['tone']; label: string }> = [
 
 export const RbacRolesPage: React.FC = () => {
   const navigate = useNavigate();
+  const [sp, setSp] = useSearchParams();
   const toast = useToast();
   const matrixReq = useAsync(() => teachingApi.getRbacRoles(), []);
 
-  const [selectedKey, setSelectedKey] = useState<string>('');
+  const roleFromUrl = sp.get('role') || '';
+  const [selectedKey, setSelectedKey] = useState<string>(roleFromUrl);
+  const [roleKindFilter, setRoleKindFilter] = useState<'all' | 'system' | 'custom'>('all');
+  const [roleQuery, setRoleQuery] = useState('');
   const [draftPerms, setDraftPerms] = useState<Set<string>>(new Set());
   const [permQuery, setPermQuery] = useState('');
   const [saving, setSaving] = useState(false);
@@ -73,12 +80,18 @@ export const RbacRolesPage: React.FC = () => {
 
   useEffect(() => {
     if (!roles.length) return;
+    const requested = roleFromUrl && roles.find((r) => r.key === roleFromUrl);
+    if (requested && requested.key !== selectedKey) {
+      setSelectedKey(requested.key);
+      setDraftPerms(new Set(requested.permissions));
+      return;
+    }
     if (!selectedKey || !roles.some((r) => r.key === selectedKey)) {
-      const initial = roles.find((r) => r.key === 'INSTRUCTOR') || roles[0];
+      const initial = requested || roles.find((r) => r.key === 'INSTRUCTOR') || roles[0];
       setSelectedKey(initial.key);
       setDraftPerms(new Set(initial.permissions));
     }
-  }, [roles, selectedKey]);
+  }, [roles, selectedKey, roleFromUrl]);
 
   const selectedRole: RbacRoleInfo | null = useMemo(
     () => roles.find((r) => r.key === selectedKey) || null,
@@ -88,7 +101,22 @@ export const RbacRolesPage: React.FC = () => {
   const selectRole = (role: RbacRoleInfo) => {
     setSelectedKey(role.key);
     setDraftPerms(new Set(role.permissions));
+    const next = new URLSearchParams(sp);
+    next.set('role', role.key);
+    setSp(next, { replace: true });
   };
+
+  const filteredRoles = useMemo(() => {
+    const q = normalizeViText(roleQuery);
+    const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+    return roles.filter((r) => {
+      if (roleKindFilter === 'system' && r.is_custom) return false;
+      if (roleKindFilter === 'custom' && !r.is_custom) return false;
+      if (tokens.length === 0) return true;
+      const hay = normalizeViText(`${r.name} ${r.key} ${r.data_scope_label}`);
+      return tokens.every((tk) => hay.includes(tk));
+    });
+  }, [roles, roleKindFilter, roleQuery]);
 
   const isDirty = selectedRole ? !SAME_SET(draftPerms, selectedRole.permissions) : false;
   useUnsavedWarning(isDirty);
@@ -265,17 +293,16 @@ export const RbacRolesPage: React.FC = () => {
   };
 
   const filteredGroups = useMemo(() => {
-    const q = permQuery.trim().toLowerCase();
+    const q = normalizeViText(permQuery);
     if (!q) return groups;
+    const tokens = q.split(/\s+/).filter(Boolean);
     return groups
       .map((g) => ({
         ...g,
-        permissions: g.permissions.filter(
-          (p) =>
-            p.label.toLowerCase().includes(q) ||
-            p.description.toLowerCase().includes(q) ||
-            g.label.toLowerCase().includes(q)
-        ),
+        permissions: g.permissions.filter((p) => {
+          const hay = normalizeViText(`${p.label} ${p.description} ${g.label}`);
+          return tokens.every((tk) => hay.includes(tk));
+        }),
       }))
       .filter((g) => g.permissions.length > 0);
   }, [groups, permQuery]);
@@ -318,21 +345,22 @@ export const RbacRolesPage: React.FC = () => {
     <div className="t-page">
       <PageHeader
         title="Vai trò & Phân quyền"
+        subtitle={`Tổng ${roles.length.toLocaleString('vi-VN')} vai trò`}
         actions={
           <div className="t-actions">
-            <Btn variant="secondary" onClick={() => navigate('/admin/accounts')}>
-              Quản lý tài khoản người dùng
+            <Btn variant="secondary" title="Quản lý tài khoản người dùng" onClick={() => navigate('/admin/accounts')}>
+              Tài khoản
             </Btn>
             {canManage && (
-              <Btn variant="primary" onClick={openCreateRoleModal} icon={<IconPlus size={16} />}>
-                Tạo vai trò tùy biến
+              <Btn variant="primary" onClick={openCreateRoleModal} icon={<IconPlus size={16} />} title="Tạo vai trò tùy biến">
+                Tạo vai trò
               </Btn>
             )}
           </div>
         }
       />
 
-      <div className="t-stats" style={{ marginBottom: 20 }}>
+      <div className="t-stats">
         <StatCard label="Vai trò mặc định" value={systemRoles.length} hint="Nhóm người dùng chuẩn" />
         <StatCard
           label="Vai trò tùy biến"
@@ -351,42 +379,44 @@ export const RbacRolesPage: React.FC = () => {
       {roles.length === 0 ? (
         <EmptyState title="Chưa có dữ liệu vai trò" text="Không tải được cấu hình vai trò từ máy chủ." />
       ) : (
-        <div className="t-rbac-layout">
-          <Card title="Danh sách vai trò">
-            <div className="t-rbac-role-list" role="tablist" aria-label="Danh sách vai trò người dùng">
-              <div style={{ fontSize: 12, fontWeight: 600, color: 'var(--text-secondary)', padding: '2px 2px 0' }}>
-                Vai trò mặc định ({systemRoles.length})
-              </div>
-              {systemRoles.map(renderRoleListItem)}
+        <div className="trn-master-detail">
+          <aside className="trn-master-pane" aria-label="Danh sách vai trò">
+            <div className="trn-master-pane__toolbar">
+              <SearchInput
+                value={roleQuery}
+                onChange={setRoleQuery}
+                placeholder="Tìm nhanh vai trò..."
+                label="Tìm vai trò"
+              />
+              <SearchableSelect
+                searchable={false}
+                ariaLabel="Phân loại vai trò"
+                value={roleKindFilter}
+                onChange={(val) => setRoleKindFilter(val as 'all' | 'system' | 'custom')}
+                options={[
+                  { value: 'all', label: `Tất cả vai trò (${roles.length})` },
+                  { value: 'system', label: `Mặc định (${systemRoles.length})` },
+                  { value: 'custom', label: `Tùy biến (${customRoles.length})` },
+                ]}
+              />
+            </div>
 
-              <div
-                style={{
-                  fontSize: 12,
-                  fontWeight: 600,
-                  color: 'var(--text-secondary)',
-                  padding: '10px 2px 0',
-                  borderTop: '1px solid var(--border-subtle)',
-                  marginTop: 6,
-                }}
-              >
-                Vai trò tùy biến ({customRoles.length})
-              </div>
-              {customRoles.length === 0 ? (
-                <p style={{ margin: '2px 0 0', fontSize: 13, color: 'var(--text-secondary)' }}>
-                  Chưa có vai trò tùy biến nào.
-                </p>
+            <div className="trn-master-pane__scroll" role="tablist" aria-label="Danh sách vai trò người dùng">
+              {filteredRoles.length === 0 ? (
+                <EmptyState title="Không tìm thấy vai trò" text="Thử đổi phân loại hoặc từ khóa tìm kiếm." />
               ) : (
-                customRoles.map(renderRoleListItem)
+                filteredRoles.map(renderRoleListItem)
               )}
             </div>
-          </Card>
+          </aside>
 
           {selectedRole && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
+            <div className="trn-detail-pane">
               <Card
                 title={
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <span>{selectedRole.name}</span>
+                    <CodeChip>{selectedRole.key}</CodeChip>
                     {selectedRole.is_custom && <Tone tone="info">Tùy biến</Tone>}
                     <Tone tone={selectedRole.tone}>{selectedRole.data_scope_label}</Tone>
                     {isDirty && <Tone tone="warning">Có thay đổi chưa lưu</Tone>}
@@ -395,29 +425,6 @@ export const RbacRolesPage: React.FC = () => {
                 actions={
                   canEditSelected ? (
                     <div className="t-actions" style={{ flexWrap: 'wrap' }}>
-                      {selectedRole.is_custom && (
-                        <>
-                          <Btn variant="secondary" small onClick={() => openEditRoleModal(selectedRole)} disabled={saving}>
-                            Sửa thông tin
-                          </Btn>
-                          <Btn
-                            variant="danger"
-                            small
-                            disabled={saving || !selectedRole.can_delete}
-                            title={
-                              selectedRole.can_delete
-                                ? 'Xóa vai trò tùy biến này'
-                                : `Không thể xóa vì đang có ${selectedRole.user_count} tài khoản sử dụng`
-                            }
-                            onClick={() => setDeleteTarget(selectedRole)}
-                          >
-                            Xóa
-                          </Btn>
-                        </>
-                      )}
-                      <Btn variant="ghost" small onClick={handleRestoreDefaults} disabled={saving}>
-                        Khôi phục mặc định
-                      </Btn>
                       {isDirty && (
                         <Btn variant="secondary" small onClick={handleDiscard} disabled={saving}>
                           Hủy thay đổi
@@ -431,6 +438,43 @@ export const RbacRolesPage: React.FC = () => {
                       >
                         Lưu phân quyền
                       </Btn>
+                      <ActionMenu
+                        label="Thao tác vai trò"
+                        items={[
+                          ...(selectedRole.is_custom
+                            ? [
+                                {
+                                  id: 'edit-role',
+                                  label: 'Sửa thông tin vai trò',
+                                  icon: <IconEdit size={14} />,
+                                  disabled: saving,
+                                  onClick: () => openEditRoleModal(selectedRole),
+                                },
+                              ]
+                            : []),
+                          {
+                            id: 'restore',
+                            label: 'Khôi phục quyền mặc định',
+                            disabled: saving,
+                            onClick: handleRestoreDefaults,
+                          },
+                          ...(selectedRole.is_custom
+                            ? [
+                                {
+                                  id: 'delete-role',
+                                  label: 'Xóa vai trò tùy biến',
+                                  icon: <IconTrash size={14} />,
+                                  tone: 'danger' as const,
+                                  disabled: saving || !selectedRole.can_delete,
+                                  title: selectedRole.can_delete
+                                    ? 'Xóa vai trò tùy biến này'
+                                    : `Không thể xóa vì đang có ${selectedRole.user_count} tài khoản sử dụng`,
+                                  onClick: () => setDeleteTarget(selectedRole),
+                                },
+                              ]
+                            : []),
+                        ]}
+                      />
                     </div>
                   ) : (
                     <Tone tone="neutral">Chế độ xem</Tone>

@@ -247,7 +247,7 @@ const TabsEditor: React.FC<{
               className="t-input"
               rows={cur.content_type === 'code' ? 6 : 4}
               disabled={!canEdit}
-              style={cur.content_type === 'code' ? { fontFamily: 'var(--font-mono)', fontSize: 13 } : undefined}
+              style={cur.content_type === 'code' ? { fontFamily: 'var(--font-sans)', fontSize: 13 } : undefined}
               value={cur.content || ''}
               onChange={(e) => patchTab(safeIdx, { content: e.target.value })}
               placeholder={
@@ -741,7 +741,7 @@ const SharedBlockInlineEditor: React.FC<{
               className="t-input"
               rows={4}
               disabled={!canEdit}
-              style={draftFormat === 'CODE' ? { fontFamily: 'var(--font-mono)', fontSize: 13 } : undefined}
+              style={draftFormat === 'CODE' ? { fontFamily: 'var(--font-sans)', fontSize: 13 } : undefined}
               value={draftBody}
               onChange={(e) => setDraftBody(e.target.value)}
               placeholder="Soạn nội dung một lần để tái sử dụng trong nhiều bài học…"
