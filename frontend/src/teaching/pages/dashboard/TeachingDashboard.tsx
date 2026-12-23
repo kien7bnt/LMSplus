@@ -34,78 +34,128 @@ type DashView = 'overview' | 'pending' | 'alerts';
 type FeedTab = 'today' | 'attendance' | 'logs' | 'upcoming';
 type PendingFilter = 'all' | 'attendance' | 'logs' | 'leaves' | 'academic';
 
-const DashSessionItem: React.FC<{
-  s: SessionSummary;
+const DashSessionTable: React.FC<{
+  items: SessionSummary[];
   mode: FeedTab;
   showDate?: boolean;
   confirmingId?: string | null;
   onConfirmLog?: (sessionId: string, title: string) => void;
-}> = ({ s, mode, showDate = false, confirmingId, onConfirmLog }) => {
-  const isUnconfirmedLog = s.confirmation_status !== 'CONFIRMED' && s.confirmation_status !== 'CONFIRMED_LATE';
-  const roomText = s.virtual_room ? s.virtual_room.room_title : s.room_or_link || 'Chưa có phòng học';
+}> = ({ items, mode, showDate = false, confirmingId, onConfirmLog }) => {
+  const showStatusCol = mode !== 'upcoming';
 
   return (
-    <div className="trn-session-row">
-      <div className="trn-session-row__time">
-        <strong>
-          {fmtTime(s.start_at)} – {fmtTime(s.end_at)}
-        </strong>
-        <span>{showDate || mode !== 'today' ? fmtDate(s.start_at) : 'Hôm nay'}</span>
-      </div>
+    <div className="t-table-wrap trn-session-table-wrap">
+      <table className="t-table trn-session-table">
+        <thead>
+          <tr>
+            <th className="trn-session-col-time">Thời gian</th>
+            <th>Buổi học &amp; Lớp</th>
+            <th className="trn-session-col-room">Phòng &amp; Hình thức</th>
+            {showStatusCol && <th className="trn-session-col-status">Trạng thái</th>}
+            <th className="trn-session-col-actions">Thao tác</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((s) => {
+            const isUnconfirmedLog =
+              s.confirmation_status !== 'CONFIRMED' && s.confirmation_status !== 'CONFIRMED_LATE';
+            const roomText = s.virtual_room
+              ? s.virtual_room.room_title
+              : s.room_or_link || 'Chưa có phòng học';
 
-      <div className="trn-session-row__main">
-        <div className="trn-session-row__title-line">
-          <CodeChip>{s.class_code}</CodeChip>
-          <Link className="trn-session-row__link" to={`/teaching/classes/${s.class_id}`}>
-            {s.title}
-          </Link>
-        </div>
-        <span className="bento-muted">
-          {roomText}
-          {s.instructor_name ? ` · GV: ${s.instructor_name}` : ''}
-          {s.marked_count > 0 ? ` · ${s.marked_count} đã điểm danh` : ''}
-        </span>
-      </div>
-
-      <div className="trn-session-row__actions">
-        {s.delivery_mode && <Badge kind="delivery" value={s.delivery_mode} />}
-        {mode === 'logs' ? (
-          <>
-            <Badge kind="log" value={s.confirmation_status} />
-            {isUnconfirmedLog && onConfirmLog && (
-              <Btn
-                small
-                variant="primary"
-                loading={confirmingId === s.id}
-                onClick={() => onConfirmLog(s.id, `${s.class_code} · ${s.title}`)}
-              >
-                <IconCheck size={14} /> Xác nhận sổ
-              </Btn>
-            )}
-            <Link className="t-btn t-btn--small t-btn--ghost" to={`/teaching/classes/${s.class_id}?tab=log`}>
-              Sổ lớp →
-            </Link>
-          </>
-        ) : mode === 'upcoming' ? (
-          <Link className="t-btn t-btn--small t-btn--secondary" to={`/teaching/classes/${s.class_id}`}>
-            Mở lớp
-          </Link>
-        ) : (
-          <>
-            <Badge kind="attendanceState" value={s.attendance_state} />
-            {s.session_status !== 'CANCELLED' && s.attendance_state !== 'NOT_STARTED' && (
-              <Link
-                className={`t-btn t-btn--small ${
-                  s.attendance_state === 'NEEDS_ATTENDANCE' ? 't-btn--primary' : 't-btn--secondary'
-                }`}
-                to={attendanceLink(s)}
-              >
-                {s.attendance_state === 'NEEDS_ATTENDANCE' ? 'Điểm danh' : 'Xem sổ'}
-              </Link>
-            )}
-          </>
-        )}
-      </div>
+            return (
+              <tr key={s.id}>
+                <td className="trn-session-col-time">
+                  <div className="trn-session-row__time">
+                    <strong>
+                      {fmtTime(s.start_at)} – {fmtTime(s.end_at)}
+                    </strong>
+                    <span>{showDate || mode !== 'today' ? fmtDate(s.start_at) : 'Hôm nay'}</span>
+                  </div>
+                </td>
+                <td>
+                  <div className="trn-session-row__main">
+                    <Link className="trn-session-row__link" to={`/teaching/classes/${s.class_id}`}>
+                      {s.title}
+                    </Link>
+                    <div className="trn-session-row__meta">
+                      <CodeChip>{s.class_code}</CodeChip>
+                      {s.instructor_name && (
+                        <span className="bento-muted">GV: {s.instructor_name}</span>
+                      )}
+                      {s.marked_count > 0 && (
+                        <span className="bento-muted tabular-nums">· {s.marked_count} đã điểm danh</span>
+                      )}
+                    </div>
+                  </div>
+                </td>
+                <td className="trn-session-col-room">
+                  <div className="trn-session-row__room">
+                    <span className={s.room_or_link || s.virtual_room ? 'trn-session-row__room-name' : 'bento-muted'}>
+                      {roomText}
+                    </span>
+                    {s.delivery_mode && <Badge kind="delivery" value={s.delivery_mode} />}
+                  </div>
+                </td>
+                {showStatusCol && (
+                  <td className="trn-session-col-status">
+                    {mode === 'logs' ? (
+                      <Badge kind="log" value={s.confirmation_status} />
+                    ) : (
+                      <Badge kind="attendanceState" value={s.attendance_state} />
+                    )}
+                  </td>
+                )}
+                <td className="trn-session-col-actions">
+                  <div className="trn-session-row__actions">
+                    {mode === 'logs' ? (
+                      <>
+                        {isUnconfirmedLog && onConfirmLog && (
+                          <Btn
+                            small
+                            variant="primary"
+                            loading={confirmingId === s.id}
+                            onClick={() => onConfirmLog(s.id, `${s.class_code} · ${s.title}`)}
+                          >
+                            <IconCheck size={14} /> Xác nhận sổ
+                          </Btn>
+                        )}
+                        <Link
+                          className="t-btn t-btn--small t-btn--ghost"
+                          to={`/teaching/classes/${s.class_id}?tab=log`}
+                        >
+                          Sổ lớp →
+                        </Link>
+                      </>
+                    ) : mode === 'upcoming' ? (
+                      <Link
+                        className="t-btn t-btn--small t-btn--secondary"
+                        to={`/teaching/classes/${s.class_id}`}
+                      >
+                        Mở lớp
+                      </Link>
+                    ) : (
+                      s.session_status !== 'CANCELLED' &&
+                      s.attendance_state !== 'NOT_STARTED' && (
+                        <Link
+                          className={`t-btn t-btn--small ${
+                            s.attendance_state === 'NEEDS_ATTENDANCE'
+                              ? 't-btn--primary'
+                              : 't-btn--secondary'
+                          }`}
+                          to={attendanceLink(s)}
+                        >
+                          {s.attendance_state === 'NEEDS_ATTENDANCE' ? 'Điểm danh' : 'Xem sổ'}
+                        </Link>
+                      )
+                    )}
+                  </div>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 };
@@ -391,8 +441,8 @@ export const TeachingDashboard: React.FC = () => {
               onOpenAlerts={data.low_attendance.length > 0 ? () => setView('alerts') : undefined}
             />
 
-            <section className="bento-card" aria-label="Hoạt động giảng dạy & Sổ đầu bài">
-              <div className="bento-card__head">
+            <section className="bento-card trn-session-card" aria-label="Hoạt động giảng dạy & Sổ đầu bài">
+              <div className="bento-card__head trn-session-card__head">
                 <SegmentedControl
                   size="sm"
                   ariaLabel="Chọn danh sách buổi dạy"
@@ -420,8 +470,8 @@ export const TeachingDashboard: React.FC = () => {
                 </div>
               </div>
 
-              <div className="bento-row-list">
-                {activeFeedItems.length === 0 ? (
+              {activeFeedItems.length === 0 ? (
+                <div className="trn-session-card__empty">
                   <EmptyState
                     title={
                       feedTab === 'today'
@@ -433,21 +483,18 @@ export const TeachingDashboard: React.FC = () => {
                             : 'Chưa có lịch dạy sắp tới'
                     }
                   />
-                ) : (
-                  visibleFeedItems.map((s) => (
-                    <DashSessionItem
-                      key={s.id}
-                      s={s}
-                      mode={feedTab}
-                      confirmingId={confirmingId}
-                      onConfirmLog={handleConfirmLog}
-                    />
-                  ))
-                )}
-              </div>
+                </div>
+              ) : (
+                <DashSessionTable
+                  items={visibleFeedItems}
+                  mode={feedTab}
+                  confirmingId={confirmingId}
+                  onConfirmLog={handleConfirmLog}
+                />
+              )}
 
               {activeFeedItems.length > 4 && (
-                <div className="azure-panel__foot">
+                <div className="azure-panel__foot trn-session-card__foot">
                   <span className="tabular-nums">
                     Đang hiển thị {visibleFeedItems.length} / {activeFeedItems.length} buổi
                   </span>
@@ -560,18 +607,15 @@ export const TeachingDashboard: React.FC = () => {
             <>
               {(pendingFilter === 'all' || pendingFilter === 'attendance') &&
                 data.sessions_need_attendance.length > 0 && (
-                  <Card title={`Buổi học chờ điểm danh (${data.sessions_need_attendance.length})`}>
-                    <div className="bento-row-list">
-                      {data.sessions_need_attendance.map((s) => (
-                        <DashSessionItem key={s.id} s={s} mode="attendance" showDate />
-                      ))}
-                    </div>
+                  <Card padded={false} title={`Buổi học chờ điểm danh (${data.sessions_need_attendance.length})`}>
+                    <DashSessionTable items={data.sessions_need_attendance} mode="attendance" showDate />
                   </Card>
                 )}
 
               {(pendingFilter === 'all' || pendingFilter === 'logs') &&
                 data.logs_unconfirmed.length > 0 && (
                   <Card
+                    padded={false}
                     title={`Nhật ký giảng dạy chưa xác nhận (${data.logs_unconfirmed.length})`}
                     actions={
                       data.logs_unconfirmed.length > 1 ? (
@@ -581,18 +625,13 @@ export const TeachingDashboard: React.FC = () => {
                       ) : undefined
                     }
                   >
-                    <div className="bento-row-list">
-                      {data.logs_unconfirmed.map((s) => (
-                        <DashSessionItem
-                          key={s.id}
-                          s={s}
-                          mode="logs"
-                          showDate
-                          confirmingId={confirmingId}
-                          onConfirmLog={handleConfirmLog}
-                        />
-                      ))}
-                    </div>
+                    <DashSessionTable
+                      items={data.logs_unconfirmed}
+                      mode="logs"
+                      showDate
+                      confirmingId={confirmingId}
+                      onConfirmLog={handleConfirmLog}
+                    />
                   </Card>
                 )}
 

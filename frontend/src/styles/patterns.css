@@ -1376,8 +1376,199 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-end;
+  white-space: nowrap;
+}
+
+.trn-session-card {
+  padding: 0;
+  overflow: hidden;
+  gap: 0;
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+}
+
+.trn-session-card__head {
+  padding: 14px 20px;
+  margin-bottom: 0;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.trn-session-card__head .t-btn--ghost {
+  color: var(--brand-ink);
+  font-weight: 600;
+}
+
+.trn-session-card__head .t-btn--ghost:hover {
+  background: var(--bg-selected);
+  color: var(--brand-primary-hover);
+}
+
+.trn-session-card__empty {
+  padding: 24px 20px;
+  background: var(--bg-surface);
+}
+
+.trn-session-card__foot {
+  padding: 10px 20px;
+  margin-top: 0;
+  background: var(--bg-surface-subtle);
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+}
+
+.trn-session-table-wrap {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  margin: 0;
+}
+
+.trn-session-table {
+  width: 100%;
+  min-width: 680px;
+  border-collapse: collapse;
+}
+
+.trn-session-table thead th {
+  background: var(--bg-surface-subtle);
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  border-right: none;
+  white-space: nowrap;
+}
+
+.trn-session-table tbody td {
+  padding: 13px 16px;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--border-subtle);
+  border-right: none;
+  background: var(--bg-surface);
+  transition: background-color var(--duration-fast) var(--ease-standard);
+}
+
+.trn-session-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.trn-session-table tbody tr:hover td {
+  background: var(--bg-selected);
+}
+
+.trn-session-table .trn-session-col-time {
+  width: 132px;
+  white-space: nowrap;
+}
+
+.trn-session-table .trn-session-col-room {
+  width: 184px;
+}
+
+.trn-session-table .trn-session-col-status {
+  width: 152px;
+  white-space: nowrap;
+}
+
+.trn-session-table .trn-session-col-actions {
+  width: 148px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.trn-session-table .trn-session-row__time strong {
+  color: var(--text-primary);
+}
+
+.trn-session-table .trn-session-row__time span {
+  color: var(--text-muted);
+}
+
+.trn-session-table .trn-session-row__link {
+  color: var(--text-primary);
+}
+
+.trn-session-table .trn-session-row__link:hover {
+  color: var(--brand-ink);
+}
+
+.trn-session-row__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.trn-session-table .edu-code {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.trn-session-row__room {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.trn-session-row__room-name {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.trn-session-table .trn-session-row__room .t-badge {
+  background: var(--bg-surface-subtle);
+  color: var(--text-secondary);
+  font-weight: 500;
+  font-size: 11.5px;
+  padding: 2px 8px;
+}
+
+.trn-session-table thead th:first-child,
+.trn-session-table tbody td:first-child {
+  padding-left: 20px;
+}
+
+.trn-session-table thead th:last-child,
+.trn-session-table tbody td:last-child {
+  padding-right: 20px;
+}
+
+.trn-session-table .t-btn--primary {
+  background: var(--brand-primary);
+  border-color: var(--brand-primary);
+  color: var(--text-on-brand);
+}
+
+.trn-session-table .t-btn--primary:hover {
+  background: var(--brand-primary-hover);
+  border-color: var(--brand-primary-hover);
+}
+
+.trn-session-table .t-btn--secondary {
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.trn-session-table .t-btn--secondary:hover {
+  background: var(--bg-surface-subtle);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
 }
 
 @media (max-width: 680px) {
@@ -1387,7 +1578,11 @@
   }
 
   .trn-session-row__actions {
-    justify-content: flex-start;
+    justify-content: flex-end;
+  }
+
+  .trn-session-card__head {
+    padding: 14px 16px;
   }
 }
 
