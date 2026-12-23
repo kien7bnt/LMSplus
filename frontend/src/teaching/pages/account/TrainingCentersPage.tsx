@@ -25,10 +25,12 @@ import {
   Modal,
   PageHeader,
   SearchInput,
+  SegmentedControl,
   StatCard,
   Tone,
   UiSelect,
   errMsg,
+  normalizeViText,
   useAsync,
   useToast,
 } from '../../ui';
@@ -152,6 +154,8 @@ export const TrainingCentersPage: React.FC = () => {
   const [memberEmail, setMemberEmail] = useState('');
   const [memberRoles, setMemberRoles] = useState<string[]>(['INSTRUCTOR']);
   const [assigningMember, setAssigningMember] = useState(false);
+  const [memberFilter, setMemberFilter] = useState<'all' | 'staff' | 'student' | 'secondary'>('all');
+  const [memberQuery, setMemberQuery] = useState('');
 
   const state = useAsync(async () => {
     return await tenantsApi.list({ include_inactive: 1 });
@@ -277,6 +281,8 @@ export const TrainingCentersPage: React.FC = () => {
     setMembersTarget(center);
     setMemberEmail('');
     setMemberRoles(['INSTRUCTOR']);
+    setMemberFilter('all');
+    setMemberQuery('');
     setMembersLoading(true);
     try {
       const res = await tenantsApi.listMembers(center.id);
@@ -760,118 +766,179 @@ export const TrainingCentersPage: React.FC = () => {
         </Modal>
       )}
 
-      {membersTarget && (
-        <Modal
-          title={`Nhân sự hoạt động tại ${membersTarget.name}`}
-          onClose={() => setMembersTarget(null)}
-          width={680}
-        >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {capabilities.can_create && (
-              <form
-                onSubmit={handleAssignMember}
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 10,
-                  padding: 12,
-                  borderRadius: 'var(--radius-md)',
-                  border: '1px solid var(--border-subtle)',
-                  background: 'var(--bg-subtle)',
-                }}
-              >
-                <strong style={{ fontSize: 13 }}>Phân công nhân sự / giảng viên kiêm nhiệm tại trung tâm này</strong>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                  <input
-                    type="email"
-                    value={memberEmail}
-                    onChange={(e) => setMemberEmail(e.target.value)}
-                    placeholder="Nhập email tài khoản nhân sự sẵn có..."
-                    style={{ flex: '1 1 240px' }}
-                    required
-                  />
-                  <Btn type="submit" variant="primary" small disabled={assigningMember}>
-                    <IconPlus size={14} /> {assigningMember ? 'Đang gắn...' : 'Cấp quyền trung tâm'}
-                  </Btn>
-                </div>
-                <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', fontSize: 12 }}>
-                  {ASSIGNABLE_ROLE_OPTIONS.map((r) => {
-                    const checked = memberRoles.includes(r.value);
-                    return (
-                      <label key={r.value} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, cursor: 'pointer' }}>
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={(e) =>
-                            setMemberRoles((prev) =>
-                              e.target.checked ? [...prev, r.value] : prev.filter((x) => x !== r.value)
-                            )
-                          }
-                        />
-                        {r.label}
-                      </label>
-                    );
-                  })}
-                </div>
-              </form>
-            )}
+      {membersTarget && (() => {
+        const isStudentOnly = (m: TenantMemberItem) => {
+          const rs = (m.roles || []).map((r) => String(r).toUpperCase());
+          return rs.length > 0 && rs.every((r) => r === 'STUDENT');
+        };
+        const staffCount = members.filter((m) => !isStudentOnly(m)).length;
+        const studentCount = members.filter((m) => isStudentOnly(m)).length;
+        const secondaryCount = members.filter((m) => !m.is_primary).length;
+        const normQ = normalizeViText(memberQuery);
+        const filteredMembers = members.filter((m) => {
+          if (memberFilter === 'staff' && isStudentOnly(m)) return false;
+          if (memberFilter === 'student' && !isStudentOnly(m)) return false;
+          if (memberFilter === 'secondary' && m.is_primary) return false;
+          if (!normQ) return true;
+          const hay = normalizeViText(`${m.code} ${m.full_name} ${m.email}`);
+          return hay.includes(normQ);
+        });
 
-            {membersLoading ? (
-              <Loading rows={3} />
-            ) : members.length === 0 ? (
-              <EmptyState title="Chưa có nhân sự nào" text="Thêm nhân sự để giảng dạy hoặc điều phối tại trung tâm này." />
-            ) : (
-              <table className="t-table">
-                <thead>
-                  <tr>
-                    <th>Mã</th>
-                    <th>Họ tên & Email</th>
-                    <th>Vai trò</th>
-                    <th>Loại</th>
-                    <th>Thao tác</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {members.map((m) => (
-                    <tr key={m.id}>
-                      <td><CodeChip>{m.code}</CodeChip></td>
-                      <td>
-                        <div style={{ fontWeight: 600 }}>{m.full_name}</div>
-                        <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{m.email}</div>
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                          {(m.roles || []).map((r) => (
-                            <Tone key={r} tone="neutral">{ASSIGNABLE_ROLE_LABELS[r] || 'Nhân sự'}</Tone>
-                          ))}
-                        </div>
-                      </td>
-                      <td>
-                        <Tone tone={m.is_primary ? 'success' : 'info'}>
-                          {m.is_primary ? 'Trung tâm chính' : 'Kiêm nhiệm'}
-                        </Tone>
-                      </td>
-                      <td>
-                        {!m.is_primary && m.home_tenant_id !== membersTarget.id ? (
-                          <Btn
-                            small
-                            variant="danger"
-                            onClick={() => handleRemoveMember(m.user_id)}
-                          >
-                            <IconTrash size={13} /> Thu hồi
-                          </Btn>
-                        ) : (
-                          <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>Mặc định</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </Modal>
-      )}
+        return (
+          <Modal
+            title={`Nhân sự hoạt động tại ${membersTarget.name}`}
+            onClose={() => setMembersTarget(null)}
+            width={920}
+          >
+            <div className="tc-members-modal">
+              {capabilities.can_create && (
+                <form onSubmit={handleAssignMember} className="tc-assign-card">
+                  <div className="tc-assign-card__title">
+                    Phân công nhân sự / giảng viên kiêm nhiệm tại trung tâm này
+                  </div>
+                  <div className="tc-assign-card__row">
+                    <input
+                      type="email"
+                      className="tc-assign-input"
+                      value={memberEmail}
+                      onChange={(e) => setMemberEmail(e.target.value)}
+                      placeholder="Nhập email tài khoản nhân sự sẵn có..."
+                      required
+                    />
+                    <Btn type="submit" variant="primary" disabled={assigningMember}>
+                      <IconPlus size={14} /> {assigningMember ? 'Đang gắn...' : 'Cấp quyền trung tâm'}
+                    </Btn>
+                  </div>
+                  <div className="tc-assign-card__roles">
+                    {ASSIGNABLE_ROLE_OPTIONS.map((r) => {
+                      const checked = memberRoles.includes(r.value);
+                      return (
+                        <label
+                          key={r.value}
+                          className={`tc-role-check ${checked ? 'is-checked' : ''}`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) =>
+                              setMemberRoles((prev) =>
+                                e.target.checked ? [...prev, r.value] : prev.filter((x) => x !== r.value)
+                              )
+                            }
+                          />
+                          <span>{r.label}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </form>
+              )}
+
+              {membersLoading ? (
+                <Loading rows={3} />
+              ) : members.length === 0 ? (
+                <EmptyState title="Chưa có nhân sự nào" text="Thêm nhân sự để giảng dạy hoặc điều phối tại trung tâm này." />
+              ) : (
+                <>
+                  <div className="tc-members-toolbar">
+                    <SegmentedControl
+                      size="sm"
+                      ariaLabel="Lọc danh sách thành viên"
+                      value={memberFilter}
+                      onChange={setMemberFilter}
+                      options={[
+                        { value: 'all', label: 'Tất cả', count: members.length },
+                        { value: 'staff', label: 'Nhân sự', count: staffCount },
+                        { value: 'student', label: 'Học viên', count: studentCount },
+                        { value: 'secondary', label: 'Kiêm nhiệm', count: secondaryCount },
+                      ]}
+                    />
+                    <SearchInput
+                      value={memberQuery}
+                      onChange={setMemberQuery}
+                      placeholder="Tìm theo mã, họ tên hoặc email…"
+                      label="Tìm thành viên trong trung tâm"
+                    />
+                  </div>
+
+                  {filteredMembers.length === 0 ? (
+                    <EmptyState
+                      title="Không có thành viên phù hợp bộ lọc"
+                      text="Thử xóa từ khóa hoặc chuyển sang tab Tất cả."
+                    />
+                  ) : (
+                    <div className="t-table-wrap tc-members-table-wrap">
+                      <table className="t-table tc-members-table">
+                        <thead>
+                          <tr>
+                            <th className="tc-col-code">Mã</th>
+                            <th>Họ tên &amp; Email</th>
+                            <th className="tc-col-role">Vai trò</th>
+                            <th className="tc-col-type">Loại</th>
+                            <th className="tc-col-actions">Thao tác</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredMembers.map((m) => {
+                            const canRevoke = !m.is_primary && m.home_tenant_id !== membersTarget.id;
+                            return (
+                              <tr key={m.id}>
+                                <td className="tc-col-code">
+                                  <CodeChip>{m.code}</CodeChip>
+                                </td>
+                                <td>
+                                  <div className="tc-member-name">{m.full_name}</div>
+                                  <div className="tc-member-email">{m.email}</div>
+                                </td>
+                                <td className="tc-col-role">
+                                  <div className="tc-member-roles">
+                                    {(m.roles || []).map((r) => (
+                                      <Tone key={r} tone={r === 'STUDENT' ? 'neutral' : 'info'}>
+                                        {ASSIGNABLE_ROLE_LABELS[r] || 'Nhân sự'}
+                                      </Tone>
+                                    ))}
+                                  </div>
+                                </td>
+                                <td className="tc-col-type">
+                                  <Tone tone={m.is_primary ? 'success' : 'info'}>
+                                    {m.is_primary ? 'Trung tâm chính' : 'Kiêm nhiệm'}
+                                  </Tone>
+                                </td>
+                                <td className="tc-col-actions">
+                                  {canRevoke ? (
+                                    <Btn
+                                      small
+                                      variant="danger"
+                                      onClick={() => handleRemoveMember(m.user_id)}
+                                    >
+                                      <IconTrash size={13} /> Thu hồi
+                                    </Btn>
+                                  ) : (
+                                    <span className="tc-member-default">Mặc định</span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  <div className="tc-members-foot">
+                    <span className="tabular-nums">
+                      Hiển thị {filteredMembers.length} / {members.length} thành viên
+                    </span>
+                    <Btn type="button" variant="secondary" small onClick={() => setMembersTarget(null)}>
+                      Đóng
+                    </Btn>
+                  </div>
+                </>
+              )}
+            </div>
+          </Modal>
+        );
+      })()}
     </div>
   );
 };
