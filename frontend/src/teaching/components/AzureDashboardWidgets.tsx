@@ -1,7 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { ApexOptions } from 'apexcharts';
 import { Dashboard, DashboardCalendarSession, SessionSummary } from '../api';
 import { EmptyState, CodeChip, SegmentedControl, fmtDate, fmtTime } from '../ui';
+import { ApexChart, getChartPalette } from './ApexChart';
 import { IconCalendar, IconChart, IconCheck, IconChevronRight, NavIcon } from './Icons';
 
 const DAY_NAMES = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
@@ -142,7 +144,7 @@ export const AzureKpiStrip: React.FC<{
           onClick={onOpenAlerts}
         >
           <div className="azure-kpi-card__top">
-            <span className="edu-symbol edu-symbol--info" aria-hidden="true">
+            <span className="edu-symbol edu-symbol--violet" aria-hidden="true">
               <NavIcon name="accounts" size={20} />
             </span>
             <span className="azure-kpi-card__pill azure-kpi-card__pill--warning tabular-nums">
@@ -158,7 +160,7 @@ export const AzureKpiStrip: React.FC<{
       ) : (
         <Link className="azure-kpi-card" to="/teaching/classes">
           <div className="azure-kpi-card__top">
-            <span className="edu-symbol edu-symbol--info" aria-hidden="true">
+            <span className="edu-symbol edu-symbol--violet" aria-hidden="true">
               <NavIcon name="accounts" size={20} />
             </span>
             <span className="azure-kpi-card__pill azure-kpi-card__pill--success tabular-nums">
@@ -231,33 +233,76 @@ export const DeliveryDonutCard: React.FC<{
       { key: 'HYBRID', label: 'Kết hợp (Hybrid)', value: Number(dist.HYBRID || 0), color: 'var(--chart-3)' },
     ];
     const sum = raw.reduce((acc, s) => acc + s.value, 0);
-    return { items: raw, total: sum > 0 ? sum : data.counts.classes };
+    return { items: raw, total: sum > 0 ? sum : data.counts.classes, sum };
   }, [dist, data.counts.classes]);
 
-  const radius = 52;
-  const circumference = 2 * Math.PI * radius;
+  const hasData = slices.sum > 0;
+  const totalForPct = Math.max(1, slices.sum);
 
-  const arcSegments = useMemo(() => {
-    const total = Math.max(1, slices.items.reduce((acc, s) => acc + s.value, 0));
-    let offsetAcc = 0;
-    return slices.items.map((item) => {
-      const length = (item.value / total) * circumference;
-      const seg = {
+  const legendRows = useMemo(
+    () =>
+      slices.items.map((item) => ({
         ...item,
-        dashArray: `${length} ${circumference}`,
-        dashOffset: -offsetAcc,
-        pct: Math.round((item.value / total) * 100),
-      };
-      offsetAcc += length;
-      return seg;
-    });
-  }, [slices.items, circumference]);
-
-  const activeSliceCount = useMemo(
-    () => slices.items.filter((s) => s.value > 0).length,
-    [slices.items]
+        pct: hasData ? Math.round((item.value / totalForPct) * 100) : 0,
+      })),
+    [slices.items, hasData, totalForPct]
   );
-  const hasData = activeSliceCount > 0;
+
+  const donutOptions = useMemo<ApexOptions>(() => {
+    const p = getChartPalette();
+    return {
+      chart: { type: 'donut' },
+      labels: slices.items.map((s) => s.label),
+      colors: [p.chart1, p.chart2, p.chart3],
+      stroke: { width: 2, colors: [p.surface] },
+      dataLabels: { enabled: false },
+      legend: { show: false },
+      plotOptions: {
+        pie: {
+          donut: {
+            size: '68%',
+            labels: {
+              show: true,
+              name: {
+                show: true,
+                fontSize: '11px',
+                fontWeight: 500,
+                color: p.textMuted,
+                offsetY: -2,
+              },
+              value: {
+                show: true,
+                fontSize: '20px',
+                fontWeight: 800,
+                color: p.textPrimary,
+                offsetY: 4,
+                formatter: () => String(slices.total),
+              },
+              total: {
+                show: true,
+                showAlways: true,
+                label: 'Lớp học',
+                fontSize: '11px',
+                color: p.textMuted,
+                formatter: () => String(slices.total),
+              },
+            },
+          },
+        },
+      },
+      tooltip: {
+        y: {
+          formatter: (val: number) => `${val} lớp (${hasData ? Math.round((val / totalForPct) * 100) : 0}%)`,
+        },
+      },
+    };
+  }, [slices.items, slices.total, hasData, totalForPct]);
+
+  const donutSeries = useMemo(
+    () => (hasData ? slices.items.map((s) => s.value) : [1]),
+    [slices.items, hasData]
+  );
+
   const hoursSummary = data.teaching_hours_summary;
   const monthLogPct =
     hoursSummary && hoursSummary.total_sessions > 0
@@ -275,42 +320,27 @@ export const DeliveryDonutCard: React.FC<{
       </div>
 
       <div className="azure-donut-wrap azure-donut-wrap--split">
-        <div className="azure-donut-svg-box azure-donut-svg-box--compact">
-          <svg width="144" height="144" viewBox="0 0 144 144" role="img" aria-label="Biểu đồ hình thức giảng dạy">
-            <circle
-              cx="72"
-              cy="72"
-              r={radius}
-              fill="none"
-              stroke="var(--bg-surface-subtle)"
-              strokeWidth="16"
-            />
-            {hasData &&
-              arcSegments.map((seg) =>
-                seg.value > 0 ? (
-                  <circle
-                    key={seg.key}
-                    cx="72"
-                    cy="72"
-                    r={radius}
-                    fill="none"
-                    stroke={seg.color}
-                    strokeWidth="16"
-                    strokeDasharray={activeSliceCount === 1 ? undefined : seg.dashArray}
-                    strokeDashoffset={activeSliceCount === 1 ? 0 : seg.dashOffset}
-                    transform="rotate(-90 72 72)"
-                  />
-                ) : null
-              )}
-          </svg>
-          <div className="azure-donut-center">
-            <span className="azure-donut-center__label">Lớp học</span>
-            <strong className="azure-donut-center__num">{slices.total}</strong>
-          </div>
+        <div style={{ width: 164, flexShrink: 0 }}>
+          <ApexChart
+            type="donut"
+            series={donutSeries}
+            options={
+              hasData
+                ? donutOptions
+                : {
+                    ...donutOptions,
+                    colors: [getChartPalette().borderSubtle],
+                    labels: ['Chưa có lớp'],
+                    tooltip: { enabled: false },
+                  }
+            }
+            height={164}
+            ariaLabel="Biểu đồ hình thức giảng dạy"
+          />
         </div>
 
         <div className="azure-legend-list">
-          {arcSegments.map((seg) => (
+          {legendRows.map((seg) => (
             <div key={seg.key} className="azure-legend-row">
               <div className="azure-legend-row__left">
                 <span className="azure-legend-row__dot" style={{ backgroundColor: seg.color }} aria-hidden="true" />
@@ -318,7 +348,7 @@ export const DeliveryDonutCard: React.FC<{
               </div>
               <div className="azure-legend-row__right">
                 <span className="azure-legend-row__val">{seg.value}</span>
-                <span className="azure-legend-row__pct">{hasData ? `${seg.pct}%` : '0%'}</span>
+                <span className="azure-legend-row__pct">{seg.pct}%</span>
               </div>
             </div>
           ))}
@@ -351,15 +381,129 @@ export const DeliveryDonutCard: React.FC<{
 export const CourseBarCard: React.FC<{
   data: Dashboard;
 }> = ({ data }) => {
+  const navigate = useNavigate();
   const [metric, setMetric] = useState<'students' | 'progress' | 'sessions'>('students');
   const rows = data.course_student_distribution || [];
   const topRows = useMemo(() => rows.slice(0, 6), [rows]);
 
-  const maxVal = useMemo(() => {
+  const seriesData = useMemo(
+    () =>
+      topRows.map((r) => {
+        if (metric === 'students') return r.active_students;
+        if (metric === 'progress') {
+          return r.total_sessions > 0 ? Math.round((r.confirmed_sessions / r.total_sessions) * 100) : 0;
+        }
+        return r.total_sessions;
+      }),
+    [topRows, metric]
+  );
+
+  const maxDataVal = useMemo(() => {
     if (metric === 'progress') return 100;
-    const vals = topRows.map((r) => (metric === 'students' ? r.active_students : r.total_sessions));
-    return Math.max(1, ...vals);
-  }, [topRows, metric]);
+    const peak = Math.max(0, ...seriesData);
+    return peak > 0 ? Math.ceil(peak * 1.25) : 4;
+  }, [metric, seriesData]);
+
+  const chartOptions = useMemo<ApexOptions>(() => {
+    const p = getChartPalette();
+    const seriesColor = metric === 'progress' ? p.chart2 : metric === 'sessions' ? p.chart3 : p.chart1;
+    const colWidth = topRows.length <= 2 ? '26%' : topRows.length <= 4 ? '34%' : '46%';
+    return {
+      chart: {
+        type: 'bar',
+        events: {
+          dataPointSelection: (_evt, _ctx, config) => {
+            const idx = config?.dataPointIndex;
+            const target = typeof idx === 'number' ? topRows[idx] : undefined;
+            if (target?.class_id) navigate(`/teaching/classes/${target.class_id}`);
+          },
+        },
+      },
+      colors: [seriesColor],
+      plotOptions: {
+        bar: {
+          horizontal: false,
+          columnWidth: colWidth,
+          borderRadius: 7,
+          borderRadiusApplication: 'end',
+          dataLabels: { position: 'top' },
+          colors: {
+            backgroundBarColors: [p.surfaceSubtle],
+            backgroundBarOpacity: 1,
+            backgroundBarRadius: 7,
+          },
+        },
+      },
+      dataLabels: {
+        enabled: true,
+        offsetY: -22,
+        style: {
+          fontSize: '12px',
+          fontWeight: 700,
+          colors: [p.textPrimary],
+        },
+        formatter: (val: number) =>
+          metric === 'students' ? `${val} HV` : metric === 'progress' ? `${val}%` : `${val} buổi`,
+      },
+      grid: {
+        borderColor: p.borderSubtle,
+        strokeDashArray: 3,
+        xaxis: { lines: { show: false } },
+        yaxis: { lines: { show: true } },
+        padding: { top: 12, right: 8, bottom: 0, left: 4 },
+      },
+      xaxis: {
+        categories: topRows.map((r) => r.class_code || (r.course_title || r.class_title).slice(0, 14)),
+        axisBorder: { show: false },
+        axisTicks: { show: false },
+        labels: {
+          style: { colors: p.textSecondary, fontSize: '12px', fontWeight: 600 },
+        },
+      },
+      yaxis: {
+        min: 0,
+        max: maxDataVal,
+        tickAmount: 4,
+        labels: {
+          style: { colors: p.textMuted, fontSize: '11px' },
+          formatter: (val: number) => (metric === 'progress' ? `${Math.round(val)}%` : `${Math.round(val)}`),
+        },
+      },
+      states: {
+        hover: { filter: { type: 'darken', value: 0.9 } },
+        active: { filter: { type: 'darken', value: 0.85 } },
+      },
+      tooltip: {
+        y: {
+          title: { formatter: () => '' },
+          formatter: (val: number, opts?: { dataPointIndex?: number }) => {
+            const r = topRows[opts?.dataPointIndex ?? -1];
+            const name = r ? r.course_title || r.class_title : '';
+            if (metric === 'students') return `${name}: ${val} học viên`;
+            if (metric === 'progress') {
+              return r
+                ? `${name}: ${val}% (${r.confirmed_sessions}/${r.total_sessions} buổi)`
+                : `${val}%`;
+            }
+            return `${name}: ${val} buổi học`;
+          },
+        },
+      },
+    };
+  }, [topRows, metric, maxDataVal, navigate]);
+
+  const series = useMemo(
+    () => [
+      {
+        name:
+          metric === 'students' ? 'Học viên' : metric === 'progress' ? 'Tiến độ sổ (%)' : 'Buổi học',
+        data: seriesData,
+      },
+    ],
+    [metric, seriesData]
+  );
+
+  const chartHeight = 230;
 
   return (
     <section className="azure-panel" aria-label="Quy mô lớp học theo học phần">
@@ -368,7 +512,7 @@ export const CourseBarCard: React.FC<{
           <h3 className="azure-panel__title">Quy mô theo lớp học phần</h3>
           <p className="azure-panel__sub">
             {metric === 'students'
-              ? 'Sĩ số đang theo học (Top\u00A06)'
+              ? 'Sĩ số đang theo học (Top\u00A06 · nhấn cột để mở lớp)'
               : metric === 'progress'
                 ? 'Tỷ lệ xác nhận sổ đầu bài theo lớp'
                 : 'Tổng số buổi học đã lên lịch'}
@@ -392,45 +536,13 @@ export const CourseBarCard: React.FC<{
         <EmptyState title="Chưa có dữ liệu lớp học trong phạm vi" />
       ) : (
         <>
-          <div className="trn-bar-list">
-            {topRows.map((r) => {
-              const progressPct =
-                r.total_sessions > 0 ? Math.round((r.confirmed_sessions / r.total_sessions) * 100) : 0;
-              const val =
-                metric === 'students'
-                  ? r.active_students
-                  : metric === 'progress'
-                    ? progressPct
-                    : r.total_sessions;
-              const widthPct = metric === 'progress' ? Math.min(100, Math.max(val > 0 ? 4 : 0, val)) : Math.max(val > 0 ? 6 : 0, Math.round((val / maxVal) * 100));
-              const rightLabel =
-                metric === 'students'
-                  ? `${r.active_students} HV`
-                  : metric === 'progress'
-                    ? `${progressPct}% (${r.confirmed_sessions}/${r.total_sessions})`
-                    : `${r.total_sessions} buổi`;
-              const displayTitle = r.course_title || r.class_title;
-              return (
-                <Link
-                  key={r.class_id}
-                  to={`/teaching/classes/${r.class_id}`}
-                  className="trn-bar-item"
-                  title={`${r.class_code} · ${displayTitle} — ${rightLabel}`}
-                >
-                  <div className="trn-bar-item__head">
-                    <div className="trn-bar-item__title-wrap">
-                      {r.class_code && <CodeChip>{r.class_code}</CodeChip>}
-                      <span className="trn-bar-item__title">{displayTitle}</span>
-                    </div>
-                    <span className="trn-bar-item__val">{rightLabel}</span>
-                  </div>
-                  <div className="trn-bar-item__track" aria-hidden="true">
-                    <div className="trn-bar-item__fill" style={{ width: `${widthPct}%` }} />
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
+          <ApexChart
+            type="bar"
+            series={series}
+            options={chartOptions}
+            height={chartHeight}
+            ariaLabel="Biểu đồ quy mô lớp học theo học phần"
+          />
 
           <div className="azure-panel__foot tabular-nums">
             <span>Hiển thị {topRows.length} / {rows.length} lớp học phần</span>

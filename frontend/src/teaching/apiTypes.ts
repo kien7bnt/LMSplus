@@ -3399,6 +3399,7 @@ export interface CourseExamTemplateItem {
   course_code?: string;
   course_title?: string;
   bank_scope?: BankScope;
+  asset_id?: string | null;
   scope_type: ExamScopeType;
   topic_id: string | null;
   topic_title?: string | null;

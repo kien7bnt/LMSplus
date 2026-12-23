@@ -738,7 +738,7 @@ export async function syncLegacyToAssetCore(
   if (!existing) {
     const assetId = `ast_${crypto.randomBytes(6).toString('hex')}`;
     const verId = `av_${assetId}_v1`;
-    const prefix = assetKind === 'ASSIGNMENT' ? 'AB' : assetKind.includes('QUESTION') ? 'QB' : 'RES';
+    const prefix = assetKind === 'QUIZ' ? 'EX' : assetKind === 'ASSIGNMENT' ? 'AB' : assetKind.includes('QUESTION') ? 'QB' : 'RES';
     const assetCode = `${prefix}-${String(legacyId).slice(-6).toUpperCase()}`;
 
     await db
@@ -778,7 +778,12 @@ export async function syncLegacyToAssetCore(
         .run(`rp_${crypto.randomBytes(5).toString('hex')}`, assetId, user.id, user.id, now, now);
     }
 
-    if (legacyTable === 'question_bank_items' || legacyTable === 'assignment_bank_items' || legacyTable === 'learning_resources') {
+    if (
+      legacyTable === 'question_bank_items' ||
+      legacyTable === 'assignment_bank_items' ||
+      legacyTable === 'learning_resources' ||
+      legacyTable === 'course_exam_templates'
+    ) {
       await db.prepare(`UPDATE ${legacyTable} SET asset_id = ?, bank_scope = ?, workflow_status = ? WHERE id = ?`)
         .run(assetId, bankScope, initialStatus, legacyId);
     }
@@ -846,6 +851,18 @@ export async function syncAssetToLegacyRecord(db, asset, now) {
     await db
       .prepare('UPDATE exam_paper_sets SET workflow_status = ?, title = ?, description = ?, updated_at = ? WHERE id = ?')
       .run(asset.workflow_status, asset.title, asset.description || '', now, asset.legacy_id);
+  } else if (asset.legacy_table === 'course_exam_templates') {
+    await db
+      .prepare(
+        `UPDATE course_exam_templates
+         SET workflow_status = ?,
+             title = ?,
+             description = ?,
+             approved_at = CASE WHEN ? = 'OFFICIAL' THEN COALESCE(approved_at, ?) ELSE approved_at END,
+             updated_at = ?
+         WHERE id = ?`
+      )
+      .run(asset.workflow_status, asset.title, asset.description || '', asset.workflow_status, now, now, asset.legacy_id);
   }
 }
 
@@ -1104,6 +1121,39 @@ async function hydrateAssetDetail(db, user, asset) {
         })),
       };
     }
+  } else if (asset.legacy_table === 'course_exam_templates' && asset.legacy_id) {
+    const cet = await db
+      .prepare(
+        `SELECT cet.*, ps.title AS paper_set_title, ps.total_questions AS paper_set_total_questions,
+                bp.title AS blueprint_title, bp.total_questions AS blueprint_total_questions
+         FROM course_exam_templates cet
+         LEFT JOIN exam_paper_sets ps ON ps.id = cet.paper_set_id AND ps.deleted_at IS NULL
+         LEFT JOIN exam_blueprints bp ON bp.id = cet.blueprint_id AND bp.deleted_at IS NULL
+         WHERE cet.id = ?`
+      )
+      .get(asset.legacy_id);
+    if (cet) {
+      const qIds = safeJson(cet.question_ids_json, []);
+      const totalQ = cet.paper_set_id
+        ? Number(cet.paper_set_total_questions || 0)
+        : cet.blueprint_id
+          ? Number(cet.blueprint_total_questions || 0)
+          : Array.isArray(qIds) ? qIds.length : 0;
+      legacyData = {
+        template_id: cet.id,
+        scope_type: cet.scope_type,
+        source_title: cet.paper_set_id
+          ? (cet.paper_set_title || 'Bộ đề chuẩn')
+          : cet.blueprint_id
+            ? (cet.blueprint_title || 'Ma trận sinh đề')
+            : 'Câu hỏi từ ngân hàng',
+        time_limit_minutes: Number(cet.time_limit_minutes || 30),
+        max_attempts: Number(cet.max_attempts || 1),
+        pass_score_pct: Number(cet.pass_score_pct ?? 50),
+        is_mandatory: Boolean(cet.is_mandatory),
+        total_questions: totalQ,
+      };
+    }
   } else if (versions[0]?.content_snapshot_json) {
     legacyData = safeJson(versions[0].content_snapshot_json, null);
   }
@@ -1113,6 +1163,8 @@ async function hydrateAssetDetail(db, user, asset) {
     linkedOutcomes = (await getSourceOutcomeIdsMap(db, 'QUESTION', [asset.legacy_id])).get(asset.legacy_id) || [];
   } else if (asset.legacy_table === 'assignment_bank_items' && asset.legacy_id) {
     linkedOutcomes = (await getSourceOutcomeIdsMap(db, 'ASSIGNMENT', [asset.legacy_id])).get(asset.legacy_id) || [];
+  } else if (asset.legacy_table === 'course_exam_templates' && asset.legacy_id) {
+    linkedOutcomes = (await getSourceOutcomeIdsMap(db, 'EXAM', [asset.legacy_id])).get(asset.legacy_id) || [];
   }
 
   return {

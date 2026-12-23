@@ -4,6 +4,7 @@
  * Quản trị viên trung tâm tự cấu hình quy định điểm danh, ca học, hình thức dạy & hạn mức riêng.
  */
 import React, { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { getActiveTenantId, setActiveTenantId } from '../../../api/elearningClient';
 import {
   DeliveryMode,
@@ -57,6 +58,7 @@ const DELIVERY_MODE_LABELS: Record<DeliveryMode, string> = {
 
 const ASSIGNABLE_ROLE_OPTIONS = [
   { value: 'ADMIN', label: 'Quản trị trung tâm' },
+  { value: 'HEAD_OF_UNIT', label: 'Trưởng đơn vị' },
   { value: 'HEAD_OF_DEPARTMENT', label: 'Trưởng bộ môn' },
   { value: 'ACADEMIC_STAFF', label: 'Cán bộ đào tạo' },
   { value: 'INSTRUCTOR', label: 'Giảng viên' },
@@ -65,6 +67,7 @@ const ASSIGNABLE_ROLE_OPTIONS = [
 const ASSIGNABLE_ROLE_LABELS: Record<string, string> = {
   SUPER_ADMIN: 'Quản trị tối cao',
   ADMIN: 'Quản trị trung tâm',
+  HEAD_OF_UNIT: 'Trưởng đơn vị',
   HEAD_OF_DEPARTMENT: 'Trưởng bộ môn',
   ACADEMIC_STAFF: 'Cán bộ đào tạo',
   INSTRUCTOR: 'Giảng viên',
@@ -322,11 +325,16 @@ export const TrainingCentersPage: React.FC = () => {
         title="Trung tâm đào tạo"
         subtitle="Vận hành độc lập từng trung tâm ngắn hạn trên cùng nền tảng — tách biệt môn học, lớp, giảng viên, ca học và chuẩn chứng chỉ."
         actions={
-          capabilities.can_create ? (
-            <Btn variant="primary" onClick={openCreateModal} icon={<IconPlus size={15} />}>
-              Thêm trung tâm
-            </Btn>
-          ) : undefined
+          <div className="t-actions">
+            <Link className="t-btn t-btn--secondary" to="/admin/facilities">
+              Cơ sở &amp; Phòng học
+            </Link>
+            {capabilities.can_create && (
+              <Btn variant="primary" onClick={openCreateModal} icon={<IconPlus size={15} />}>
+                Thêm trung tâm
+              </Btn>
+            )}
+          </div>
         }
       />
 

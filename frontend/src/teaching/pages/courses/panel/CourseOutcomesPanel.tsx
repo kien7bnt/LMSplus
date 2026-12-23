@@ -13,6 +13,7 @@ import {
   ErrorState,
   Field,
   Loading,
+  MandatoryMark,
   Modal,
   SearchInput,
   Tone,
@@ -395,7 +396,7 @@ export const CourseOutcomesPanel: React.FC<{
                     <th>Mã</th>
                     <th>Tên chuẩn đầu ra</th>
                     <th>Phương thức & Ngưỡng</th>
-                    <th>Bắt buộc</th>
+                    <th className="center">Bắt buộc</th>
                     <th>Nguồn đánh giá</th>
                     <th>Trạng thái</th>
                     <th className="t-actions-col">Thao tác</th>
@@ -436,8 +437,8 @@ export const CourseOutcomesPanel: React.FC<{
                           <span className="t-sub" style={{ fontSize: 11 }}>Chưa cấu hình</span>
                         )}
                       </td>
-                      <td style={{ fontSize: 13 }}>
-                        {item.is_required === null ? '—' : item.is_required ? 'Bắt buộc' : 'Tự chọn'}
+                      <td className="center" style={{ fontSize: 13 }}>
+                        <MandatoryMark value={item.is_required} />
                       </td>
                       <td style={{ fontSize: 13 }}>
                         {item.eval_method === 'SCORE' ? (

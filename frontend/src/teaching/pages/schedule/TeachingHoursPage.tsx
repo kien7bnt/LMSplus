@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { ApexOptions } from 'apexcharts';
 import {
   TeachingHoursAnalytics,
   TeachingTimesheetItem,
@@ -8,6 +9,7 @@ import {
   saveBlob,
   teachingApi,
 } from '../../api';
+import { ApexChart, getChartPalette } from '../../components/ApexChart';
 import { Badge,
   Btn,
   Card,
@@ -179,6 +181,61 @@ export const TeachingHoursPage: React.FC = () => {
 
   const stats = analyticsReq.data;
 
+  const hoursChartOptions = useMemo<ApexOptions>(() => {
+    const p = getChartPalette();
+    const rows = stats?.by_instructor || [];
+    return {
+      chart: { type: 'bar', stacked: true },
+      colors: [p.chart1, p.chart2, p.chart3],
+      plotOptions: {
+        bar: {
+          horizontal: false,
+          columnWidth: rows.length <= 3 ? '36%' : '52%',
+          borderRadius: 4,
+          borderRadiusApplication: 'end',
+        },
+      },
+      dataLabels: { enabled: false },
+      legend: {
+        position: 'top',
+        horizontalAlign: 'right',
+        fontSize: '12px',
+        labels: { colors: p.textSecondary },
+      },
+      xaxis: {
+        categories: rows.map((r) => r.instructor_name),
+        axisBorder: { show: false },
+        axisTicks: { show: false },
+        labels: {
+          style: { colors: p.textPrimary, fontSize: '12px', fontWeight: 500 },
+          trim: true,
+          maxHeight: 60,
+        },
+      },
+      yaxis: {
+        labels: {
+          style: { colors: p.textMuted, fontSize: '11px' },
+          formatter: (v: number) => `${Math.round(v)}`,
+        },
+        title: { text: 'Số tiết', style: { color: p.textMuted, fontSize: '11px', fontWeight: 500 } },
+      },
+      tooltip: {
+        shared: true,
+        intersect: false,
+        y: { formatter: (v: number) => `${fmtDecimal(v, 1)} tiết` },
+      },
+    };
+  }, [stats?.by_instructor]);
+
+  const hoursChartSeries = useMemo(() => {
+    const rows = stats?.by_instructor || [];
+    return [
+      { name: 'Lý thuyết', data: rows.map((r) => r.theory_periods) },
+      { name: 'Thực hành', data: rows.map((r) => r.practice_periods) },
+      { name: 'Trực tuyến', data: rows.map((r) => r.online_periods) },
+    ];
+  }, [stats?.by_instructor]);
+
   const analyticsFilterChips = useMemo(() => {
     const chips: Array<{ key: string; label: string; valueLabel: string; onRemove: () => void }> = [];
     if (instructorId) {
@@ -299,6 +356,19 @@ export const TeachingHoursPage: React.FC = () => {
                   hint="Tính trên định mức chuẩn từng GV"
                 />
               </div>
+
+              {/* Biểu đồ phân bổ tiết giảng theo Giảng viên */}
+              {stats.by_instructor.length > 0 && (
+                <Card title="Biểu đồ cơ cấu tiết giảng theo Giảng viên (LT · TH · Online)">
+                  <ApexChart
+                    type="bar"
+                    series={hoursChartSeries}
+                    options={hoursChartOptions}
+                    height={260}
+                    ariaLabel="Biểu đồ cơ cấu tiết giảng theo giảng viên"
+                  />
+                </Card>
+              )}
 
               {/* Tổng hợp theo Giảng viên & Định mức */}
               <Card title="Tổng hợp giờ dạy theo Giảng viên & Đối chiếu định mức" padded={false}>

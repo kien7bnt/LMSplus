@@ -39,7 +39,8 @@ export const has = (user, role) => {
 export const isSuperAdmin = (user) => has(user, 'SUPER_ADMIN');
 export const isAdmin = (user) => has(user, 'ADMIN') || isSuperAdmin(user);
 export const isStaff = (user) => has(user, 'ACADEMIC_STAFF');
-export const isHeadOfDepartment = (user) => has(user, 'HEAD_OF_DEPARTMENT');
+export const isHeadOfUnit = (user) => has(user, 'HEAD_OF_UNIT');
+export const isHeadOfDepartment = (user) => has(user, 'HEAD_OF_DEPARTMENT') || isHeadOfUnit(user);
 export const isInstructor = (user) => has(user, 'INSTRUCTOR');
 export const isTA = (user) => has(user, 'TEACHING_ASSISTANT');
 export const isStudent = (user) => has(user, 'STUDENT');

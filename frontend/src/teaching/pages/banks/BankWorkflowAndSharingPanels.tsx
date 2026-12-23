@@ -84,7 +84,7 @@ const ASSET_KIND_LABELS: Record<string, string> = {
   PRACTICE_QUESTION: 'Câu hỏi luyện tập',
   EXAM_QUESTION: 'Câu hỏi thi chuẩn hóa',
   ASSIGNMENT: 'Bài tập thực hành',
-  QUIZ: 'Bài trắc nghiệm',
+  QUIZ: 'Bài kiểm tra',
   EXAM_MATRIX: 'Ma trận đề thi',
   EXAM_PAPER_SET: 'Bộ đề thi',
 };
@@ -212,6 +212,31 @@ export const AssetDetailAndWorkflowModal: React.FC<{
           <div style={{ maxWidth: '72ch' }}>
             <MathText text={String(c.instructions || d.description || '')} />
           </div>
+        </div>
+      );
+    }
+    if (d.asset_kind === 'QUIZ') {
+      return (
+        <div className="m-semantic-notice" style={{ padding: 16 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+            <strong>Thông tin bài kiểm tra</strong>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {c.time_limit_minutes !== undefined && (
+                <span className="edu-code tabular-nums">{String(c.time_limit_minutes)} phút</span>
+              )}
+              {c.total_questions !== undefined && (
+                <span className="edu-code tabular-nums">{String(c.total_questions)} câu</span>
+              )}
+              {c.pass_score_pct !== undefined && (
+                <span className="edu-code tabular-nums">Đạt {String(c.pass_score_pct)}%</span>
+              )}
+            </div>
+          </div>
+          {d.description && (
+            <div className="t-small t-muted" style={{ maxWidth: '72ch' }}>
+              <MathText text={d.description} />
+            </div>
+          )}
         </div>
       );
     }

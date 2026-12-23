@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { ApexOptions } from 'apexcharts';
 import { getSavedAuthUser } from '../../../api/elearningClient';
 import { learningIntelligenceApi } from '../../api';
 import {
@@ -10,6 +11,7 @@ import {
   LearningIntelligenceSettings,
   LearningIntelligenceSkillMode,
 } from '../../apiTypes';
+import { ApexChart, getChartPalette } from '../../components/ApexChart';
 import { Btn, ErrorState, Loading, PageHeader, SegmentedControl, useToast } from '../../ui';
 
 const TARGET_OPTIONS = [550, 650, 700, 750, 800];
@@ -34,6 +36,88 @@ function formatDateVn(raw?: string | null): string {
   if (Number.isNaN(d.getTime())) return String(raw).slice(0, 10);
   return d.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
 }
+
+interface PartChartDatum {
+  label: string;
+  accuracy_pct: number | null;
+  target_pct: number;
+}
+
+const PartAccuracyChart: React.FC<{ items: PartChartDatum[]; targetScore: number }> = ({
+  items,
+  targetScore,
+}) => {
+  const options = useMemo<ApexOptions>(() => {
+    const p = getChartPalette();
+    return {
+      chart: { type: 'bar' },
+      colors: [p.chart1, p.borderStrong],
+      plotOptions: {
+        bar: {
+          horizontal: false,
+          columnWidth: '58%',
+          borderRadius: 4,
+          borderRadiusApplication: 'end',
+        },
+      },
+      dataLabels: { enabled: false },
+      stroke: { show: true, width: 2, colors: ['transparent'] },
+      legend: {
+        position: 'top',
+        horizontalAlign: 'right',
+        fontSize: '12px',
+        labels: { colors: p.textSecondary },
+      },
+      xaxis: {
+        categories: items.map((it) => it.label),
+        axisBorder: { show: false },
+        axisTicks: { show: false },
+        labels: { style: { colors: p.textPrimary, fontSize: '12px', fontWeight: 600 } },
+      },
+      yaxis: {
+        min: 0,
+        max: 100,
+        tickAmount: 4,
+        labels: {
+          style: { colors: p.textMuted, fontSize: '11px' },
+          formatter: (v: number) => `${Math.round(v)}%`,
+        },
+      },
+      tooltip: {
+        shared: true,
+        intersect: false,
+        y: { formatter: (v: number) => `${v}%` },
+      },
+    };
+  }, [items]);
+
+  const series = useMemo(
+    () => [
+      {
+        name: 'Tỷ lệ đúng thực tế',
+        data: items.map((it) => (it.accuracy_pct !== null ? it.accuracy_pct : 0)),
+      },
+      {
+        name: `Ngưỡng mục tiêu ${targetScore}`,
+        data: items.map((it) => it.target_pct),
+      },
+    ],
+    [items, targetScore]
+  );
+
+  if (items.length === 0) return null;
+  return (
+    <div style={{ marginBottom: 16 }}>
+      <ApexChart
+        type="bar"
+        series={series}
+        options={options}
+        height={240}
+        ariaLabel="Biểu đồ so sánh tỷ lệ đúng và mục tiêu theo từng Part TOEIC"
+      />
+    </div>
+  );
+};
 
 interface ScoreHeroRowProps {
   report: LearningIntelligenceReport;
@@ -231,6 +315,14 @@ const StudentReportView: React.FC<StudentReportViewProps> = ({ report, showStude
           <h3 className="li-section-title">Phân tích chi tiết theo Part (Listening &amp; Reading)</h3>
           <span className="li-muted-text">Vạch dọc thể hiện ngưỡng độ chính xác cho mục tiêu {report.target_score}</span>
         </div>
+        <PartAccuracyChart
+          items={[...listeningParts, ...readingParts].map((p) => ({
+            label: p.label,
+            accuracy_pct: p.accuracy_pct,
+            target_pct: p.target_pct,
+          }))}
+          targetScore={report.target_score}
+        />
         <div className="li-two-col-tight">
           <div>
             <h4 className="li-sub-heading">Listening (Part 1–4)</h4>
@@ -847,6 +939,14 @@ export const LearningIntelligencePage: React.FC<LearningIntelligencePageProps> =
                 <h3 className="li-section-title">Độ chính xác toàn lớp theo Part</h3>
                 <span className="li-muted-text tabular-nums">Vạch dọc thể hiện ngưỡng mục tiêu {targetScore}</span>
               </div>
+              <PartAccuracyChart
+                items={overview.parts_summary.map((ps) => ({
+                  label: ps.label,
+                  accuracy_pct: ps.accuracy_pct,
+                  target_pct: ps.target_pct,
+                }))}
+                targetScore={targetScore}
+              />
               <div className="li-table-wrap">
                 <table className="li-table li-table--parts">
                   <thead>

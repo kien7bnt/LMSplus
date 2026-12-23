@@ -1,13 +1,13 @@
 /**
  * ============================================================================
  * LMS+ — GLOBAL 3-TIER ENTERPRISE COLOR & DESIGN TOKEN SYSTEM
- * Active runtime theme: Light (`airbnb-light` — single theme per product decision;
- * cinema-dark & babu-academy were removed previously).
+ * Active runtime theme: Light (`airbnb-light` — adapted from EduDigital /
+ * Metronic Light palette with WCAG 2.2 AA contrast verified for text & CTA).
  *
  * Architecture:
  *   Tier 1: Primitive Color Tokens (--p-*)
  *   Tier 2: Semantic Color Tokens (--bg-*, --text-*, --border-*, --brand-*, --status-*, --chart-*)
- *   Tier 3: Component & Elevation Tokens (--btn-*, --badge-*, --shadow-*, --overlay-*)
+ *   Tier 3: Component & Elevation Tokens (--shadow-*, --overlay-*)
  *
  * Typography: Single UI font family — Inter.
  * ============================================================================
@@ -17,127 +17,138 @@
 
 :root {
   /* ==========================================================================
-   * TIER 1: PRIMITIVE COLOR TOKENS
+   * TIER 1: PRIMITIVE COLOR TOKENS (EduDigital / Metronic Light)
    * ========================================================================== */
   --p-white:       #FFFFFF;
   --p-black:       #000000;
 
-  /* Neutrals (Slate) */
-  --p-slate-50:    #F8FAFC;
-  --p-slate-100:   #F1F5F9;
-  --p-slate-200:   #DCE3EB;
-  --p-slate-300:   #CBD5E1;
-  --p-slate-400:   #94A3B8;
-  --p-slate-500:   #64748B;
-  --p-slate-600:   #475569;
-  --p-slate-700:   #334155;
-  --p-slate-800:   #1E293B;
-  --p-slate-900:   #0F172A;
+  /* Neutrals (EduDigital Gray Scale) */
+  --p-gray-100:    #F9F9F9;   /* --bs-app-bg-color */
+  --p-gray-200:    #F4F4F4;   /* --edu-hairline-soft / track */
+  --p-gray-250:    #F4F6FA;   /* active sidebar pill / subtle header */
+  --p-gray-300:    #E1E3EA;   /* --edu-hairline */
+  --p-gray-400:    #B5B5C3;
+  --p-gray-500:    #64748B;   /* accessible control border (>= 3:1 AA) */
+  --p-gray-600:    #5E6278;   /* --bs-gray-700 — accessible muted text (>= 5.7:1) */
+  --p-gray-700:    #3F4254;   /* --bs-gray-800 — secondary ink */
+  --p-gray-900:    #181C32;   /* --edu-ink / --bs-gray-900 — primary ink */
 
-  /* Brand Blues */
-  --p-blue-100:    #E0EDFF;
-  --p-blue-200:    #BBD6FC;
-  --p-blue-600:    #0057C2;
-  --p-blue-700:    #0047A3;
-  --p-blue-800:    #003D8F;
+  /* Brand Sky / Cerulean (vibrant icons + AA-safe button/text ink) */
+  --p-sky-50:      #F1FAFF;   /* --bs-primary-light */
+  --p-sky-200:     #B3E5FC;
+  --p-sky-500:     #009EF7;   /* --bs-primary — vibrant icons, active dots, charts */
+  --p-sky-700:     #0369A1;   /* AA-safe primary fill & link text (5.93:1 with white) */
+  --p-sky-800:     #075985;   /* hover */
+  --p-sky-900:     #0C4A6E;   /* active */
 
-  /* Status Primitives */
-  --p-green-100:   #D1FAE5;
+  /* Semantic Status Primitives (EduDigital light tints + AA text inks) */
+  --p-green-50:    #E8FFF3;   /* --bs-success-light */
   --p-green-300:   #6EE7B7;
-  --p-green-800:   #116347;
+  --p-green-500:   #50CD89;   /* --bs-success — vibrant chart/icon */
+  --p-green-800:   #146C43;   /* AA-safe text (6.11:1 on #E8FFF3) */
 
-  --p-amber-100:   #FEF3C7;
+  --p-violet-50:   #F8F5FF;   /* --bs-info-light */
+  --p-violet-600:  #7239EA;   /* --bs-info — KPI purple icon & chart series */
+
+  --p-amber-50:    #FFF8DD;   /* --bs-warning-light */
   --p-amber-300:   #FCD34D;
-  --p-amber-600:   #D97706;
-  --p-amber-800:   #92400E;
+  --p-amber-500:   #FFC700;   /* --bs-warning — vibrant chart/icon */
+  --p-amber-600:   #D97706;   /* crisp amber fill for progress bars */
+  --p-amber-800:   #92400E;   /* AA-safe text (6.80:1 on #FFF8DD) */
 
-  --p-red-100:     #FEE4E2;
-  --p-red-300:     #FCA5A5;
-  --p-red-700:     #B42318;
+  --p-rose-50:     #FFF5F8;   /* --bs-danger-light */
+  --p-rose-300:    #F9A8BE;
+  --p-rose-500:    #F1416C;   /* --bs-danger — vibrant chart/icon */
+  --p-rose-800:    #B02A37;   /* AA-safe text (5.98:1 on #FFF5F8) */
 
-  /* Supporting Accent (Teal — non-alarm learning/data series) */
-  --p-teal-100:    #CCFBF1;
+  /* Supporting Accent (Teal) */
+  --p-teal-100:    #E6FBF7;
   --p-teal-700:    #0F766E;
 
-  /* Backward-compatible dark-surface primitives (used solely by media/dark cards) */
+  /* Backward-compatible dark-surface primitives */
   --color-white:      var(--p-white);
-  --color-gray-50:    var(--p-slate-50);
+  --color-gray-50:    var(--p-gray-100);
   --color-dark-950:   #0B1220;
   --color-dark-900:   #111C2E;
-  --color-light-50:   var(--p-slate-50);
-  --color-zinc-400:   var(--p-slate-300);
-  --color-red-600:    var(--p-red-700);
+  --color-light-50:   var(--p-gray-100);
+  --color-zinc-400:   var(--p-gray-300);
+  --color-red-600:    var(--p-rose-800);
 
   /* ==========================================================================
-   * TIER 2: SEMANTIC COLOR TOKENS (Light Enterprise Palette)
+   * TIER 2: SEMANTIC COLOR TOKENS (EduDigital Light — WCAG 2.2 AA)
    * ========================================================================== */
 
   /* Surfaces */
   --bg-canvas:          var(--p-white);
-  --bg-shell-canvas:    var(--p-slate-100);      /* #F1F5F9 — crisp separation vs #FFFFFF cards */
+  --bg-shell-canvas:    var(--p-gray-100);       /* #F9F9F9 — clean EduDigital canvas */
+  --bg-auth-backdrop:   linear-gradient(135deg, #EEF2F7 0%, #F9F9F9 52%, #DFE7EF 100%);
+  --bg-auth-preview:    linear-gradient(145deg, #F8FBFF 0%, #F1FAFF 58%, #E6F4FE 100%);
   --bg-surface:         var(--p-white);          /* #FFFFFF */
-  --bg-surface-subtle:  var(--p-slate-50);       /* #F8FAFC — table headers, quiet wells */
-  --bg-surface-hover:   var(--p-slate-100);      /* #F1F5F9 — row & control hover */
-  --bg-selected:        var(--p-blue-100);       /* #E0EDFF — active/selected item */
-  --bg-glass-header:    var(--p-white);          /* Solid header surface (no glassmorphism wash) */
+  --bg-surface-subtle:  var(--p-gray-250);       /* #F4F6FA — active sidebar pill, table header */
+  --bg-surface-hover:   var(--p-gray-200);       /* #F4F4F4 — row & control hover */
+  --bg-selected:        var(--p-sky-50);         /* #F1FAFF — selected item / soft sky well */
+  --bg-glass-header:    var(--p-white);          /* Solid clean header surface */
 
-  /* Typography Ink (WCAG 2.2 AA/AAA targets) */
-  --text-primary:       var(--p-slate-900);      /* #0F172A — 17.9:1 on white, 16.2:1 on canvas */
-  --text-secondary:     var(--p-slate-700);      /* #334155 — 10.4:1 on white, 9.4:1 on canvas */
-  --text-muted:         var(--p-slate-600);      /* #475569 — 7.6:1 on white, 6.9:1 on canvas */
-  --text-on-brand:      var(--p-white);          /* #FFFFFF — 6.98:1 on #0057C2 */
-  --text-blue:          var(--p-blue-800);       /* #003D8F */
+  /* Typography Ink (WCAG 2.2 AA/AAA) */
+  --text-primary:       var(--p-gray-900);       /* #181C32 */
+  --text-secondary:     var(--p-gray-700);       /* #3F4254 */
+  --text-muted:         var(--p-gray-600);       /* #5E6278 */
+  --text-on-brand:      var(--p-white);          /* #FFFFFF — 5.93:1 on #0369A1 */
+  --text-blue:          var(--p-sky-900);        /* #0C4A6E */
 
   /* Borders */
-  --border-subtle:      var(--p-slate-200);      /* #DCE3EB — decorative card/table dividers */
-  --border-strong:      var(--p-slate-500);      /* #64748B — 4.76:1 control boundary (>= 3:1 AA) */
-  --border-control:     var(--p-slate-500);      /* #64748B — inputs, selects, secondary buttons */
-  --border-focus:       var(--p-blue-600);       /* #0057C2 — keyboard focus ring */
-  --border-brand-subtle: var(--p-blue-200);      /* #BBD6FC — selected card/item border */
+  --border-subtle:      var(--p-gray-300);       /* #E1E3EA — crisp hairline dividers & table grids */
+  --border-strong:      var(--p-gray-500);       /* #64748B — 4.76:1 control boundary (>= 3:1 AA) */
+  --border-control:     var(--p-gray-500);       /* #64748B — inputs, selects, secondary buttons */
+  --border-focus:       var(--p-sky-500);        /* #009EF7 — crisp focus ring */
+  --border-brand-subtle: var(--p-sky-200);       /* #B3E5FC */
   --border-success:     var(--p-green-300);      /* #6EE7B7 */
   --border-warning:     var(--p-amber-300);      /* #FCD34D */
-  --border-danger:      var(--p-red-300);        /* #FCA5A5 */
-  --border-info:        var(--p-blue-200);       /* #BBD6FC */
+  --border-danger:      var(--p-rose-300);       /* #F9A8BE */
+  --border-info:        var(--p-sky-200);        /* #B3E5FC */
 
   /* Brand & Accents */
-  --brand-primary:       var(--p-blue-600);      /* #0057C2 — 6.98:1 with white ink */
-  --brand-primary-hover: var(--p-blue-700);      /* #0047A3 — 8.97:1 with white ink */
-  --brand-primary-active: var(--p-blue-800);     /* #003D8F — 10.67:1 with white ink */
-  --brand-tint:          var(--p-blue-100);      /* #E0EDFF — selected/active tinted surface */
-  --brand-ink:           var(--p-blue-600);      /* #0057C2 — 5.91:1 on #E0EDFF */
-  --accent-azure:        var(--p-blue-600);
-  --accent-azure-hover:  var(--p-blue-700);
-  --accent-learning:     var(--p-teal-700);      /* #0F766E — 5.47:1 on white */
-  --accent-learning-tint: var(--p-teal-100);     /* #CCFBF1 */
-  --accent-streak:       var(--p-amber-800);     /* #92400E — 7.06:1 on white */
-  --accent-streak-tint:  var(--p-amber-100);     /* #FEF3C7 */
+  --brand-primary:       var(--p-sky-700);       /* #0369A1 — 5.93:1 with white ink */
+  --brand-primary-hover: var(--p-sky-800);       /* #075985 */
+  --brand-primary-active: var(--p-sky-900);      /* #0C4A6E */
+  --brand-tint:          var(--p-sky-50);        /* #F1FAFF */
+  --brand-ink:           var(--p-sky-700);       /* #0369A1 — 5.65:1 on #F1FAFF */
+  --accent-azure:        var(--p-sky-500);       /* #009EF7 — vibrant icon & indicator dot */
+  --accent-azure-hover:  var(--p-sky-700);
+  --accent-learning:     var(--p-teal-700);      /* #0F766E */
+  --accent-learning-tint: var(--p-teal-100);     /* #E6FBF7 */
+  --accent-violet:       var(--p-violet-600);    /* #7239EA */
+  --accent-violet-tint:  var(--p-violet-50);     /* #F8F5FF */
+  --accent-streak:       var(--p-amber-800);     /* #92400E */
+  --accent-streak-tint:  var(--p-amber-50);      /* #FFF8DD */
 
-  /* Semantic Status (solid crisp bg/fg pairs — WCAG >= 5.4:1; bar fills separate from dark text inks) */
-  --status-success:      var(--p-green-800);     /* #116347 */
-  --status-success-bg:   var(--p-green-100);     /* #D1FAE5 — 6.39:1 */
+  /* Semantic Status (solid crisp bg/fg pairs — WCAG >= 5.9:1; bar fills separate from text ink) */
+  --status-success:      var(--p-green-800);     /* #146C43 */
+  --status-success-bg:   var(--p-green-50);      /* #E8FFF3 */
   --status-warning:      var(--p-amber-800);     /* #92400E — text only */
   --status-warning-bar:  var(--p-amber-600);     /* #D97706 — crisp amber fill for bars/charts */
-  --status-warning-bg:   var(--p-amber-100);     /* #FEF3C7 — 6.37:1 */
-  --status-danger:       var(--p-red-700);       /* #B42318 */
-  --status-danger-bg:    var(--p-red-100);       /* #FEE4E2 — 5.45:1 */
-  --status-info:         var(--p-blue-600);      /* #0057C2 */
-  --status-info-bg:      var(--p-blue-100);      /* #E0EDFF — 5.64:1 */
+  --status-warning-bg:   var(--p-amber-50);      /* #FFF8DD */
+  --status-danger:       var(--p-rose-800);      /* #B02A37 */
+  --status-danger-bg:    var(--p-rose-50);       /* #FFF5F8 */
+  --status-info:         var(--p-sky-700);       /* #0369A1 */
+  --status-info-bg:      var(--p-sky-50);        /* #F1FAFF */
 
-  /* Legacy Tint Aliases (now mapped to solid high-contrast semantic backgrounds) */
-  --edu-tint-primary:    var(--p-blue-100);
-  --edu-tint-info:       var(--p-blue-100);
-  --edu-tint-success:    var(--p-green-100);
-  --edu-tint-warning:    var(--p-amber-100);
-  --edu-tint-danger:     var(--p-red-100);
+  /* Legacy Tint Aliases (mapped to EduDigital solid light tints) */
+  --edu-tint-primary:    var(--p-sky-50);
+  --edu-tint-info:       var(--p-sky-50);
+  --edu-tint-success:    var(--p-green-50);
+  --edu-tint-warning:    var(--p-amber-50);
+  --edu-tint-danger:     var(--p-rose-50);
   --edu-tint-accent:     var(--p-teal-100);
-  --hero-surface-bg:     var(--p-white);
-  --hero-surface-border: var(--p-slate-200);
+  --hero-surface-bg:     var(--p-sky-50);
+  --hero-surface-border: var(--p-gray-200);
 
-  /* Centralized Chart Palette (categorical — avoids warning-red confusion) */
-  --chart-1: var(--p-blue-600);                  /* #0057C2 — primary series / Offline */
-  --chart-2: var(--p-teal-700);                  /* #0F766E — secondary series / Online */
-  --chart-3: var(--p-slate-600);                 /* #475569 — tertiary series / Hybrid */
-  --chart-4: var(--p-amber-800);                 /* #92400E — attention series */
+  /* Centralized Chart Palette (EduDigital ApexCharts series) */
+  --chart-1: var(--p-sky-500);                   /* #009EF7 — primary / Offline */
+  --chart-2: var(--p-green-500);                 /* #50CD89 — secondary / Online */
+  --chart-3: var(--p-violet-600);                /* #7239EA — tertiary / Hybrid */
+  --chart-4: var(--p-amber-500);                 /* #FFC700 — attention / hours */
+  --chart-5: var(--p-rose-500);                  /* #F1416C — expense / alert */
 
   /* ==========================================================================
    * TIER 3: COMPONENT, OVERLAY & ELEVATION TOKENS
@@ -147,16 +158,16 @@
   --border-on-dark:         rgba(255, 255, 255, 0.28);
   --text-on-dark-subtle:    rgba(255, 255, 255, 0.92);
 
-  --shadow-card:          0 1px 2px rgba(15, 23, 42, 0.05), 0 2px 6px rgba(15, 23, 42, 0.04);
-  --shadow-card-hover:    0 4px 12px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.05);
-  --shadow-floating:      0 8px 24px rgba(15, 23, 42, 0.14);
-  --shadow-brand-sm:      0 1px 2px rgba(0, 87, 194, 0.20);
-  --shadow-brand-md:      0 2px 6px rgba(0, 87, 194, 0.28);
-  --shadow-edge-right:    inset -1px 0 0 var(--border-subtle), 4px 0 10px -6px rgba(15, 23, 42, 0.14);
-  --shadow-thumb:         0 1px 3px rgba(15, 23, 42, 0.24);
-  --focus-ring:           0 0 0 3px var(--p-blue-100);
+  --shadow-card:          0 0 0 1px rgba(0, 0, 0, 0.02), 0 1px 3px rgba(24, 28, 50, 0.04);
+  --shadow-card-hover:    0 0 0 1px rgba(0, 0, 0, 0.02), 0 2px 6px rgba(0, 0, 0, 0.04), 0 4px 10px rgba(0, 0, 0, 0.08);
+  --shadow-floating:      0 8px 24px rgba(24, 28, 50, 0.12);
+  --shadow-brand-sm:      0 1px 2px rgba(3, 105, 161, 0.20);
+  --shadow-brand-md:      0 2px 6px rgba(3, 105, 161, 0.28);
+  --shadow-edge-right:    inset -1px 0 0 var(--border-subtle), 4px 0 10px -6px rgba(0, 0, 0, 0.08);
+  --shadow-thumb:         0 1px 2px rgba(0, 0, 0, 0.12);
+  --focus-ring:           0 0 0 3px var(--p-sky-50);
 
-  --overlay-scrim:        rgba(15, 23, 42, 0.56);
+  --overlay-scrim:        rgba(24, 28, 50, 0.52);
   --overlay-quiz:         rgba(11, 18, 32, 0.80);
   --overlay-media-bar:    rgba(11, 18, 32, 0.82);
 
@@ -178,12 +189,12 @@
   --app-header-h: 64px;
   --card-pad:     24px;
 
-  /* Radii */
+  /* Radii (EduDigital soft control/card/overlay geometry) */
   --radius-xs:   6px;
   --radius-sm:   8px;
   --radius-md:   12px;
-  --radius-lg:   16px;
-  --radius-xl:   24px;
+  --radius-lg:   14px;
+  --radius-xl:   20px;
   --radius-pill: 9999px;
 
   /* Motion */
@@ -205,7 +216,7 @@
 
 body {
   margin: 0;
-  background-color: var(--bg-canvas);
+  background-color: var(--bg-shell-canvas);
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: var(--text-body);

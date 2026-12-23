@@ -19,7 +19,6 @@ import {
 } from '../../api';
 import { BankFolderTreeSidebar, BankTreeSelectedNode } from '../../components/BankFolderTreeSidebar';
 import { ExamMatrix2DBuilderModal, ExamMatrixDetailModal } from '../../components/ExamMatrix2DModal';
-import { ExamTemplateBankPanel } from '../../components/ExamTemplateBankPanel';
 import { LatexInputControl, MathText } from '../../components/LatexSupport';
 import { OutcomeMultiSelectField } from '../../components/OutcomeHelpers';
 import { PaperSetVariantsModal } from '../../components/PaperSetVariantsModal';
@@ -33,6 +32,7 @@ import { Badge,
   ErrorState,
   Field,
   Loading,
+  MandatoryMark,
   Modal,
   Pagination,
   SearchInput,
@@ -56,7 +56,7 @@ import {
   IconTrash,
 } from '../../components/Icons';
 
-type ExamBankSubTab = 'questions' | 'blueprints' | 'paper_sets' | 'exam_templates' | 'assignments';
+type ExamBankSubTab = 'questions' | 'blueprints' | 'paper_sets' | 'assignments';
 
 export const ExamBankWorkspace: React.FC<{
   courses: SimpleCourseOption[];
@@ -276,7 +276,6 @@ export const ExamBankWorkspace: React.FC<{
             { id: 'questions', label: 'Câu hỏi Khảo thí' },
             { id: 'blueprints', label: 'Ma trận Đề thi' },
             { id: 'paper_sets', label: 'Bộ đề gốc & Mã đề' },
-            { id: 'exam_templates', label: 'Ngân hàng bài kiểm tra' },
             { id: 'assignments', label: 'Bài tập đánh giá' },
           ]}
         />
@@ -319,14 +318,6 @@ export const ExamBankWorkspace: React.FC<{
             onOpenCreate={() => onOpenCreateQuestion(activeCourseId || undefined)}
             onOpenImport={onOpenImport}
             canCreate={canCreateBp}
-          />
-        ) : subTab === 'exam_templates' ? (
-          <ExamTemplateBankPanel
-            bankScope="EXAM_BANK"
-            courses={treeCourses}
-            selectedNode={selectedNode}
-            onOpenMobileTree={() => setMobileTreeOpen(true)}
-            onChanged={onReload}
           />
         ) : (
           <div className="em-qb-main-card">
@@ -621,10 +612,10 @@ export const ExamBankWorkspace: React.FC<{
                   <div className={`t-table-card t-table-wrap${examAssignmentsReq.loading ? ' em-refreshing' : ''}`}>
                     <table className="t-table em-assign-table">
                       <colgroup>
-                        <col style={{ width: '28%' }} />
+                        <col style={{ width: '32%' }} />
                         <col style={{ width: '10%' }} />
                         <col style={{ width: '10%' }} />
-                        <col style={{ width: '14%' }} />
+                        <col style={{ width: '10%' }} />
                         <col style={{ width: '18%' }} />
                         <col style={{ width: '20%' }} />
                       </colgroup>
@@ -633,7 +624,7 @@ export const ExamBankWorkspace: React.FC<{
                           <th>Tên bài tập</th>
                           <th className="t-num-col">Điểm</th>
                           <th className="t-num-col">Số câu</th>
-                          <th>Tính chất</th>
+                          <th className="center">Bắt buộc</th>
                           <th>Trạng thái</th>
                           <th className="t-actions-col">Thao tác</th>
                         </tr>
@@ -648,14 +639,16 @@ export const ExamBankWorkspace: React.FC<{
                               setDetailAssignment(a);
                             }}
                           >
-                            <td>{a.title}</td>
-                            <td className="t-num-col tabular-nums">
+                            <td style={{ fontSize: 13 }}>{a.title}</td>
+                            <td className="t-num-col tabular-nums" style={{ fontSize: 13 }}>
                               {fmtScore(a.max_score)}
                             </td>
-                            <td className="t-num-col tabular-nums">
+                            <td className="t-num-col tabular-nums" style={{ fontSize: 13 }}>
                               {getAssignmentQuestionCount(a)}
                             </td>
-                            <td>{a.is_mandatory === false ? 'Tự chọn' : 'Bắt buộc'}</td>
+                            <td className="center" style={{ fontSize: 13 }}>
+                              <MandatoryMark value={a.is_mandatory !== false} />
+                            </td>
                             <td>
                               <Badge kind="assetWorkflow" value={a.workflow_status || 'DRAFT'} />
                             </td>

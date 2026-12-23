@@ -607,6 +607,30 @@ export const Tone: React.FC<{ tone: 'neutral' | 'success' | 'warning' | 'danger'
   <span className={`t-badge t-badge--${tone}`}>{children}</span>
 );
 
+/** Hiển thị dấu tích xanh cho thuộc tính Bắt buộc và gạch ngang cho Tự chọn trong cột bảng. */
+export const MandatoryMark: React.FC<{ value: boolean | null | undefined; falseLabel?: string }> = ({
+  value,
+  falseLabel = 'Tự chọn',
+}) =>
+  value ? (
+    <span
+      aria-label="Bắt buộc"
+      title="Bắt buộc"
+      style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--status-success)' }}
+    >
+      <IconCheck size={15} />
+    </span>
+  ) : (
+    <span
+      className="t-sub"
+      aria-label={value === false ? falseLabel : 'Chưa thiết lập'}
+      title={value === false ? falseLabel : 'Chưa thiết lập'}
+      style={{ margin: 0, fontSize: 11 }}
+    >
+      —
+    </span>
+  );
+
 export const Field: React.FC<{ label: string; hint?: string; error?: string; required?: boolean; children: React.ReactNode; wide?: boolean; asDiv?: boolean }> = ({
   label: text,
   hint,

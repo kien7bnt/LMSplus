@@ -47,12 +47,13 @@ const TEACHING_ROLES: UserRole[] = [
   'ADMIN',
   'SUPER_ADMIN',
   'ACADEMIC_STAFF',
+  'HEAD_OF_UNIT',
   'HEAD_OF_DEPARTMENT',
   'INSTRUCTOR',
   'TEACHING_ASSISTANT',
 ];
-const GOVERNANCE_ROLES: UserRole[] = ['ADMIN', 'SUPER_ADMIN', 'ACADEMIC_STAFF', 'HEAD_OF_DEPARTMENT'];
-const LEAVE_REVIEW_ROLES: UserRole[] = ['ADMIN', 'SUPER_ADMIN', 'ACADEMIC_STAFF', 'HEAD_OF_DEPARTMENT', 'INSTRUCTOR'];
+const GOVERNANCE_ROLES: UserRole[] = ['ADMIN', 'SUPER_ADMIN', 'HEAD_OF_UNIT', 'ACADEMIC_STAFF', 'HEAD_OF_DEPARTMENT'];
+const LEAVE_REVIEW_ROLES: UserRole[] = ['ADMIN', 'SUPER_ADMIN', 'HEAD_OF_UNIT', 'ACADEMIC_STAFF', 'HEAD_OF_DEPARTMENT', 'INSTRUCTOR'];
 const QUOTA_ADMIN_ROLES: UserRole[] = ['ADMIN', 'SUPER_ADMIN', 'ACADEMIC_STAFF'];
 
 /**
@@ -175,6 +176,14 @@ export const TEACHING_NAV_GROUPS: NavGroupConfig[] = [
         icon: 'departments',
         allowedRoles: ['ADMIN', 'SUPER_ADMIN'],
         keywords: ['trung tam', 'chi nhanh', 'co so', 'tenant', 'centers'],
+      },
+      {
+        id: 'admin-facilities',
+        to: '/admin/facilities',
+        label: 'Cơ sở & Phòng học',
+        icon: 'timetable',
+        allowedRoles: GOVERNANCE_ROLES,
+        keywords: ['co so', 'phong hoc', 'khai bao phong', 'chi nhanh', 'suc chua', 'ca hoc', 'facilities', 'rooms'],
       },
       {
         id: 'admin-departments',
@@ -570,7 +579,6 @@ export function resolveBreadcrumbs(
     crumbs.push({ label: 'Kho Đề thi', to: '/teaching/exam-bank' });
     if (tab === 'blueprints') crumbs.push({ label: 'Ma trận Đề thi' });
     else if (tab === 'paper_sets') crumbs.push({ label: 'Bộ đề gốc & Mã đề' });
-    else if (tab === 'exam_templates') crumbs.push({ label: 'Ngân hàng bài kiểm tra' });
     else if (tab === 'assignments') crumbs.push({ label: 'Bài tập đánh giá' });
     else crumbs.push({ label: 'Câu hỏi Khảo thí' });
   } else if (pathname.startsWith('/teaching/banks')) {
@@ -579,7 +587,6 @@ export function resolveBreadcrumbs(
       crumbs.push({ label: 'Kho Đề thi', to: '/teaching/exam-bank' });
       if (tab === 'blueprints') crumbs.push({ label: 'Ma trận Đề thi' });
       else if (tab === 'paper_sets') crumbs.push({ label: 'Bộ đề gốc & Mã đề' });
-      else if (tab === 'exam_templates') crumbs.push({ label: 'Ngân hàng bài kiểm tra' });
       else if (tab === 'assignments') crumbs.push({ label: 'Bài tập đánh giá' });
       else crumbs.push({ label: 'Câu hỏi Khảo thí' });
     } else {
@@ -611,6 +618,8 @@ export function resolveBreadcrumbs(
     crumbs.push({ label: 'Phân tích học tập', to: '/teaching/intelligence' });
   } else if (pathname.startsWith('/admin/centers')) {
     crumbs.push({ label: 'Trung tâm đào tạo', to: '/admin/centers' });
+  } else if (pathname.startsWith('/admin/facilities')) {
+    crumbs.push({ label: 'Cơ sở & Phòng học', to: '/admin/facilities' });
   } else if (pathname.startsWith('/admin/learning-intelligence')) {
     crumbs.push({ label: 'Cài đặt Learning Intelligence', to: '/admin/learning-intelligence' });
   } else if (pathname.startsWith('/admin/departments')) {
@@ -671,6 +680,7 @@ const TOP_OPERATIONS_IDS = [
   'teaching-hours',
   'teaching-leave',
   'admin-centers',
+  'admin-facilities',
   'admin-departments',
   'admin-accounts',
   'admin-roles',
@@ -696,7 +706,7 @@ export function getTopNavEntries(roles: UserRole[], options?: NavVisibilityOptio
   const hasStudent = roles.includes('STUDENT');
   const isStudentOnly = hasStudent && roles.every((r) => r === 'STUDENT');
   const isGovernance = roles.some((r) =>
-    ['ADMIN', 'SUPER_ADMIN', 'ACADEMIC_STAFF', 'HEAD_OF_DEPARTMENT'].includes(r)
+    ['ADMIN', 'SUPER_ADMIN', 'HEAD_OF_UNIT', 'ACADEMIC_STAFF', 'HEAD_OF_DEPARTMENT'].includes(r)
   );
   const visibleGroups = getVisibleNavGroups(roles, options);
 

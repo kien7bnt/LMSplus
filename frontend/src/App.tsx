@@ -11,6 +11,7 @@ const AdminAccountsPage = lazy(() => import('./teaching/pages/account/AdminAccou
 const RbacRolesPage = lazy(() => import('./teaching/pages/account/RbacRolesPage').then((m) => ({ default: m.RbacRolesPage })));
 const DepartmentsPage = lazy(() => import('./teaching/pages/account/DepartmentsPage').then((m) => ({ default: m.DepartmentsPage })));
 const TrainingCentersPage = lazy(() => import('./teaching/pages/account/TrainingCentersPage').then((m) => ({ default: m.TrainingCentersPage })));
+const FacilitiesPage = lazy(() => import('./teaching/pages/schedule/FacilitiesPage').then((m) => ({ default: m.FacilitiesPage })));
 const AttendancePage = lazy(() => import('./teaching/pages/schedule/AttendancePage').then((m) => ({ default: m.AttendancePage })));
 const BanksPage = lazy(() => import('./teaching/pages/banks/BanksPage').then((m) => ({ default: m.BanksPage })));
 const ClassDetailPage = lazy(() => import('./teaching/pages/classes/ClassDetailPage').then((m) => ({ default: m.ClassDetailPage })));
@@ -177,7 +178,7 @@ export const App: React.FC = () => {
   const isStudentOnly = roles.includes('STUDENT') && roles.every((r) => r === 'STUDENT');
   const isAdmin = roles.includes('ADMIN') || roles.includes('SUPER_ADMIN');
   const isStaff = roles.includes('ACADEMIC_STAFF');
-  const isHod = roles.includes('HEAD_OF_DEPARTMENT');
+  const isHod = roles.includes('HEAD_OF_DEPARTMENT') || roles.includes('HEAD_OF_UNIT');
   const isInstructor = roles.includes('INSTRUCTOR');
   const canViewGovernance = isAdmin || isStaff || isHod;
   const canCoordinateTraining = isAdmin || isStaff || isHod;
@@ -262,6 +263,7 @@ export const App: React.FC = () => {
 
           {/* Quản trị hệ thống */}
           <Route path="/admin/centers" element={isAdmin ? <TrainingCentersPage /> : <Navigate to={homePath} replace />} />
+          <Route path="/admin/facilities" element={canViewGovernance ? <FacilitiesPage /> : <Navigate to={homePath} replace />} />
           <Route path="/admin/departments" element={canViewGovernance ? <DepartmentsPage /> : <Navigate to={homePath} replace />} />
           <Route path="/admin/accounts" element={canViewGovernance ? <AdminAccountsPage /> : <Navigate to={homePath} replace />} />
           <Route path="/admin/roles" element={canViewGovernance ? <RbacRolesPage /> : <Navigate to={homePath} replace />} />

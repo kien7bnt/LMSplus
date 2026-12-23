@@ -155,15 +155,18 @@ export const TeachingDashboard: React.FC = () => {
 
   const roles = me.data?.user?.roles || [];
   const isAdmin = roles.includes('ADMIN') || roles.includes('SUPER_ADMIN');
+  const isUnitHead = roles.includes('HEAD_OF_UNIT');
   const isHod = roles.includes('HEAD_OF_DEPARTMENT');
   const isStaff = roles.includes('ACADEMIC_STAFF');
   const roleHeaderLabel = isAdmin
     ? 'Tổng quan Quản trị & Đào tạo'
-    : isHod
-      ? 'Tổng quan Trưởng bộ môn'
-      : isStaff
-        ? 'Tổng quan Giáo vụ đào tạo'
-        : 'Tổng quan Giảng dạy';
+    : isUnitHead
+      ? 'Tổng quan Trưởng đơn vị'
+      : isHod
+        ? 'Tổng quan Trưởng bộ môn'
+        : isStaff
+          ? 'Tổng quan Giáo vụ đào tạo'
+          : 'Tổng quan Giảng dạy';
 
   const leaveItems = pendingLeaves.data?.items || [];
   const pendingLeavesCount = leaveItems.length || data?.leave_requests_pending || 0;

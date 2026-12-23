@@ -3905,23 +3905,32 @@ table.t-table td.t-actions-col {
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
+  border: 1px solid var(--border-subtle);
 }
 
 .li-table th {
   text-align: left;
   font-size: 12px;
   font-weight: 600;
-  color: var(--text-muted);
-  padding: 8px 10px;
+  color: var(--text-secondary);
+  background: var(--bg-surface-subtle);
+  padding: 10px 12px;
   border-bottom: 1px solid var(--border-subtle);
+  border-right: 1px solid var(--border-subtle);
   white-space: nowrap;
 }
 
 .li-table td {
-  padding: 10px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--border-subtle);
+  border-right: 1px solid var(--border-subtle);
   color: var(--text-primary);
   vertical-align: middle;
+}
+
+.li-table th:last-child,
+.li-table td:last-child {
+  border-right: none;
 }
 
 .li-table tr:last-child td {

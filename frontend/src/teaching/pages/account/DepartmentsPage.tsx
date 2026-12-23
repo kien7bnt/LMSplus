@@ -115,6 +115,7 @@ const PERSONNEL_ROLES = new Set([
   'SUPER_ADMIN',
   'ADMIN',
   'ACADEMIC_STAFF',
+  'HEAD_OF_UNIT',
   'HEAD_OF_DEPARTMENT',
   'INSTRUCTOR',
   'TEACHING_ASSISTANT',
@@ -128,7 +129,8 @@ const ROLE_LABELS: Record<string, string> = {
   SUPER_ADMIN: 'Quản trị tối cao',
   ADMIN: 'Quản trị hệ thống',
   ACADEMIC_STAFF: 'Phòng Đào tạo',
-  HEAD_OF_DEPARTMENT: 'Trưởng đơn vị',
+  HEAD_OF_UNIT: 'Trưởng đơn vị',
+  HEAD_OF_DEPARTMENT: 'Trưởng bộ môn',
   INSTRUCTOR: 'Giảng viên',
   TEACHING_ASSISTANT: 'Trợ giảng',
   ASSISTANT: 'Trợ giảng',
@@ -186,7 +188,7 @@ export const DepartmentsPage: React.FC = () => {
   const roles = meReq.data?.user?.roles || [];
   const canManage = Boolean(dataReq.data?.capabilities?.can_manage) || roles.some((r) => r === 'ADMIN' || r === 'SUPER_ADMIN');
   const canDelete = Boolean(dataReq.data?.capabilities?.can_delete) || roles.some((r) => r === 'ADMIN' || r === 'SUPER_ADMIN');
-  const canApproveAcademic = roles.some((r) => ['ADMIN', 'SUPER_ADMIN', 'HEAD_OF_DEPARTMENT', 'ACADEMIC_STAFF'].includes(r));
+  const canApproveAcademic = roles.some((r) => ['ADMIN', 'SUPER_ADMIN', 'HEAD_OF_UNIT', 'HEAD_OF_DEPARTMENT', 'ACADEMIC_STAFF'].includes(r));
 
   const departments = dataReq.data?.departments || [];
   const activeId = (urlDeptId && departments.some((d) => d.id === urlDeptId) ? urlDeptId : '') || meReq.data?.user?.department_id || departments[0]?.id || '';
@@ -218,7 +220,7 @@ export const DepartmentsPage: React.FC = () => {
   const headCandidates = useMemo(() => {
     const list = dataReq.data?.users || [];
     return list.filter((u) =>
-      u.roles.some((r) => ['HEAD_OF_DEPARTMENT', 'INSTRUCTOR', 'ACADEMIC_STAFF', 'ADMIN', 'SUPER_ADMIN'].includes(r))
+      u.roles.some((r) => ['HEAD_OF_UNIT', 'HEAD_OF_DEPARTMENT', 'INSTRUCTOR', 'ACADEMIC_STAFF', 'ADMIN', 'SUPER_ADMIN'].includes(r))
     );
   }, [dataReq.data]);
 

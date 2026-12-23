@@ -1977,6 +1977,11 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
       where.push('cet.scope_type = ?');
       params.push(scopeType);
     }
+    const workflowStatus = (url.searchParams.get('workflow_status') || '').trim().toUpperCase();
+    if (workflowStatus && ['DRAFT', 'REVIEW', 'APPROVED', 'OFFICIAL', 'REJECTED'].includes(workflowStatus)) {
+      where.push("COALESCE(cet_ra.workflow_status, cet.workflow_status, 'DRAFT') = ?");
+      params.push(workflowStatus);
+    }
     const q = (url.searchParams.get('q') || '').trim();
     if (q) {
       where.push('(LOWER(cet.title) LIKE LOWER(?) OR LOWER(cet.description) LIKE LOWER(?))');
@@ -1985,6 +1990,7 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
 
     const joins = `
       FROM course_exam_templates cet
+      LEFT JOIN resource_assets cet_ra ON cet_ra.id = cet.asset_id
       LEFT JOIN courses c ON c.id = cet.course_id
       LEFT JOIN lessons l ON l.id = cet.lesson_id
       LEFT JOIN chapters ch ON ch.id = COALESCE(l.chapter_id, cet.chapter_id)
@@ -1999,6 +2005,7 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
     const rows = await db
       .prepare(
         `SELECT cet.*, c.code AS course_code, c.title AS course_title, c.department_id AS course_department_id,
+                cet_ra.workflow_status AS asset_workflow_status,
                 t.id AS resolved_topic_id, t.title AS topic_title,
                 ch.id AS resolved_chapter_id, ch.title AS chapter_title,
                 l.title AS lesson_title,
@@ -2024,6 +2031,27 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
         canEdit = courseObj ? await canEditCourseDraft(db, user, courseObj) : false;
         canEditCache.set(r.course_id, canEdit);
       }
+      let assetId = r.asset_id || null;
+      if (!assetId) {
+        try {
+          assetId = await syncLegacyToAssetCore(db, user, {
+            legacyTable: 'course_exam_templates',
+            legacyId: r.id,
+            bankScope: r.bank_scope || 'EXAM_BANK',
+            assetKind: 'QUIZ',
+            courseId: r.course_id,
+            departmentId: r.course_department_id || null,
+            title: r.title,
+            description: r.description || '',
+            workflowStatus: r.workflow_status || 'DRAFT',
+            lessonId: r.lesson_id || null,
+            resourceRole: 'ASSESSMENT',
+            usageType: r.is_mandatory ? 'MANDATORY' : 'OPTIONAL',
+          });
+        } catch {
+          assetId = null;
+        }
+      }
       const qIds = safeJson(r.question_ids_json, []);
       const questionsCount = r.paper_set_id
         ? Number(r.paper_set_total_questions || 0)
@@ -2033,6 +2061,7 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
       const canApprove = Boolean(isAdmin(user) || canApproveDepartmentAcademic(user, r.course_department_id || null));
       items.push({
         ...r,
+        asset_id: assetId,
         topic_id: r.resolved_topic_id || r.topic_id || null,
         chapter_id: r.resolved_chapter_id || r.chapter_id || null,
         bank_scope: r.bank_scope || 'EXAM_BANK',
@@ -2041,7 +2070,7 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
         question_ids: qIds,
         question_ids_json: undefined,
         questions_count: questionsCount,
-        workflow_status: r.workflow_status || 'DRAFT',
+        workflow_status: r.asset_workflow_status || r.workflow_status || 'DRAFT',
         can_edit: Boolean(canEdit),
         can_approve: canApprove,
       });

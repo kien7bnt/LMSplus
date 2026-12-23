@@ -18,6 +18,7 @@ import {
   sampleAntiCollisionSubset,
   seededShuffle,
   selectOfficialQuestionsForBlueprint,
+  syncLegacyToAssetCore,
 } from './resourceCoreService.mjs';
 import { getSourceOutcomeIdsMap, syncSourceOutcomeLinks } from './outcomeLinks.mjs';
 import { recalculateOutcomesOnGradeChange } from './outcomeEvaluator.mjs';
@@ -2959,6 +2960,29 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
       title, description, timeLimitMinutes, maxAttempts, shuffleQuestions, scoringPolicy, passScorePct,
       isMandatory, sortOrder, user.id, now, now
     );
+    const assetId = await syncLegacyToAssetCore(db, user, {
+      legacyTable: 'course_exam_templates',
+      legacyId: id,
+      bankScope,
+      assetKind: 'QUIZ',
+      courseId: course.id,
+      departmentId: course.department_id || null,
+      title,
+      description,
+      workflowStatus: 'DRAFT',
+      lessonId: scopeLinks.lesson_id || null,
+      resourceRole: 'ASSESSMENT',
+      usageType: isMandatory ? 'MANDATORY' : 'OPTIONAL',
+      contentSnapshot: {
+        scope_type: scopeLinks.scope_type,
+        time_limit_minutes: timeLimitMinutes,
+        max_attempts: maxAttempts,
+        pass_score_pct: passScorePct,
+        is_mandatory: Boolean(isMandatory),
+        paper_set_id: paperSetId,
+        blueprint_id: blueprintId,
+      },
+    });
     const created = await db.prepare('SELECT * FROM course_exam_templates WHERE id = ?').get(id);
     if (Array.isArray(body?.outcome_ids) && body.outcome_ids.length > 0) {
       await syncSourceOutcomeLinks(db, {
@@ -2970,7 +2994,7 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
       });
     }
     const outs = (await getSourceOutcomeIdsMap(db, 'EXAM', [id])).get(id) || [];
-    return [201, { ...created, bank_scope: created.bank_scope || bankScope, shuffle_questions: Boolean(created.shuffle_questions), is_mandatory: Boolean(created.is_mandatory), question_ids: safeJson(created.question_ids_json, []), question_ids_json: undefined, outcomes: outs, outcome_ids: outs.map((o) => o.id) }];
+    return [201, { ...created, asset_id: created.asset_id || assetId, bank_scope: created.bank_scope || bankScope, shuffle_questions: Boolean(created.shuffle_questions), is_mandatory: Boolean(created.is_mandatory), question_ids: safeJson(created.question_ids_json, []), question_ids_json: undefined, outcomes: outs, outcome_ids: outs.map((o) => o.id) }];
   });
 
   route('GET', '/courses/:id/exam-templates/:templateId', async ({ db, user, params }) => {
@@ -2980,6 +3004,7 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
     const tpl = await db
       .prepare(
         `SELECT cet.*, t.title AS topic_title, ch.title AS chapter_title, l.title AS lesson_title,
+                cet_ra.workflow_status AS asset_workflow_status,
                 ps.code AS paper_set_code, ps.title AS paper_set_title, ps.asset_id AS paper_set_asset_id,
                 ps.total_questions AS paper_set_total_questions, ps.total_points AS paper_set_total_points,
                 COALESCE(ps_ra.workflow_status, ps.workflow_status) AS paper_set_status,
@@ -2989,6 +3014,7 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
                 COALESCE(bp_ra.workflow_status, bp.workflow_status) AS blueprint_status,
                 au.full_name AS approved_by_name
          FROM course_exam_templates cet
+         LEFT JOIN resource_assets cet_ra ON cet_ra.id = cet.asset_id
          LEFT JOIN course_topics t ON t.id = cet.topic_id
          LEFT JOIN chapters ch ON ch.id = cet.chapter_id
          LEFT JOIN lessons l ON l.id = cet.lesson_id
@@ -3062,7 +3088,8 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
       blueprint_rules_json: undefined,
       questions_count: questionsCount,
       questions,
-      workflow_status: tpl.workflow_status || 'DRAFT',
+      asset_id: tpl.asset_id || null,
+      workflow_status: tpl.asset_workflow_status || tpl.workflow_status || 'DRAFT',
       outcomes: outs,
       outcome_ids: outs.map((o) => o.id),
       can_edit: await canEditCourseDraft(db, user, course),
@@ -3103,6 +3130,18 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
          WHERE id = ?`
       )
       .run(nextStatus, nextStatus, user.id, nextStatus, now, now, tpl.id);
+
+    if (tpl.asset_id) {
+      await db
+        .prepare(
+          `UPDATE resource_assets
+           SET workflow_status = ?,
+               official_published_at = CASE WHEN ? = 'OFFICIAL' THEN COALESCE(official_published_at, ?) ELSE official_published_at END,
+               updated_at = ?
+           WHERE id = ?`
+        )
+        .run(nextStatus, nextStatus, now, now, tpl.asset_id);
+    }
 
     const updated = await db.prepare('SELECT * FROM course_exam_templates WHERE id = ?').get(tpl.id);
     return {
@@ -3190,6 +3229,29 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
         actorId: user.id,
       });
     }
+    await syncLegacyToAssetCore(db, user, {
+      legacyTable: 'course_exam_templates',
+      legacyId: tpl.id,
+      bankScope: tpl.bank_scope || 'EXAM_BANK',
+      assetKind: 'QUIZ',
+      courseId: course.id,
+      departmentId: course.department_id || null,
+      title,
+      description,
+      workflowStatus: tpl.workflow_status || 'DRAFT',
+      lessonId: lessonId || null,
+      resourceRole: 'ASSESSMENT',
+      usageType: isMandatory ? 'MANDATORY' : 'OPTIONAL',
+      contentSnapshot: {
+        scope_type: scopeType,
+        time_limit_minutes: timeLimitMinutes,
+        max_attempts: maxAttempts,
+        pass_score_pct: passScorePct,
+        is_mandatory: Boolean(isMandatory),
+        paper_set_id: paperSetId,
+        blueprint_id: blueprintId,
+      },
+    });
     const updated = await db.prepare('SELECT * FROM course_exam_templates WHERE id = ?').get(tpl.id);
     const outs = (await getSourceOutcomeIdsMap(db, 'EXAM', [tpl.id])).get(tpl.id) || [];
     return { ...updated, bank_scope: updated.bank_scope || 'EXAM_BANK', shuffle_questions: Boolean(updated.shuffle_questions), is_mandatory: Boolean(updated.is_mandatory), question_ids: safeJson(updated.question_ids_json, []), question_ids_json: undefined, outcomes: outs, outcome_ids: outs.map((o) => o.id) };

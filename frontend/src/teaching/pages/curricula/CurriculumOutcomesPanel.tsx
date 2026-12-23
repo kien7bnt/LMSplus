@@ -8,6 +8,7 @@ import {
   ErrorState,
   Field,
   Loading,
+  MandatoryMark,
   Modal,
   SearchInput,
   Tone,
@@ -247,7 +248,7 @@ export const CurriculumOutcomesPanel: React.FC<{
                   <th>Chuẩn đầu ra chương trình</th>
                   <th style={{ width: 128 }}>Điều kiện đạt</th>
                   <th>Chuẩn đầu ra môn học liên kết</th>
-                  <th style={{ width: 84 }}>Bắt buộc</th>
+                  <th className="center" style={{ width: 84 }}>Bắt buộc</th>
                   <th style={{ width: 118 }}>Trạng thái</th>
                   {canManage && <th className="t-actions-col">Thao tác</th>}
                 </tr>
@@ -303,7 +304,9 @@ export const CurriculumOutcomesPanel: React.FC<{
                         </div>
                       )}
                     </td>
-                    <td>{po.is_required === null ? '—' : po.is_required ? 'Bắt buộc' : 'Tự chọn'}</td>
+                    <td className="center" style={{ fontSize: 13 }}>
+                      <MandatoryMark value={po.is_required} />
+                    </td>
                     <td>
                       <Tone tone={po.status === 'ACTIVE' ? 'success' : 'muted'}>
                         {po.status === 'ACTIVE' ? 'Đang sử dụng' : 'Ngừng sử dụng'}

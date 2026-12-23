@@ -9,7 +9,7 @@ import {
 import { IconCheck, IconEdit, IconPlus, IconTrash, IconX } from '../../../components/Icons';
 import { formatOutcomeCode, formatOutcomeLabel } from '../../../components/OutcomeHelpers';
 import { SearchableSelect } from '../../../components/SearchableSelect';
-import { Btn, Card, ConfirmDialog, Field, Tone, UiSelect, errMsg, label, useAsync, useToast } from '../../../ui';
+import { Btn, Card, ConfirmDialog, Field, MandatoryMark, Tone, UiSelect, errMsg, label, useAsync, useToast } from '../../../ui';
 
 const GRADING_SCALE_OPTIONS = [
   { value: '10', label: 'Thang 10' },
@@ -389,16 +389,8 @@ export const CourseAssessmentPanel: React.FC<{
                               setComponents(next);
                             }}
                           />
-                        ) : comp.is_mandatory ? (
-                          <span
-                            aria-label="Bắt buộc"
-                            title="Bắt buộc"
-                            style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: 'var(--status-success)' }}
-                          >
-                            <IconCheck size={15} />
-                          </span>
                         ) : (
-                          <span className="t-sub" style={{ margin: 0, fontSize: 11 }}>—</span>
+                          <MandatoryMark value={comp.is_mandatory} />
                         )}
                       </td>
                       <td style={{ fontSize: 13 }}>

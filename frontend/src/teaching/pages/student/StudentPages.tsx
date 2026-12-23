@@ -1,8 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { ApexOptions } from 'apexcharts';
 import { useBreadcrumbTrail } from '../../../layout/BreadcrumbContext';
 import { LearnLesson, WikiPageItem, learningIntelligenceApi, masterApi, saveBlob, teachingApi } from '../../api';
 import { BlockList } from '../../BlockRenderer';
+import { ApexChart, getChartPalette } from '../../components/ApexChart';
 import {
   Badge, Btn, Card, CodeChip, ContentTypeSymbol, EmptyState, ErrorState, Loading, Modal, PageHeader, ProgressMeter, SearchInput, SegmentedControl, StatCard, Tabs, Tone, ViewModeToggle,
   displayClassTitle, errMsg, fmtDate, fmtDateTime, fmtDecimal, fmtPct, fmtScore, fmtTime, fmtWeekday, label, normalizeViText, useAsync, useToast,
@@ -306,6 +308,89 @@ export const StudentHomePage: React.FC = () => {
     return rows.sort((a, b) => b.sortTs - a.sortTs).slice(0, 5);
   }, [ov]);
 
+  const progressClasses = useMemo(
+    () =>
+      classesList
+        .filter((cls) => Number(cls.progress?.total ?? 0) > 0)
+        .slice(0, 5),
+    [classesList]
+  );
+
+  const studentProgressOptions = useMemo<ApexOptions>(() => {
+    const p = getChartPalette();
+    const colWidth = progressClasses.length <= 2 ? '32%' : '44%';
+    return {
+      chart: { type: 'bar' },
+      colors: [p.chart2],
+      plotOptions: {
+        bar: {
+          horizontal: false,
+          columnWidth: colWidth,
+          borderRadius: 6,
+          borderRadiusApplication: 'end',
+          dataLabels: { position: 'top' },
+          colors: {
+            backgroundBarColors: [p.surfaceSubtle],
+            backgroundBarOpacity: 1,
+            backgroundBarRadius: 6,
+          },
+        },
+      },
+      dataLabels: {
+        enabled: true,
+        offsetY: -20,
+        style: { fontSize: '11px', fontWeight: 700, colors: [p.textPrimary] },
+        formatter: (val: number) => `${Math.round(val)}%`,
+      },
+      grid: {
+        borderColor: p.borderSubtle,
+        strokeDashArray: 3,
+        xaxis: { lines: { show: false } },
+        yaxis: { lines: { show: true } },
+        padding: { top: 10, right: 4, bottom: 0, left: 0 },
+      },
+      xaxis: {
+        categories: progressClasses.map((cls) => cls.code || displayClassTitle(cls).slice(0, 10)),
+        axisBorder: { show: false },
+        axisTicks: { show: false },
+        labels: { style: { colors: p.textSecondary, fontSize: '10.5px', fontWeight: 600 } },
+      },
+      yaxis: {
+        min: 0,
+        max: 100,
+        tickAmount: 4,
+        labels: {
+          style: { colors: p.textMuted, fontSize: '10px' },
+          formatter: (v: number) => `${Math.round(v)}%`,
+        },
+      },
+      tooltip: {
+        y: {
+          title: { formatter: () => '' },
+          formatter: (val: number, opts?: { dataPointIndex?: number }) => {
+            const c = progressClasses[opts?.dataPointIndex ?? -1];
+            if (!c) return `${val}%`;
+            return `${displayClassTitle(c)}: ${c.progress?.completed ?? 0}/${c.progress?.total ?? 0} bài (${val}%)`;
+          },
+        },
+      },
+    };
+  }, [progressClasses]);
+
+  const studentProgressSeries = useMemo(
+    () => [
+      {
+        name: 'Hoàn thành',
+        data: progressClasses.map((cls) => {
+          const total = Number(cls.progress?.total ?? 0);
+          const completed = Number(cls.progress?.completed ?? 0);
+          return total > 0 ? Math.min(100, Math.round((completed / total) * 100)) : 0;
+        }),
+      },
+    ],
+    [progressClasses]
+  );
+
   return (
     <div className="t-page bento-page">
       <div className="trn-dash-head">
@@ -521,6 +606,24 @@ export const StudentHomePage: React.FC = () => {
           </div>
 
           <aside className="stu-dash-rail" aria-label="Sắp tới và hoạt động gần đây">
+            {progressClasses.length > 0 && (
+              <section aria-label="Tiến độ theo môn">
+                <div className="stu-dash-sec-head">
+                  <h2 className="stu-dash-sec-title">Tiến độ theo môn</h2>
+                  <span className="stu-dash-count">{progressClasses.length} môn</span>
+                </div>
+                <div className="stu-activity-card" style={{ padding: '10px 12px 6px' }}>
+                  <ApexChart
+                    type="bar"
+                    series={studentProgressSeries}
+                    options={studentProgressOptions}
+                    height={195}
+                    ariaLabel="Biểu đồ tiến độ hoàn thành theo môn học"
+                  />
+                </div>
+              </section>
+            )}
+
             {/* Sắp tới */}
             <section aria-label="Sắp tới">
               <div className="stu-dash-sec-head">

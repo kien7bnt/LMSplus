@@ -1466,6 +1466,7 @@ export const masterApi = {
     lesson_id?: string;
     bank_scope?: BankScope | 'ALL';
     scope_type?: ExamScopeType;
+    workflow_status?: AssetWorkflowStatus;
     q?: string;
     page?: number;
     page_size?: number;

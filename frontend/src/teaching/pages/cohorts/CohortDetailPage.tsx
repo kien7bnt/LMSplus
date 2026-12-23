@@ -22,6 +22,7 @@ import {
   ErrorState,
   Field,
   Loading,
+  MandatoryMark,
   Modal,
   PageHeader,
   ProgressMeter,
@@ -410,7 +411,7 @@ export const CohortDetailPage: React.FC = () => {
                         <th className="t-num-col">Số giờ (h)</th>
                         <th>Phiên bản</th>
                         <th>Trạng thái</th>
-                        <th>Loại</th>
+                        <th className="center">Bắt buộc</th>
                         <th className="t-actions-col">Thao tác</th>
                       </tr>
                     </thead>
@@ -443,7 +444,9 @@ export const CohortDetailPage: React.FC = () => {
                             <td>
                               {cs.course_status ? <Badge kind="course" value={cs.course_status} /> : '—'}
                             </td>
-                            <td className="t-nowrap">{cs.is_mandatory ? 'Bắt buộc' : 'Tự chọn'}</td>
+                            <td className="center" style={{ fontSize: 13 }}>
+                              <MandatoryMark value={cs.is_mandatory} />
+                            </td>
                             <td className="t-actions-col">
                               <div className="t-course-row-actions">
                                 <Link

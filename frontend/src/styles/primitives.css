@@ -346,7 +346,8 @@
   gap: 4px;
   padding: 4px;
   border-radius: var(--radius-md);
-  background: var(--bg-surface-subtle);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
   border: 1px solid var(--border-subtle);
   max-width: 100%;
 }
@@ -396,15 +397,21 @@
 }
 
 .trn-segmented__btn:hover {
+  background: var(--bg-surface-hover);
   color: var(--text-primary);
 }
 
 .trn-segmented__btn.is-active {
-  background: var(--bg-surface);
-  color: var(--brand-ink);
-  border-color: var(--border-subtle);
-  box-shadow: var(--shadow-card);
+  background: var(--brand-primary);
+  color: var(--text-on-brand);
+  border-color: var(--brand-primary);
+  box-shadow: var(--shadow-brand-sm);
   font-weight: 600;
+}
+
+.trn-segmented__btn.is-active:hover {
+  background: var(--brand-primary-hover);
+  color: var(--text-on-brand);
 }
 
 .trn-segmented__btn:focus-visible {
@@ -428,8 +435,8 @@
 }
 
 .trn-segmented__btn.is-active .trn-segmented__count {
-  background: var(--brand-tint);
-  color: var(--brand-ink);
+  background: var(--bg-surface);
+  color: var(--brand-primary);
 }
 
 /* View Mode Toggle (Grid / Table) */
@@ -440,7 +447,7 @@
   padding: 3px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-subtle);
-  background: var(--bg-surface-subtle);
+  background: var(--bg-surface);
 }
 
 .trn-view-toggle__btn {
@@ -458,14 +465,15 @@
 }
 
 .trn-view-toggle__btn:hover {
+  background: var(--bg-surface-hover);
   color: var(--text-primary);
 }
 
 .trn-view-toggle__btn.is-active {
-  background: var(--bg-surface);
-  color: var(--brand-ink);
-  border-color: var(--border-subtle);
-  box-shadow: var(--shadow-card);
+  background: var(--brand-primary);
+  color: var(--text-on-brand);
+  border-color: var(--brand-primary);
+  box-shadow: var(--shadow-brand-sm);
 }
 
 .trn-view-toggle__btn:focus-visible {

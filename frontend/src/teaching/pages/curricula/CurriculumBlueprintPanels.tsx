@@ -21,6 +21,7 @@ import {
   ErrorState,
   Field,
   Loading,
+  MandatoryMark,
   Modal,
   SearchInput,
   SegmentedControl,
@@ -480,7 +481,7 @@ export const CurriculumBlueprintWorkspace: React.FC<{
                         <th className="t-num-col" style={{ width: 56 }}>STT</th>
                         <th className="t-code-col" style={{ width: 130 }}>Mã môn</th>
                         <th>Tên môn học</th>
-                        <th style={{ width: 140 }}>Tính vào tổng</th>
+                        <th className="center" style={{ width: 96 }}>Bắt buộc</th>
                         <th className="t-num-col" style={{ width: 96 }}>Số tiết</th>
                         <th className="t-num-col" style={{ width: 96 }}>Số giờ (h)</th>
                         <th className="t-num-col" style={{ width: 180 }}>Học phí môn (VNĐ)</th>
@@ -507,10 +508,8 @@ export const CurriculumBlueprintWorkspace: React.FC<{
                                 )}
                               </div>
                             </td>
-                            <td>
-                              <Tone tone={s.is_mandatory ? 'info' : 'neutral'}>
-                                {s.is_mandatory ? 'Bắt buộc' : 'Tự chọn'}
-                              </Tone>
+                            <td className="center" style={{ fontSize: 13 }}>
+                              <MandatoryMark value={s.is_mandatory} />
                             </td>
                             <td className="t-num-col tabular-nums">{s.effective_periods}</td>
                             <td className="t-num-col tabular-nums">{fmtDecimal(s.effective_hours, 1)}</td>

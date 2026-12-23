@@ -8,6 +8,7 @@ export type UserRole =
   | 'TEACHING_ASSISTANT'
   | 'INSTRUCTOR'
   | 'HEAD_OF_DEPARTMENT'
+  | 'HEAD_OF_UNIT'
   | 'ACADEMIC_STAFF'
   | 'ADMIN'
   | 'SUPER_ADMIN';

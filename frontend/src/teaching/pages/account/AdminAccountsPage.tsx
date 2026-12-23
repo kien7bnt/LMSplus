@@ -25,6 +25,7 @@ const DEFAULT_ROLE_KEYS = [
   'INSTRUCTOR',
   'TEACHING_ASSISTANT',
   'HEAD_OF_DEPARTMENT',
+  'HEAD_OF_UNIT',
   'ACADEMIC_STAFF',
   'ADMIN',
   'SUPER_ADMIN',
@@ -45,6 +46,7 @@ const ROLE_TONE_MAP: Record<string, 'success' | 'warning' | 'danger' | 'info' | 
   ASSISTANT: 'info',
   STUDENT: 'warning',
   HEAD_OF_DEPARTMENT: 'success',
+  HEAD_OF_UNIT: 'info',
   ACADEMIC_STAFF: 'success',
 };
 
