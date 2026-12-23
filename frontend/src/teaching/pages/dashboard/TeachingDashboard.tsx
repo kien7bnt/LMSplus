@@ -34,131 +34,153 @@ type DashView = 'overview' | 'pending' | 'alerts';
 type FeedTab = 'today' | 'attendance' | 'logs' | 'upcoming';
 type PendingFilter = 'all' | 'attendance' | 'logs' | 'leaves' | 'academic';
 
-const DashSessionTable: React.FC<{
+const IconMapPinSmall: React.FC = () => (
+  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z" />
+    <circle cx="12" cy="10" r="3" />
+  </svg>
+);
+
+const IconUserCircleSmall: React.FC = () => (
+  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="10" />
+    <circle cx="12" cy="10" r="3" />
+    <path d="M7 20.662V19a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v1.662" />
+  </svg>
+);
+
+function deliveryModeLabel(mode?: string | null): string {
+  if (mode === 'ONLINE') return 'Trực tuyến';
+  if (mode === 'HYBRID') return 'Kết hợp';
+  return 'Trực tiếp';
+}
+
+const DashSessionList: React.FC<{
   items: SessionSummary[];
   mode: FeedTab;
   showDate?: boolean;
   confirmingId?: string | null;
   onConfirmLog?: (sessionId: string, title: string) => void;
-}> = ({ items, mode, showDate = false, confirmingId, onConfirmLog }) => {
-  const showStatusCol = mode !== 'upcoming';
+}> = ({ items, mode, showDate = false, confirmingId, onConfirmLog }) => (
+  <div className="trn-session-list" role="list">
+    {items.map((s) => {
+      const isUnconfirmedLog =
+        s.confirmation_status !== 'CONFIRMED' && s.confirmation_status !== 'CONFIRMED_LATE';
+      const roomText = s.virtual_room
+        ? s.virtual_room.room_title
+        : s.room_or_link || 'Chưa có phòng học';
 
-  return (
-    <div className="t-table-wrap trn-session-table-wrap">
-      <table className="t-table trn-session-table">
-        <thead>
-          <tr>
-            <th className="trn-session-col-time">Thời gian</th>
-            <th>Buổi học &amp; Lớp</th>
-            <th className="trn-session-col-room">Phòng &amp; Hình thức</th>
-            {showStatusCol && <th className="trn-session-col-status">Trạng thái</th>}
-            <th className="trn-session-col-actions">Thao tác</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((s) => {
-            const isUnconfirmedLog =
-              s.confirmation_status !== 'CONFIRMED' && s.confirmation_status !== 'CONFIRMED_LATE';
-            const roomText = s.virtual_room
-              ? s.virtual_room.room_title
-              : s.room_or_link || 'Chưa có phòng học';
+      return (
+        <article key={s.id} className="trn-session-row" role="listitem">
+          <div className="trn-session-row__time">
+            <strong>
+              {fmtTime(s.start_at)} – {fmtTime(s.end_at)}
+            </strong>
+            <span className="trn-session-row__date">
+              <IconCalendar size={13} />
+              <span>{showDate || mode !== 'today' ? fmtDate(s.start_at) : 'Hôm nay'}</span>
+            </span>
+          </div>
 
-            return (
-              <tr key={s.id}>
-                <td className="trn-session-col-time">
-                  <div className="trn-session-row__time">
-                    <strong>
-                      {fmtTime(s.start_at)} – {fmtTime(s.end_at)}
-                    </strong>
-                    <span>{showDate || mode !== 'today' ? fmtDate(s.start_at) : 'Hôm nay'}</span>
-                  </div>
-                </td>
-                <td>
-                  <div className="trn-session-row__main">
-                    <Link className="trn-session-row__link" to={`/teaching/classes/${s.class_id}`}>
-                      {s.title}
-                    </Link>
-                    <div className="trn-session-row__meta">
-                      <CodeChip>{s.class_code}</CodeChip>
-                      {s.instructor_name && (
-                        <span className="bento-muted">GV: {s.instructor_name}</span>
-                      )}
-                      {s.marked_count > 0 && (
-                        <span className="bento-muted tabular-nums">· {s.marked_count} đã điểm danh</span>
-                      )}
-                    </div>
-                  </div>
-                </td>
-                <td className="trn-session-col-room">
-                  <div className="trn-session-row__room">
-                    <span className={s.room_or_link || s.virtual_room ? 'trn-session-row__room-name' : 'bento-muted'}>
-                      {roomText}
-                    </span>
-                    {s.delivery_mode && <Badge kind="delivery" value={s.delivery_mode} />}
-                  </div>
-                </td>
-                {showStatusCol && (
-                  <td className="trn-session-col-status">
-                    {mode === 'logs' ? (
-                      <Badge kind="log" value={s.confirmation_status} />
-                    ) : (
-                      <Badge kind="attendanceState" value={s.attendance_state} />
-                    )}
-                  </td>
-                )}
-                <td className="trn-session-col-actions">
-                  <div className="trn-session-row__actions">
-                    {mode === 'logs' ? (
+          <div className="trn-session-row__main">
+            <div className="trn-session-row__title-line">
+              <CodeChip>{s.class_code}</CodeChip>
+              <Link className="trn-session-row__link" to={`/teaching/classes/${s.class_id}`}>
+                {s.title}
+              </Link>
+            </div>
+            <div className="trn-session-row__meta">
+              <span className="trn-session-row__meta-item">
+                <IconMapPinSmall />
+                <span>{roomText}</span>
+              </span>
+              {s.instructor_name && (
+                <span className="trn-session-row__meta-item">
+                  <IconUserCircleSmall />
+                  <span>GV: {s.instructor_name}</span>
+                </span>
+              )}
+              {s.marked_count > 0 && (
+                <span className="trn-session-row__meta-item tabular-nums">
+                  {s.marked_count} đã điểm danh
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="trn-session-row__right">
+            {s.delivery_mode && (
+              <span className={`trn-delivery-pill trn-delivery-pill--${s.delivery_mode.toLowerCase()}`}>
+                <span className="trn-delivery-pill__dot" aria-hidden="true" />
+                {deliveryModeLabel(s.delivery_mode)}
+              </span>
+            )}
+
+            {mode === 'logs' ? (
+              <div className="trn-session-row__status-slot">
+                <Badge kind="log" value={s.confirmation_status} />
+              </div>
+            ) : mode !== 'upcoming' ? (
+              <div className="trn-session-row__status-slot">
+                <Badge kind="attendanceState" value={s.attendance_state} />
+              </div>
+            ) : null}
+
+            <div className="trn-session-row__cta-group">
+              {mode === 'logs' ? (
+                <>
+                  {isUnconfirmedLog && onConfirmLog && (
+                    <Btn
+                      small
+                      variant="primary"
+                      loading={confirmingId === s.id}
+                      onClick={() => onConfirmLog(s.id, `${s.class_code} · ${s.title}`)}
+                    >
+                      <IconCheck size={14} /> Xác nhận sổ
+                    </Btn>
+                  )}
+                  <Link
+                    className="trn-session-row__trailing-link"
+                    to={`/teaching/classes/${s.class_id}?tab=log`}
+                  >
+                    Sổ lớp →
+                  </Link>
+                </>
+              ) : mode === 'upcoming' ? (
+                <Link
+                  className="trn-session-row__trailing-link"
+                  to={`/teaching/classes/${s.class_id}`}
+                >
+                  Mở lớp →
+                </Link>
+              ) : (
+                s.session_status !== 'CANCELLED' &&
+                s.attendance_state !== 'NOT_STARTED' && (
+                  <Link
+                    className={`t-btn t-btn--small ${
+                      s.attendance_state === 'NEEDS_ATTENDANCE'
+                        ? 't-btn--primary'
+                        : 't-btn--secondary'
+                    }`}
+                    to={attendanceLink(s)}
+                  >
+                    {s.attendance_state === 'NEEDS_ATTENDANCE' ? (
                       <>
-                        {isUnconfirmedLog && onConfirmLog && (
-                          <Btn
-                            small
-                            variant="primary"
-                            loading={confirmingId === s.id}
-                            onClick={() => onConfirmLog(s.id, `${s.class_code} · ${s.title}`)}
-                          >
-                            <IconCheck size={14} /> Xác nhận sổ
-                          </Btn>
-                        )}
-                        <Link
-                          className="t-btn t-btn--small t-btn--ghost"
-                          to={`/teaching/classes/${s.class_id}?tab=log`}
-                        >
-                          Sổ lớp →
-                        </Link>
+                        <IconCheck size={14} /> Điểm danh
                       </>
-                    ) : mode === 'upcoming' ? (
-                      <Link
-                        className="t-btn t-btn--small t-btn--secondary"
-                        to={`/teaching/classes/${s.class_id}`}
-                      >
-                        Mở lớp
-                      </Link>
                     ) : (
-                      s.session_status !== 'CANCELLED' &&
-                      s.attendance_state !== 'NOT_STARTED' && (
-                        <Link
-                          className={`t-btn t-btn--small ${
-                            s.attendance_state === 'NEEDS_ATTENDANCE'
-                              ? 't-btn--primary'
-                              : 't-btn--secondary'
-                          }`}
-                          to={attendanceLink(s)}
-                        >
-                          {s.attendance_state === 'NEEDS_ATTENDANCE' ? 'Điểm danh' : 'Xem sổ'}
-                        </Link>
-                      )
+                      'Xem sổ'
                     )}
-                  </div>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-};
+                  </Link>
+                )
+              )}
+            </div>
+          </div>
+        </article>
+      );
+    })}
+  </div>
+);
 
 export const TeachingDashboard: React.FC = () => {
   const toast = useToast();
@@ -458,13 +480,13 @@ export const TeachingDashboard: React.FC = () => {
                     { value: 'upcoming', label: 'Sắp tới', count: data.upcoming_sessions.length },
                   ]}
                 />
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <div className="trn-session-card__head-actions">
                   {feedTab === 'logs' && data.logs_unconfirmed.length > 1 && (
                     <Btn small variant="primary" loading={batchConfirming} onClick={handleConfirmAllLogs}>
                       <IconCheck size={14} /> Xác nhận tất cả ({data.logs_unconfirmed.length})
                     </Btn>
                   )}
-                  <Link className="t-btn t-btn--small t-btn--ghost" to="/teaching/schedule">
+                  <Link className="trn-session-row__trailing-link" to="/teaching/schedule">
                     Xem lịch dạy →
                   </Link>
                 </div>
@@ -485,7 +507,7 @@ export const TeachingDashboard: React.FC = () => {
                   />
                 </div>
               ) : (
-                <DashSessionTable
+                <DashSessionList
                   items={visibleFeedItems}
                   mode={feedTab}
                   confirmingId={confirmingId}
@@ -608,7 +630,7 @@ export const TeachingDashboard: React.FC = () => {
               {(pendingFilter === 'all' || pendingFilter === 'attendance') &&
                 data.sessions_need_attendance.length > 0 && (
                   <Card padded={false} title={`Buổi học chờ điểm danh (${data.sessions_need_attendance.length})`}>
-                    <DashSessionTable items={data.sessions_need_attendance} mode="attendance" showDate />
+                    <DashSessionList items={data.sessions_need_attendance} mode="attendance" showDate />
                   </Card>
                 )}
 
@@ -625,7 +647,7 @@ export const TeachingDashboard: React.FC = () => {
                       ) : undefined
                     }
                   >
-                    <DashSessionTable
+                    <DashSessionList
                       items={data.logs_unconfirmed}
                       mode="logs"
                       showDate
