@@ -1,5 +1,4 @@
 import React, { useMemo } from 'react';
-import { getRoleDisplayName } from '../components/elearning/AuthPage';
 import { IconArrowLeft, IconChevronRight, IconX } from '../teaching/components/Icons';
 import { UserRole } from '../types/elearning';
 import { getVisibleNavGroups } from './navigationConfig';
@@ -23,9 +22,6 @@ interface SidebarProps {
 
 export const Sidebar: React.FC<SidebarProps> = ({
   roles,
-  displayRoles,
-  roleLabels,
-  tenantName,
   pathname,
   search,
   desktopPersistent = false,
@@ -40,8 +36,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     () => getVisibleNavGroups(roles, { showLearningIntelligence }),
     [roles, showLearningIntelligence]
   );
-  const shownRoles = displayRoles && displayRoles.length > 0 ? displayRoles : roles;
-  const roleLabel = shownRoles.map((r) => getRoleDisplayName(r, roleLabels)).join(' · ');
 
   return (
     <>
@@ -111,23 +105,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onNavigate={onCloseMobile}
             />
           ))}
-        </div>
-
-        <div className="saas-sidebar-footer">
-          {tenantName ? (
-            <>
-              <span className="saas-sidebar-footer__label">Trung tâm · Vai trò</span>
-              <strong className="saas-sidebar-footer__value" title={`${tenantName} · ${roleLabel}`}>
-                {tenantName}
-              </strong>
-              <span className="saas-sidebar-footer__sub" title={roleLabel}>{roleLabel}</span>
-            </>
-          ) : (
-            <>
-              <span className="saas-sidebar-footer__label">Vai trò đang dùng</span>
-              <strong className="saas-sidebar-footer__value" title={roleLabel}>{roleLabel}</strong>
-            </>
-          )}
         </div>
       </aside>
     </>
