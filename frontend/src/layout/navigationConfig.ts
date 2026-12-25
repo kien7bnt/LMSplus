@@ -19,6 +19,8 @@ export interface NavItemConfig {
   end?: boolean;
   keywords?: string[];
   allowedRoles?: UserRole[];
+  requiredPermissions?: string[];
+  superAdminOnly?: boolean;
   children?: NavChildItem[];
 }
 
@@ -175,6 +177,7 @@ export const TEACHING_NAV_GROUPS: NavGroupConfig[] = [
         label: 'Trung tâm đào tạo',
         icon: 'departments',
         allowedRoles: ['ADMIN', 'SUPER_ADMIN'],
+        requiredPermissions: ['org.centers.manage'],
         keywords: ['trung tam', 'chi nhanh', 'co so', 'tenant', 'centers'],
       },
       {
@@ -183,6 +186,7 @@ export const TEACHING_NAV_GROUPS: NavGroupConfig[] = [
         label: 'Cơ sở & Phòng học',
         icon: 'timetable',
         allowedRoles: GOVERNANCE_ROLES,
+        requiredPermissions: ['facilities.manage', 'timetable.coordinate'],
         keywords: ['co so', 'phong hoc', 'khai bao phong', 'chi nhanh', 'suc chua', 'ca hoc', 'facilities', 'rooms'],
       },
       {
@@ -191,6 +195,7 @@ export const TEACHING_NAV_GROUPS: NavGroupConfig[] = [
         label: 'Cơ cấu Đơn vị',
         icon: 'departments',
         allowedRoles: GOVERNANCE_ROLES,
+        requiredPermissions: ['org.departments.view', 'org.departments.manage'],
         keywords: ['co cau don vi', 'khoa', 'bo mon', 'don vi', 'truong bo mon', 'departments'],
       },
       {
@@ -199,6 +204,7 @@ export const TEACHING_NAV_GROUPS: NavGroupConfig[] = [
         label: 'Tài khoản người dùng',
         icon: 'accounts',
         allowedRoles: GOVERNANCE_ROLES,
+        requiredPermissions: ['users.accounts.manage'],
         keywords: ['tai khoan', 'nguoi dung', 'nhan su bo mon', 'khoa tai khoan', 'users'],
       },
       {
@@ -207,6 +213,7 @@ export const TEACHING_NAV_GROUPS: NavGroupConfig[] = [
         label: 'Vai trò & Phân quyền',
         icon: 'shield',
         allowedRoles: GOVERNANCE_ROLES,
+        requiredPermissions: ['users.roles.manage'],
         keywords: ['vai tro', 'phan quyen', 'quyen han', 'nhom quyen', 'roles'],
       },
       {
@@ -215,7 +222,18 @@ export const TEACHING_NAV_GROUPS: NavGroupConfig[] = [
         label: 'Cài đặt Learning Intelligence',
         icon: 'analytics',
         allowedRoles: ['ADMIN', 'SUPER_ADMIN'],
+        requiredPermissions: ['intelligence.settings.manage'],
         keywords: ['cai dat learning intelligence', 'phan tich hoc tap', 'gan khoa hoc', 'toeic setting'],
+      },
+      {
+        id: 'admin-menus',
+        to: '/admin/menus',
+        label: 'Quản lý Menu',
+        icon: 'shield',
+        allowedRoles: ['SUPER_ADMIN'],
+        requiredPermissions: ['org.menus.manage'],
+        superAdminOnly: true,
+        keywords: ['quan ly menu', 'menu', 'dieu huong', 'an hien menu', 'cau hinh menu'],
       },
     ],
   },
@@ -284,45 +302,94 @@ function hasRoleIntersection(userRoles: UserRole[], allowed?: UserRole[]): boole
   return userRoles.some((r) => allowed.includes(r));
 }
 
+export interface NavMenuOverride {
+  id: string;
+  label: string;
+  order: number;
+  visible: boolean;
+}
+
 export interface NavVisibilityOptions {
   showLearningIntelligence?: boolean;
+  permissions?: string[];
+  menuConfig?: NavMenuOverride[];
+}
+
+function hasRequiredPermission(
+  roles: UserRole[],
+  permissions: string[] | undefined,
+  required?: string[],
+  fallbackAllowed?: UserRole[]
+): boolean {
+  if (roles.includes('SUPER_ADMIN')) return true;
+  if (required && required.length > 0 && Array.isArray(permissions)) {
+    return required.some((p) => permissions.includes(p));
+  }
+  return hasRoleIntersection(roles, fallbackAllowed);
 }
 
 export function getVisibleNavGroups(roles: UserRole[], options?: NavVisibilityOptions): NavGroupConfig[] {
   const hasStudent = roles.includes('STUDENT');
   const isStudentOnly = hasStudent && roles.every((r) => r === 'STUDENT');
-  const isAdmin = roles.includes('ADMIN') || roles.includes('SUPER_ADMIN');
+  const isSuper = roles.includes('SUPER_ADMIN');
+  const isAdmin = roles.includes('ADMIN') || isSuper;
   const allowLi = options?.showLearningIntelligence ?? isAdmin;
+  const perms = options?.permissions;
+  const overrideMap = new Map<string, NavMenuOverride>();
+  if (Array.isArray(options?.menuConfig)) {
+    for (const ov of options!.menuConfig!) overrideMap.set(ov.id, ov);
+  }
 
   const isItemVisible = (item: NavItemConfig) => {
+    if (item.superAdminOnly && !isSuper) return false;
     if ((item.id === 'teaching-intelligence' || item.id === 'learn-intelligence') && !allowLi) {
       return false;
     }
-    return hasRoleIntersection(roles, item.allowedRoles);
+    const ov = overrideMap.get(item.id);
+    if (ov && !ov.visible && item.id !== 'admin-menus') {
+      return false;
+    }
+    // Check role gate OR dynamic RBAC permissions (Super Admin always passes)
+    if (isSuper) return true;
+    if (item.requiredPermissions && item.requiredPermissions.length > 0 && Array.isArray(perms)) {
+      return item.requiredPermissions.some((p) => perms.includes(p));
+    }
+    return hasRequiredPermission(roles, perms, item.requiredPermissions, item.allowedRoles);
+  };
+
+  const applyOverrideAndSort = (items: NavItemConfig[], defaultLabelFn?: (it: NavItemConfig) => string) => {
+    const mapped = items.map((item, idx) => {
+      const ov = overrideMap.get(item.id);
+      const baseLabel = defaultLabelFn ? defaultLabelFn(item) : item.label;
+      const finalLabel = ov?.label && ov.label.trim() ? ov.label.trim() : baseLabel;
+      const filteredChildren = item.children?.filter((c) => hasRoleIntersection(roles, c.allowedRoles));
+      return {
+        item: {
+          ...item,
+          label: finalLabel,
+          children: filteredChildren && filteredChildren.length > 0 ? filteredChildren : undefined,
+        },
+        order: ov && Number.isFinite(ov.order) ? ov.order : idx * 10,
+      };
+    });
+    mapped.sort((a, b) => a.order - b.order);
+    return mapped.map((m) => m.item);
   };
 
   if (isStudentOnly) {
     return STUDENT_NAV_GROUPS.map((group) => ({
       ...group,
-      items: group.items.filter(isItemVisible),
+      items: applyOverrideAndSort(group.items.filter(isItemVisible)),
     })).filter((g) => g.items.length > 0);
   }
 
   const teachingGroups = TEACHING_NAV_GROUPS.filter((g) => hasRoleIntersection(roles, g.allowedRoles))
     .map((group) => ({
       ...group,
-      items: group.items
-        .filter(isItemVisible)
-        .map((item) => {
-          const dynamicLabel =
-            item.id === 'admin-accounts' && !isAdmin ? 'Nhân sự bộ môn' : item.label;
-          const filteredChildren = item.children?.filter((c) => hasRoleIntersection(roles, c.allowedRoles));
-          return {
-            ...item,
-            label: dynamicLabel,
-            children: filteredChildren && filteredChildren.length > 0 ? filteredChildren : undefined,
-          };
-        }),
+      items: applyOverrideAndSort(
+        group.items.filter(isItemVisible),
+        (item) => (item.id === 'admin-accounts' && !isAdmin ? 'Nhân sự bộ môn' : item.label)
+      ),
     }))
     .filter((g) => g.items.length > 0);
 
@@ -334,7 +401,7 @@ export function getVisibleNavGroups(roles: UserRole[], options?: NavVisibilityOp
         {
           id: 'learn-portal',
           title: 'Không gian học viên',
-          items: learnItems,
+          items: applyOverrideAndSort(learnItems),
         },
       ];
     }
@@ -620,6 +687,8 @@ export function resolveBreadcrumbs(
     crumbs.push({ label: 'Cơ sở & Phòng học', to: '/admin/facilities' });
   } else if (pathname.startsWith('/admin/learning-intelligence')) {
     crumbs.push({ label: 'Cài đặt Learning Intelligence', to: '/admin/learning-intelligence' });
+  } else if (pathname.startsWith('/admin/menus')) {
+    crumbs.push({ label: 'Quản lý Menu', to: '/admin/menus' });
   } else if (pathname.startsWith('/admin/departments')) {
     crumbs.push({ label: 'Cơ cấu Đơn vị', to: '/admin/departments' });
   } else if (pathname.startsWith('/admin/accounts')) {
@@ -683,6 +752,7 @@ const TOP_OPERATIONS_IDS = [
   'admin-accounts',
   'admin-roles',
   'admin-li-settings',
+  'admin-menus',
 ] as const;
 
 function pushGroupOrSingleLink(

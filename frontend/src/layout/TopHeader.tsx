@@ -5,7 +5,7 @@ import { NotificationItem } from '../teaching/api';
 import { IconMenu } from '../teaching/components/Icons';
 import { UserRole } from '../types/elearning';
 import { GlobalSearchTrigger } from './GlobalSearch';
-import { NavLayoutMode } from './navigationConfig';
+import { NavLayoutMode, NavVisibilityOptions } from './navigationConfig';
 import { NotificationDropdown } from './NotificationDropdown';
 import { TopNavBar } from './TopNavBar';
 import { UserProfileMenu } from './UserProfileMenu';
@@ -17,7 +17,7 @@ interface TopHeaderProps {
   pathname: string;
   search: string;
   showDesktopNav?: boolean;
-  showLearningIntelligence?: boolean;
+  navOptions?: NavVisibilityOptions;
   canSwitchNavLayout?: boolean;
   navLayout?: NavLayoutMode;
   onChangeNavLayout?: (next: NavLayoutMode) => void;
@@ -41,7 +41,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   pathname,
   search,
   showDesktopNav = true,
-  showLearningIntelligence,
+  navOptions,
   canSwitchNavLayout = false,
   navLayout = 'vertical',
   onChangeNavLayout,
@@ -95,7 +95,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
               roles={roles}
               pathname={pathname}
               search={search}
-              showLearningIntelligence={showLearningIntelligence}
+              navOptions={navOptions}
             />
           ) : null}
         </div>

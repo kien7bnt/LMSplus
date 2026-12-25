@@ -61,7 +61,7 @@ if (LOG_FILE && !fs.existsSync(path.dirname(LOG_FILE))) {
 }
 const PORT = Number(process.env.BACKEND_PORT || 8000);
 const JWT_SECRET = resolveJwtSecret();
-const VALID_USER_ROLES = ['STUDENT', 'INSTRUCTOR', 'TEACHING_ASSISTANT', 'HEAD_OF_DEPARTMENT', 'ACADEMIC_STAFF', 'ADMIN', 'SUPER_ADMIN'];
+const VALID_USER_ROLES = ['STUDENT', 'INSTRUCTOR', 'TEACHING_ASSISTANT', 'HEAD_OF_DEPARTMENT', 'HEAD_OF_UNIT', 'ACADEMIC_STAFF', 'ADMIN', 'SUPER_ADMIN'];
 
 export const db = createDbClient();
 
@@ -1448,7 +1448,7 @@ async function handleApiRequestInner(req, res, bodyData) {
     const isUserCrud = pathname.startsWith('/api/v1/elearning/crud/users');
     const allowed = isUserCrud
       ? isAdmin(user)
-      : ['INSTRUCTOR', 'ACADEMIC_STAFF', 'HEAD_OF_DEPARTMENT', 'ADMIN', 'SUPER_ADMIN'].some((r) => user.roles.includes(r));
+      : ['INSTRUCTOR', 'ACADEMIC_STAFF', 'HEAD_OF_DEPARTMENT', 'HEAD_OF_UNIT', 'ADMIN', 'SUPER_ADMIN'].some((r) => user.roles.includes(r));
     if (!allowed) {
       sendJson(res, 403, {
         detail: {

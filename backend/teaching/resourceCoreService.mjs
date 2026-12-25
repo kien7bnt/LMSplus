@@ -101,8 +101,8 @@ export async function resolveWorkflowConfig(
     asset_kind: 'ALL',
     required_levels: bankScope === 'EXAM_BANK' ? 2 : 1,
     level_roles: [
-      { level: 1, label: 'Trưởng bộ môn duyệt chuyên môn', roles: ['HEAD_OF_DEPARTMENT', 'ACADEMIC_STAFF', 'ADMIN', 'SUPER_ADMIN'] },
-      ...(bankScope === 'EXAM_BANK' ? [{ level: 2, label: 'Phòng Đào tạo / Khảo thí duyệt', roles: ['ACADEMIC_STAFF', 'ADMIN', 'SUPER_ADMIN'] }] : []),
+      { level: 1, label: 'Trưởng bộ môn / Trưởng đơn vị duyệt chuyên môn', roles: ['HEAD_OF_UNIT', 'HEAD_OF_DEPARTMENT', 'ACADEMIC_STAFF', 'ADMIN', 'SUPER_ADMIN'] },
+      ...(bankScope === 'EXAM_BANK' ? [{ level: 2, label: 'Phòng Đào tạo / Khảo thí duyệt', roles: ['HEAD_OF_UNIT', 'ACADEMIC_STAFF', 'ADMIN', 'SUPER_ADMIN'] }] : []),
     ],
     require_official_release: true,
     enforce_official_for_exam: bankScope === 'EXAM_BANK',

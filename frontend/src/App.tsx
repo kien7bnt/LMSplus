@@ -12,6 +12,7 @@ const RbacRolesPage = lazy(() => import('./teaching/pages/account/RbacRolesPage'
 const DepartmentsPage = lazy(() => import('./teaching/pages/account/DepartmentsPage').then((m) => ({ default: m.DepartmentsPage })));
 const TrainingCentersPage = lazy(() => import('./teaching/pages/account/TrainingCentersPage').then((m) => ({ default: m.TrainingCentersPage })));
 const FacilitiesPage = lazy(() => import('./teaching/pages/schedule/FacilitiesPage').then((m) => ({ default: m.FacilitiesPage })));
+const MenuManagementPage = lazy(() => import('./teaching/pages/account/MenuManagementPage').then((m) => ({ default: m.MenuManagementPage })));
 const AttendancePage = lazy(() => import('./teaching/pages/schedule/AttendancePage').then((m) => ({ default: m.AttendancePage })));
 const BanksPage = lazy(() => import('./teaching/pages/banks/BanksPage').then((m) => ({ default: m.BanksPage })));
 const ClassDetailPage = lazy(() => import('./teaching/pages/classes/ClassDetailPage').then((m) => ({ default: m.ClassDetailPage })));
@@ -175,14 +176,28 @@ export const App: React.FC = () => {
   }
 
   const roles = ((currentUser.effective_roles && currentUser.effective_roles.length > 0 ? currentUser.effective_roles : currentUser.roles) || []) as UserRole[];
+  const userPerms = Array.isArray(currentUser.permissions) ? currentUser.permissions : null;
+  const hasPerm = (permKeys: string[], fallback: boolean) =>
+    roles.includes('SUPER_ADMIN')
+      ? true
+      : userPerms
+        ? permKeys.some((k) => userPerms.includes(k))
+        : fallback;
+
+  const isSuperAdmin = roles.includes('SUPER_ADMIN');
   const isStudentOnly = roles.includes('STUDENT') && roles.every((r) => r === 'STUDENT');
-  const isAdmin = roles.includes('ADMIN') || roles.includes('SUPER_ADMIN');
+  const isAdmin = roles.includes('ADMIN') || isSuperAdmin;
   const isStaff = roles.includes('ACADEMIC_STAFF');
   const isHod = roles.includes('HEAD_OF_DEPARTMENT') || roles.includes('HEAD_OF_UNIT');
   const isInstructor = roles.includes('INSTRUCTOR');
-  const canViewGovernance = isAdmin || isStaff || isHod;
-  const canCoordinateTraining = isAdmin || isStaff || isHod;
-  const canReviewLeaves = isAdmin || isStaff || isHod || isInstructor;
+  const canManageCenters = hasPerm(['org.centers.manage'], isAdmin);
+  const canManageFacilities = hasPerm(['facilities.manage', 'timetable.coordinate'], isAdmin || isStaff || isHod);
+  const canViewGovernance = hasPerm(['org.departments.view', 'org.departments.manage', 'users.accounts.manage', 'users.roles.manage'], isAdmin || isStaff || isHod);
+  const canManageAccounts = hasPerm(['users.accounts.manage'], isAdmin || isStaff || isHod);
+  const canManageRoles = hasPerm(['users.roles.manage'], isAdmin || isStaff || isHod);
+  const canManageLiSettings = hasPerm(['intelligence.settings.manage'], isAdmin);
+  const canCoordinateTraining = hasPerm(['timetable.coordinate'], isAdmin || isStaff || isHod);
+  const canReviewLeaves = hasPerm(['classes.leave_forum.moderate'], isAdmin || isStaff || isHod || isInstructor);
   const homePath = isStudentOnly ? '/learn' : '/teaching';
 
   const handleMarkNotificationRead = async (id: string) => {
@@ -262,12 +277,13 @@ export const App: React.FC = () => {
           <Route path="/learn/schedule" element={<SchedulePage studentMode />} />
 
           {/* Quản trị hệ thống */}
-          <Route path="/admin/centers" element={isAdmin ? <TrainingCentersPage /> : <Navigate to={homePath} replace />} />
-          <Route path="/admin/facilities" element={canViewGovernance ? <FacilitiesPage /> : <Navigate to={homePath} replace />} />
+          <Route path="/admin/centers" element={canManageCenters ? <TrainingCentersPage /> : <Navigate to={homePath} replace />} />
+          <Route path="/admin/facilities" element={canManageFacilities ? <FacilitiesPage /> : <Navigate to={homePath} replace />} />
           <Route path="/admin/departments" element={canViewGovernance ? <DepartmentsPage /> : <Navigate to={homePath} replace />} />
-          <Route path="/admin/accounts" element={canViewGovernance ? <AdminAccountsPage /> : <Navigate to={homePath} replace />} />
-          <Route path="/admin/roles" element={canViewGovernance ? <RbacRolesPage /> : <Navigate to={homePath} replace />} />
-          <Route path="/admin/learning-intelligence" element={isAdmin ? <LearningIntelligencePage staffMode initialSettingsOpen /> : <Navigate to={homePath} replace />} />
+          <Route path="/admin/accounts" element={canManageAccounts ? <AdminAccountsPage /> : <Navigate to={homePath} replace />} />
+          <Route path="/admin/roles" element={canManageRoles ? <RbacRolesPage /> : <Navigate to={homePath} replace />} />
+          <Route path="/admin/learning-intelligence" element={canManageLiSettings ? <LearningIntelligencePage staffMode initialSettingsOpen /> : <Navigate to={homePath} replace />} />
+          <Route path="/admin/menus" element={isSuperAdmin ? <MenuManagementPage /> : <Navigate to={homePath} replace />} />
 
           <Route path="*" element={<Navigate to={homePath} replace />} />
         </Routes>

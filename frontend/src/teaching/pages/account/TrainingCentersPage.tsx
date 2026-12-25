@@ -529,12 +529,13 @@ export const TrainingCentersPage: React.FC = () => {
         <Modal
           title={editingCenter ? `Cập nhật trung tâm: ${editingCenter.name}` : 'Khởi tạo Trung tâm Đào tạo mới'}
           onClose={() => !saving && setFormOpen(false)}
-          width={680}
+          width={760}
         >
-          <form onSubmit={handleSaveCenter} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
+          <form onSubmit={handleSaveCenter} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 14 }}>
               <Field label="Mã trung tâm" required>
                 <input
+                  className="t-input"
                   value={form.code}
                   disabled={Boolean(editingCenter)}
                   onChange={(e) => setForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))}
@@ -544,6 +545,7 @@ export const TrainingCentersPage: React.FC = () => {
               </Field>
               <Field label="Tên viết tắt" required>
                 <input
+                  className="t-input"
                   value={form.short_name}
                   onChange={(e) => setForm((f) => ({ ...f, short_name: e.target.value }))}
                   placeholder="VD: TT Tin học"
@@ -563,6 +565,7 @@ export const TrainingCentersPage: React.FC = () => {
 
             <Field label="Tên đầy đủ trung tâm" required>
               <input
+                className="t-input"
                 value={form.name}
                 onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
                 placeholder="VD: Trung tâm Đào tạo Công nghệ & Lập trình ngắn hạn"
@@ -570,9 +573,10 @@ export const TrainingCentersPage: React.FC = () => {
               />
             </Field>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 14 }}>
               <Field label="Email liên hệ">
                 <input
+                  className="t-input"
                   type="email"
                   value={form.contact_email}
                   onChange={(e) => setForm((f) => ({ ...f, contact_email: e.target.value }))}
@@ -581,6 +585,7 @@ export const TrainingCentersPage: React.FC = () => {
               </Field>
               <Field label="Số điện thoại">
                 <input
+                  className="t-input"
                   value={form.contact_phone}
                   onChange={(e) => setForm((f) => ({ ...f, contact_phone: e.target.value }))}
                   placeholder="024 3888 9999"
@@ -588,6 +593,7 @@ export const TrainingCentersPage: React.FC = () => {
               </Field>
               <Field label="Địa chỉ cơ sở">
                 <input
+                  className="t-input"
                   value={form.address}
                   onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))}
                   placeholder="Số nhà, quận/huyện, thành phố"
@@ -595,11 +601,11 @@ export const TrainingCentersPage: React.FC = () => {
               </Field>
             </div>
 
-            <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12 }}>
-              <strong style={{ display: 'block', fontSize: 13, marginBottom: 10 }}>
+            <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 14 }}>
+              <strong style={{ display: 'block', fontSize: 13.5, marginBottom: 12, color: 'var(--text-primary)' }}>
                 Quy định vận hành đào tạo ngắn hạn
               </strong>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 14 }}>
                 <Field label="Hình thức đào tạo mặc định">
                   <UiSelect
                     value={form.settings.default_delivery_mode}
@@ -615,8 +621,24 @@ export const TrainingCentersPage: React.FC = () => {
                     <option value="ONLINE">Trực tuyến</option>
                   </UiSelect>
                 </Field>
+                <Field label="Hạn mức HV đang học">
+                  <input
+                    className="t-input tabular-nums"
+                    type="number"
+                    min={1}
+                    max={100000}
+                    value={form.max_active_students}
+                    onChange={(e) =>
+                      setForm((f) => ({
+                        ...f,
+                        max_active_students: Number(e.target.value || 2000),
+                      }))
+                    }
+                  />
+                </Field>
                 <Field label="Thời lượng / tiết (phút)">
                   <input
+                    className="t-input tabular-nums"
                     type="number"
                     min={15}
                     max={180}
@@ -631,6 +653,7 @@ export const TrainingCentersPage: React.FC = () => {
                 </Field>
                 <Field label="Chuyên cần tối thiểu (%)">
                   <input
+                    className="t-input tabular-nums"
                     type="number"
                     min={10}
                     max={100}
@@ -643,24 +666,19 @@ export const TrainingCentersPage: React.FC = () => {
                     }
                   />
                 </Field>
-                <Field label="Hạn mức HV đang học">
-                  <input
-                    type="number"
-                    min={1}
-                    max={100000}
-                    value={form.max_active_students}
-                    onChange={(e) =>
-                      setForm((f) => ({
-                        ...f,
-                        max_active_students: Number(e.target.value || 2000),
-                      }))
-                    }
-                  />
-                </Field>
               </div>
 
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, marginTop: 12, fontSize: 13 }}>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
+                  gap: '10px 20px',
+                  marginTop: 14,
+                  fontSize: 13,
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
                   <input
                     type="checkbox"
                     checked={form.settings.rolling_intake_enabled}
@@ -670,7 +688,7 @@ export const TrainingCentersPage: React.FC = () => {
                   />
                   Khai giảng cuốn chiếu liên tục
                 </label>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
                   <input
                     type="checkbox"
                     checked={form.settings.late_counts_as_present}
@@ -680,7 +698,7 @@ export const TrainingCentersPage: React.FC = () => {
                   />
                   Tính đi muộn vào tỉ lệ có mặt
                 </label>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
                   <input
                     type="checkbox"
                     checked={form.settings.auto_outcome_certificate}
@@ -694,7 +712,7 @@ export const TrainingCentersPage: React.FC = () => {
                   Tự động cấp chứng nhận khi đạt chuẩn đầu ra
                 </label>
                 {editingCenter && editingCenter.id !== 'ten_default' && capabilities.can_create && (
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
                     <input
                       type="checkbox"
                       checked={form.is_active}
@@ -707,8 +725,8 @@ export const TrainingCentersPage: React.FC = () => {
             </div>
 
             {!editingCenter && (
-              <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12 }}>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
+              <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 14 }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13.5, fontWeight: 600, cursor: 'pointer', color: 'var(--text-primary)' }}>
                   <input
                     type="checkbox"
                     checked={form.create_admin}
@@ -718,9 +736,10 @@ export const TrainingCentersPage: React.FC = () => {
                 </label>
 
                 {form.create_admin && (
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, marginTop: 10 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: 14, marginTop: 12 }}>
                     <Field label="Họ và tên Quản trị viên" required>
                       <input
+                        className="t-input"
                         value={form.admin_full_name}
                         onChange={(e) => setForm((f) => ({ ...f, admin_full_name: e.target.value }))}
                         placeholder="Nguyễn Văn An"
@@ -728,6 +747,7 @@ export const TrainingCentersPage: React.FC = () => {
                     </Field>
                     <Field label="Email đăng nhập" required>
                       <input
+                        className="t-input"
                         type="email"
                         value={form.admin_email}
                         onChange={(e) => setForm((f) => ({ ...f, admin_email: e.target.value }))}
@@ -736,6 +756,7 @@ export const TrainingCentersPage: React.FC = () => {
                     </Field>
                     <Field label="Mã nhân sự">
                       <input
+                        className="t-input"
                         value={form.admin_code}
                         onChange={(e) => setForm((f) => ({ ...f, admin_code: e.target.value.toUpperCase() }))}
                         placeholder="Tự sinh nếu để trống"
@@ -743,6 +764,7 @@ export const TrainingCentersPage: React.FC = () => {
                     </Field>
                     <Field label="Mật khẩu khởi tạo" required>
                       <input
+                        className="t-input"
                         type="password"
                         value={form.admin_password}
                         onChange={(e) => setForm((f) => ({ ...f, admin_password: e.target.value }))}
@@ -754,7 +776,7 @@ export const TrainingCentersPage: React.FC = () => {
               </div>
             )}
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, paddingTop: 14, borderTop: '1px solid var(--border-subtle)' }}>
               <Btn type="button" variant="secondary" disabled={saving} onClick={() => setFormOpen(false)}>
                 Hủy
               </Btn>

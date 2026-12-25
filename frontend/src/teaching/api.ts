@@ -1763,6 +1763,34 @@ export const learningIntelligenceApi = {
   }) => send<Partial<import('./apiTypes').LearningIntelligenceSettings>>('PUT', '/learning-intelligence/settings', body),
 };
 
+export interface MenuConfigItem {
+  id: string;
+  group_id: string;
+  group_label?: string;
+  default_label?: string;
+  label: string;
+  path?: string;
+  order: number;
+  visible: boolean;
+  required_permissions: string[];
+  locked?: boolean;
+  super_admin_only?: boolean;
+}
+
+export interface MenuConfigResponse {
+  items: MenuConfigItem[];
+  updated_at: string | null;
+  updated_by?: string | null;
+}
+
+export const menusApi = {
+  effective: () => get<MenuConfigResponse>('/menus/effective'),
+  adminGet: () => get<MenuConfigResponse>('/admin/menus'),
+  adminSave: (items: Array<{ id: string; label: string; order: number; visible: boolean }>) =>
+    send<MenuConfigResponse>('PUT', '/admin/menus', { items }),
+  adminReset: () => send<MenuConfigResponse>('POST', '/admin/menus/reset', {}),
+};
+
 /** Tải Blob xuống máy người dùng. */
 export function saveBlob(result: { blob: Blob; filename: string } | { url: string }) {
   if ('url' in result) {

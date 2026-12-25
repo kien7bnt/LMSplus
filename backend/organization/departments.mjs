@@ -33,7 +33,8 @@ function resolvePersonnelPositionLabel(member, headUserId = null) {
     return 'Trưởng đơn vị';
   }
   const roles = Array.isArray(member?.roles) ? member.roles : safeJson(member?.roles_json, []);
-  if (roles.includes('HEAD_OF_DEPARTMENT')) return 'Trưởng đơn vị';
+  if (roles.includes('HEAD_OF_UNIT')) return 'Trưởng đơn vị';
+  if (roles.includes('HEAD_OF_DEPARTMENT')) return 'Trưởng bộ môn';
   if (roles.includes('SUPER_ADMIN')) return 'Quản trị tối cao';
   if (roles.includes('ADMIN')) return 'Quản trị hệ thống';
   if (roles.includes('ACADEMIC_STAFF')) return 'Giáo vụ đào tạo';
@@ -593,8 +594,8 @@ export function registerDepartmentRoutes(route) {
     if ('head_user_id' in body) {
       const nextHead = body.head_user_id ? text(body, 'head_user_id', { max: 64, label: 'Trưởng bộ môn' }) : null;
       if (nextHead) {
-        const u = await db.prepare('SELECT id, roles_json FROM users WHERE id = ? AND COALESCE(is_active, 1) = 1').get(nextHead);
-        if (!u) fail(404, 'USER_NOT_FOUND', 'Không tìm thấy nhân sự được bổ nhiệm.');
+        const u = await db.prepare('SELECT id, roles_json, tenant_id FROM users WHERE id = ? AND COALESCE(is_active, 1) = 1').get(nextHead);
+        if (!u || !sameTenant(user, u)) fail(404, 'USER_NOT_FOUND', 'Không tìm thấy nhân sự được bổ nhiệm.');
         if (!isPersonnelRoles(u.roles_json)) {
           fail(422, 'INVALID_DEPARTMENT_HEAD', 'Không thể bổ nhiệm tài khoản Học viên làm Trưởng đơn vị/Bộ môn.');
         }

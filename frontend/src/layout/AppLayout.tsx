@@ -1,12 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { AuthenticatedUser } from '../api/elearningClient';
-import { NotificationItem, learningIntelligenceApi } from '../teaching/api';
+import { MenuConfigItem, NotificationItem, learningIntelligenceApi, menusApi } from '../teaching/api';
 import { UserRole } from '../types/elearning';
 import { Breadcrumb } from './Breadcrumb';
 import { BreadcrumbProvider } from './BreadcrumbContext';
 import { GlobalSearchModal } from './GlobalSearch';
-import { NavLayoutMode } from './navigationConfig';
+import { NavLayoutMode, NavVisibilityOptions } from './navigationConfig';
 import { Sidebar } from './Sidebar';
 import { TopHeader } from './TopHeader';
 
@@ -61,6 +61,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   const roles = ((user.effective_roles && user.effective_roles.length > 0 ? user.effective_roles : user.roles) || []) as UserRole[];
   const isAdminRole = roles.includes('ADMIN') || roles.includes('SUPER_ADMIN');
   const [showLearningIntelligence, setShowLearningIntelligence] = useState<boolean>(isAdminRole);
+  const [menuConfig, setMenuConfig] = useState<MenuConfigItem[] | undefined>(undefined);
 
   useEffect(() => {
     let alive = true;
@@ -74,13 +75,32 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
           if (alive) setShowLearningIntelligence(isAdminRole);
         });
     };
+    const loadMenuConfig = () => {
+      menusApi
+        .effective()
+        .then((res) => {
+          if (alive) setMenuConfig(res.items || []);
+        })
+        .catch(() => {
+          // fallback to defaults
+        });
+    };
     checkAccess();
+    loadMenuConfig();
     window.addEventListener('lmsplus:li-access-changed', checkAccess);
+    window.addEventListener('lmsplus:menu-config-changed', loadMenuConfig);
     return () => {
       alive = false;
       window.removeEventListener('lmsplus:li-access-changed', checkAccess);
+      window.removeEventListener('lmsplus:menu-config-changed', loadMenuConfig);
     };
   }, [user.id, isAdminRole]);
+
+  const navOptions: NavVisibilityOptions = {
+    showLearningIntelligence,
+    permissions: user.permissions,
+    menuConfig,
+  };
   const displayRoles = (user.roles || []) as UserRole[];
   const isStudentOnly = roles.includes('STUDENT') && roles.every((r) => r === 'STUDENT');
   const homePath = isStudentOnly ? '/learn' : '/teaching';
@@ -174,7 +194,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
           pathname={location.pathname}
           search={location.search}
           showDesktopNav={isDesktopHorizontal}
-          showLearningIntelligence={showLearningIntelligence}
+          navOptions={navOptions}
           canSwitchNavLayout={isActiveNavShell}
           navLayout={effectiveNavLayout}
           onChangeNavLayout={handleChangeNavLayout}
@@ -200,7 +220,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
               tenantName={user.tenant?.short_name || user.tenant?.name || ''}
               pathname={location.pathname}
               search={location.search}
-              showLearningIntelligence={showLearningIntelligence}
+              navOptions={navOptions}
               desktopPersistent={isDesktopVertical}
               isRail={isDesktopVertical && railCollapsed}
               onToggleRail={isDesktopVertical ? () => setRailCollapsed((v) => !v) : undefined}
@@ -222,7 +242,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
           open={searchOpen}
           onClose={() => setSearchOpen(false)}
           roles={roles}
-          showLearningIntelligence={showLearningIntelligence}
+          navOptions={navOptions}
         />
       </div>
     </BreadcrumbProvider>

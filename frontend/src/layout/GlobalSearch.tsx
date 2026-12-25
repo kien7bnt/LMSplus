@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { IconKeyboard, IconSearch, IconX, NavIcon } from '../teaching/components/Icons';
 import { UserRole } from '../types/elearning';
-import { getSearchableActions, SearchableActionItem } from './navigationConfig';
+import { getSearchableActions, NavVisibilityOptions, SearchableActionItem } from './navigationConfig';
 
 function normalizeVi(text: string): string {
   return text
@@ -29,16 +29,16 @@ export const GlobalSearchModal: React.FC<{
   open: boolean;
   onClose: () => void;
   roles: UserRole[];
-  showLearningIntelligence?: boolean;
-}> = ({ open, onClose, roles, showLearningIntelligence }) => {
+  navOptions?: NavVisibilityOptions;
+}> = ({ open, onClose, roles, navOptions }) => {
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
 
   const allItems = useMemo(
-    () => getSearchableActions(roles, { showLearningIntelligence }),
-    [roles, showLearningIntelligence]
+    () => getSearchableActions(roles, navOptions),
+    [roles, navOptions]
   );
 
   const filtered = useMemo<SearchableActionItem[]>(() => {

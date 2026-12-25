@@ -25,6 +25,21 @@ export const PERMISSION_GROUPS = [
         description: 'Tạo mới, chỉnh sửa khoa/bộ môn, bổ nhiệm nhân sự kiêm nhiệm và chuyển giao chủ quản môn học.',
       },
       {
+        key: 'org.centers.manage',
+        label: 'Quản lý Trung tâm đào tạo (Multi-Tenant)',
+        description: 'Khởi tạo, chỉnh sửa cấu hình và quản lý nhân sự của từng trung tâm đào tạo độc lập.',
+      },
+      {
+        key: 'facilities.manage',
+        label: 'Quản lý Cơ sở, Phòng học & Ca học',
+        description: 'Khai báo danh mục cơ sở đào tạo, phòng học, sức chứa và khung ca học chuẩn.',
+      },
+      {
+        key: 'org.menus.manage',
+        label: 'Quản lý Menu hệ thống',
+        description: 'Tùy biến ẩn/hiện, thứ tự và tên hiển thị menu toàn hệ thống (dành cho Quản trị tối cao).',
+      },
+      {
         key: 'users.accounts.manage',
         label: 'Quản lý tài khoản người dùng',
         description: 'Tạo tài khoản, gán vai trò, thu hồi phiên và khóa/mở khóa đăng nhập.',
@@ -219,7 +234,7 @@ export const ROLE_CATALOG = [
     is_system: true,
     is_custom: false,
     is_system_locked: true,
-    locked_permissions: ['org.departments.manage', 'users.accounts.manage', 'users.roles.manage'],
+    locked_permissions: ['org.departments.manage', 'users.accounts.manage', 'users.roles.manage', 'org.menus.manage'],
     default_permissions: [...ALL_PERMISSION_KEYS],
   },
   {
@@ -232,7 +247,7 @@ export const ROLE_CATALOG = [
     is_custom: false,
     is_system_locked: false,
     locked_permissions: ['users.roles.manage'],
-    default_permissions: [...ALL_PERMISSION_KEYS],
+    default_permissions: ALL_PERMISSION_KEYS.filter((k) => k !== 'org.menus.manage'),
   },
   {
     key: 'HEAD_OF_UNIT',
@@ -247,6 +262,7 @@ export const ROLE_CATALOG = [
     default_permissions: [
       'org.departments.view',
       'org.departments.manage',
+      'facilities.manage',
       'users.accounts.manage',
       'courses.view',
       'courses.author',
@@ -284,6 +300,7 @@ export const ROLE_CATALOG = [
     default_permissions: [
       'org.departments.view',
       'org.departments.manage',
+      'facilities.manage',
       'users.accounts.manage',
       'courses.view',
       'courses.author',
@@ -322,6 +339,7 @@ export const ROLE_CATALOG = [
     locked_permissions: [],
     default_permissions: [
       'org.departments.view',
+      'facilities.manage',
       'courses.view',
       'courses.author',
       'courses.publish',

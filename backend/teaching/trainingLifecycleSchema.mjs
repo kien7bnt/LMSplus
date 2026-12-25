@@ -932,6 +932,7 @@ export async function ensureTrainingLifecycleSchema(db) {
          u.department_id,
          'PRIMARY',
          CASE
+           WHEN u.roles_json LIKE '%HEAD_OF_UNIT%' THEN 'Trưởng đơn vị'
            WHEN u.roles_json LIKE '%HEAD_OF_DEPARTMENT%' THEN 'Trưởng bộ môn'
            WHEN u.roles_json LIKE '%ACADEMIC_STAFF%' THEN 'Giáo vụ đơn vị'
            WHEN u.roles_json LIKE '%INSTRUCTOR%' THEN 'Giảng viên'
@@ -1049,7 +1050,7 @@ export async function seedDefaultWorkflowConfigs(db) {
          'ALL',
          NULL,
          1,
-         '[{"level":1,"label":"Trưởng bộ môn / Phòng Đào tạo duyệt chuyên môn","roles":["HEAD_OF_DEPARTMENT","ACADEMIC_STAFF","ADMIN","SUPER_ADMIN"]}]',
+         '[{"level":1,"label":"Trưởng bộ môn / Trưởng đơn vị / Phòng Đào tạo duyệt chuyên môn","roles":["HEAD_OF_UNIT","HEAD_OF_DEPARTMENT","ACADEMIC_STAFF","ADMIN","SUPER_ADMIN"]}]',
          1, 0, 0, 1, '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z'
        ),
        (
@@ -1060,7 +1061,7 @@ export async function seedDefaultWorkflowConfigs(db) {
          'ALL',
          NULL,
          2,
-         '[{"level":1,"label":"Trưởng bộ môn thẩm định chuyên môn & CLO","roles":["HEAD_OF_DEPARTMENT","ADMIN","SUPER_ADMIN"]},{"level":2,"label":"Phòng Đào tạo / Khảo thí duyệt đưa vào Kho thi","roles":["ACADEMIC_STAFF","ADMIN","SUPER_ADMIN"]}]',
+         '[{"level":1,"label":"Trưởng bộ môn / Trưởng đơn vị thẩm định chuyên môn & CLO","roles":["HEAD_OF_UNIT","HEAD_OF_DEPARTMENT","ADMIN","SUPER_ADMIN"]},{"level":2,"label":"Phòng Đào tạo / Khảo thí duyệt đưa vào Kho thi","roles":["HEAD_OF_UNIT","ACADEMIC_STAFF","ADMIN","SUPER_ADMIN"]}]',
          1, 1, 0, 1, '2026-09-01T00:00:00Z', '2026-09-01T00:00:00Z'
        )
      ON CONFLICT DO NOTHING`

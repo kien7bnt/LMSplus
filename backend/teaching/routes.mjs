@@ -10,6 +10,7 @@ import { registerDepartmentRoutes } from '../organization/departments.mjs';
 import { registerTenantRoutes } from '../organization/tenants.mjs';
 import { registerUsersRoutes } from '../users/usersService.mjs';
 import { registerRbacRoutes } from '../users/rbacService.mjs';
+import { registerMenuRoutes } from '../users/menuService.mjs';
 import { registerCourseRoutes } from './courses.mjs';
 import { registerClassRoutes } from './classes.mjs';
 import { registerAttendanceRoutes } from './attendance.mjs';
@@ -87,6 +88,7 @@ export function createTeachingRouter({
   registerTenantRoutes(route);
   registerUsersRoutes(route);
   registerRbacRoutes(route);
+  registerMenuRoutes(route);
   registerCourseRoutes(route, { uploadsDir: store.baseDir, storage: store });
   registerClassRoutes(route);
   registerAttendanceRoutes(route);

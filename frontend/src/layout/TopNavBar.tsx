@@ -3,14 +3,14 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { IconChevronDown, NavIcon } from '../teaching/components/Icons';
 import { UserRole } from '../types/elearning';
-import { getTopNavEntries, isNavItemActive } from './navigationConfig';
+import { NavVisibilityOptions, getTopNavEntries, isNavItemActive } from './navigationConfig';
 
 interface TopNavBarProps {
   roles: UserRole[];
   pathname: string;
   search: string;
   hidden?: boolean;
-  showLearningIntelligence?: boolean;
+  navOptions?: NavVisibilityOptions;
 }
 
 /** Thanh menu ngang trên desktop (> 1024px) theo RBAC thực tế; dropdown render qua portal tránh bị cắt viền. */
@@ -19,7 +19,7 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   pathname,
   search,
   hidden = false,
-  showLearningIntelligence,
+  navOptions,
 }) => {
   const navRef = useRef<HTMLElement>(null);
   const triggerRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -27,8 +27,8 @@ export const TopNavBar: React.FC<TopNavBarProps> = ({
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [dropdownPos, setDropdownPos] = useState<{ top: number; left: number; minWidth: number } | null>(null);
   const entries = useMemo(
-    () => getTopNavEntries(roles, { showLearningIntelligence }),
-    [roles, showLearningIntelligence]
+    () => getTopNavEntries(roles, navOptions),
+    [roles, navOptions]
   );
 
   const updateDropdownPos = useCallback(() => {

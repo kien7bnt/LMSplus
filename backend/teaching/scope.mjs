@@ -98,6 +98,7 @@ export function requireOutcomePermission(user, permKey, message = 'Tài khoản 
 export const PERSONNEL_ROLES = Object.freeze([
   'SUPER_ADMIN',
   'ADMIN',
+  'HEAD_OF_UNIT',
   'ACADEMIC_STAFF',
   'HEAD_OF_DEPARTMENT',
   'INSTRUCTOR',
@@ -111,8 +112,18 @@ const PERSONNEL_ROLE_SET = new Set(PERSONNEL_ROLES);
 
 /** Trả về true nếu người dùng có ít nhất một vai trò Cán bộ hoặc Giáo viên. */
 export function isPersonnelRoles(roles) {
-  const list = Array.isArray(roles) ? roles : safeJson(roles, []);
-  if (!Array.isArray(list)) return false;
+  let list = [];
+  if (Array.isArray(roles)) {
+    list = roles;
+  } else if (typeof roles === 'string') {
+    const raw = roles.trim();
+    const parsed = safeJson(raw, null);
+    if (Array.isArray(parsed)) {
+      list = parsed;
+    } else if (raw) {
+      list = raw.replace(/^[{[]|[}\]]$/g, '').split(',').map((s) => s.replace(/^["']|["']$/g, '').trim());
+    }
+  }
   return list.some((r) => {
     const normalized = String(r || '').trim().toUpperCase();
     return normalized !== '' && PERSONNEL_ROLE_SET.has(normalized);

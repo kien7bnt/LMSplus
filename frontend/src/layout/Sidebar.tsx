@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { IconArrowLeft, IconChevronRight, IconX } from '../teaching/components/Icons';
 import { UserRole } from '../types/elearning';
-import { getVisibleNavGroups } from './navigationConfig';
+import { NavVisibilityOptions, getVisibleNavGroups } from './navigationConfig';
 import { SidebarGroup } from './SidebarGroup';
 
 interface SidebarProps {
@@ -12,7 +12,7 @@ interface SidebarProps {
   pathname: string;
   search: string;
   desktopPersistent?: boolean;
-  showLearningIntelligence?: boolean;
+  navOptions?: NavVisibilityOptions;
   isRail?: boolean;
   onToggleRail?: () => void;
   onSwitchToHorizontal?: () => void;
@@ -25,7 +25,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   pathname,
   search,
   desktopPersistent = false,
-  showLearningIntelligence,
+  navOptions,
   isRail = false,
   onToggleRail,
   onSwitchToHorizontal,
@@ -33,8 +33,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onCloseMobile,
 }) => {
   const groups = useMemo(
-    () => getVisibleNavGroups(roles, { showLearningIntelligence }),
-    [roles, showLearningIntelligence]
+    () => getVisibleNavGroups(roles, navOptions),
+    [roles, navOptions]
   );
 
   return (
