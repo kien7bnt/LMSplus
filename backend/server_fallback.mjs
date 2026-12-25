@@ -728,8 +728,19 @@ async function enrichUserMemberships(userObj, requestedTenantId = null) {
       return true;
     });
     for (const m of memberships) deptIds.add(m.department_id);
+    // Bao gồm các đơn vị mà người dùng được bổ nhiệm trực tiếp làm Trưởng đơn vị / Trưởng bộ môn
+    const headedDepts = await db
+      .prepare(
+        `SELECT id FROM departments
+         WHERE head_user_id = ? AND is_active = 1
+           AND COALESCE(tenant_id, 'ten_default') = ?`
+      )
+      .all(userObj.id, effectiveTenantId);
+    for (const hd of headedDepts) deptIds.add(hd.id);
     if (!primaryDeptId && memberships[0]?.department_id) {
       primaryDeptId = memberships[0].department_id;
+    } else if (!primaryDeptId && headedDepts[0]?.id) {
+      primaryDeptId = headedDepts[0].id;
     }
   } catch {
     memberships = [];

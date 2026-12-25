@@ -294,7 +294,7 @@ export function registerDepartmentRoutes(route) {
       .get(params.id);
     if (!dept) fail(404, 'DEPARTMENT_NOT_FOUND', 'Không tìm thấy đơn vị/bộ môn.');
     if (!sameTenant(user, dept)) fail(403, 'TENANT_ACCESS_DENIED', 'Đơn vị này thuộc trung tâm đào tạo khác.');
-    if (!isAdmin(user)) {
+    if (!isAdmin(user) && String(dept.head_user_id || '') !== String(user.id)) {
       assertDepartmentScope(user, dept.id, 'Bạn không có quyền xem tổng hợp bộ môn khác.');
     }
 
@@ -557,6 +557,25 @@ export function registerDepartmentRoutes(route) {
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(id, tenantId, code, name, parentId, orgType, headUserId, description, isActive, now, now);
+
+      if (headUserId) {
+        await db
+          .prepare(`UPDATE users SET department_id = COALESCE(NULLIF(department_id, ''), ?) WHERE id = ?`)
+          .run(id, headUserId);
+        const existingMem = await db
+          .prepare(`SELECT id FROM department_memberships WHERE user_id = ? AND department_id = ? AND is_active = 1 LIMIT 1`)
+          .get(headUserId, id);
+        if (!existingMem) {
+          const headRow = await db.prepare('SELECT department_id FROM users WHERE id = ?').get(headUserId);
+          const mType = !headRow?.department_id || headRow.department_id === id ? 'PRIMARY' : 'CONCURRENT';
+          await db
+            .prepare(
+              `INSERT INTO department_memberships (id, user_id, department_id, membership_type, position_title, effective_from, is_active, created_at, updated_at)
+               VALUES (?, ?, ?, ?, 'Trưởng đơn vị', ?, 1, ?, ?)`
+            )
+            .run(`dm_${crypto.randomBytes(5).toString('hex')}`, headUserId, id, mType, now.slice(0, 10), now, now);
+        }
+      }
     });
 
     appCache.invalidatePrefix(db, 'departments');
@@ -613,6 +632,26 @@ export function registerDepartmentRoutes(route) {
 
         if ('name' in updates) {
           await db.prepare('UPDATE courses SET department_name = ? WHERE department_id = ?').run(updates.name, existing.id);
+        }
+
+        if (updates.head_user_id) {
+          const hId = updates.head_user_id;
+          await db
+            .prepare(`UPDATE users SET department_id = COALESCE(NULLIF(department_id, ''), ?) WHERE id = ?`)
+            .run(existing.id, hId);
+          const existingMem = await db
+            .prepare(`SELECT id FROM department_memberships WHERE user_id = ? AND department_id = ? AND is_active = 1 LIMIT 1`)
+            .get(hId, existing.id);
+          if (!existingMem) {
+            const headRow = await db.prepare('SELECT department_id FROM users WHERE id = ?').get(hId);
+            const mType = !headRow?.department_id || headRow.department_id === existing.id ? 'PRIMARY' : 'CONCURRENT';
+            await db
+              .prepare(
+                `INSERT INTO department_memberships (id, user_id, department_id, membership_type, position_title, effective_from, is_active, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, 'Trưởng đơn vị', ?, 1, ?, ?)`
+              )
+              .run(`dm_${crypto.randomBytes(5).toString('hex')}`, hId, existing.id, mType, now.slice(0, 10), now, now);
+          }
         }
       });
       appCache.invalidatePrefix(db, 'departments');
