@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ClassStatus, ClassSummary, DeliveryMode, teachingApi } from '../../api';
 import { SearchableSelect, SelectOption } from '../../components/SearchableSelect';
-import { Btn, Field, Loading, Modal, errMsg, label, useAsync, useToast } from '../../ui';
+import { Btn, Field, Loading, Modal, errMsg, label, useAsync, useToast, NumberInput } from '../../ui';
 
 const ALL_STATUSES: ClassStatus[] = ['DRAFT', 'UPCOMING', 'ACTIVE', 'COMPLETED', 'CANCELLED', 'ARCHIVED'];
 
@@ -185,9 +185,8 @@ export const EditClassModal: React.FC<{
         </Field>
 
         <Field label="Sĩ số tối đa">
-          <input
+          <NumberInput
             className="t-input tabular-nums"
-            type="number"
             min={1}
             max={1000}
             value={maxStudents}

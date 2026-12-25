@@ -13,7 +13,7 @@ import {
 } from '../../../../api';
 import type { LeafLessonOption } from '../../BankWorkflowAndSharingPanels';
 import { CurriculumLocationCard } from '../shared';
-import { Badge, Btn, Field, Modal, UiSelect, errMsg, label } from '../../../../ui';
+import { Badge, Btn, Field, Modal, UiSelect, errMsg, label, NumberInput } from '../../../../ui';
 import { IconDownload, IconUpload } from '../../../../components/Icons';
 import {
   ImportParseResult,
@@ -441,8 +441,7 @@ export const QuickImportQuestionsModal: React.FC<QuickImportQuestionsModalProps>
                         <option value="HARD">Khó</option>
                         <option value="VERY_HARD">Rất khó</option>
                       </UiSelect>
-                      <input
-                        type="number"
+                      <NumberInput
                         min={0.25}
                         max={20}
                         step={0.25}

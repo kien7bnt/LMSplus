@@ -10,7 +10,7 @@
  */
 
 import crypto from 'node:crypto';
-import { sanitizeExternalHttpUrl } from '../common/security.mjs';
+import { sanitizeExternalHttpUrl, DEFAULT_MEDIA_TOKEN_TTL_SEC } from '../common/security.mjs';
 
 export const QUESTION_TYPES = [
   'SINGLE_CHOICE',
@@ -878,7 +878,7 @@ export function gradeQuestionResponse(question, rawResponse = {}) {
 }
 
 /** Ký HMAC URL phát media câu hỏi (?st=...) tương thích với cơ chế bảo mật chung của LMSPLUS. */
-export function signQuestionMediaUrl(secret, mediaId, userId, expiresInSec = 14400) {
+export function signQuestionMediaUrl(secret, mediaId, userId, expiresInSec = DEFAULT_MEDIA_TOKEN_TTL_SEC) {
   if (!secret || !mediaId || !userId) {
     return `/api/v1/teaching/banks/question-media/${encodeURIComponent(mediaId)}`;
   }

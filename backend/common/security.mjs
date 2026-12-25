@@ -145,7 +145,18 @@ export function validatePasswordStrength(password, { strictProduction = false } 
   return { ok: true };
 }
 
-export function createJwtToken(user, secret, expiresInSec = 3600) {
+function parseBoundedInt(raw, fallback, min, max) {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.floor(n)));
+}
+
+/** Thời hạn phiên làm việc / học tập (cấu hình được qua biến môi trường, có giới hạn an toàn). */
+export const DEFAULT_ACCESS_TOKEN_TTL_SEC = parseBoundedInt(process.env.LMSPLUS_ACCESS_TOKEN_TTL_SEC, 86400, 900, 604800); // 24 giờ
+export const DEFAULT_REFRESH_TOKEN_TTL_DAYS = parseBoundedInt(process.env.LMSPLUS_REFRESH_TOKEN_TTL_DAYS, 90, 1, 365); // 90 ngày
+export const DEFAULT_MEDIA_TOKEN_TTL_SEC = parseBoundedInt(process.env.LMSPLUS_MEDIA_TOKEN_TTL_SEC, 86400, 300, 604800); // 24 giờ
+
+export function createJwtToken(user, secret, expiresInSec = DEFAULT_ACCESS_TOKEN_TTL_SEC) {
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
   const nowSec = Math.floor(Date.now() / 1000);
   const payload = Buffer.from(

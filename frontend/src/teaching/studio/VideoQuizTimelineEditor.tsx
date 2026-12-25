@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { MarkerBehavior, QuestionBankItem, VideoQuizMarker } from '../api';
-import { Btn, Field, Modal, Tone, UiSelect } from '../ui';
+import { Btn, Field, Modal, Tone, UiSelect, NumberInput } from '../ui';
 import { InteractiveVideoPlayer } from './InteractiveVideoPlayer';
 import { QUESTION_TYPE_LABELS, QuestionBankModal, QuestionForm, createDefaultQuestionSpec } from './QuestionEditorFields';
 import { IconDatabase, IconPlay, IconPlus } from './StudioIcons';
@@ -593,8 +593,7 @@ export const VideoQuizTimelineEditor: React.FC<VideoQuizTimelineEditorProps> = (
 
                   <div className="t-form-grid" style={{ marginTop: 8 }}>
                     <Field label="Số lần trả lời tối đa (0 = không giới hạn)">
-                      <input
-                        type="number"
+                      <NumberInput
                         min={0}
                         max={20}
                         className="t-input tabular-nums"

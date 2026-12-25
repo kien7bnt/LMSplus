@@ -23,6 +23,7 @@ import {
   label,
   useAsync,
   useToast,
+  NumberInput,
 } from '../../../ui';
 import type { SimpleCourseOption } from '../BankWorkflowAndSharingPanels';
 import { CurriculumLocationCard } from './shared';
@@ -358,8 +359,7 @@ const CreatePaperSetModal: React.FC<{
           />
         </Field>
         <Field label="Thời lượng (phút)">
-          <input
-            type="number"
+          <NumberInput
             className="t-input tabular-nums"
             min={1}
             max={300}
@@ -368,8 +368,7 @@ const CreatePaperSetModal: React.FC<{
           />
         </Field>
         <Field label="Điểm đạt (%)">
-          <input
-            type="number"
+          <NumberInput
             className="t-input tabular-nums"
             min={0}
             max={100}
@@ -436,8 +435,7 @@ const CreatePaperSetModal: React.FC<{
                     {picked && (
                       <label style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                         <span className="t-small">Điểm:</span>
-                        <input
-                          type="number"
+                        <NumberInput
                           className="t-input tabular-nums"
                           style={{ width: 72 }}
                           min={0.25}

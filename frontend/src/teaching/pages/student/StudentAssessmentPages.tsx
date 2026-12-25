@@ -53,6 +53,7 @@ import {
   useAsync,
   useToast,
   useUnsavedWarning,
+  NumberInput,
 } from '../../ui';
 
 const SCORING_POLICY_LABELS: Record<string, string> = {
@@ -766,8 +767,7 @@ export const StudentExamsPage: React.FC<{ classId?: string }> = ({ classId }) =>
         >
           <form id="exam-appeal-form" className="t-form-grid" onSubmit={submitExamAppeal}>
             <Field label={`Điểm đề nghị xem xét lại (hiện tại ${appealTarget.current_score}/${appealTarget.max_score})`} wide>
-              <input
-                type="number"
+              <NumberInput
                 step="0.5"
                 min={0}
                 max={appealTarget.max_score}
@@ -1369,8 +1369,7 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
         >
           <form id="assign-appeal-form" className="t-form-grid" onSubmit={submitAppeal}>
             <Field label={`Điểm đề nghị xem xét lại (hiện tại ${appealTarget.current_score ?? '—'}/${appealTarget.max_score})`} wide>
-              <input
-                type="number"
+              <NumberInput
                 step="0.5"
                 min={0}
                 max={appealTarget.max_score}

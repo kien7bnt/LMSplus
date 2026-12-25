@@ -3,7 +3,7 @@ import {
   teachingApi, VirtualAttendanceRow, VirtualAttendanceRules, VirtualAttendanceStatus,
   VirtualParticipantSession, VirtualProviderConfig, VirtualProviderType, VirtualSessionDetail,
 } from '../../api';
-import { Badge, Btn, Card, EmptyState, Field, Modal, Tone, errMsg, fmtDateTime, fmtTime, label, useToast, UiSelect } from '../../ui';
+import { Badge, Btn, Card, EmptyState, Field, Modal, Tone, errMsg, fmtDateTime, fmtTime, label, useToast, UiSelect, NumberInput } from '../../ui';
 
 export function fmtDurationSec(sec: number | null | undefined): string {
   const s = Math.max(0, Math.round(Number(sec || 0)));
@@ -740,9 +740,8 @@ export const SimulateWebhookModal: React.FC<{
             )}
             {eventType === 'PARTICIPANT_LEFT' && (
               <Field label="Thời lượng đã tham gia trong phiên này (phút)">
-                <input
+                <NumberInput
                   className="t-input tabular-nums"
-                  type="number"
                   min={1}
                   max={240}
                   value={durationMinutes}
@@ -866,9 +865,8 @@ export const RulesAndProvidersPanel: React.FC<{
       <Card title="Cấu hình quy tắc tự động điểm danh">
         <form onSubmit={handleSaveRules} className="t-form-grid">
           <Field label="Thời gian cho phép vào muộn (phút)" hint="Vào sau mốc này sẽ ghi nhận LATE">
-            <input
+            <NumberInput
               className="t-input tabular-nums"
-              type="number"
               min={0}
               max={120}
               disabled={!canManage}
@@ -877,9 +875,8 @@ export const RulesAndProvidersPanel: React.FC<{
             />
           </Field>
           <Field label="Thời gian tham gia tối thiểu (phút)" hint="Dưới mức này sẽ ghi nhận PARTIAL">
-            <input
+            <NumberInput
               className="t-input tabular-nums"
-              type="number"
               min={1}
               max={300}
               disabled={!canManage}
@@ -888,9 +885,8 @@ export const RulesAndProvidersPanel: React.FC<{
             />
           </Field>
           <Field label="Tỷ lệ thời gian tối thiểu (%)" hint="Tính trên thời lượng quy định của buổi học">
-            <input
+            <NumberInput
               className="t-input tabular-nums"
-              type="number"
               min={1}
               max={100}
               disabled={!canManage}
@@ -899,9 +895,8 @@ export const RulesAndProvidersPanel: React.FC<{
             />
           </Field>
           <Field label="Thời lượng phiên tối thiểu hợp lệ (giây)" hint="Loại bỏ trường hợp vào phòng vài giây rồi thoát">
-            <input
+            <NumberInput
               className="t-input tabular-nums"
-              type="number"
               min={5}
               max={600}
               disabled={!canManage}

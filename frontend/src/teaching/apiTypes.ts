@@ -2459,6 +2459,11 @@ export interface CurriculumVersionCompareData {
 
 export interface CampusItem {
   id: string;
+  department_id?: string | null;
+  department_code?: string | null;
+  department_name?: string | null;
+  created_by?: string | null;
+  created_by_name?: string | null;
   code: string;
   name: string;
   address: string;

@@ -13,7 +13,9 @@ import {
   MathText,
 } from '../../components/LatexSupport';
 import { Badge, Btn, Card, ConfirmDialog, EmptyState, ErrorState, Field, Loading, Modal, ProgressMeter, SearchInput, StatCard, Tone,
-  displayClassTitle, errMsg, fmtDate, fmtDateTime, fmtPct, fmtScore, fmtTime, fmtWeekday, fromDateTimeLocal, label, todayVn, toDateTimeLocal, useAsync, useToast, UiSelect } from '../../ui';
+  displayClassTitle, errMsg, fmtDate, fmtDateTime, fmtPct, fmtScore, fmtTime, fmtWeekday, fromDateTimeLocal, label, todayVn, toDateTimeLocal, useAsync, useToast, UiSelect,
+  NumberInput,
+} from '../../ui';
 import { ClassLeaveRequestsPanel } from '../schedule/LeaveRequestsPage';
 import { CourseContentSection } from './ClassRosterAndContentTabs';
 import { BankQuestionAttachment, BankQuestionPicker, extractBankQuestionAttachments, mergeInstructionsWithQuestions } from '../../components/BankQuestionPicker';
@@ -403,13 +405,13 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
               <input className="t-input" required value={title} onChange={(e) => setTitle(e.target.value)} placeholder="VD: Kiểm tra giữa kỳ Chương 1-2" />
             </Field>
             <Field label="Thời gian làm bài (phút)" required>
-              <input type="number" className="t-input tabular-nums" min={5} max={240} value={timeLimit} onChange={(e) => setTimeLimit(Number(e.target.value) || 30)} />
+              <NumberInput className="t-input tabular-nums" min={5} max={240} value={timeLimit} onChange={(e) => setTimeLimit(Number(e.target.value) || 30)} />
             </Field>
             <Field label="Số lượt thi tối đa">
-              <input type="number" className="t-input tabular-nums" min={1} max={10} value={maxAttempts} onChange={(e) => setMaxAttempts(Number(e.target.value) || 1)} />
+              <NumberInput className="t-input tabular-nums" min={1} max={10} value={maxAttempts} onChange={(e) => setMaxAttempts(Number(e.target.value) || 1)} />
             </Field>
             <Field label="Điểm đạt (%)">
-              <input type="number" className="t-input tabular-nums" min={0} max={100} value={passPct} onChange={(e) => setPassPct(Number(e.target.value) || 50)} />
+              <NumberInput className="t-input tabular-nums" min={0} max={100} value={passPct} onChange={(e) => setPassPct(Number(e.target.value) || 50)} />
             </Field>
             <Field label="Mô tả / Lưu ý" wide>
               <LatexInputControl
@@ -456,8 +458,7 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }}>
                     <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                       <span className="t-small">Số câu mỗi học viên</span>
-                      <input
-                        type="number"
+                      <NumberInput
                         className="t-input tabular-nums"
                         min={1}
                         max={200}
@@ -468,8 +469,7 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                     </label>
                     <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                       <span className="t-small">Tỷ lệ trùng tối đa giữa 2 HV (%)</span>
-                      <input
-                        type="number"
+                      <NumberInput
                         className="t-input tabular-nums"
                         min={10}
                         max={100}
@@ -605,7 +605,7 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                     <option value="FILL_BLANK">Điền đáp án ngắn (Tự chấm)</option>
                     <option value="SHORT_ANSWER">Tự luận ngắn (Giáo viên chấm)</option>
                   </UiSelect>
-                  <input type="number" className="t-input tabular-nums" style={{ width: 110 }} min={1} max={100} value={customPoints} onChange={(e) => setCustomPoints(Number(e.target.value) || 1)} aria-label="Điểm câu hỏi" />
+                  <NumberInput className="t-input tabular-nums" style={{ width: 110 }} min={1} max={100} value={customPoints} onChange={(e) => setCustomPoints(Number(e.target.value) || 1)} aria-label="Điểm câu hỏi" />
                 </div>
                 <LatexInputControl
                   as="textarea"
@@ -766,8 +766,7 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center' }}>
                           <span style={{ fontSize: 13 }}><strong>Câu {qi + 1}:</strong> <MathText text={q.question?.prompt} /></span>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                            <input
-                              type="number"
+                            <NumberInput
                               step="0.5"
                               min={0}
                               max={q.points}
@@ -841,10 +840,10 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
               <input type="datetime-local" className="t-input tabular-nums" value={schedCloseAt} onChange={(e) => setSchedCloseAt(e.target.value)} />
             </Field>
             <Field label="Thời lượng (phút)">
-              <input type="number" className="t-input tabular-nums" min={1} max={300} value={schedTimeLimit} onChange={(e) => setSchedTimeLimit(Number(e.target.value) || 30)} />
+              <NumberInput className="t-input tabular-nums" min={1} max={300} value={schedTimeLimit} onChange={(e) => setSchedTimeLimit(Number(e.target.value) || 30)} />
             </Field>
             <Field label="Số lượt thi tối đa">
-              <input type="number" className="t-input tabular-nums" min={1} max={20} value={schedMaxAttempts} onChange={(e) => setSchedMaxAttempts(Number(e.target.value) || 1)} />
+              <NumberInput className="t-input tabular-nums" min={1} max={20} value={schedMaxAttempts} onChange={(e) => setSchedMaxAttempts(Number(e.target.value) || 1)} />
             </Field>
           </form>
         </Modal>
@@ -1386,8 +1385,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
               </UiSelect>
             </Field>
             <Field label="Thang điểm tối đa">
-              <input
-                type="number"
+              <NumberInput
                 className="t-input tabular-nums"
                 min={1}
                 max={1000}
@@ -1479,8 +1477,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                       <option value="FILL_BLANK">Điền đáp án ngắn (Tự chấm)</option>
                       <option value="SHORT_ANSWER">Tự luận trực tiếp (GV chấm)</option>
                     </UiSelect>
-                    <input
-                      type="number"
+                    <NumberInput
                       min={0.5}
                       max={100}
                       step="0.5"
@@ -1644,8 +1641,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                       setRubric((prev) => prev.map((x, i) => (i === ri ? { ...x, criterion: e.target.value } : x)))
                     }
                   />
-                  <input
-                    type="number"
+                  <NumberInput
                     step="0.5"
                     min={0.5}
                     max={1000}
@@ -1819,8 +1815,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                       {rubricScores.map((rs, rsi) => (
                         <div key={rs.criterion_id} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                           <span style={{ flex: '2 1 180px', fontSize: 13 }}><strong>{rs.criterion}</strong> (/{rs.max_points})</span>
-                          <input
-                            type="number"
+                          <NumberInput
                             step="0.5"
                             min={0}
                             max={rs.max_points}
@@ -1851,7 +1846,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
                   )}
                   <div className="t-form-grid">
                     <Field label={`Điểm (tối đa ${subsReq.data.assignment.max_score})`}>
-                      <input type="number" step="0.5" min={0} max={subsReq.data.assignment.max_score} className="t-input tabular-nums" value={scoreVal} onChange={(e) => setScoreVal(e.target.value)} />
+                      <NumberInput step="0.5" min={0} max={subsReq.data.assignment.max_score} className="t-input tabular-nums" value={scoreVal} onChange={(e) => setScoreVal(e.target.value)} />
                     </Field>
                     <Field label="Nhận xét">
                       <input className="t-input" value={fbVal} onChange={(e) => setFbVal(e.target.value)} />
@@ -1911,8 +1906,7 @@ export const ClassAssignmentsTab: React.FC<{ cls: ClassDetail; onOpenEditClass: 
               <input type="datetime-local" className="t-input tabular-nums" value={assignDueAt} onChange={(e) => setAssignDueAt(e.target.value)} />
             </Field>
             <Field label="Số lần nộp tối đa">
-              <input
-                type="number"
+              <NumberInput
                 min={1}
                 max={20}
                 className="t-input tabular-nums"
@@ -2097,7 +2091,7 @@ export const ClassGradebookTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
             </Field>
             {decision === 'APPROVED' && (
               <Field label="Điểm chính thức sau phúc khảo" required wide>
-                <input type="number" step="0.5" min={0} className="t-input tabular-nums" value={finalScore} onChange={(e) => setFinalScore(e.target.value)} required />
+                <NumberInput step="0.5" min={0} className="t-input tabular-nums" value={finalScore} onChange={(e) => setFinalScore(e.target.value)} required />
               </Field>
             )}
             <Field label="Ghi chú kết luận gửi học viên" wide>

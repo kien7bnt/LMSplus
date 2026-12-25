@@ -100,6 +100,28 @@ try {
   // ignore storage errors
 }
 
+if (typeof window !== 'undefined') {
+  window.addEventListener('storage', (ev) => {
+    if (ev.key !== AUTH_STORAGE_KEY) return;
+    try {
+      if (!ev.newValue) {
+        currentJwtToken = null;
+        currentRefreshToken = null;
+        currentAuthUser = null;
+        return;
+      }
+      const parsed = JSON.parse(ev.newValue);
+      if (parsed?.access_token) {
+        currentJwtToken = parsed.access_token;
+        currentRefreshToken = parsed.refresh_token || null;
+        currentAuthUser = parsed.user || currentAuthUser;
+      }
+    } catch {
+      // ignore malformed storage sync
+    }
+  });
+}
+
 export function getActiveTenantId(): string | null {
   return currentTenantId || currentAuthUser?.tenant_id || null;
 }
@@ -184,6 +206,25 @@ export function apiLogout(): void {
 }
 
 async function tryRefreshAccessToken(): Promise<boolean> {
+  // Đồng bộ nếu một tab khác vừa xoay token thành công để tránh gửi lại refresh token cũ bị thu hồi
+  const prevAccess = currentJwtToken;
+  try {
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed?.access_token && parsed.access_token !== prevAccess) {
+        currentJwtToken = parsed.access_token;
+        currentRefreshToken = parsed.refresh_token || currentRefreshToken;
+        currentAuthUser = parsed.user || currentAuthUser;
+        return true;
+      }
+      if (parsed?.refresh_token) {
+        currentRefreshToken = parsed.refresh_token;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
   if (!currentRefreshToken) return false;
   if (inflightRefreshPromise) return inflightRefreshPromise;
   inflightRefreshPromise = (async () => {

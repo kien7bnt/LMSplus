@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { CourseDetail, CourseTrainingProfile, RoomType, masterApi } from '../../../api';
 import { IconPencil } from '../../../components/Icons';
 import { MultiSearchSelect } from '../../../components/SearchableSelect';
-import { Btn, Card, ErrorState, Loading, errMsg, fmtMoney, label, useToast } from '../../../ui';
+import { Btn, Card, ErrorState, Loading, errMsg, fmtMoney, label, useToast, NumberInput } from '../../../ui';
 
 const ROOM_OPTIONS: RoomType[] = ['THEORY_ROOM', 'COMPUTER_LAB', 'ONLINE'];
 
@@ -232,9 +232,8 @@ export const CourseGeneralInfoPanel: React.FC<{
             <form onSubmit={saveProfile} className="t-info-grid t-info-grid--3">
               <label className="t-info-item">
                 <span className="t-info-item__label">Số tiết Lý thuyết</span>
-                <input
+                <NumberInput
                   className="t-input tabular-nums"
-                  type="number"
                   min={0}
                   max={500}
                   value={theoryPeriods}
@@ -244,9 +243,8 @@ export const CourseGeneralInfoPanel: React.FC<{
 
               <label className="t-info-item">
                 <span className="t-info-item__label">Số tiết Thực hành</span>
-                <input
+                <NumberInput
                   className="t-input tabular-nums"
-                  type="number"
                   min={0}
                   max={500}
                   value={practicePeriods}
@@ -256,9 +254,8 @@ export const CourseGeneralInfoPanel: React.FC<{
 
               <label className="t-info-item">
                 <span className="t-info-item__label">Số tiết Tự học</span>
-                <input
+                <NumberInput
                   className="t-input tabular-nums"
-                  type="number"
                   min={0}
                   max={500}
                   value={selfStudyPeriods}
@@ -268,9 +265,8 @@ export const CourseGeneralInfoPanel: React.FC<{
 
               <label className="t-info-item">
                 <span className="t-info-item__label">Số phút / 1 tiết chuẩn (Tổng {totalAllPeriods} tiết)</span>
-                <input
+                <NumberInput
                   className="t-input tabular-nums"
-                  type="number"
                   min={15}
                   max={120}
                   value={minsPerPeriod}

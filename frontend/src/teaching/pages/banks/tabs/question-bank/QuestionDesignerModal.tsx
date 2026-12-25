@@ -14,7 +14,7 @@ import {
   masterApi,
 } from '../../../../api';
 import type { SimpleCourseOption } from '../../BankWorkflowAndSharingPanels';
-import { Badge, Btn, Field, Modal, UiSelect, errMsg, useToast } from '../../../../ui';
+import { Badge, Btn, Field, Modal, UiSelect, errMsg, useToast, NumberInput } from '../../../../ui';
 import {
   IconArrowDown,
   IconArrowLeft,
@@ -574,8 +574,7 @@ export const QuestionDesignerModal: React.FC<QuestionDesignerModalProps> = ({
                             </UiSelect>
 
                             <div className="qd-child-card__pts">
-                              <input
-                                type="number"
+                              <NumberInput
                                 className="t-input t-input--sm tabular-nums"
                                 style={{ width: 68 }}
                                 min={0.1}
@@ -696,8 +695,7 @@ export const QuestionDesignerModal: React.FC<QuestionDesignerModalProps> = ({
                 }
                 required={draft.question_type === 'SHORT_ANSWER'}
               >
-                <input
-                  type="number"
+                <NumberInput
                   className="t-input t-input--sm tabular-nums"
                   min={0.1}
                   max={100}

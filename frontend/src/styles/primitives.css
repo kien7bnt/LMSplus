@@ -30,6 +30,18 @@
   background: var(--text-muted);
 }
 
+/* Ẩn hoàn toàn mũi tên tăng/giảm (spinner) mặc định nếu còn input type=number */
+input[type='number']::-webkit-outer-spin-button,
+input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type='number'] {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
 .trn-symbol {
   display: inline-flex;
   align-items: center;

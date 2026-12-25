@@ -6,7 +6,9 @@ import {
 } from '../../api';
 import { Badge, Btn, Card, CodeChip, ConfirmDialog, EmptyState, ErrorState, Field, Loading, Modal, PageHeader,
   SearchInput, SearchableSelect, StatCard, Tone,
-  errMsg, fmtDate, fmtDateTime, fmtTime, fmtWeekday, label, normalizeViText, todayVn, useToast, useUnsavedWarning, UiSelect } from '../../ui';
+  errMsg, fmtDate, fmtDateTime, fmtTime, fmtWeekday, label, normalizeViText, todayVn, useToast, useUnsavedWarning, UiSelect,
+  NumberInput,
+} from '../../ui';
 
 const STATUS_OPTIONS: Array<{ value: AttendanceStatus; shortLabel: string }> = [
   { value: 'PRESENT', shortLabel: 'Có mặt' },
@@ -134,10 +136,10 @@ const CheckInCodeModal: React.FC<{
             Mở mã 6 chữ số có hiệu lực ngắn hạn và tự động đổi mã định kỳ để hạn chế điểm danh hộ.
           </p>
           <Field label="Thời gian mở mã (phút)">
-            <input className="t-input tabular-nums" type="number" min={1} max={180} value={duration} onChange={(e) => setDuration(Math.max(1, Number(e.target.value) || 15))} />
+            <NumberInput className="t-input tabular-nums" min={1} max={180} value={duration} onChange={(e) => setDuration(Math.max(1, Number(e.target.value) || 15))} />
           </Field>
           <Field label="Tính đi muộn sau (phút)" hint="Tính từ giờ bắt đầu buổi học">
-            <input className="t-input tabular-nums" type="number" min={0} max={180} value={lateAfter} onChange={(e) => setLateAfter(Math.max(0, Number(e.target.value) || 0))} />
+            <NumberInput className="t-input tabular-nums" min={0} max={180} value={lateAfter} onChange={(e) => setLateAfter(Math.max(0, Number(e.target.value) || 0))} />
           </Field>
           <div className="t-field--wide">
             <Btn variant="primary" onClick={startCode} loading={busy}>

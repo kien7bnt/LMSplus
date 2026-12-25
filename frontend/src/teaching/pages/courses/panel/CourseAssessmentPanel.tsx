@@ -9,7 +9,7 @@ import {
 import { IconCheck, IconEdit, IconPlus, IconTrash, IconX } from '../../../components/Icons';
 import { formatOutcomeCode, formatOutcomeLabel } from '../../../components/OutcomeHelpers';
 import { SearchableSelect } from '../../../components/SearchableSelect';
-import { Btn, Card, ConfirmDialog, Field, MandatoryMark, Tone, UiSelect, errMsg, label, useAsync, useToast } from '../../../ui';
+import { Btn, Card, ConfirmDialog, Field, MandatoryMark, Tone, UiSelect, errMsg, label, useAsync, useToast, NumberInput } from '../../../ui';
 
 const GRADING_SCALE_OPTIONS = [
   { value: '10', label: 'Thang 10' },
@@ -359,10 +359,9 @@ export const CourseAssessmentPanel: React.FC<{
                       </td>
                       <td className="num" style={{ fontSize: 13 }}>
                         {isEditingRow ? (
-                          <input
+                          <NumberInput
                             className="t-input tabular-nums"
                             style={{ fontSize: 13, textAlign: 'right' }}
-                            type="number"
                             min={1}
                             max={100}
                             aria-label={`Trọng số đầu điểm ${idx + 1}`}
@@ -569,10 +568,9 @@ export const CourseAssessmentPanel: React.FC<{
                     <span className="t-course-tile__title">Chuyên cần tối thiểu dự thi</span>
                   </label>
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                    <input
+                    <NumberInput
                       className="t-input tabular-nums"
                       style={{ width: 84, textAlign: 'right' }}
-                      type="number"
                       min={0}
                       max={100}
                       aria-label="Phần trăm chuyên cần tối thiểu dự thi"
@@ -594,10 +592,9 @@ export const CourseAssessmentPanel: React.FC<{
                     <span className="t-course-tile__title">Điều kiện % nộp bài tập bắt buộc</span>
                   </label>
                   <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                    <input
+                    <NumberInput
                       className="t-input tabular-nums"
                       style={{ width: 84, textAlign: 'right' }}
-                      type="number"
                       min={0}
                       max={100}
                       aria-label="Phần trăm nộp bài tập bắt buộc"
@@ -670,9 +667,8 @@ export const CourseAssessmentPanel: React.FC<{
           {editingScale ? (
             <div className="t-form-grid">
               <Field label="Điểm đạt môn" hint={`Giá trị hợp lệ từ 0 đến ${gradingScale}`}>
-                <input
+                <NumberInput
                   className="t-input tabular-nums"
-                  type="number"
                   step="0.1"
                   min={0}
                   max={gradingScale}

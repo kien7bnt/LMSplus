@@ -61,12 +61,7 @@ export function registerDepartmentRoutes(route) {
     const activeOnly = url.searchParams.get('active_only') === '1';
     const q = (url.searchParams.get('q') || '').trim().toLowerCase();
     const tenantId = userTenantId(user);
-    const myDepts = userDepartmentIds(user);
-    const scopeKey = isAdmin(user)
-      ? `${tenantId}:ADMIN:${activeOnly ? 1 : 0}`
-      : (isHeadOfDepartment(user) || isStaff(user))
-        ? `${tenantId}:DEPT:${myDepts.sort().join(',') || 'NONE'}:${activeOnly ? 1 : 0}`
-        : `${tenantId}:OTHER:${activeOnly ? 1 : 0}`;
+    const scopeKey = `${tenantId}:ALL:${activeOnly ? 1 : 0}`;
 
     const basePayload = await appCache.remember(db, 'departments', scopeKey, async () => {
       const [rows, courseCounts, userRows, classCounts, currCounts, cohortCounts, studentRows] = await Promise.all([
@@ -241,14 +236,16 @@ export function registerDepartmentRoutes(route) {
         active_classes_count: scMap.get(d.id) || 0,
       }));
 
-      if (!isAdmin(user) && (isHeadOfDepartment(user) || isStaff(user))) {
-        items = items.filter((d) => !d.parent_id || sameDept(user, d.id));
-      }
       if (activeOnly) items = items.filter((d) => d.is_active);
       return { items, staffIdsByDept };
     });
 
-    const cachedItems = basePayload.items || [];
+    let cachedItems = basePayload.items || [];
+    if (!isAdmin(user)) {
+      cachedItems = cachedItems.filter(
+        (d) => sameDept(user, d.id) || String(d.head_user_id || '') === String(user.id)
+      );
+    }
     const staffIdsByDept = basePayload.staffIdsByDept || {};
     const filtered = q
       ? cachedItems.filter(

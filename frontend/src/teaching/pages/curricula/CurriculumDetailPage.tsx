@@ -32,6 +32,7 @@ import {
   fmtDateTime,
   useAsync,
   useToast,
+  NumberInput,
 } from '../../ui';
 import { CohortInitializeWizardModal, CurriculumBlueprintWorkspace } from './CurriculumBlueprintPanels';
 import { CurriculumFormModal } from './CurriculumFormModal';
@@ -705,8 +706,7 @@ const EditSubjectModal: React.FC<{
           />
         </Field>
         <Field label="Số tiết dự kiến" hint={`${minutesPerPeriod} phút/tiết`}>
-          <input
-            type="number"
+          <NumberInput
             min={1}
             max={500}
             className="t-input tabular-nums"

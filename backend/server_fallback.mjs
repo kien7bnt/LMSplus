@@ -37,7 +37,7 @@ import { buildUserRoleContext } from './users/rbacService.mjs';
 import { DEFAULT_TENANT_ID, ensureDefaultTenantSeed, parseTenantSettings } from './organization/tenantSchema.mjs';
 import { mapAsync } from './teaching/http.mjs';
 import { createStorageAdapter } from './storage/adapter.mjs';
-import { verifyMediaStreamTokenSafe, isProductionRuntime, resolveJwtSecret, hashPasswordScrypt, verifyPassword, validatePasswordStrength, createJwtToken as signJwtWithSecret, verifyJwtToken as verifyJwtWithSecret, generateRefreshTokenPair, hashOpaqueToken, buildSecurityAndCorsHeaders, checkRateLimit, extractClientIp } from './common/security.mjs';
+import { verifyMediaStreamTokenSafe, isProductionRuntime, resolveJwtSecret, hashPasswordScrypt, verifyPassword, validatePasswordStrength, createJwtToken as signJwtWithSecret, verifyJwtToken as verifyJwtWithSecret, generateRefreshTokenPair, hashOpaqueToken, buildSecurityAndCorsHeaders, checkRateLimit, extractClientIp, DEFAULT_ACCESS_TOKEN_TTL_SEC, DEFAULT_REFRESH_TOKEN_TTL_DAYS } from './common/security.mjs';
 import { canManageCourse, assertDepartmentScope, isAdmin, isStaff, isHeadOfDepartment, isInstructor, userTenantId } from './teaching/scope.mjs';
 
 const currentFilePath = fileURLToPath(import.meta.url);
@@ -85,7 +85,7 @@ function writeLog(level, message) {
   process.stdout.write(line);
 }
 
-export function createJwtToken(user, expiresInSec = 3600) {
+export function createJwtToken(user, expiresInSec = DEFAULT_ACCESS_TOKEN_TTL_SEC) {
   return signJwtWithSecret(user, JWT_SECRET, expiresInSec);
 }
 
@@ -770,7 +770,7 @@ async function issueSessionTokensForUser(dbClient, userRow, userAgent = '') {
   const userObj = await enrichUserMemberships(sanitizeUserRecord(userRow));
   const accessToken = createJwtToken({ ...userObj, token_version: userRow.token_version ?? 1 });
   const { rawToken, tokenHash } = generateRefreshTokenPair();
-  const expiresAt = new Date(Date.now() + 30 * 86400 * 1000).toISOString();
+  const expiresAt = new Date(Date.now() + DEFAULT_REFRESH_TOKEN_TTL_DAYS * 86400 * 1000).toISOString();
   await dbClient
     .prepare(
       `INSERT INTO auth_refresh_tokens (id, user_id, token_hash, expires_at, revoked_at, created_at, user_agent)
@@ -781,7 +781,7 @@ async function issueSessionTokensForUser(dbClient, userRow, userAgent = '') {
     access_token: accessToken,
     refresh_token: rawToken,
     token_type: 'Bearer',
-    expires_in: 3600,
+    expires_in: DEFAULT_ACCESS_TOKEN_TTL_SEC,
     user: userObj,
   };
 }

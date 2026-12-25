@@ -16,6 +16,7 @@ import {
   normalizeViText,
   useAsync,
   useToast,
+  NumberInput,
 } from '../../ui';
 import { IconPlus, IconTrash, IconX } from '../../components/Icons';
 import { SearchableSelect } from '../../components/SearchableSelect';
@@ -301,8 +302,7 @@ export const CurriculumCreateWizardModal: React.FC<{
             </Field>
 
             <Field label="Thời lượng đào tạo (tháng)">
-              <input
-                type="number"
+              <NumberInput
                 min={0.5}
                 max={60}
                 step={0.5}
@@ -606,8 +606,7 @@ export const CurriculumCreateWizardModal: React.FC<{
               >
                 <div className="t-form-grid">
                   <Field label="Điểm trung bình tối thiểu (thang 10)">
-                    <input
-                      type="number"
+                    <NumberInput
                       step="0.5"
                       min={0}
                       max={10}
@@ -617,8 +616,7 @@ export const CurriculumCreateWizardModal: React.FC<{
                     />
                   </Field>
                   <Field label="Chuyên cần tối thiểu (%)">
-                    <input
-                      type="number"
+                    <NumberInput
                       min={0}
                       max={100}
                       className="t-input t-input--sm tabular-nums"
@@ -644,8 +642,7 @@ export const CurriculumCreateWizardModal: React.FC<{
                 onChange={setRequireElectives}
               >
                 <Field label="Số môn tự chọn tối thiểu">
-                  <input
-                    type="number"
+                  <NumberInput
                     min={1}
                     max={20}
                     className="t-input t-input--sm tabular-nums"

@@ -640,6 +640,8 @@ export async function ensureMasterLmsSchema(db) {
   await recreateLessonProgressIfNeeded(db);
   await recreateAssignmentSubmissionCheckIfNeeded(db);
   await ensureTrainingLifecycleSchema(db);
+  await addColumn(db, 'campuses', 'department_id', 'TEXT NULL');
+  await addColumn(db, 'campuses', 'created_by', 'TEXT NULL');
 }
 
 async function recreateAssignmentSubmissionCheckIfNeeded(db) {

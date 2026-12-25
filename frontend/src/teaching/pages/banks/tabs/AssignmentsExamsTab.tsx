@@ -65,6 +65,7 @@ import {
   useAsync,
   useDebounced,
   useToast,
+  NumberInput,
 } from '../../../ui';
 import { CurriculumLocationCard, LeafLessonOption } from './shared';
 
@@ -1118,8 +1119,7 @@ const CreateBankAssignmentModal: React.FC<{
           </UiSelect>
         </Field>
         <Field label="Điểm tối đa">
-          <input
-            type="number"
+          <NumberInput
             min={1}
             max={1000}
             step="0.5"
@@ -1225,8 +1225,7 @@ const CreateBankAssignmentModal: React.FC<{
                 ariaLabel="Nội dung câu hỏi tự luận"
               />
               <div className="em-assign-qbuilder__essay-row">
-                <input
-                  type="number"
+                <NumberInput
                   min={0.25}
                   max={1000}
                   step="0.25"
@@ -1290,8 +1289,7 @@ const CreateBankAssignmentModal: React.FC<{
                       </div>
                     </div>
                     <div className="em-assign-qbuilder__pts-wrap">
-                      <input
-                        type="number"
+                      <NumberInput
                         min={0}
                         max={1000}
                         step="0.25"
@@ -2442,8 +2440,7 @@ const ExamTemplateFormModal: React.FC<{
         </div>
 
         <Field label="Thời lượng (phút)" required>
-          <input
-            type="number"
+          <NumberInput
             min={1}
             max={300}
             className="t-input tabular-nums"
@@ -2453,8 +2450,7 @@ const ExamTemplateFormModal: React.FC<{
         </Field>
 
         <Field label="Số lượt làm tối đa" required>
-          <input
-            type="number"
+          <NumberInput
             min={1}
             max={20}
             className="t-input tabular-nums"
@@ -2476,8 +2472,7 @@ const ExamTemplateFormModal: React.FC<{
         </Field>
 
         <Field label="Ngưỡng đạt (%)" required>
-          <input
-            type="number"
+          <NumberInput
             min={0}
             max={100}
             className="t-input tabular-nums"

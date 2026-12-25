@@ -34,7 +34,9 @@ import { Badge,
   label,
   safeHref,
   useAsync,
-  useToast, UiSelect } from '../../ui';
+  useToast, UiSelect,
+  NumberInput,
+} from '../../ui';
 import { IconPlus, IconTrash } from '../../components/Icons';
 
 export interface LeafLessonOption {
@@ -827,7 +829,7 @@ export const AssetShareAndLinksModal: React.FC<{
                     </UiSelect>
                   </Field>
                   <Field label="Thứ tự hiển thị">
-                    <input type="number" className="t-input tabular-nums" min={1} max={999} value={linkOrder} onChange={(e) => setLinkOrder(Number(e.target.value) || 10)} />
+                    <NumberInput className="t-input tabular-nums" min={1} max={999} value={linkOrder} onChange={(e) => setLinkOrder(Number(e.target.value) || 10)} />
                   </Field>
                   <div style={{ display: 'flex', alignItems: 'flex-end' }}>
                     <Btn type="submit" variant="primary" loading={busy} icon={<IconPlus size={16} />}>
@@ -1377,7 +1379,7 @@ export const CreateIndependentAssetModal: React.FC<{
                 </UiSelect>
               </Field>
               <Field label="Điểm">
-                <input type="number" className="t-input tabular-nums" min={1} max={100} value={points} onChange={(e) => setPoints(Number(e.target.value) || 1)} />
+                <NumberInput className="t-input tabular-nums" min={1} max={100} value={points} onChange={(e) => setPoints(Number(e.target.value) || 1)} />
               </Field>
             </div>
 
@@ -1440,7 +1442,7 @@ export const CreateIndependentAssetModal: React.FC<{
         {assetKind === 'ASSIGNMENT' && (
           <>
             <Field label="Thang điểm">
-              <input type="number" className="t-input tabular-nums" min={1} max={1000} value={maxScore} onChange={(e) => setMaxScore(Number(e.target.value) || 10)} />
+              <NumberInput className="t-input tabular-nums" min={1} max={1000} value={maxScore} onChange={(e) => setMaxScore(Number(e.target.value) || 10)} />
             </Field>
             <Field label="Hướng dẫn làm bài" required wide>
               <LatexInputControl as="textarea" rows={3} value={instructions} onChange={setInstructions} placeholder="Nhập yêu cầu bài tập…" required />

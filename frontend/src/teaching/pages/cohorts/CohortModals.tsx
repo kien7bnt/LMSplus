@@ -24,6 +24,7 @@ import {
   fmtDate,
   useAsync,
   useToast,
+  NumberInput,
 } from '../../ui';
 import { IconCheck } from '../../components/Icons';
 import { MultiSearchSelect, SearchableSelect, SelectOption } from '../../components/SearchableSelect';
@@ -193,7 +194,7 @@ export const CreateCohortModal: React.FC<{ onClose: () => void; onCreated: (c: C
             <input type="date" className="t-input tabular-nums" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
           </Field>
           <Field label="Sĩ số tối đa">
-            <input type="number" min={1} max={1000} className="t-input tabular-nums" value={maxStudents} onChange={(e) => setMaxStudents(e.target.value)} placeholder="VD: 35" />
+            <NumberInput min={1} max={1000} className="t-input tabular-nums" value={maxStudents} onChange={(e) => setMaxStudents(e.target.value)} placeholder="VD: 35" />
           </Field>
           <Field label="Trạng thái ban đầu">
             <input className="t-input" value="Bản nháp" disabled />
@@ -308,7 +309,7 @@ export const EditCohortModal: React.FC<{
           />
         </Field>
         <Field label="Sĩ số tối đa">
-          <input type="number" min={1} max={2000} className="t-input tabular-nums" value={maxStudents} onChange={(e) => setMaxStudents(e.target.value)} placeholder="Không giới hạn" />
+          <NumberInput min={1} max={2000} className="t-input tabular-nums" value={maxStudents} onChange={(e) => setMaxStudents(e.target.value)} placeholder="Không giới hạn" />
         </Field>
         <Field label="Ngày bắt đầu">
           <input type="date" className="t-input tabular-nums" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
@@ -669,7 +670,7 @@ export const EditCohortSubjectClassModal: React.FC<{
           <input type="date" className="t-input tabular-nums" value={endDate} onChange={(e) => setEndDate(e.target.value)} />
         </Field>
         <Field label="Sĩ số tối đa">
-          <input type="number" min={1} max={1000} className="t-input tabular-nums" value={maxStudents} onChange={(e) => setMaxStudents(e.target.value)} placeholder="VD: 35" />
+          <NumberInput min={1} max={1000} className="t-input tabular-nums" value={maxStudents} onChange={(e) => setMaxStudents(e.target.value)} placeholder="VD: 35" />
         </Field>
         <Field label="Phòng học / Link">
           <input className="t-input" value={room} onChange={(e) => setRoom(e.target.value)} placeholder="VD: P.302 hoặc Google Meet" />

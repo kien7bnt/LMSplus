@@ -29,7 +29,9 @@ import { Badge,
   label,
   todayVn,
   useAsync,
-  useToast, UiSelect } from '../../ui';
+  useToast, UiSelect,
+  NumberInput,
+} from '../../ui';
 import { IconCalendar, IconCheck, IconSparkles, IconX } from '../../components/Icons';
 import { TimetableFacilitiesPanel } from './TimetableFacilitiesPanel';
 
@@ -1236,7 +1238,7 @@ const CopyTimetableModal: React.FC<{
               <input className="t-input" type="date" value={weekStart} onChange={(e) => setWeekStart(e.target.value)} />
             </Field>
             <Field label="Số tuần nhân bản tiếp theo">
-              <input className="t-input tabular-nums" type="number" min={1} max={12} value={weeksCount} onChange={(e) => setWeeksCount(Number(e.target.value))} />
+              <NumberInput className="t-input tabular-nums" min={1} max={12} value={weeksCount} onChange={(e) => setWeeksCount(Number(e.target.value))} />
             </Field>
           </>
         ) : (

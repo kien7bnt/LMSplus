@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseYouTubeUrl } from '../../shared/youtube.mjs';
 import { BLOCK_SCHEMA_VERSION, normalizeSnapshot, resolveSharedBlocks, validateBlocks, validateDirectVideoUrl } from './blocks.mjs';
-import { verifyMediaStreamTokenSafe, sanitizeThumbnailUrl } from '../common/security.mjs';
+import { verifyMediaStreamTokenSafe, sanitizeThumbnailUrl, DEFAULT_MEDIA_TOKEN_TTL_SEC } from '../common/security.mjs';
 import { createStorageAdapter } from '../storage/adapter.mjs';
 import { draftBlocks, getCourse, latestPublishedBlocks, lessonContext, outline } from './courses.mjs';
 import { fail, intField, nowIso, oneOf, safeFilename, text, tx , mapAsync} from './http.mjs';
@@ -62,7 +62,7 @@ const RANGE_CHUNK_BYTES = 2 * 1024 * 1024; // 2 MB mỗi phản hồi 206 mở
 
 // ------------------------------------------------------------------ Media Stream Token (HMAC)
 
-export function createMediaStreamToken(secret, resourceId, userId, expiresInSec = 14400) {
+export function createMediaStreamToken(secret, resourceId, userId, expiresInSec = DEFAULT_MEDIA_TOKEN_TTL_SEC) {
   const exp = Math.floor(Date.now() / 1000) + expiresInSec;
   const payload = Buffer.from(JSON.stringify({ rid: resourceId, uid: userId, exp })).toString('base64url');
   const sig = crypto.createHmac('sha256', secret).update(`media.${payload}`).digest('base64url');

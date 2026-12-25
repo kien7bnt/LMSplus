@@ -53,7 +53,9 @@ import { Badge,
   fromDateTimeLocal,
   label,
   useToast,
-  useUnsavedWarning, UiSelect } from '../ui';
+  useUnsavedWarning, UiSelect,
+  NumberInput,
+} from '../ui';
 import { QuestionBankModal, QuestionForm, createDefaultQuestionSpec } from './QuestionEditorFields';
 import { ExtendedBlockEditor } from './ExtendedBlockEditors';
 import {
@@ -3605,8 +3607,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                     </UiSelect>
                                   </Field>
                                   <Field label="Thang điểm tối đa">
-                                    <input
-                                      type="number"
+                                    <NumberInput
                                       min={1}
                                       max={1000}
                                       className="t-input tabular-nums"
@@ -4096,8 +4097,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                       <div className="ls-inspector-group">
                         <strong>Điều khiển phát Video</strong>
                         <Field label="Bắt đầu phát từ giây thứ">
-                          <input
-                            type="number"
+                          <NumberInput
                             min={0}
                             className="t-input tabular-nums"
                             disabled={!canEdit}
@@ -4110,8 +4110,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                           />
                         </Field>
                         <Field label="Thời lượng video (giây)">
-                          <input
-                            type="number"
+                          <NumberInput
                             min={0}
                             className="t-input tabular-nums"
                             disabled={!canEdit}
@@ -4160,8 +4159,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                       <div className="ls-inspector-group">
                         <strong>Điều kiện đạt Quiz</strong>
                         <Field label="Điểm đạt tối thiểu (%)">
-                          <input
-                            type="number"
+                          <NumberInput
                             min={0}
                             max={100}
                             className="t-input tabular-nums"
@@ -4175,8 +4173,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                           />
                         </Field>
                         <Field label="Số lượt làm tối đa (0 = không giới hạn)">
-                          <input
-                            type="number"
+                          <NumberInput
                             min={0}
                             max={20}
                             className="t-input tabular-nums"
@@ -4218,8 +4215,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                     {selectedBlock.block_type === 'embed' && (
                       <div className="ls-inspector-group">
                         <Field label="Chiều cao khung nhúng (240–800 px)">
-                          <input
-                            type="number"
+                          <NumberInput
                             min={240}
                             max={800}
                             step={20}
@@ -4381,8 +4377,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
               ) : studioMode === 'COURSE' ? (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                   <Field label="Thời lượng dự kiến (phút)">
-                    <input
-                      type="number"
+                    <NumberInput
                       min={1}
                       max={600}
                       className="t-input tabular-nums"
@@ -4435,8 +4430,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                   </Field>
 
                   <Field label="Tỷ lệ xem video tối thiểu (%)">
-                    <input
-                      type="number"
+                    <NumberInput
                       min={0}
                       max={100}
                       step={5}
@@ -4893,9 +4887,8 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                   </UiSelect>
                 </Field>
                 <Field label="Thang điểm tối đa">
-                  <input
+                  <NumberInput
                     className="t-input tabular-nums"
-                    type="number"
                     min={1}
                     max={100}
                     value={qaMaxScore}
@@ -4916,9 +4909,8 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
             {quickAssetModal === 'EXAM' && (
               <>
                 <Field label="Thời lượng làm bài (phút)">
-                  <input
+                  <NumberInput
                     className="t-input tabular-nums"
-                    type="number"
                     min={5}
                     max={240}
                     value={qaTimeLimit}
@@ -4926,9 +4918,8 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                   />
                 </Field>
                 <Field label="Số lần làm tối đa">
-                  <input
+                  <NumberInput
                     className="t-input tabular-nums"
-                    type="number"
                     min={1}
                     max={20}
                     value={qaMaxAttempts}
@@ -4937,9 +4928,8 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                 </Field>
                 {studioMode === 'COURSE' && (
                   <Field label="Điểm đạt (%)" wide>
-                    <input
+                    <NumberInput
                       className="t-input tabular-nums"
-                      type="number"
                       min={0}
                       max={100}
                       value={qaPassPct}

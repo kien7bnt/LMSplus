@@ -21,6 +21,7 @@ import {
   errMsg,
   useAsync,
   useToast,
+  NumberInput,
 } from '../../../ui';
 import {
   IconArrowDown,
@@ -631,9 +632,8 @@ export const CourseOutcomesPanel: React.FC<{
 
             {evalMethod === 'SCORE' && (
               <Field label="Ngưỡng đạt (% từ 0–100)" required>
-                <input
+                <NumberInput
                   className="t-input tabular-nums"
-                  type="number"
                   min={0}
                   max={100}
                   step="0.5"

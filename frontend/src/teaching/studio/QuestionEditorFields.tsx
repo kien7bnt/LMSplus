@@ -25,7 +25,9 @@ import { Btn,
   errMsg,
   useAsync,
   useDebounced,
-  useToast, UiSelect } from '../ui';
+  useToast, UiSelect,
+  NumberInput,
+} from '../ui';
 import { IconPlus } from '../components/Icons';
 import { QuestionMediaControl, QuestionMediaGallery } from '../components/QuestionMediaControl';
 import {
@@ -230,8 +232,7 @@ export const QuestionForm: React.FC<{
           </UiSelect>
         </Field>
         <Field label="Điểm số câu hỏi">
-          <input
-            type="number"
+          <NumberInput
             min={0.5}
             max={100}
             step={0.5}

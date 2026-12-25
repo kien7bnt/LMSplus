@@ -9,7 +9,7 @@ import {
   masterApi,
 } from '../api';
 import { MathText } from './LatexSupport';
-import { Badge, Btn, EmptyState, ErrorState, Field, Loading, Modal, errMsg, label, useAsync, useToast } from '../ui';
+import { Badge, Btn, EmptyState, ErrorState, Field, Loading, Modal, errMsg, label, useAsync, useToast, NumberInput } from '../ui';
 
 interface PaperSetVariantsModalProps {
   paperSet: ExamPaperSetItem | null;
@@ -164,8 +164,7 @@ export const PaperSetVariantsModal: React.FC<PaperSetVariantsModalProps> = ({
 
             <div className="t-form-grid">
               <Field label="Số lượng mã đề (1–20)">
-                <input
-                  type="number"
+                <NumberInput
                   className="t-input tabular-nums"
                   min={1}
                   max={20}
@@ -182,8 +181,7 @@ export const PaperSetVariantsModal: React.FC<PaperSetVariantsModalProps> = ({
                 />
               </Field>
               <Field label={`Số câu bốc mỗi mã (trống = lấy đủ ${paperSet.total_questions} câu)`}>
-                <input
-                  type="number"
+                <NumberInput
                   className="t-input tabular-nums"
                   min={1}
                   max={paperSet.total_questions}
@@ -193,8 +191,7 @@ export const PaperSetVariantsModal: React.FC<PaperSetVariantsModalProps> = ({
                 />
               </Field>
               <Field label="Trùng lặp tối đa giữa các mã (%)">
-                <input
-                  type="number"
+                <NumberInput
                   className="t-input tabular-nums"
                   min={10}
                   max={100}
@@ -322,8 +319,7 @@ export const PaperSetVariantsModal: React.FC<PaperSetVariantsModalProps> = ({
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
             <div className="t-form-grid">
               <Field label="Sĩ số học viên mô phỏng (2–60)">
-                <input
-                  type="number"
+                <NumberInput
                   className="t-input tabular-nums"
                   min={2}
                   max={60}
@@ -332,8 +328,7 @@ export const PaperSetVariantsModal: React.FC<PaperSetVariantsModalProps> = ({
                 />
               </Field>
               <Field label={`Số câu mỗi thí sinh (tối đa ${paperSet.total_questions})`}>
-                <input
-                  type="number"
+                <NumberInput
                   className="t-input tabular-nums"
                   min={1}
                   max={paperSet.total_questions}
@@ -342,8 +337,7 @@ export const PaperSetVariantsModal: React.FC<PaperSetVariantsModalProps> = ({
                 />
               </Field>
               <Field label="Ngưỡng trùng tối đa cho phép (%)">
-                <input
-                  type="number"
+                <NumberInput
                   className="t-input tabular-nums"
                   min={10}
                   max={100}

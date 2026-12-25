@@ -51,7 +51,7 @@ export const FacilitiesPage: React.FC = () => {
     <div className="t-page">
       <PageHeader
         title="Cơ sở & Phòng học"
-        subtitle="Khai báo cơ sở đào tạo, danh sách phòng học, sức chứa và ca học chuẩn cho trung tâm đang hoạt động."
+        subtitle="Khai báo cơ sở đào tạo, danh sách phòng học, sức chứa và ca học chuẩn theo phạm vi đơn vị và tài khoản của bạn."
         actions={
           <div className="t-actions">
             {isAdmin && (
@@ -75,7 +75,7 @@ export const FacilitiesPage: React.FC = () => {
             <StatCard
               label="Cơ sở đào tạo"
               value={summary.campusCount}
-              hint="Thuộc trung tâm hiện tại"
+              hint="Thuộc phạm vi tài khoản"
             />
             <StatCard
               label="Tổng số phòng học"

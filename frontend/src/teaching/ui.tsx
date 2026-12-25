@@ -15,8 +15,10 @@ import {
   NavIcon,
 } from './components/Icons';
 import { MultiSearchSelect, SearchableSelect, UiSelect } from './components/SearchableSelect';
-export { MultiSearchSelect, SearchableSelect, UiSelect };
+import { NumberInput } from './components/NumberInput';
+export { MultiSearchSelect, SearchableSelect, UiSelect, NumberInput };
 export type { SelectOption, UiSelectChangeEvent, UiSelectProps } from './components/SearchableSelect';
+export type { NumberInputProps } from './components/NumberInput';
 
 // ------------------------------------------------------------------ formatting
 

@@ -31,7 +31,9 @@ import { Badge,
   label,
   todayVn,
   useAsync,
-  useToast, UiSelect } from '../../ui';
+  useToast, UiSelect,
+  NumberInput,
+} from '../../ui';
 import { IconBolt, IconCheck, IconCheckSquare, IconDownload, IconEdit, IconEye, IconHelpCircle, IconLock } from '../../components/Icons';
 
 export const TeachingHoursPage: React.FC = () => {
@@ -857,7 +859,7 @@ const RecordSessionModal: React.FC<{
     >
       <form id="rec-hr-form" className="t-form-grid" onSubmit={submit}>
         <Field label="Số tiết thực dạy">
-          <input className="t-input tabular-nums" type="number" step="0.5" min={0.5} max={12} value={actualPeriods} onChange={(e) => setActualPeriods(Number(e.target.value))} />
+          <NumberInput className="t-input tabular-nums" step="0.5" min={0.5} max={12} value={actualPeriods} onChange={(e) => setActualPeriods(Number(e.target.value))} />
         </Field>
         <Field label="Loại giờ giảng">
           <UiSelect className="t-input" value={hourCategory} onChange={(e) => setHourCategory(e.target.value as 'THEORY' | 'PRACTICE' | 'ONLINE')}>
@@ -904,8 +906,7 @@ const InstructorQuotasPanel: React.FC<{
       actions={
         <label className="t-small" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
           <span className="t-muted">Quy đổi (phút/tiết):</span>
-          <input
-            type="number"
+          <NumberInput
             min={15}
             max={180}
             className="t-input tabular-nums"
@@ -933,9 +934,8 @@ const InstructorQuotasPanel: React.FC<{
               <tr key={r.instructor_id}>
                 <td><strong>{r.instructor_name}</strong> ({r.instructor_code})</td>
                 <td className="num" style={{ width: 160 }}>
-                  <input
+                  <NumberInput
                     className="t-input tabular-nums"
-                    type="number"
                     min={0}
                     aria-label={`Định mức tiết ${r.instructor_name}`}
                     value={r.standard_periods}
@@ -948,9 +948,8 @@ const InstructorQuotasPanel: React.FC<{
                   />
                 </td>
                 <td className="num" style={{ width: 160 }}>
-                  <input
+                  <NumberInput
                     className="t-input tabular-nums"
-                    type="number"
                     step="0.5"
                     min={0}
                     aria-label={`Định mức giờ ${r.instructor_name}`}

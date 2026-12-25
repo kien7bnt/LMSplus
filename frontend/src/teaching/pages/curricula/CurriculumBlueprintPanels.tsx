@@ -41,6 +41,7 @@ import {
   todayVn,
   useAsync,
   useToast,
+  NumberInput,
 } from '../../ui';
 import { IconBolt, IconCalendar, IconCheck, IconEdit, IconLink, IconPlus, IconRocket, IconSearch, IconSortOrder, IconTrash, IconX } from '../../components/Icons';
 import { MultiSearchSelect, SearchableSelect, SelectOption } from '../../components/SearchableSelect';
@@ -442,7 +443,7 @@ export const CurriculumBlueprintWorkspace: React.FC<{
                 </UiSelect>
               </Field>
               <Field label="Số tháng đào tạo chuẩn">
-                <input className="t-input tabular-nums" type="number" step="0.5" min={0.5} max={60} value={durationMonths} onChange={(e) => setDurationMonths(Number(e.target.value))} disabled={!canManage} />
+                <NumberInput className="t-input tabular-nums" step="0.5" min={0.5} max={60} value={durationMonths} onChange={(e) => setDurationMonths(Number(e.target.value))} disabled={!canManage} />
               </Field>
               <Field label="Nhãn thời gian đào tạo chuẩn">
                 <input className="t-input" value={durationText} onChange={(e) => setDurationText(e.target.value)} disabled={!canManage} placeholder="VD: 6 tháng (3 buổi/tuần)" />
@@ -687,13 +688,13 @@ export const CurriculumBlueprintWorkspace: React.FC<{
                 </label>
               </Field>
               <Field label="Số môn tự chọn tối thiểu cần đạt">
-                <input className="t-input tabular-nums" type="number" min={0} max={20} value={minElectives} onChange={(e) => setMinElectives(Number(e.target.value))} disabled={!canManage} />
+                <NumberInput className="t-input tabular-nums" min={0} max={20} value={minElectives} onChange={(e) => setMinElectives(Number(e.target.value))} disabled={!canManage} />
               </Field>
               <Field label="Điểm trung bình tích lũy tối thiểu (thang 10)">
-                <input className="t-input tabular-nums" type="number" step="0.1" min={0} max={10} value={minAvgScore} onChange={(e) => setMinAvgScore(Number(e.target.value))} disabled={!canManage} />
+                <NumberInput className="t-input tabular-nums" step="0.1" min={0} max={10} value={minAvgScore} onChange={(e) => setMinAvgScore(Number(e.target.value))} disabled={!canManage} />
               </Field>
               <Field label="Chuyên cần tối thiểu toàn khóa (%)">
-                <input className="t-input tabular-nums" type="number" min={0} max={100} value={minAttendancePct} onChange={(e) => setMinAttendancePct(Number(e.target.value))} disabled={!canManage} />
+                <NumberInput className="t-input tabular-nums" min={0} max={100} value={minAttendancePct} onChange={(e) => setMinAttendancePct(Number(e.target.value))} disabled={!canManage} />
               </Field>
               {(() => {
                 const reqOutcomesCount = (currOutcomesReq.data?.program_outcomes || []).filter(
@@ -1605,9 +1606,8 @@ export const CurriculumBlueprintWorkspace: React.FC<{
             </Field>
             <div className="t-form-grid">
               <Field label="Số tiết" required>
-                <input
+                <NumberInput
                   className="t-input tabular-nums"
-                  type="number"
                   step="0.5"
                   min={0.5}
                   max={20}
@@ -2083,9 +2083,8 @@ export const CohortInitializeWizardModal: React.FC<{
                 </Field>
 
                 <Field label="Sĩ số tối đa">
-                  <input
+                  <NumberInput
                     className="t-input tabular-nums"
-                    type="number"
                     min={5}
                     max={500}
                     value={maxStudents}

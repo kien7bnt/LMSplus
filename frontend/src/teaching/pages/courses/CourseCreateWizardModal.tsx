@@ -14,6 +14,7 @@ import {
   errMsg,
   label,
   useToast,
+  NumberInput,
 } from '../../ui';
 
 interface DraftChapter {
@@ -366,8 +367,7 @@ export const CourseCreateWizardModal: React.FC<{
 
           <div className="trn-form-grid-4">
             <Field label="Lý thuyết (tiết)">
-              <input
-                type="number"
+              <NumberInput
                 min={0}
                 max={500}
                 className="t-input tabular-nums"
@@ -376,8 +376,7 @@ export const CourseCreateWizardModal: React.FC<{
               />
             </Field>
             <Field label="Thực hành (tiết)">
-              <input
-                type="number"
+              <NumberInput
                 min={0}
                 max={500}
                 className="t-input tabular-nums"
@@ -386,8 +385,7 @@ export const CourseCreateWizardModal: React.FC<{
               />
             </Field>
             <Field label="Tự học (tiết)">
-              <input
-                type="number"
+              <NumberInput
                 min={0}
                 max={500}
                 className="t-input tabular-nums"
@@ -396,8 +394,7 @@ export const CourseCreateWizardModal: React.FC<{
               />
             </Field>
             <Field label="Số phút / tiết">
-              <input
-                type="number"
+              <NumberInput
                 min={15}
                 max={180}
                 className="t-input tabular-nums"
@@ -435,8 +432,7 @@ export const CourseCreateWizardModal: React.FC<{
             >
               <div className="t-form-grid">
                 <Field label="Điểm đạt môn (thang 10)">
-                  <input
-                    type="number"
+                  <NumberInput
                     step="0.5"
                     min={0}
                     max={10}
@@ -446,8 +442,7 @@ export const CourseCreateWizardModal: React.FC<{
                   />
                 </Field>
                 <Field label="Chuyên cần dự thi tối thiểu (%)">
-                  <input
-                    type="number"
+                  <NumberInput
                     min={0}
                     max={100}
                     className="t-input tabular-nums"

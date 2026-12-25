@@ -33,6 +33,7 @@ import {
   normalizeViText,
   useAsync,
   useToast,
+  NumberInput,
 } from '../../ui';
 import { IconEdit, IconPlus, IconShield, IconTrash } from '../../components/Icons';
 
@@ -622,9 +623,8 @@ export const TrainingCentersPage: React.FC = () => {
                   </UiSelect>
                 </Field>
                 <Field label="Hạn mức HV đang học">
-                  <input
+                  <NumberInput
                     className="t-input tabular-nums"
-                    type="number"
                     min={1}
                     max={100000}
                     value={form.max_active_students}
@@ -637,9 +637,8 @@ export const TrainingCentersPage: React.FC = () => {
                   />
                 </Field>
                 <Field label="Thời lượng / tiết (phút)">
-                  <input
+                  <NumberInput
                     className="t-input tabular-nums"
-                    type="number"
                     min={15}
                     max={180}
                     value={form.settings.default_minutes_per_period}
@@ -652,9 +651,8 @@ export const TrainingCentersPage: React.FC = () => {
                   />
                 </Field>
                 <Field label="Chuyên cần tối thiểu (%)">
-                  <input
+                  <NumberInput
                     className="t-input tabular-nums"
-                    type="number"
                     min={10}
                     max={100}
                     value={form.settings.attendance_warning_pct}

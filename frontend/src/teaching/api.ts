@@ -1108,9 +1108,9 @@ export const masterApi = {
 
   // 2.1 Thời khóa biểu & Hạ tầng Cơ sở / Phòng / Lịch nghỉ / Lịch bận GV
   getFacilitiesOverview: () => get<FacilitiesOverview>('/facilities/overview'),
-  createCampus: (body: { code: string; name: string; address?: string; open_time?: string; close_time?: string; travel_buffers?: Record<string, number> }) =>
+  createCampus: (body: { code: string; name: string; address?: string; open_time?: string; close_time?: string; department_id?: string | null; travel_buffers?: Record<string, number> }) =>
     send<CampusItem>('POST', '/facilities/campuses', body),
-  updateCampus: (id: string, body: Partial<{ code: string; name: string; address: string; open_time: string; close_time: string }>) =>
+  updateCampus: (id: string, body: Partial<{ code: string; name: string; address: string; open_time: string; close_time: string; department_id: string | null }>) =>
     send<CampusItem>('PATCH', `/facilities/campuses/${id}`, body),
   deleteCampus: (id: string) => send<{ deleted_id: string }>('DELETE', `/facilities/campuses/${id}`),
   createClassroom: (body: { campus_id: string; code: string; name: string; floor?: string; room_type: RoomType; capacity: number; equipment_note?: string }) =>

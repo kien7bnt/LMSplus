@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { getSavedAuthUser } from '../../../api/elearningClient';
 import {
   AcademicHolidayItem,
   CampusItem,
@@ -8,6 +9,7 @@ import {
   RoomType,
   ShiftPresetItem,
   masterApi,
+  teachingApi,
 } from '../../api';
 import {
   Badge,
@@ -20,7 +22,9 @@ import {
   errMsg,
   fmtDate,
   todayVn,
+  useAsync,
   useToast,
+  NumberInput,
 } from '../../ui';
 import { IconEdit, IconPlus, IconTrash } from '../../components/Icons';
 
@@ -96,6 +100,7 @@ export const TimetableFacilitiesPanel: React.FC<{
                   <tr>
                     <th className="t-code-col">Mã cơ sở</th>
                     <th>Tên cơ sở</th>
+                    <th>Đơn vị / Phụ trách</th>
                     <th>Địa chỉ</th>
                     <th className="t-date-col">Giờ hoạt động</th>
                     <th className="t-num-col">Số phòng</th>
@@ -106,10 +111,18 @@ export const TimetableFacilitiesPanel: React.FC<{
                   {data.campuses.map((cp: CampusItem) => {
                     const roomCnt = cp.classrooms_count ?? (roomCountByCampus[cp.id] || 0);
                     const canDeleteCampus = roomCnt === 0;
+                    const ownerLabel = cp.department_name
+                      ? cp.department_name
+                      : cp.department_code
+                        ? cp.department_code
+                        : cp.created_by_name
+                          ? cp.created_by_name
+                          : 'Dùng chung toàn trung tâm';
                     return (
                     <tr key={cp.id}>
                       <td className="t-code-col">{cp.code}</td>
                       <td><strong>{cp.name}</strong></td>
+                      <td className="t-sub">{ownerLabel}</td>
                       <td className="t-sub">{cp.address || '—'}</td>
                       <td className="t-date-col">{cp.open_time || '07:00'} – {cp.close_time || '21:30'}</td>
                       <td className="t-num-col tabular-nums">{roomCnt}</td>
@@ -631,12 +644,21 @@ const CampusFormModal: React.FC<{
 }> = ({ initial, onClose, onSaved }) => {
   const toast = useToast();
   const isEdit = Boolean(initial);
+  const currentUser = getSavedAuthUser();
+  const userRoles = currentUser?.roles || [];
+  const isAdminUser = userRoles.includes('ADMIN') || userRoles.includes('SUPER_ADMIN');
+  const deptsReq = useAsync(() => teachingApi.listDepartments({ active_only: 0 }), []);
+  const deptOptions = deptsReq.data?.items || [];
+
   const [code, setCode] = useState(initial?.code || '');
   const [name, setName] = useState(initial?.name || '');
   const [address, setAddress] = useState(initial?.address || '');
   const [openTime, setOpenTime] = useState(initial?.open_time || '07:00');
   const [closeTime, setCloseTime] = useState(initial?.close_time || '21:30');
+  const [departmentId, setDepartmentId] = useState<string>(initial?.department_id || '');
   const [busy, setBusy] = useState(false);
+
+  const showDeptSelect = isAdminUser || deptOptions.length > 1;
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -649,6 +671,7 @@ const CampusFormModal: React.FC<{
           address: address.trim(),
           open_time: openTime,
           close_time: closeTime,
+          ...(showDeptSelect ? { department_id: departmentId || null } : {}),
         });
         toast({ tone: 'success', title: 'Đã cập nhật cơ sở đào tạo' });
       } else {
@@ -658,6 +681,7 @@ const CampusFormModal: React.FC<{
           address: address.trim() || undefined,
           open_time: openTime || undefined,
           close_time: closeTime || undefined,
+          ...(showDeptSelect && departmentId ? { department_id: departmentId } : {}),
         });
         toast({ tone: 'success', title: 'Đã thêm cơ sở đào tạo mới' });
       }
@@ -694,6 +718,16 @@ const CampusFormModal: React.FC<{
         <Field label="Giờ đóng cửa">
           <input className="t-input tabular-nums" type="time" value={closeTime} onChange={(e) => setCloseTime(e.target.value)} />
         </Field>
+        {showDeptSelect && (
+          <Field label="Đơn vị quản lý" wide>
+            <UiSelect className="t-input" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
+              {isAdminUser && <option value="">Dùng chung toàn trung tâm (Chỉ Admin xem mặc định)</option>}
+              {deptOptions.map((d) => (
+                <option key={d.id} value={d.id}>{d.code} - {d.name}</option>
+              ))}
+            </UiSelect>
+          </Field>
+        )}
         <Field label="Địa chỉ cơ sở" wide>
           <input className="t-input" value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Số nhà, đường, quận/huyện..." maxLength={300} />
         </Field>
@@ -796,7 +830,7 @@ const ClassroomFormModal: React.FC<{
           </UiSelect>
         </Field>
         <Field label="Sức chứa (chỗ)" required>
-          <input className="t-input tabular-nums" type="number" min={1} max={2000} value={capacity} onChange={(e) => setCapacity(Number(e.target.value))} required />
+          <NumberInput className="t-input tabular-nums" min={1} max={2000} value={capacity} onChange={(e) => setCapacity(Number(e.target.value))} required />
         </Field>
         <Field label="Ghi chú thiết bị" wide>
           <input className="t-input" value={equipmentNote} onChange={(e) => setEquipmentNote(e.target.value)} placeholder="VD: Máy chiếu, 35 máy tính, bảng tương tác..." maxLength={300} />
@@ -869,7 +903,7 @@ const ShiftFormModal: React.FC<{
           <input className="t-input" value={code} onChange={(e) => setCode(e.target.value)} placeholder="VD: CA5" maxLength={32} required />
         </Field>
         <Field label="Số tiết" required>
-          <input className="t-input tabular-nums" type="number" min={0.5} max={20} step={0.5} value={periodsCount} onChange={(e) => setPeriodsCount(Number(e.target.value))} required />
+          <NumberInput className="t-input tabular-nums" min={0.5} max={20} step={0.5} value={periodsCount} onChange={(e) => setPeriodsCount(Number(e.target.value))} required />
         </Field>
         <Field label="Tên ca học" required wide>
           <input className="t-input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="VD: Ca 5 Chiều muộn (16:00 – 17:30)" maxLength={200} required />

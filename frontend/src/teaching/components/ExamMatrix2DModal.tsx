@@ -19,7 +19,7 @@ import {
 } from '../api';
 import type { SimpleCourseOption } from '../pages/banks/BankWorkflowAndSharingPanels';
 import { CurriculumLocationCard } from '../pages/banks/tabs/shared';
-import { Badge, Btn, Field, Loading, Modal, Tone, errMsg, label, useAsync, useToast, UiSelect } from '../ui';
+import { Badge, Btn, Field, Loading, Modal, Tone, errMsg, label, useAsync, useToast, UiSelect, NumberInput } from '../ui';
 import { IconPlus } from './Icons';
 
 const DIFF_ORDER: Record<QuestionDifficulty, number> = {
@@ -618,8 +618,7 @@ export const ExamMatrix2DBuilderModal: React.FC<{
             />
             <div className="t-form-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
               <Field label="Thời lượng làm bài (phút) *">
-                <input
-                  type="number"
+                <NumberInput
                   className="t-input tabular-nums"
                   min={5}
                   max={300}
@@ -628,8 +627,7 @@ export const ExamMatrix2DBuilderModal: React.FC<{
                 />
               </Field>
               <Field label="Tổng điểm toàn bài *">
-                <input
-                  type="number"
+                <NumberInput
                   step="0.5"
                   min={1}
                   max={100}
@@ -781,8 +779,7 @@ export const ExamMatrix2DBuilderModal: React.FC<{
                   />
                   <label className="em-check-label">
                     <span className="t-small">Điểm phân bổ:</span>
-                    <input
-                      type="number"
+                    <NumberInput
                       step="0.25"
                       min={0}
                       max={100}
