@@ -1307,7 +1307,7 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
               )}
 
               {(editing.submission_type === 'FILE' || editing.submission_type === 'MIXED') && (
-                <Field asDiv label="Đính kèm tệp bài làm (PDF, DOCX, XLSX, ZIP, Ảnh — tối đa 15MB)" wide>
+                <Field asDiv label="Đính kèm tệp bài làm (PDF, DOC, DOCX, XLS, XLSX, PPTX, ZIP, Ảnh — tối đa 25 MB)" wide>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     <div>
                       <label className="t-btn t-btn--small" style={{ cursor: 'pointer' }}>

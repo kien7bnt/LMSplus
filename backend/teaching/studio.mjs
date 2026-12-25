@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseYouTubeUrl } from '../../shared/youtube.mjs';
 import { BLOCK_SCHEMA_VERSION, normalizeSnapshot, resolveSharedBlocks, validateBlocks, validateDirectVideoUrl } from './blocks.mjs';
-import { verifyMediaStreamTokenSafe, sanitizeThumbnailUrl, DEFAULT_MEDIA_TOKEN_TTL_SEC } from '../common/security.mjs';
+import { verifyMediaStreamTokenSafe, sanitizeThumbnailUrl, validateUploadMagicBytes, DEFAULT_MEDIA_TOKEN_TTL_SEC } from '../common/security.mjs';
 import { createStorageAdapter } from '../storage/adapter.mjs';
 import { draftBlocks, getCourse, latestPublishedBlocks, lessonContext, outline } from './courses.mjs';
 import { fail, intField, nowIso, oneOf, safeFilename, text, tx , mapAsync} from './http.mjs';
@@ -54,10 +54,20 @@ const AUDIO_EXT_MIME = {
   webm: 'audio/webm',
 };
 
+const DOCUMENT_EXT_MIME = {
+  pdf: 'application/pdf',
+  doc: 'application/msword',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+};
+
 const MAX_VIDEO_BYTES = 250 * 1024 * 1024; // 250 MB
 const MAX_VIDEO_CHUNK_BYTES = 5 * 1024 * 1024; // 5 MB mỗi mảnh nhị phân
-const MAX_PDF_BYTES = 12 * 1024 * 1024; // 12 MB
-const MAX_AUDIO_BYTES = 20 * 1024 * 1024; // 20 MB
+const MAX_PDF_BYTES = 25 * 1024 * 1024; // 25 MB
+const MAX_AUDIO_BYTES = 25 * 1024 * 1024; // 25 MB
 const RANGE_CHUNK_BYTES = 2 * 1024 * 1024; // 2 MB mỗi phản hồi 206 mở
 
 // ------------------------------------------------------------------ Media Stream Token (HMAC)
@@ -1661,7 +1671,7 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
     return { cancelled_id: sess.id, status: 'CANCELLED' };
   });
 
-  // Tải lên tài liệu PDF (hỗ trợ xem trực tiếp trong bài giảng)
+  // Tải lên tài liệu PDF / Word / PowerPoint / Excel (hiển thị trong bài giảng)
   route('POST', '/media/pdfs', async ({ db, user, body }) => {
     const courseId = text(body, 'course_id', { required: true, max: 64, label: 'mã khóa học' });
     const classId = body.class_id ? text(body, 'class_id', { max: 64, label: 'mã lớp học' }) : null;
@@ -1674,23 +1684,33 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
       fail(403, 'UPLOAD_FORBIDDEN', 'Bạn không có quyền tải tài liệu lên khóa học này.');
     }
 
-    const title = text(body, 'title', { required: true, max: 200, label: 'tên tài liệu PDF' });
+    const title = text(body, 'title', { required: true, max: 200, label: 'tên tài liệu' });
     const fileName = text(body, 'file_name', { required: true, max: 200, label: 'tên tệp' });
-    if (!fileName.toLowerCase().endsWith('.pdf')) {
-      fail(422, 'FILE_TYPE_NOT_ALLOWED', 'Vui lòng chọn tệp định dạng .pdf.');
+    const ext = path.extname(fileName).slice(1).toLowerCase();
+    const mimeType = DOCUMENT_EXT_MIME[ext];
+    if (!mimeType) {
+      fail(422, 'FILE_TYPE_NOT_ALLOWED', 'Định dạng không hỗ trợ. Cho phép: PDF, DOC, DOCX, PPT, PPTX, XLS, XLSX.');
     }
     if (typeof body.data_base64 !== 'string' || !body.data_base64) {
-      fail(422, 'VALIDATION_ERROR', 'Thiếu dữ liệu tệp PDF.');
+      fail(422, 'VALIDATION_ERROR', 'Thiếu dữ liệu tệp tài liệu.');
     }
-    const buf = Buffer.from(body.data_base64, 'base64');
-    if (buf.length < 5 || buf.subarray(0, 5).toString('ascii') !== '%PDF-') {
-      fail(422, 'INVALID_PDF', 'Tệp tải lên không đúng định dạng PDF hợp lệ.');
+    const cleanBase64 = body.data_base64.includes(',') ? body.data_base64.split(',').pop() : body.data_base64;
+    const buf = Buffer.from(cleanBase64, 'base64');
+    if (buf.length === 0) {
+      fail(422, 'VALIDATION_ERROR', 'Tệp tải lên rỗng.');
     }
-    if (buf.length > MAX_PDF_BYTES) fail(413, 'FILE_TOO_LARGE', 'Tệp PDF vượt quá giới hạn 12 MB.');
+    if (buf.length > MAX_PDF_BYTES) fail(413, 'FILE_TOO_LARGE', 'Tệp tài liệu vượt quá giới hạn 25 MB.');
+    const magic = validateUploadMagicBytes(buf, ext);
+    if (!magic.ok) {
+      if (ext === 'pdf') fail(422, 'INVALID_PDF', 'Tệp tải lên không đúng định dạng PDF hợp lệ.');
+      fail(422, 'INVALID_FILE_CONTENT', magic.message);
+    }
 
+    const isPdf = ext === 'pdf';
+    const resType = isPdf ? 'PDF' : 'FILE';
     const resId = `res_${crypto.randomBytes(6).toString('hex')}`;
-    const relKey = store.buildKey('pdfs', course.id, `${resId}.pdf`);
-    const stored = await store.putBuffer(relKey, buf, 'application/pdf');
+    const relKey = store.buildKey(isPdf ? 'pdfs' : 'documents', course.id, `${resId}.${ext}`);
+    const stored = await store.putBuffer(relKey, buf, mimeType);
 
     const now = nowIso();
     await db.prepare(
@@ -1698,16 +1718,18 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
          id, course_id, class_id, title, description, visibility, resource_type, storage_provider,
          storage_key, file_name, mime_type, file_size_bytes, checksum_sha256, status, processing_status,
          created_by, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, 'ENROLLED', 'PDF', ?, ?, ?, 'application/pdf', ?, ?, 'READY', 'READY', ?, ?, ?)`
+       ) VALUES (?, ?, ?, ?, ?, 'ENROLLED', ?, ?, ?, ?, ?, ?, ?, 'READY', 'READY', ?, ?, ?)`
     ).run(
       resId,
       course.id,
       classId,
       title,
       text(body, 'description', { max: 1000, label: 'mô tả' }),
+      resType,
       stored.storageProvider,
       stored.storageKey,
       safeFilename(fileName),
+      mimeType,
       stored.sizeBytes,
       stored.checksumSha256,
       user.id,
@@ -1744,7 +1766,7 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
     }
     const buf = Buffer.from(body.data_base64, 'base64');
     if (buf.length === 0) fail(422, 'VALIDATION_ERROR', 'Tệp âm thanh rỗng.');
-    if (buf.length > MAX_AUDIO_BYTES) fail(413, 'FILE_TOO_LARGE', 'Tệp âm thanh vượt quá giới hạn 20 MB.');
+    if (buf.length > MAX_AUDIO_BYTES) fail(413, 'FILE_TOO_LARGE', 'Tệp âm thanh vượt quá giới hạn 25 MB.');
 
     const resId = `res_${crypto.randomBytes(6).toString('hex')}`;
     const relKey = store.buildKey('audio', course.id, `${resId}.${ext}`);

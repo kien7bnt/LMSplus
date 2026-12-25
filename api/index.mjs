@@ -29,7 +29,7 @@ export default async function handler(req, res) {
             res.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8' });
             res.end(
               JSON.stringify({
-                detail: { code: 'PAYLOAD_TOO_LARGE', message: 'Dữ liệu gửi lên vượt quá giới hạn 24 MB.' },
+                detail: { code: 'PAYLOAD_TOO_LARGE', message: 'Dữ liệu gửi lên vượt quá giới hạn 36 MB (tối đa 25 MB cho tệp tải lên).' },
               })
             );
             return;

@@ -2468,8 +2468,8 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
     const stripped = b64.includes(',') ? b64.split(',').pop() || '' : b64;
     const buffer = Buffer.from(stripped, 'base64');
     if (buffer.length === 0) fail(400, 'EMPTY_FILE', 'Không đọc được nội dung tệp.');
-    if (buffer.length > 15 * 1024 * 1024) {
-      fail(413, 'FILE_TOO_LARGE', 'Kích thước tệp bài nộp tối đa là 15 MB.');
+    if (buffer.length > 25 * 1024 * 1024) {
+      fail(413, 'FILE_TOO_LARGE', 'Kích thước tệp bài nộp tối đa là 25 MB.');
     }
 
     const magic = validateUploadMagicBytes(buffer, ext);

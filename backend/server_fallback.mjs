@@ -612,7 +612,7 @@ const UPLOADS_DIR = process.env.LMSPLUS_UPLOADS_DIR
     : path.join(ROOT_DIR, 'backend', 'uploads', 'resources');
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
 const storageAdapter = createStorageAdapter({ baseDir: UPLOADS_DIR, log: writeLog });
-export const MAX_BODY_BYTES = 24 * 1024 * 1024;
+export const MAX_BODY_BYTES = 36 * 1024 * 1024;
 const handleTeaching = createTeachingRouter({ db, uploadsDir: UPLOADS_DIR, storage: storageAdapter, jwtSecret: JWT_SECRET, log: writeLog });
 
 function formatTenantSummary(t) {
@@ -2521,7 +2521,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(currentFil
           size += chunk.length;
           if (size > MAX_BODY_BYTES && !aborted) {
             aborted = true;
-            sendJson(res, 413, { detail: { code: 'PAYLOAD_TOO_LARGE', message: 'Dữ liệu gửi lên vượt quá giới hạn 24 MB.' } });
+            sendJson(res, 413, { detail: { code: 'PAYLOAD_TOO_LARGE', message: 'Dữ liệu gửi lên vượt quá giới hạn 36 MB (tối đa 25 MB cho tệp tải lên).' } });
             req.destroy();
             return;
           }

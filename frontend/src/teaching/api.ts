@@ -390,7 +390,7 @@ export const teachingApi = {
     return send<Resource>('POST', '/media/pdfs', {
       course_id: opts.courseId,
       class_id: opts.classId || undefined,
-      title: (opts.title || opts.file.name.replace(/\.pdf$/i, '')).slice(0, 200),
+      title: (opts.title || opts.file.name.replace(/\.[^.]+$/, '')).slice(0, 200),
       file_name: opts.file.name,
       data_base64: arrayBufferToBase64(buf),
     });

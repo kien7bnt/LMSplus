@@ -61,7 +61,7 @@ const ASSET_ALLOWED_EXT = {
   mp4: 'video/mp4',
   webm: 'video/webm',
 };
-const MAX_ASSET_UPLOAD_BYTES = 15 * 1024 * 1024;
+const MAX_ASSET_UPLOAD_BYTES = 25 * 1024 * 1024;
 
 export async function resolveWorkflowConfig(
   db,
@@ -1691,7 +1691,7 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
           const cleanB64 = body.data_base64.includes(',') ? body.data_base64.split(',').pop() : body.data_base64;
           const buf = Buffer.from(cleanB64, 'base64');
           if (!buf.length) fail(422, 'VALIDATION_ERROR', 'Tệp tải lên rỗng.');
-          if (buf.length > MAX_ASSET_UPLOAD_BYTES) fail(413, 'FILE_TOO_LARGE', 'Tệp vượt quá giới hạn 15 MB.');
+          if (buf.length > MAX_ASSET_UPLOAD_BYTES) fail(413, 'FILE_TOO_LARGE', 'Tệp vượt quá giới hạn 25 MB.');
           const magic = validateUploadMagicBytes(buf, ext);
           if (!magic.ok) fail(422, 'INVALID_FILE_CONTENT', magic.message);
           const inferred = ext === 'pdf' ? 'PDF' : ['mp4', 'webm'].includes(ext) ? 'VIDEO' : 'FILE';

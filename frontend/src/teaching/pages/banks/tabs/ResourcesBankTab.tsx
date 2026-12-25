@@ -457,8 +457,8 @@ const CreateBankResourceModal: React.FC<{
     setErr(null);
     setFile(f);
     if (!f) return;
-    if (f.size > 15 * 1024 * 1024) {
-      setErr('Tệp vượt quá giới hạn 15 MB.');
+    if (f.size > 25 * 1024 * 1024) {
+      setErr('Tệp vượt quá giới hạn 25 MB.');
       return;
     }
     const baseName = f.name.replace(/\.[^.]+$/, '');
@@ -478,8 +478,8 @@ const CreateBankResourceModal: React.FC<{
         setErr('Vui lòng chọn tệp tài liệu từ máy.');
         return;
       }
-      if (file.size > 15 * 1024 * 1024) {
-        setErr('Tệp vượt quá giới hạn 15 MB.');
+      if (file.size > 25 * 1024 * 1024) {
+        setErr('Tệp vượt quá giới hạn 25 MB.');
         return;
       }
     }
@@ -636,7 +636,7 @@ const CreateBankResourceModal: React.FC<{
             </Field>
           )
         ) : mode === 'UPLOAD' ? (
-          <Field label="Chọn tệp tài liệu (PDF, Word, Excel, Slide, Ảnh, MP4 — tối đa 15 MB)" required wide>
+          <Field label="Chọn tệp tài liệu (PDF, Word, Excel, Slide, Ảnh, MP4 — tối đa 25 MB)" required wide>
             <input
               type="file"
               className="t-input"

@@ -615,31 +615,48 @@ const renderCoreBlock = (block: LessonBlock, ctx: RenderCtx): React.ReactNode =>
       const res = c.resource_id ? ctx.resources?.[c.resource_id] : undefined;
       const pdfUrl = c.stream_url || res?.stream_url || null;
       const allowDownload = c.allow_download !== false;
-      const iframeSrc = pdfUrl && !allowDownload && !pdfUrl.includes('#') ? `${pdfUrl}#toolbar=0` : pdfUrl;
+      const isOfficeDoc =
+        /^application\/(msword|vnd\.ms-(powerpoint|excel)|vnd\.openxmlformats-officedocument\.(wordprocessingml\.document|presentationml\.presentation|spreadsheetml\.sheet))$/i.test(
+          String(res?.mime_type || '')
+        ) || /\.(doc|docx|ppt|pptx|xls|xlsx)$/i.test(String(res?.file_name || ''));
+      const isPdfDoc = !isOfficeDoc;
+      const iframeSrc = isPdfDoc && pdfUrl && !allowDownload && !pdfUrl.includes('#') ? `${pdfUrl}#toolbar=0` : pdfUrl;
+      const docTitle = c.title || res?.title || (isPdfDoc ? 'Tài liệu PDF' : 'Tài liệu bài giảng');
       return (
         <div className="ls-pdf-viewer">
           <div className="ls-pdf-viewer__head">
             <div>
               <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <IconFile size={16} /> {c.title || res?.title || 'Tài liệu PDF'}
+                <IconFile size={16} /> {docTitle}
               </strong>
+              {res?.file_name && !isPdfDoc && (
+                <span className="t-sub" style={{ display: 'block' }}>{res.file_name}</span>
+              )}
               {c.description && <span className="t-sub" style={{ display: 'block' }}>{c.description}</span>}
             </div>
             {allowDownload && ctx.onDownload && c.resource_id && (
               <Btn small onClick={() => c.resource_id && ctx.onDownload!(c.resource_id)}>
-                Tải PDF xuống
+                {isPdfDoc ? 'Tải PDF xuống' : 'Tải tài liệu xuống'}
               </Btn>
             )}
           </div>
-          {iframeSrc ? (
-            <iframe
-              src={iframeSrc}
-              title={c.title || res?.title || 'Tài liệu PDF'}
-              className="ls-pdf-frame"
-            />
+          {isPdfDoc ? (
+            iframeSrc ? (
+              <iframe
+                src={iframeSrc}
+                title={docTitle}
+                className="ls-pdf-frame"
+              />
+            ) : (
+              <div className="t-sub" style={{ padding: '16px' }}>
+                Tài liệu PDF đã sẵn sàng trong kho học liệu khóa học.
+              </div>
+            )
           ) : (
             <div className="t-sub" style={{ padding: '16px' }}>
-              Tài liệu PDF đã sẵn sàng trong kho học liệu khóa học.
+              {allowDownload
+                ? 'Tệp Office (Word / PowerPoint / Excel) không xem trực tiếp trong khung trình duyệt. Vui lòng nhấn "Tải tài liệu xuống" để mở trên thiết bị.'
+                : 'Tệp tài liệu đã sẵn sàng trong kho học liệu khóa học.'}
             </div>
           )}
         </div>

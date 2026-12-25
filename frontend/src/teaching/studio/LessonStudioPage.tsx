@@ -914,8 +914,12 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
   };
 
   const handlePdfFileChosen = async (blockId: string, file: File) => {
-    if (!/\.pdf$/i.test(file.name)) {
-      toast({ tone: 'error', title: 'Vui lòng chọn tệp định dạng .pdf' });
+    if (!/\.(pdf|doc|docx|ppt|pptx|xls|xlsx)$/i.test(file.name)) {
+      toast({ tone: 'error', title: 'Định dạng không hỗ trợ. Chọn PDF, DOC, DOCX, PPT, PPTX, XLS hoặc XLSX' });
+      return;
+    }
+    if (file.size > 25 * 1024 * 1024) {
+      toast({ tone: 'error', title: 'Tệp tài liệu vượt quá giới hạn 25 MB' });
       return;
     }
     setUploadingBlockState((prev) => ({
@@ -927,7 +931,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
         file,
         courseId: resolvedCourseId,
         classId: studioMode === 'CLASS' ? routeClassId : null,
-        title: file.name.replace(/\.pdf$/i, ''),
+        title: file.name.replace(/\.[^.]+$/, ''),
       });
       if (studioMode === 'COURSE') {
         setCourseShell(await teachingApi.studioCourse(resolvedCourseId));
@@ -939,9 +943,9 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
         title: uploaded.title,
         stream_url: uploaded.stream_url || undefined,
       });
-      toast({ tone: 'success', title: 'Đã tải lên tài liệu PDF' });
+      toast({ tone: 'success', title: 'Đã tải lên tài liệu' });
     } catch (err) {
-      toast({ tone: 'error', title: 'Không tải lên được PDF', detail: errMsg(err) });
+      toast({ tone: 'error', title: 'Không tải lên được tài liệu', detail: errMsg(err) });
     } finally {
       setUploadingBlockState((prev) => {
         const copy = { ...prev };
@@ -952,8 +956,8 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
   };
 
   const handleAttachmentFileChosen = async (blockId: string, file: File) => {
-    if (file.size > 10 * 1024 * 1024) {
-      toast({ tone: 'error', title: 'Tệp đính kèm vượt quá giới hạn 10 MB' });
+    if (file.size > 25 * 1024 * 1024) {
+      toast({ tone: 'error', title: 'Tệp đính kèm vượt quá giới hạn 25 MB' });
       return;
     }
     setUploadingBlockState((prev) => ({
@@ -1274,8 +1278,8 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
             setQaBusy(false);
             return;
           }
-          if (qaFile.size > 10 * 1024 * 1024) {
-            setQaErr('Tệp vượt quá dung lượng tối đa 10 MB.');
+          if (qaFile.size > 25 * 1024 * 1024) {
+            setQaErr('Tệp vượt quá dung lượng tối đa 25 MB.');
             setQaBusy(false);
             return;
           }
@@ -2399,7 +2403,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                       const blockUpload = uploadingBlockState[b.id];
                       const videoResources = resources.filter((r) => r.resource_type === 'VIDEO');
                       const pdfResources = resources.filter(
-                        (r) => r.resource_type === 'PDF' || r.mime_type === 'application/pdf'
+                        (r) => r.resource_type === 'PDF' || r.mime_type === 'application/pdf' || /^application\/(msword|vnd\.ms-(powerpoint|excel)|vnd\.openxmlformats-officedocument\.(wordprocessingml\.document|presentationml\.presentation|spreadsheetml\.sheet))$/i.test(String(r.mime_type || '')) || /\.(pdf|doc|docx|ppt|pptx|xls|xlsx)$/i.test(String(r.file_name || ''))
                       );
                       const pickedRes = c.resource_id ? resourceMap[c.resource_id] : undefined;
                       const blockMarkersCount = markers.filter((m) => m.block_id === b.id).length;
@@ -2932,17 +2936,17 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                   <div>
                                     <strong>
                                       {pickedRes
-                                        ? `Tệp PDF: ${pickedRes.title} (${fmtBytes(pickedRes.file_size_bytes)})`
-                                        : 'Chọn hoặc tải lên tài liệu PDF hiển thị trực tiếp trong bài'}
+                                        ? `Tài liệu: ${pickedRes.title} (${fmtBytes(pickedRes.file_size_bytes)})`
+                                        : 'Chọn hoặc tải lên tài liệu (PDF, DOC, DOCX, PPT, PPTX, XLS, XLSX — tối đa 25 MB)'}
                                     </strong>
                                   </div>
                                   {canEdit && (
                                     <div className="t-actions">
                                       <label className="t-btn t-btn--primary t-btn--small" style={{ cursor: 'pointer' }}>
-                                        {blockUpload ? 'Đang tải PDF…' : <><IconPlus size={14} /> Tải tệp PDF lên</>}
+                                        {blockUpload ? 'Đang tải…' : <><IconPlus size={14} /> Tải tài liệu lên</>}
                                         <input
                                           type="file"
-                                          accept="application/pdf,.pdf"
+                                          accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                                           style={{ display: 'none' }}
                                           onChange={(e) => {
                                             const f = e.target.files?.[0];
@@ -2966,9 +2970,9 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                               });
                                             }
                                           }}
-                                          aria-label="Chọn PDF có sẵn"
+                                          aria-label="Chọn tài liệu có sẵn"
                                         >
-                                          <option value="">— Chọn PDF có sẵn —</option>
+                                          <option value="">— Chọn tài liệu có sẵn —</option>
                                           {pdfResources.map((pr) => (
                                             <option key={pr.id} value={pr.id}>
                                               {pr.title}
@@ -2981,7 +2985,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                 </div>
                               </div>
                               <div className="t-form-grid">
-                                <Field label="Tiêu đề tài liệu PDF">
+                                <Field label="Tiêu đề tài liệu">
                                   <input
                                     className="t-input"
                                     disabled={!canEdit}
@@ -2999,11 +3003,29 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                 </Field>
                               </div>
                               {(pickedRes?.stream_url || c.stream_url) && (
-                                <iframe
-                                  src={pickedRes?.stream_url || c.stream_url || ''}
-                                  title={c.title || 'Xem trước PDF'}
-                                  className="ls-pdf-frame"
-                                />
+                                /^application\/(msword|vnd\.ms-(powerpoint|excel)|vnd\.openxmlformats-officedocument\.(wordprocessingml\.document|presentationml\.presentation|spreadsheetml\.sheet))$/i.test(String(pickedRes?.mime_type || '')) || /\.(doc|docx|ppt|pptx|xls|xlsx)$/i.test(String(pickedRes?.file_name || '')) ? (
+                                  <div className="ls-file-card">
+                                    <div className="ls-file-preview">
+                                      <div className="ls-file-preview__meta">
+                                        <span className="ls-file-preview__title">{c.title || pickedRes?.title || pickedRes?.file_name || 'Tài liệu bài giảng'}</span>
+                                        <span className="t-small t-muted">
+                                          {pickedRes?.file_name || c.title}
+                                          {pickedRes?.file_size_bytes ? ` · ${fmtBytes(pickedRes.file_size_bytes)}` : ''}
+                                        </span>
+                                      </div>
+                                      <div className="ls-file-preview__actions">
+                                        <a href={pickedRes?.stream_url || c.stream_url || ''} target="_blank" rel="noopener noreferrer" className="t-btn t-btn--small t-btn--secondary">Mở tệp</a>
+                                        <a href={pickedRes?.stream_url || c.stream_url || ''} download={pickedRes?.file_name || c.title || 'tai-lieu'} className="t-btn t-btn--small t-btn--quiet">Tải xuống</a>
+                                      </div>
+                                    </div>
+                                  </div>
+                                ) : (
+                                  <iframe
+                                    src={pickedRes?.stream_url || c.stream_url || ''}
+                                    title={c.title || 'Xem trước PDF'}
+                                    className="ls-pdf-frame"
+                                  />
+                                )
                               )}
                             </div>
                           )}
@@ -3035,9 +3057,10 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                 </UiSelect>
                                 {canEdit && (
                                   <label className="t-btn t-btn--small t-btn--primary" style={{ cursor: 'pointer' }}>
-                                    {blockUpload ? 'Đang tải…' : <><IconPlus size={14} /> Tải tệp mới (≤ 10 MB)</>}
+                                    {blockUpload ? 'Đang tải…' : <><IconPlus size={14} /> Tải tệp mới (≤ 25 MB)</>}
                                     <input
                                       type="file"
+                                      accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv,.zip,.png,.jpg,.jpeg,.webp"
                                       style={{ display: 'none' }}
                                       onChange={(e) => {
                                         const f = e.target.files?.[0];
@@ -4139,7 +4162,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                     {/* PDF-specific settings */}
                     {selectedBlock.block_type === 'pdf' && (
                       <div className="ls-inspector-group">
-                        <strong>Quyền truy cập PDF</strong>
+                        <strong>Quyền truy cập tài liệu</strong>
                         <label className="ls-check-row">
                           <input
                             type="checkbox"
@@ -4149,7 +4172,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                               updateBlockContent(selectedBlock.id, { allow_download: e.target.checked })
                             }
                           />
-                          <span>Cho phép học viên tải tệp PDF về máy</span>
+                          <span>Cho phép học viên tải tài liệu về máy</span>
                         </label>
                       </div>
                     )}
@@ -4835,7 +4858,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                       setQaErr(null);
                     }}
                   >
-                    <option value="FILE">Tải tệp lên (PDF, Word, PPT, Excel, ZIP… tối đa 10 MB)</option>
+                    <option value="FILE">Tải tệp lên (PDF, Word, PPT, Excel, ZIP… tối đa 25 MB)</option>
                     <option value="LINK">Liên kết ngoài (URL)</option>
                   </UiSelect>
                 </Field>
@@ -4851,10 +4874,11 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                     />
                   </Field>
                 ) : (
-                  <Field label="Chọn tệp tài liệu" required wide hint="Hỗ trợ PDF, Word, PowerPoint, Excel, ảnh, ZIP, TXT (tối đa 10 MB).">
+                  <Field label="Chọn tệp tài liệu" required wide hint="Hỗ trợ PDF, Word, PowerPoint, Excel, ảnh, ZIP, TXT (tối đa 25 MB).">
                     <input
                       className="t-input"
                       type="file"
+                      accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv,.zip,.png,.jpg,.jpeg,.webp"
                       onChange={(e) => setQaFile(e.target.files?.[0] || null)}
                       required
                     />

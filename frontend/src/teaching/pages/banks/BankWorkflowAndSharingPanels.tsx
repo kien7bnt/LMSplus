@@ -1468,7 +1468,7 @@ export const CreateIndependentAssetModal: React.FC<{
                 <input type="url" className="t-input" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" required />
               </Field>
             ) : (
-              <Field label="Chọn tệp tài liệu (tối đa 15 MB)" required wide>
+              <Field label="Chọn tệp tài liệu (tối đa 25 MB)" required wide>
                 <input
                   type="file"
                   className="t-input"

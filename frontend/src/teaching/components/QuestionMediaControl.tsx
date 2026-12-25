@@ -194,8 +194,8 @@ export const QuestionMediaControl: React.FC<QuestionMediaControlProps> = ({
 
     if (!allowMultiple) {
       const file = selectedFiles[0];
-      if (file.size > 15 * 1024 * 1024) {
-        setErr('Tệp vượt quá giới hạn tối đa 15 MB.');
+      if (file.size > 25 * 1024 * 1024) {
+        setErr('Tệp vượt quá giới hạn tối đa 25 MB.');
         return;
       }
       setUploading(true);
@@ -225,9 +225,9 @@ export const QuestionMediaControl: React.FC<QuestionMediaControlProps> = ({
       return;
     }
     const queue = selectedFiles.slice(0, remainingSlots);
-    const oversize = queue.find((f) => f.size > 15 * 1024 * 1024);
+    const oversize = queue.find((f) => f.size > 25 * 1024 * 1024);
     if (oversize) {
-      setErr(`Tệp "${oversize.name}" vượt quá giới hạn tối đa 15 MB.`);
+      setErr(`Tệp "${oversize.name}" vượt quá giới hạn tối đa 25 MB.`);
       return;
     }
 

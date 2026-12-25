@@ -47,7 +47,7 @@ async function pruneLessonIdsFromSessionPlans(db, courseId, removedIds) {
   }
 }
 const VI_TITLE_COLLATOR = new Intl.Collator('vi', { sensitivity: 'base', numeric: true });
-const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const ALLOWED_EXT = {
   pdf: 'application/pdf',
   doc: 'application/msword',
@@ -1379,7 +1379,7 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
       if (typeof body.data_base64 !== 'string' || !body.data_base64) fail(422, 'VALIDATION_ERROR', 'Thiếu nội dung tệp.');
       const buf = Buffer.from(body.data_base64, 'base64');
       if (buf.length === 0) fail(422, 'VALIDATION_ERROR', 'Tệp rỗng.');
-      if (buf.length > MAX_UPLOAD_BYTES) fail(413, 'FILE_TOO_LARGE', 'Tệp vượt quá 10 MB.');
+      if (buf.length > MAX_UPLOAD_BYTES) fail(413, 'FILE_TOO_LARGE', 'Tệp vượt quá 25 MB.');
       const magic = validateUploadMagicBytes(buf, ext);
       if (!magic.ok) fail(422, 'INVALID_FILE_CONTENT', magic.message);
       const storageKey = store.buildKey('documents', course.id, `${id}.${ext}`);
