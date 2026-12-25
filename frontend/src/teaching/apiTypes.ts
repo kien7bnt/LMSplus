@@ -1596,7 +1596,7 @@ export interface CohortDetail extends CohortSummary {
     no_double_counting_note: string;
   };
   audit_logs: Array<{ id: string; action: string; actor_name: string; payload: Record<string, unknown>; created_at: string }>;
-  capabilities: { can_manage: boolean };
+  capabilities: { can_manage: boolean; can_create_student?: boolean };
 }
 
 export interface ContentTreeLesson {

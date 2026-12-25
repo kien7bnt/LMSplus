@@ -383,6 +383,13 @@ export const EditCohortModal: React.FC<{
   );
 };
 
+function generateTempPassword(): string {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+  const bytes = new Uint8Array(10);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+}
+
 export const AddCohortStudentsModal: React.FC<{
   cohort: CohortDetail;
   onClose: () => void;
@@ -390,9 +397,15 @@ export const AddCohortStudentsModal: React.FC<{
 }> = ({ cohort, onClose, onAdded }) => {
   const toast = useToast();
   const push = (title: string, detail = '', tone: 'success' | 'error' | 'info' = 'info') => toast({ title, detail: detail || undefined, tone });
-  const [mode, setMode] = useState<'list' | 'import'>('list');
+  const canCreateStudent = cohort.capabilities.can_create_student !== false;
+  const [mode, setMode] = useState<'list' | 'import' | 'create'>('list');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [importText, setImportText] = useState('');
+  const [newFullName, setNewFullName] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [newCode, setNewCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
@@ -458,6 +471,36 @@ export const AddCohortStudentsModal: React.FC<{
     }
   };
 
+  const submitCreateStudent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErr(null);
+    if (!newFullName.trim() || !newEmail.trim() || !newPassword) {
+      setErr('Vui lòng điền đầy đủ Họ tên, Email và Mật khẩu ban đầu.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const res = await masterApi.createAndEnrollCohortStudent(cohort.id, {
+        full_name: newFullName.trim(),
+        email: newEmail.trim(),
+        code: newCode.trim() || undefined,
+        password: newPassword,
+      });
+      const synced = res.sync_summary?.classes_synced ?? 0;
+      push(
+        'Đã tạo và ghi danh học viên mới',
+        `${res.student.code} · ${res.student.full_name}${synced > 0 ? ` — đã đồng bộ ${synced} lớp môn học.` : '.'}`,
+        'success'
+      );
+      onAdded();
+    } catch (ex) {
+      const msg = errMsg(ex);
+      setErr(msg);
+      push('Không tạo được học viên mới', msg, 'error');
+      setBusy(false);
+    }
+  };
+
   const modeSwitcher = (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div className="m-semantic-notice">
@@ -472,12 +515,13 @@ export const AddCohortStudentsModal: React.FC<{
           ariaLabel="Phương thức thêm học viên"
           value={mode}
           onChange={(id) => {
-            setMode(id);
+            setMode(id as 'list' | 'import' | 'create');
             setErr(null);
           }}
           options={[
-            { value: 'list', label: 'Chọn từ danh sách học viên', count: selectedIds.length },
-            { value: 'import', label: 'Nhập mã / email hàng loạt' },
+            { value: 'list', label: 'Chọn từ danh sách', count: selectedIds.length },
+            { value: 'import', label: 'Nhập mã / email' },
+            ...(canCreateStudent ? [{ value: 'create', label: 'Tạo học viên mới' }] : []),
           ]}
         />
       </div>
@@ -505,11 +549,110 @@ export const AddCohortStudentsModal: React.FC<{
         confirmLabel="Thêm vào khóa"
         layout="card"
         searchPlaceholder="Tìm học viên theo mã HV, họ tên hoặc email..."
-        emptyText="Tất cả học viên khả dụng đều đã tham gia khóa học này hoặc không khớp từ khóa."
+        emptyText={
+          canCreateStudent
+            ? 'Chưa có học viên khả dụng. Chuyển sang mục "Tạo học viên mới" ở trên để tạo tài khoản và ghi danh ngay.'
+            : 'Tất cả học viên khả dụng đều đã tham gia khóa học này hoặc không khớp từ khóa.'
+        }
         busy={busy}
         topNotice={modeSwitcher}
         width={900}
       />
+    );
+  }
+
+  if (mode === 'create') {
+    return (
+      <Modal
+        title="Tạo học viên mới & ghi danh vào khóa"
+        onClose={onClose}
+        width={640}
+        footer={
+          <>
+            <Btn variant="ghost" onClick={onClose} disabled={busy}>Hủy</Btn>
+            <Btn
+              variant="primary"
+              type="submit"
+              form="cohort-create-student-form"
+              loading={busy}
+              disabled={!newFullName.trim() || !newEmail.trim() || !newPassword}
+            >
+              Tạo &amp; thêm vào khóa
+            </Btn>
+          </>
+        }
+      >
+        <form id="cohort-create-student-form" onSubmit={submitCreateStudent} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          {modeSwitcher}
+          <div className="t-form-grid">
+            <Field label="Họ và tên" required>
+              <input
+                className="t-input"
+                value={newFullName}
+                onChange={(e) => setNewFullName(e.target.value)}
+                placeholder="VD: Nguyễn Văn An"
+                minLength={2}
+                maxLength={160}
+                required
+              />
+            </Field>
+            <Field label="Mã học viên" hint="Để trống để hệ thống tự sinh (VD: HV1A2B3C).">
+              <input
+                className="t-input"
+                value={newCode}
+                onChange={(e) => setNewCode(e.target.value)}
+                placeholder="VD: HV2027001"
+                maxLength={40}
+              />
+            </Field>
+            <Field label="Email đăng nhập" required wide>
+              <input
+                type="email"
+                className="t-input"
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                placeholder="hocvien@example.com"
+                maxLength={180}
+                required
+              />
+            </Field>
+            <Field label="Mật khẩu ban đầu" required wide hint="Tối thiểu 8 ký tự trên môi trường thực tế (tối thiểu 6 ký tự trên local).">
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  className="t-input"
+                  style={{ flex: '1 1 220px' }}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Nhập mật khẩu ban đầu..."
+                  minLength={6}
+                  autoComplete="new-password"
+                  required
+                />
+                <Btn
+                  small
+                  variant="secondary"
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                >
+                  {showPassword ? 'Ẩn' : 'Hiện'}
+                </Btn>
+                <Btn
+                  small
+                  variant="secondary"
+                  type="button"
+                  onClick={() => {
+                    setNewPassword(generateTempPassword());
+                    setShowPassword(true);
+                  }}
+                >
+                  Tạo ngẫu nhiên
+                </Btn>
+              </div>
+            </Field>
+          </div>
+        </form>
+      </Modal>
     );
   }
 

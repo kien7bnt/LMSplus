@@ -9,6 +9,7 @@
 
 import crypto from 'node:crypto';
 import { appCache } from '../common/cache.mjs';
+import { hashPasswordScrypt, isProductionRuntime, validatePasswordStrength } from '../common/security.mjs';
 import {
   fail, pageParams, nowIso, text, intField, oneOf, dateField, tx, publicUser, compareVietnameseName,
   mapAsync,
@@ -1052,6 +1053,9 @@ export function registerCurriculaAndCohortRoutes(route) {
       audit_logs: auditLogs,
       capabilities: {
         can_manage: canManageCohort(user, cohort.department_id),
+        can_create_student:
+          canManageCohort(user, cohort.department_id) &&
+          hasRbacPermission(user, 'users.accounts.manage', isAdmin(user) || isStaff(user)),
       },
     };
   });
@@ -1194,6 +1198,106 @@ export function registerCurriculaAndCohortRoutes(route) {
     requireAdminOrStaff(user, cohort.department_id, 'cohorts.manage');
     const ids = Array.isArray(body.students) ? body.students : [];
     return await enrollStudentsInCohort(db, user, cohort, ids);
+  });
+
+  route('POST', '/cohorts/:id/students/create', async ({ db, user, body, params, log }) => {
+    const cohort = await db.prepare('SELECT * FROM program_cohorts WHERE id = ?').get(params.id);
+    if (!cohort) fail(404, 'COHORT_NOT_FOUND', 'Không tìm thấy lớp khóa học.');
+    if (!sameTenant(user, cohort)) fail(403, 'OUT_OF_SCOPE', 'Lớp khóa học thuộc trung tâm đào tạo khác.');
+    requireAdminOrStaff(user, cohort.department_id, 'cohorts.manage');
+    requireRbacPermission(user, 'users.accounts.manage', isAdmin(user) || isStaff(user), {
+      code: 'USER_CREATE_FORBIDDEN',
+      message: 'Tài khoản của bạn chưa được cấp quyền tạo tài khoản học viên mới.',
+    });
+
+    if (cohort.max_students) {
+      const cnt = (await db.prepare(`SELECT COUNT(*) n FROM cohort_enrollments WHERE cohort_id = ? AND status = 'ACTIVE'`).get(cohort.id)).n;
+      if (cnt >= cohort.max_students) {
+        fail(422, 'COHORT_FULL', `Lớp khóa học đã đạt sĩ số tối đa (${cohort.max_students}).`);
+      }
+    }
+
+    const tenantId = cohort.tenant_id || userTenantId(user);
+    const fullName = text(body, 'full_name', { required: true, min: 2, max: 160, label: 'họ và tên' });
+    const email = text(body, 'email', { required: true, min: 5, max: 180, label: 'email' }).toLowerCase();
+    if (!email.includes('@')) {
+      fail(422, 'VALIDATION_ERROR', 'Email không đúng định dạng.', { field: 'email' });
+    }
+    const pwdCheck = validatePasswordStrength(body.password || '', { strictProduction: isProductionRuntime() });
+    if (!pwdCheck.ok) {
+      fail(422, 'WEAK_PASSWORD', pwdCheck.message, { field: 'password' });
+    }
+
+    const tRow = await db.prepare('SELECT max_active_students FROM tenants WHERE id = ?').get(tenantId);
+    const maxStudents = Number(tRow?.max_active_students || 0);
+    if (maxStudents > 0) {
+      const curStudents = Number(
+        (await db
+          .prepare(
+            `SELECT COUNT(*) AS cnt FROM users
+             WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? AND COALESCE(is_active, 1) = 1
+               AND roles_json LIKE '%"STUDENT"%'`
+          )
+          .get(tenantId))?.cnt || 0
+      );
+      if (curStudents >= maxStudents) {
+        fail(422, 'TENANT_STUDENT_QUOTA_EXCEEDED', `Trung tâm đã đạt giới hạn tối đa ${maxStudents} học viên hoạt động.`);
+      }
+    }
+
+    const code =
+      (body.code ? text(body, 'code', { max: 40, label: 'mã học viên' }).toUpperCase() : null) ||
+      `HV${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+
+    const existingEmail = await db.prepare('SELECT id FROM users WHERE LOWER(email) = LOWER(?)').get(email);
+    if (existingEmail) {
+      fail(409, 'DUPLICATE', 'Email đã tồn tại trong hệ thống. Hãy chuyển sang tab "Chọn từ danh sách học viên" hoặc "Nhập mã / email hàng loạt".');
+    }
+    const existingCode = await db
+      .prepare(`SELECT id FROM users WHERE COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? AND UPPER(code) = UPPER(?)`)
+      .get(tenantId, code);
+    if (existingCode) {
+      fail(409, 'DUPLICATE', `Mã học viên "${code}" đã tồn tại trong trung tâm.`);
+    }
+
+    const studentId = `usr_${crypto.randomBytes(6).toString('hex')}`;
+    const pwdHash = hashPasswordScrypt(String(body.password));
+    const rolesJson = JSON.stringify(['STUDENT']);
+    const departmentId = cohort.department_id || null;
+    const now = nowIso();
+    let syncSummary = { classes_synced: 0, added: 0, reactivated: 0, dropped: 0 };
+
+    await tx(db, async () => {
+      await db
+        .prepare(
+          `INSERT INTO users (id, tenant_id, code, email, full_name, password_hash, roles_json, department_id, assigned_course_ids_json, enrolled_subject_class_ids_json, token_version, is_active)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', 1, 1)`
+        )
+        .run(studentId, tenantId, code, email, fullName, pwdHash, rolesJson, departmentId);
+      await db
+        .prepare(
+          `INSERT INTO user_tenant_memberships (id, user_id, tenant_id, roles_json, is_primary, is_active, created_at, updated_at)
+           VALUES (?, ?, ?, ?, 1, 1, ?, ?) ON CONFLICT (user_id, tenant_id) DO NOTHING`
+        )
+        .run(`utm_${studentId}_${tenantId}`, studentId, tenantId, rolesJson, now, now);
+      await db
+        .prepare(
+          `INSERT INTO cohort_enrollments (id, cohort_id, student_id, status, enrolled_at, note, updated_by)
+           VALUES (?, ?, ?, 'ACTIVE', ?, 'Tạo mới và thêm vào lớp khóa học', ?)`
+        )
+        .run(crypto.randomUUID(), cohort.id, studentId, now, user.id);
+      await logCohortAudit(db, cohort.id, 'STUDENT_CREATED_AND_ENROLLED', studentId, { student_code: code, student_name: fullName, email }, user);
+      syncSummary = await syncCohortRosterToClasses(db, cohort.id, user);
+      await db.prepare('UPDATE program_cohorts SET updated_at = ? WHERE id = ?').run(now, cohort.id);
+    });
+
+    appCache.invalidatePrefix(db, 'departments');
+    appCache.invalidatePrefix(db, 'facilities');
+    log?.('INFO', `[cohorts] created & enrolled student ${code} into ${cohort.code} by ${user.id}`);
+    return [201, {
+      student: { id: studentId, code, full_name: fullName, email, department_id: departmentId },
+      sync_summary: syncSummary,
+    }];
   });
 
   route('POST', '/cohorts/:id/students/import', async ({ db, user, body, params }) => {

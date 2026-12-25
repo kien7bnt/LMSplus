@@ -647,6 +647,14 @@ export const masterApi = {
   deleteCohort: (id: string) => send<{ deleted_id: string }>('DELETE', `/cohorts/${id}`),
   addCohortStudents: (id: string, students: string[], sync_to_classes = true) =>
     send<EnrollResult & { sync_summary?: Record<string, number> }>('POST', `/cohorts/${id}/students`, { students, sync_to_classes }),
+  createAndEnrollCohortStudent: (
+    id: string,
+    body: { full_name: string; email: string; code?: string; password: string }
+  ) =>
+    send<{
+      student: { id: string; code: string; full_name: string; email: string; department_id: string | null };
+      sync_summary?: { classes_synced: number; added: number; reactivated: number; dropped: number };
+    }>('POST', `/cohorts/${id}/students/create`, body),
   importCohortStudents: (id: string, text: string, sync_to_classes = true) =>
     send<EnrollResult & { sync_summary?: Record<string, number> }>('POST', `/cohorts/${id}/students/import`, { text, sync_to_classes }),
   exportCohortStudents: (id: string) => apiDownload(`${T}/cohorts/${id}/students/export`),
