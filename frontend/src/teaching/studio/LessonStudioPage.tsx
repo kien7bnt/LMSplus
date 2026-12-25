@@ -35,6 +35,7 @@ import {
 } from '../BlockRenderer';
 import { WikiAnnotatedText, WikiReaderProvider, WikiTermTrigger, findMatchedWikiTerms } from '../WikiText';
 import { LatexInputControl } from '../components/LatexSupport';
+import { DocumentInlineViewer } from '../components/DocumentInlineViewer';
 import { Badge,
   Btn,
   Card,
@@ -3000,34 +3001,33 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                               {(() => {
                                 const docStreamUrl = pickedRes?.stream_url || c.stream_url || '';
                                 if (!docStreamUrl) return null;
-                                const docMime = String(pickedRes?.mime_type || '').toLowerCase();
                                 const docFileName = String(pickedRes?.file_name || '');
                                 const docTitle = c.title || pickedRes?.title || docFileName || 'Tài liệu bài giảng';
-                                const isPdf = pickedRes?.resource_type === 'PDF' || docMime === 'application/pdf' || /\.pdf(?:$|\?)/i.test(docFileName || docStreamUrl) || (!docMime && !docFileName);
-                                const isImg = !isPdf && (docMime.startsWith('image/') || /\.(png|jpe?g|gif|webp)$/i.test(docFileName));
-                                const isAud = !isPdf && (docMime.startsWith('audio/') || /\.(mp3|wav|ogg|m4a)$/i.test(docFileName));
-                                const isVid = !isPdf && (docMime.startsWith('video/') || /\.(mp4|webm|m4v|mov)$/i.test(docFileName));
-                                if (isPdf) {
-                                  return <iframe src={docStreamUrl} title={docTitle} className="ls-pdf-frame" />;
-                                }
                                 return (
-                                  <div className="ls-file-card">
-                                    {isImg && <img src={docStreamUrl} alt={docTitle} loading="lazy" decoding="async" className="qd-media-img" />}
-                                    {isAud && <audio controls preload="metadata" src={docStreamUrl} className="qd-media-audio" />}
-                                    {isVid && <video controls preload="metadata" src={docStreamUrl} className="qd-media-video" />}
-                                    <div className="ls-file-preview">
-                                      <div className="ls-file-preview__meta">
-                                        <span className="ls-file-preview__title">{docTitle}</span>
-                                        <span className="t-small t-muted">
-                                          {docFileName || docTitle}
-                                          {pickedRes?.file_size_bytes ? ` · ${fmtBytes(pickedRes.file_size_bytes)}` : ''}
-                                        </span>
+                                  <div className="ls-pdf-viewer">
+                                    <div className="ls-pdf-viewer__head">
+                                      <div>
+                                        <strong>{docTitle}</strong>
+                                        {docFileName && (
+                                          <span className="t-small t-muted" style={{ display: 'block' }}>
+                                            {docFileName}
+                                            {pickedRes?.file_size_bytes ? ` · ${fmtBytes(pickedRes.file_size_bytes)}` : ''}
+                                          </span>
+                                        )}
                                       </div>
                                       <div className="ls-file-preview__actions">
                                         <a href={docStreamUrl} target="_blank" rel="noopener noreferrer" className="t-btn t-btn--small t-btn--secondary">Mở tệp</a>
                                         <a href={docStreamUrl} download={docFileName || docTitle} className="t-btn t-btn--small t-btn--quiet">Tải xuống</a>
                                       </div>
                                     </div>
+                                    <DocumentInlineViewer
+                                      url={docStreamUrl}
+                                      fileName={pickedRes?.file_name}
+                                      mimeType={pickedRes?.mime_type}
+                                      resourceType={pickedRes?.resource_type}
+                                      title={docTitle}
+                                      allowDownload={c.allow_download !== false}
+                                    />
                                   </div>
                                 );
                               })()}

@@ -26,6 +26,7 @@ import {
   toStudentRenderQuestion,
 } from './components/StudentQuestionInputs';
 import { IconAudio, IconChevronDown, IconClipboard, IconFile, IconLink, IconPuzzle } from './components/Icons';
+import { DocumentInlineViewer } from './components/DocumentInlineViewer';
 
 /**
  * Trình phát YouTube an toàn (dành cho khối youtube tĩnh không gắn mốc câu hỏi tương tác).
@@ -615,17 +616,7 @@ const renderCoreBlock = (block: LessonBlock, ctx: RenderCtx): React.ReactNode =>
       const res = c.resource_id ? ctx.resources?.[c.resource_id] : undefined;
       const docUrl = c.stream_url || res?.stream_url || null;
       const allowDownload = c.allow_download !== false;
-      const mime = String(res?.mime_type || '').toLowerCase();
       const fileName = String(res?.file_name || '');
-      const isPdfDoc =
-        res?.resource_type === 'PDF' ||
-        mime === 'application/pdf' ||
-        /\.pdf(?:$|\?)/i.test(fileName || String(docUrl || '')) ||
-        (!mime && !fileName && Boolean(docUrl));
-      const isImageDoc = !isPdfDoc && (mime.startsWith('image/') || /\.(png|jpe?g|gif|webp)$/i.test(fileName));
-      const isAudioDoc = !isPdfDoc && (mime.startsWith('audio/') || /\.(mp3|wav|ogg|m4a)$/i.test(fileName));
-      const isVideoDoc = !isPdfDoc && (mime.startsWith('video/') || /\.(mp4|webm|m4v|mov)$/i.test(fileName));
-      const iframeSrc = isPdfDoc && docUrl && !allowDownload && !docUrl.includes('#') ? `${docUrl}#toolbar=0` : docUrl;
       const docTitle = c.title || res?.title || 'Tài liệu';
       return (
         <div className="ls-pdf-viewer">
@@ -634,7 +625,7 @@ const renderCoreBlock = (block: LessonBlock, ctx: RenderCtx): React.ReactNode =>
               <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 <IconFile size={16} /> {docTitle}
               </strong>
-              {fileName && !isPdfDoc && (
+              {fileName && !/\.pdf$/i.test(fileName) && (
                 <span className="t-sub" style={{ display: 'block' }}>{fileName}</span>
               )}
               {c.description && <span className="t-sub" style={{ display: 'block' }}>{c.description}</span>}
@@ -645,27 +636,18 @@ const renderCoreBlock = (block: LessonBlock, ctx: RenderCtx): React.ReactNode =>
               </Btn>
             )}
           </div>
-          {isPdfDoc && iframeSrc ? (
-            <iframe
-              src={iframeSrc}
+          {docUrl ? (
+            <DocumentInlineViewer
+              url={docUrl}
+              fileName={res?.file_name}
+              mimeType={res?.mime_type}
+              resourceType={res?.resource_type}
               title={docTitle}
-              className="ls-pdf-frame"
+              allowDownload={allowDownload}
             />
-          ) : isImageDoc && docUrl ? (
-            <img src={docUrl} alt={docTitle} loading="lazy" decoding="async" className="qd-media-img" style={{ padding: 12 }} />
-          ) : isAudioDoc && docUrl ? (
-            <div style={{ padding: 12 }}>
-              <audio controls preload="metadata" src={docUrl} className="qd-media-audio" />
-            </div>
-          ) : isVideoDoc && docUrl ? (
-            <div style={{ padding: 12 }}>
-              <video controls preload="metadata" src={docUrl} className="qd-media-video" />
-            </div>
           ) : (
             <div className="t-sub" style={{ padding: '16px' }}>
-              {allowDownload
-                ? 'Định dạng này không xem trực tiếp trong khung trình duyệt. Vui lòng nhấn "Tải xuống" để mở trên thiết bị.'
-                : 'Tệp tài liệu đã sẵn sàng trong kho học liệu khóa học.'}
+              Tài liệu đã sẵn sàng trong kho học liệu khóa học.
             </div>
           )}
         </div>
