@@ -13,6 +13,7 @@ import {
   Badge,
   Btn,
   EmptyState,
+  ErrorState,
   Field,
   Loading,
   Modal,
@@ -535,6 +536,14 @@ export const AddCohortStudentsModal: React.FC<{
         <Modal title="Ghi danh học viên vào khóa học" onClose={onClose} width={720}>
           {modeSwitcher}
           <Loading rows={4} />
+        </Modal>
+      );
+    }
+    if (studentsReq.error) {
+      return (
+        <Modal title="Ghi danh học viên vào khóa học" onClose={onClose} width={720}>
+          {modeSwitcher}
+          <ErrorState error={studentsReq.error} onRetry={studentsReq.reload} />
         </Modal>
       );
     }

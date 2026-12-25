@@ -11,8 +11,11 @@ import { appCache } from '../common/cache.mjs';
 import { fail, nowIso, text, tx } from '../teaching/http.mjs';
 import {
   DEFAULT_TENANT_ID,
+  INSTRUCTOR_CAN_MANAGE_ROSTER,
+  hasRbacPermission,
   isAdmin,
   isHeadOfDepartment,
+  isInstructor,
   isPersonnelRoles,
   isStaff,
   isSuperAdmin,
@@ -72,14 +75,20 @@ async function normalizeRolesInput(db, user, body) {
 
 export function registerUsersRoutes(route) {
   route('GET', '/users', async ({ db, user, url }) => {
-    if (!isAdmin(user) && !isStaff(user) && !isHeadOfDepartment(user)) {
-      fail(403, 'FORBIDDEN', 'Bạn không có quyền truy cập danh sách tài khoản hệ thống.');
-    }
-
     const q = (url.searchParams.get('q') || '').trim().toLowerCase();
     const roleFilter = (url.searchParams.get('role') || '').trim();
     const deptFilter = (url.searchParams.get('department_id') || '').trim();
     const includeInactive = url.searchParams.get('include_inactive') === '1';
+    const canLookupStudentsForEnrollment =
+      roleFilter === 'STUDENT' &&
+      (isAdmin(user) ||
+        isStaff(user) ||
+        hasRbacPermission(user, 'cohorts.manage', false) ||
+        (isInstructor(user) && INSTRUCTOR_CAN_MANAGE_ROSTER));
+    if (!canLookupStudentsForEnrollment && !isAdmin(user) && !isStaff(user) && !isHeadOfDepartment(user)) {
+      fail(403, 'FORBIDDEN', 'Bạn không có quyền truy cập danh sách tài khoản hệ thống.');
+    }
+
     const tenantId = userTenantId(user);
     const tenantFilterSql = `(COALESCE(u.tenant_id, '${DEFAULT_TENANT_ID}') = ? OR EXISTS (SELECT 1 FROM user_tenant_memberships utm WHERE utm.user_id = u.id AND utm.tenant_id = ? AND utm.is_active = 1))`;
 
@@ -96,6 +105,18 @@ export function registerUsersRoutes(route) {
       if (!isSuperAdmin(user)) {
         rows = rows.filter((r) => !safeJson(r.roles_json, []).includes('SUPER_ADMIN') || (r.tenant_id || DEFAULT_TENANT_ID) === tenantId);
       }
+    } else if (canLookupStudentsForEnrollment) {
+      // Cho phép Giáo vụ / Trưởng đơn vị / vai trò có quyền quản lý khóa học tra cứu học viên khả dụng trong cùng trung tâm để ghi danh
+      rows = await db
+        .prepare(
+          `SELECT u.id, u.code, u.email, u.full_name, u.roles_json, u.department_id, u.tenant_id, u.is_active, u.token_version
+           FROM users u
+           WHERE ${tenantFilterSql}
+             AND LOWER(u.roles_json) LIKE '%"student"%'
+             AND COALESCE(u.is_active, 1) = 1
+           ORDER BY LOWER(u.full_name) ASC`
+        )
+        .all(tenantId, tenantId);
     } else {
       const myDepts = userDepartmentIds(user);
       if (myDepts.length === 0) {
