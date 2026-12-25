@@ -520,11 +520,11 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
             )}
 
             {cls.course?.id && examSource === 'PAPER_SET' && (
-              <Field label="Chọn Bộ đề kiểm tra Chính thức (Kho Đề thi)" required wide>
+              <Field label="Chọn Bộ đề kiểm tra Chính thức (Kho khảo thí)" required wide>
                 {paperSetsReq.loading ? (
                   <Loading rows={2} />
                 ) : officialPaperSets.length === 0 ? (
-                  <span className="t-sub">Môn học chưa có Bộ đề đạt trạng thái Chính thức trong Kho Đề thi.</span>
+                  <span className="t-sub">Môn học chưa có Bộ đề đạt trạng thái Chính thức trong Kho khảo thí.</span>
                 ) : (
                   <UiSelect className="t-input" value={selectedPaperSetId} onChange={(e) => setSelectedPaperSetId(e.target.value)} required>
                     <option value="">— Chọn Bộ đề Chính thức —</option>
@@ -543,7 +543,7 @@ export const ClassExamsTab: React.FC<{ cls: ClassDetail }> = ({ cls }) => {
                 {blueprintsReq.loading ? (
                   <Loading rows={2} />
                 ) : officialBlueprints.length === 0 ? (
-                  <span className="t-sub">Môn học chưa có Ma trận đề đạt trạng thái Chính thức trong Kho Đề thi.</span>
+                  <span className="t-sub">Môn học chưa có Ma trận đề đạt trạng thái Chính thức trong Kho khảo thí.</span>
                 ) : (
                   <UiSelect className="t-input" value={selectedBlueprintId} onChange={(e) => setSelectedBlueprintId(e.target.value)} required>
                     <option value="">— Chọn Ma trận đề Chính thức —</option>

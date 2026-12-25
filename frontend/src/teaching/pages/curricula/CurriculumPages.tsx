@@ -297,7 +297,19 @@ export const CurriculumListPage: React.FC = () => {
 
       {list.data && sortedItems.length > 0 && viewMode === 'table' && (
         <div className="t-table-card t-table-wrap" aria-busy={list.loading}>
-          <table className="t-table t-course-table">
+          <table
+            className="t-table t-course-table"
+            style={{ tableLayout: 'fixed', width: '100%', minWidth: 1040 }}
+          >
+            <colgroup>
+              <col style={{ width: '13%' }} />
+              <col style={{ width: '32%' }} />
+              <col style={{ width: '17%' }} />
+              <col style={{ width: '9%' }} />
+              <col style={{ width: '9%' }} />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '12%' }} />
+            </colgroup>
             <thead>
               <tr>
                 <th className="t-code-col">Mã khung</th>
@@ -305,7 +317,7 @@ export const CurriculumListPage: React.FC = () => {
                 <th>Trạng thái &amp; Phiên bản</th>
                 <th className="t-num-col">Số môn</th>
                 <th className="t-num-col">Khóa học</th>
-                <th className="t-num-col">Học phí chuẩn (VNĐ)</th>
+                <th className="t-num-col">Học phí</th>
                 <th className="t-actions-col">Thao tác</th>
               </tr>
             </thead>
@@ -319,22 +331,33 @@ export const CurriculumListPage: React.FC = () => {
                 const tuition = typeof c.final_tuition_fee === 'number' ? c.final_tuition_fee : 0;
                 return (
                   <tr key={c.id}>
-                    <td className="t-code-col">{c.code}</td>
-                    <td>
-                      <div className="trn-cell-stack">
-                        <Link to={`/teaching/curricula/${c.id}`} className="t-course-table__link">
+                    <td className="t-code-col" style={{ fontSize: 13 }}>{c.code}</td>
+                    <td style={{ fontSize: 13 }}>
+                      <div className="trn-cell-stack" style={{ minWidth: 0, maxWidth: '100%' }}>
+                        <Link
+                          to={`/teaching/curricula/${c.id}`}
+                          className="t-course-table__link"
+                          style={{
+                            fontSize: 13,
+                            display: 'block',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                          title={c.title}
+                        >
                           <strong>{c.title}</strong>
                         </Link>
                         {c.description && (
                           <div
-                            className="t-muted t-small"
+                            className="t-muted"
                             title={c.description}
                             style={{
-                              display: '-webkit-box',
-                              WebkitLineClamp: 1,
-                              WebkitBoxOrient: 'vertical',
+                              fontSize: 11,
+                              whiteSpace: 'nowrap',
                               overflow: 'hidden',
-                              wordBreak: 'break-word',
+                              textOverflow: 'ellipsis',
+                              maxWidth: '100%',
                             }}
                           >
                             {c.description}
@@ -342,7 +365,7 @@ export const CurriculumListPage: React.FC = () => {
                         )}
                       </div>
                     </td>
-                    <td>
+                    <td style={{ fontSize: 12 }}>
                       <Badge kind="curriculumLifecycleStatus" value={effLifecycle}>
                         <span className="tabular-nums">
                           {label('curriculumLifecycleStatus', effLifecycle)}
@@ -350,9 +373,9 @@ export const CurriculumListPage: React.FC = () => {
                         </span>
                       </Badge>
                     </td>
-                    <td className="t-num-col tabular-nums">{c.subjects_count}</td>
-                    <td className="t-num-col tabular-nums">{c.cohorts_count}</td>
-                    <td className="t-num-col tabular-nums">{tuition > 0 ? fmtMoneyNumber(tuition) : '—'}</td>
+                    <td className="t-num-col tabular-nums" style={{ fontSize: 13 }}>{c.subjects_count}</td>
+                    <td className="t-num-col tabular-nums" style={{ fontSize: 13 }}>{c.cohorts_count}</td>
+                    <td className="t-num-col tabular-nums" style={{ fontSize: 13 }}>{tuition > 0 ? fmtMoneyNumber(tuition) : '—'}</td>
                     <td className="t-actions-col">
                       <div className="t-course-row-actions">
                         <Link

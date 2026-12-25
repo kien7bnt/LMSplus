@@ -36,6 +36,156 @@ function slugify(str) {
     .slice(0, 140) || `trang-${crypto.randomBytes(3).toString('hex')}`;
 }
 
+const WIKI_WORD_CHAR_RE = /[\p{L}\p{N}_]/u;
+const WIKI_SKIP_KEYS = new Set([
+  'id', 'block_id', 'lesson_id', 'course_id', 'resource_id', 'asset_id', 'question_id',
+  'bank_question_id', 'quiz_id', 'url', 'media_url', 'video_url', 'embed_url',
+  'thumbnail_url', 'src', 'href', 'file_name', 'mime_type', 'type', 'block_type',
+  'media_type', 'provider', 'style', 'color', 'align', 'aspect_ratio', 'language',
+  'slug', 'status', 'created_at', 'updated_at',
+]);
+
+function normWikiText(str) {
+  return String(str || '').normalize('NFC').trim().toLocaleLowerCase('vi');
+}
+
+function collectBlockText(node, out) {
+  if (node === null || node === undefined) return;
+  if (typeof node === 'string') {
+    const cleaned = node
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/https?:\/\/\S+/gi, ' ')
+      .trim();
+    if (cleaned) out.push(cleaned);
+    return;
+  }
+  if (Array.isArray(node)) {
+    for (const item of node) collectBlockText(item, out);
+    return;
+  }
+  if (typeof node === 'object') {
+    for (const [key, val] of Object.entries(node)) {
+      if (WIKI_SKIP_KEYS.has(key)) continue;
+      collectBlockText(val, out);
+    }
+  }
+}
+
+function matchesWikiTermWithBoundary(hayLower, termNorm) {
+  if (!termNorm || termNorm.length < 2) return false;
+  let from = 0;
+  while (from <= hayLower.length - termNorm.length) {
+    const idx = hayLower.indexOf(termNorm, from);
+    if (idx < 0) return false;
+    const prev = idx > 0 ? hayLower[idx - 1] : '';
+    const next = idx + termNorm.length < hayLower.length ? hayLower[idx + termNorm.length] : '';
+    const prevIsWord = prev ? WIKI_WORD_CHAR_RE.test(prev) : false;
+    const nextIsWord = next ? WIKI_WORD_CHAR_RE.test(next) : false;
+    if (!prevIsWord && !nextIsWord) return true;
+    from = idx + 1;
+  }
+  return false;
+}
+
+async function findWikiLinkedLessons(db, page, tags) {
+  const lessons = await db
+    .prepare(
+      `SELECT l.id, l.title, l.chapter_id, l.sort_order AS lesson_order,
+              ch.title AS chapter_title, ch.topic_id, ch.sort_order AS chapter_order,
+              t.title AS topic_title, t.sort_order AS topic_order
+       FROM lessons l
+       JOIN chapters ch ON ch.id = l.chapter_id
+       LEFT JOIN course_topics t ON t.id = ch.topic_id
+       WHERE ch.course_id = ? AND l.publish_status <> 'ARCHIVED' AND ch.status <> 'ARCHIVED'
+       ORDER BY COALESCE(t.sort_order, 0) ASC, ch.sort_order ASC, l.sort_order ASC, l.id ASC`
+    )
+    .all(page.course_id);
+  if (!lessons.length) return [];
+
+  const blocks = await db
+    .prepare(
+      `SELECT lb.lesson_id, lb.content_json
+       FROM lesson_blocks lb
+       JOIN lessons l ON l.id = lb.lesson_id
+       JOIN chapters ch ON ch.id = l.chapter_id
+       WHERE ch.course_id = ? AND l.publish_status <> 'ARCHIVED' AND ch.status <> 'ARCHIVED'`
+    )
+    .all(page.course_id);
+
+  const textByLesson = new Map();
+  for (const b of blocks) {
+    const parsed = safeJson(b.content_json, null);
+    if (!parsed) continue;
+    const chunks = [];
+    collectBlockText(parsed, chunks);
+    if (!chunks.length) continue;
+    const prev = textByLesson.get(b.lesson_id) || [];
+    prev.push(...chunks);
+    textByLesson.set(b.lesson_id, prev);
+  }
+
+  const termEntries = [];
+  const seenNorm = new Set();
+  for (const rawTag of tags) {
+    const label = String(rawTag || '').normalize('NFC').trim().replace(/^#+/, '').trim();
+    const norm = normWikiText(label);
+    if (norm.length >= 2 && !seenNorm.has(norm)) {
+      seenNorm.add(norm);
+      termEntries.push({ label, norm });
+    }
+  }
+  const titleLabel = String(page.title || '').normalize('NFC').trim();
+  const titleNorm = normWikiText(titleLabel);
+  if (titleNorm.length >= 2 && !seenNorm.has(titleNorm)) {
+    seenNorm.add(titleNorm);
+    termEntries.push({ label: titleLabel, norm: titleNorm });
+  }
+  const slugNorm = normWikiText(page.slug || '');
+  const explicitRe = /\[\[([^[\]|]+)(?:\|[^[\]]+)?\]\]/g;
+
+  const linked = [];
+  for (const l of lessons) {
+    const isDirect = Boolean(page.lesson_id && l.id === page.lesson_id);
+    const chunks = textByLesson.get(l.id) || [];
+    const combinedRaw = chunks.join('\n').normalize('NFC');
+    const combinedLower = combinedRaw.toLocaleLowerCase('vi');
+
+    let isExplicit = false;
+    const matchedTerms = [];
+    if (combinedRaw) {
+      explicitRe.lastIndex = 0;
+      let m;
+      while ((m = explicitRe.exec(combinedRaw)) !== null) {
+        const refNorm = normWikiText(m[1]);
+        if (refNorm && (refNorm === titleNorm || refNorm === slugNorm || seenNorm.has(refNorm))) {
+          isExplicit = true;
+          const displayRef = String(m[1]).trim();
+          if (displayRef && !matchedTerms.includes(displayRef)) matchedTerms.push(displayRef);
+        }
+      }
+      for (const entry of termEntries) {
+        if (matchesWikiTermWithBoundary(combinedLower, entry.norm) && !matchedTerms.includes(entry.label)) {
+          matchedTerms.push(entry.label);
+        }
+      }
+    }
+
+    if (isDirect || isExplicit || matchedTerms.length > 0) {
+      linked.push({
+        id: l.id,
+        title: l.title,
+        chapter_id: l.chapter_id,
+        chapter_title: l.chapter_title || '',
+        topic_id: l.topic_id || null,
+        topic_title: l.topic_title || '',
+        match_source: isDirect ? 'DIRECT' : isExplicit ? 'EXPLICIT' : 'AUTO_TERM',
+        matched_terms: matchedTerms,
+      });
+    }
+  }
+  return linked;
+}
+
 export async function buildCourseTree(db, courseId, { publishedOnly = false, bankScope = null } = {}) {
   await ensureCourseTopicsBackfill(db, courseId);
   const topics = await db
@@ -740,7 +890,16 @@ export function registerContentTreeAndSnapshotRoutes(route) {
   });
 
   route('GET', '/wiki/:pageId', async ({ db, user, params }) => {
-    const page = await db.prepare('SELECT * FROM course_wiki_pages WHERE id = ? AND deleted_at IS NULL').get(params.pageId);
+    const page = await db
+      .prepare(
+        `SELECT w.*, t.title AS topic_title, ch.title AS chapter_title, l.title AS lesson_title
+         FROM course_wiki_pages w
+         LEFT JOIN course_topics t ON t.id = w.topic_id
+         LEFT JOIN chapters ch ON ch.id = w.chapter_id
+         LEFT JOIN lessons l ON l.id = w.lesson_id
+         WHERE w.id = ? AND w.deleted_at IS NULL`
+      )
+      .get(params.pageId);
     if (!page) fail(404, 'WIKI_NOT_FOUND', 'Không tìm thấy trang Wiki.');
     const course = await requireCourse(db, page.course_id);
     const isStaffViewer = await canViewCourse(db, user, course);
@@ -753,6 +912,7 @@ export function registerContentTreeAndSnapshotRoutes(route) {
         .get(user.id, course.id);
       if (!enrolled || page.status !== 'PUBLISHED') fail(403, 'WIKI_ACCESS_DENIED', 'Bạn không có quyền xem trang Wiki này.');
     }
+    const tags = safeJson(page.tags_json, []);
     const revisions = await db
       .prepare('SELECT * FROM course_wiki_revisions WHERE page_id = ? ORDER BY revision_number DESC LIMIT 30')
       .all(page.id);
@@ -760,11 +920,13 @@ export function registerContentTreeAndSnapshotRoutes(route) {
     const related = relIds.length
       ? await db.prepare(`SELECT id, title, slug, summary FROM course_wiki_pages WHERE id IN (${relIds.map(() => '?').join(',')}) AND deleted_at IS NULL`).all(...relIds)
       : [];
+    const linkedLessons = await findWikiLinkedLessons(db, page, tags);
     return {
       ...page,
-      tags: safeJson(page.tags_json, []),
+      tags,
       related_page_ids: relIds,
       related_pages: related,
+      linked_lessons: linkedLessons,
       revisions,
       can_edit: await canEditCourseDraft(db, user, course),
     };

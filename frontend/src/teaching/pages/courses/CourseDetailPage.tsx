@@ -41,8 +41,8 @@ type Section = 'info' | 'content' | 'banks' | 'exam-bank' | 'classes' | 'version
 const COURSE_SECTIONS: Array<{ id: Section; label: string }> = [
   { id: 'info', label: 'Thông tin & Chuẩn đầu ra' },
   { id: 'content', label: 'Đề cương & Bài giảng' },
-  { id: 'banks', label: 'Ngân hàng học liệu' },
-  { id: 'exam-bank', label: 'Kho đề thi' },
+  { id: 'banks', label: 'Kho giảng dạy' },
+  { id: 'exam-bank', label: 'Kho khảo thí' },
   { id: 'classes', label: 'Lớp sử dụng' },
   { id: 'wiki', label: 'Wiki thuật ngữ' },
   { id: 'versions', label: 'Phiên bản & Ban hành' },
@@ -74,17 +74,17 @@ const COURSE_INFO_SUB_LABELS: Record<CourseInfoSubTab, string> = {
 
 const COURSE_BANK_TAB_LABELS: Record<string, string> = {
   questions: 'Ngân hàng câu hỏi',
-  assignments: 'Ngân hàng bài tập',
-  exam_templates: 'Ngân hàng bài kiểm tra',
+  assessments: 'Ngân hàng bài tập/kiểm tra',
+  assignments: 'Ngân hàng bài tập/kiểm tra',
+  exam_templates: 'Ngân hàng bài tập/kiểm tra',
+  blueprints: 'Ma trận kiểm tra',
   resources: 'Ngân hàng tài liệu',
 };
 
 const COURSE_EXAM_BANK_TAB_LABELS: Record<string, string> = {
-  questions: 'Câu hỏi Khảo thí',
-  blueprints: 'Ma trận Đề thi',
-  paper_sets: 'Bộ đề gốc & Mã đề',
-  exam_templates: 'Ngân hàng bài kiểm tra',
-  assignments: 'Bài tập đánh giá',
+  questions: 'Ngân hàng câu hỏi',
+  blueprints: 'Ma trận đề thi',
+  paper_sets: 'Ngân hàng đề thi',
 };
 
 function formatUnofficialCoursePublishError(ex: unknown): string {
@@ -216,15 +216,15 @@ export const CourseDetailPage: React.FC = () => {
       if (section === 'banks') {
         return [
           ...base,
-          { label: 'Ngân hàng học liệu', to: `/teaching/courses/${courseId}?section=banks` },
+          { label: 'Kho giảng dạy', to: `/teaching/courses/${courseId}?section=banks` },
           { label: COURSE_BANK_TAB_LABELS[bankSubTab] || 'Ngân hàng câu hỏi' },
         ];
       }
       if (section === 'exam-bank') {
         return [
           ...base,
-          { label: 'Kho Đề thi', to: `/teaching/courses/${courseId}?section=exam-bank` },
-          { label: COURSE_EXAM_BANK_TAB_LABELS[bankSubTab] || 'Câu hỏi Khảo thí' },
+          { label: 'Kho khảo thí', to: `/teaching/courses/${courseId}?section=exam-bank` },
+          { label: COURSE_EXAM_BANK_TAB_LABELS[bankSubTab] || 'Ngân hàng câu hỏi' },
         ];
       }
       if (section === 'wiki') return [...base, { label: 'Wiki thuật ngữ' }];

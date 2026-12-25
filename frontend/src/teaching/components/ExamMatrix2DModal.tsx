@@ -8,6 +8,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AvailableChapterSlice,
+  BankScope,
   ExamBlueprintItem,
   ExamBlueprintValidationResult,
   QuestionDifficulty,
@@ -17,6 +18,7 @@ import {
   masterApi,
 } from '../api';
 import type { SimpleCourseOption } from '../pages/banks/BankWorkflowAndSharingPanels';
+import { CurriculumLocationCard } from '../pages/banks/tabs/shared';
 import { Badge, Btn, Field, Loading, Modal, Tone, errMsg, label, useAsync, useToast, UiSelect } from '../ui';
 import { IconPlus } from './Icons';
 
@@ -94,12 +96,17 @@ function makeDefaultSections(
 
 export const ExamMatrix2DBuilderModal: React.FC<{
   open: boolean;
+  bankScope?: BankScope;
   courses: SimpleCourseOption[];
+  lockedCourseId?: string;
   defaultCourseId: string;
   existing?: ExamBlueprintItem | null;
   onClose: () => void;
   onSaved: () => void;
-}> = ({ open, courses, defaultCourseId, existing = null, onClose, onSaved }) => {
+}> = ({ open, bankScope = 'EXAM_BANK', courses, lockedCourseId = '', defaultCourseId, existing = null, onClose, onSaved }) => {
+  const isExamVault = bankScope === 'EXAM_BANK';
+  const vaultLabel = isExamVault ? 'Kho khảo thí' : 'Kho giảng dạy';
+  const matrixLabel = isExamVault ? 'Ma trận đề thi' : 'Ma trận kiểm tra';
   const toast = useToast();
   const hydratedRef = useRef<string | null>(null);
 
@@ -139,8 +146,8 @@ export const ExamMatrix2DBuilderModal: React.FC<{
   const [err, setErr] = useState<string | null>(null);
 
   const inventoryReq = useAsync(
-    () => (open && courseId ? masterApi.getExamBankInventory(courseId) : Promise.resolve(null)),
-    [open, courseId]
+    () => (open && courseId ? masterApi.getExamBankInventory(courseId, bankScope) : Promise.resolve(null)),
+    [open, courseId, bankScope]
   );
   const inventory = inventoryReq.data;
   const availableChapters: AvailableChapterSlice[] = inventory?.chapter_slices || [];
@@ -400,7 +407,8 @@ export const ExamMatrix2DBuilderModal: React.FC<{
     try {
       const res = await masterApi.validateExamBlueprint({
         course_id: courseId,
-        title: title.trim() || 'Ma trận đề thi',
+        bank_scope: bankScope,
+        title: title.trim() || matrixLabel,
         duration_minutes: durationMinutes,
         matrix_config: buildMatrixConfigPayload(),
       });
@@ -428,7 +436,10 @@ export const ExamMatrix2DBuilderModal: React.FC<{
     try {
       const val = await runServerValidate();
       if (val && !val.is_valid) {
-        setErr(val.errors[0] || 'Kho Đề thi chưa đủ câu hỏi Chính thức theo các lát cắt đã chọn.');
+        setErr(
+          val.errors[0] ||
+            `${vaultLabel} chưa đủ câu hỏi${isExamVault ? ' Chính thức' : ''} theo các lát cắt đã chọn.`
+        );
         setSaving(false);
         return;
       }
@@ -445,6 +456,7 @@ export const ExamMatrix2DBuilderModal: React.FC<{
       } else {
         savedBp = await masterApi.createExamBlueprint({
           course_id: courseId,
+          bank_scope: bankScope,
           code: code.trim() || undefined,
           title: title.trim(),
           description: notes.trim(),
@@ -456,7 +468,7 @@ export const ExamMatrix2DBuilderModal: React.FC<{
       if (submitReview && savedBp.asset_id) {
         await masterApi.transitionAssetWorkflow(savedBp.asset_id, {
           action: 'SUBMIT_REVIEW',
-          comment: 'Gửi thẩm định ma trận đề thi từ Wizard',
+          comment: `Gửi thẩm định ${matrixLabel.toLowerCase()} từ Wizard`,
         });
       }
 
@@ -464,8 +476,8 @@ export const ExamMatrix2DBuilderModal: React.FC<{
         title: submitReview
           ? 'Đã lưu Ma trận & Gửi thẩm định thành công'
           : existing
-            ? 'Đã cập nhật Ma trận đề thi'
-            : 'Đã lưu bản nháp Ma trận đề thi',
+            ? `Đã cập nhật ${matrixLabel}`
+            : `Đã lưu bản nháp ${matrixLabel}`,
         tone: 'success',
       });
       onSaved();
@@ -499,7 +511,8 @@ export const ExamMatrix2DBuilderModal: React.FC<{
     <Modal
       onClose={onClose}
       width={1080}
-      title={existing ? 'Chỉnh Sửa Ma Trận Đề Thi' : 'Khởi Tạo Ma Trận Đề Thi'}
+      titleBadge={<Badge kind="bankScope" value={bankScope} />}
+      title={existing ? `Chỉnh sửa ${matrixLabel}` : `Khởi tạo ${matrixLabel}`}
       footer={
         <div className="em-wizard-modal-footer">
           {step > 1 ? (
@@ -596,20 +609,14 @@ export const ExamMatrix2DBuilderModal: React.FC<{
         {/* BƯỚC 1: CHỌN MÔN HỌC & THIẾT LẬP CHUNG */}
         {step === 1 && (
           <div className="t-stack" style={{ gap: 14 }}>
+            <CurriculumLocationCard
+              courses={courses}
+              courseId={courseId}
+              hideCourseSelect={Boolean(lockedCourseId || existing)}
+              courseOnly
+              onChange={(next) => handleCourseChange(next.courseId)}
+            />
             <div className="t-form-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))' }}>
-              <Field label="Môn học áp dụng *">
-                <UiSelect
-                  className="t-input"
-                  value={courseId}
-                  disabled={Boolean(existing)}
-                  onChange={(e) => handleCourseChange(e.target.value)}
-                >
-                  <option value="">Chọn môn học…</option>
-                  {courses.map((c) => (
-                    <option key={c.id} value={c.id}>{c.code} - {c.title}</option>
-                  ))}
-                </UiSelect>
-              </Field>
               <Field label="Thời lượng làm bài (phút) *">
                 <input
                   type="number"
@@ -634,12 +641,12 @@ export const ExamMatrix2DBuilderModal: React.FC<{
             </div>
 
             <div className="t-form-grid">
-              <Field label="Tên Ma trận Đề thi *">
+              <Field label={`Tên ${matrixLabel} *`}>
                 <input
                   className="t-input"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="VD: Ma trận đề thi Giữa kỳ"
+                  placeholder={`VD: ${matrixLabel} Giữa kỳ`}
                 />
               </Field>
               <Field label="Mã Ma trận (tùy chọn)">
@@ -710,20 +717,24 @@ export const ExamMatrix2DBuilderModal: React.FC<{
             <div className="em-wizard-box">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 8 }}>
                 <span className="t-small" style={{ fontWeight: 700 }}>
-                  Tồn kho câu hỏi Chính thức (OFFICIAL) trong Kho Khảo thí
+                  {isExamVault
+                    ? `Tồn kho câu hỏi Chính thức trong ${vaultLabel}`
+                    : `Tồn kho câu hỏi khả dụng trong ${vaultLabel}`}
                 </span>
                 {inventory && (
                   <span className="t-small t-muted tabular-nums">
-                    {inventory.total_official} câu Chính thức / {inventory.total_all} tổng câu
+                    {isExamVault
+                      ? `${inventory.total_official} câu Chính thức / ${inventory.total_all} tổng câu`
+                      : `${inventory.total_all} câu hỏi trong kho`}
                   </span>
                 )}
               </div>
               {inventoryReq.loading && <Loading rows={2} />}
               {!inventoryReq.loading && inventory && (
                 <>
-                  {Number(inventory.total_unofficial || 0) > 0 && (
+                  {isExamVault && Number(inventory.total_unofficial || 0) > 0 && (
                     <div className="m-semantic-notice" data-tone="info" style={{ padding: 10, marginBottom: 8 }}>
-                      Có <strong>{inventory.total_unofficial}</strong> câu hỏi trong Kho Khảo thí chưa đạt trạng thái <strong>Chính thức</strong> nên không được tính vào tồn kho sinh đề.
+                      Có <strong>{inventory.total_unofficial}</strong> câu hỏi trong {vaultLabel} chưa đạt trạng thái <strong>Chính thức</strong> nên không được tính vào tồn kho sinh đề.
                     </div>
                   )}
                   <div className="em-wizard-ch-preview-grid">
@@ -731,7 +742,7 @@ export const ExamMatrix2DBuilderModal: React.FC<{
                       <div key={ch.chapter_id} className="em-wizard-ch-preview">
                         <div className="t-small" style={{ fontWeight: 700 }}>{ch.chapter_name}</div>
                         <div className="t-small t-muted tabular-nums">
-                          {ch.total_questions} câu Chính thức · {ch.slices.length} lát cắt
+                          {ch.total_questions} câu {isExamVault ? 'Chính thức' : 'khả dụng'} · {ch.slices.length} lát cắt
                         </div>
                       </div>
                     ))}
@@ -971,7 +982,7 @@ export const ExamMatrix2DBuilderModal: React.FC<{
                                   <tr>
                                     <td />
                                     <td colSpan={7} className="t-small t-muted" style={{ fontStyle: 'italic' }}>
-                                      Chương này chưa có câu hỏi Chính thức nào trong Kho Khảo thí.
+                                      Chương này chưa có câu hỏi{isExamVault ? ' Chính thức' : ''} nào trong {vaultLabel}.
                                     </td>
                                   </tr>
                                 ) : (
@@ -1139,7 +1150,7 @@ export const ExamMatrix2DBuilderModal: React.FC<{
               <div className="m-semantic-notice" data-tone={validation.is_valid ? 'success' : 'danger'}>
                 {validation.is_valid ? (
                   <div>
-                    <strong>Kho Khảo thí đạt 100% điều kiện sinh đề!</strong> ({validation.total_questions} câu Chính thức · {validation.total_points}đ)
+                    <strong>{vaultLabel} đạt 100% điều kiện sinh đề!</strong> ({validation.total_questions} câu{isExamVault ? ' Chính thức' : ''} · {validation.total_points}đ)
                   </div>
                 ) : (
                   <div>
@@ -1177,6 +1188,7 @@ export const ExamMatrixDetailModal: React.FC<{
     <Modal
       onClose={onClose}
       width={920}
+      titleBadge={<Badge kind="bankScope" value={blueprint.bank_scope || 'EXAM_BANK'} />}
       title={`${blueprint.code} — ${blueprint.title}`}
       footer={
         <div className="t-actions" style={{ justifyContent: 'space-between', width: '100%' }}>

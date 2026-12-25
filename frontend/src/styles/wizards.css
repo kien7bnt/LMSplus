@@ -223,7 +223,7 @@
 /* Two-Pane Picker Modal (Select from Library & Step 3 Assign Learners) */
 .trn-picker-split {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 256px;
+  grid-template-columns: minmax(0, 1fr) 300px;
   gap: 14px;
   align-items: stretch;
   min-height: 280px;
@@ -491,3 +491,200 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Scoped compact density for CurriculumCreateWizardModal (Steps 2 & 3) */
+.ccw-stage-card {
+  padding: 12px 16px;
+  gap: 8px;
+}
+
+.ccw-stage-card__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.ccw-stage-card__title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.ccw-stage-card__sub {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.ccw-stage-card__form {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ccw-stage-card__input {
+  width: 250px;
+  height: 32px;
+  min-height: 32px;
+  padding: 4px 10px;
+  font-size: 12.5px;
+}
+
+.ccw-stage-card__btn {
+  min-height: 32px;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.ccw-stage-card .trn-filter-chip {
+  min-height: 24px;
+  padding: 2px 6px 2px 9px;
+  font-size: 12px;
+  gap: 4px;
+}
+
+.ccw-stage-card .trn-filter-chip__remove {
+  width: 16px;
+  height: 16px;
+}
+
+.ccw-picker-card {
+  padding: 12px 16px;
+  gap: 10px;
+}
+
+.ccw-picker-card .trn-picker-split {
+  grid-template-columns: minmax(0, 1fr) 350px;
+  gap: 10px;
+  min-height: 220px;
+}
+
+@media (max-width: 720px) {
+  .ccw-picker-card .trn-picker-split {
+    grid-template-columns: 1fr;
+    min-height: 0;
+  }
+}
+
+.ccw-picker-card .trn-picker-left {
+  gap: 8px;
+}
+
+.ccw-picker-card .trn-picker-left input {
+  min-height: 32px;
+  height: 32px;
+  font-size: 12.5px;
+}
+
+.ccw-picker-card .trn-picker-scroll {
+  max-height: 230px;
+}
+
+.ccw-picker-card .trn-picker-row {
+  padding: 7px 10px;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.ccw-picker-card .trn-picker-row .t-btn--small {
+  min-height: 28px;
+  padding: 0 9px;
+  font-size: 12px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ccw-picker-card .trn-picker-right {
+  padding: 10px;
+  gap: 8px;
+}
+
+.ccw-picker-card .trn-picker-right__head {
+  font-size: 12.5px;
+}
+
+.ccw-picker-card .trn-picker-selected-list {
+  max-height: 210px;
+  gap: 6px;
+}
+
+.ccw-selected-item {
+  padding: 7px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ccw-selected-item__title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ccw-selected-item__controls {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.ccw-selected-item__req-select {
+  flex: 0 0 112px;
+  min-width: 0;
+}
+
+.ccw-criteria-card {
+  padding: 14px 16px;
+  gap: 10px;
+}
+
+.ccw-criteria-card .trn-toggle-list {
+  gap: 8px;
+}
+
+.ccw-criteria-card .trn-toggle-card {
+  border-radius: var(--radius-md);
+}
+
+.ccw-criteria-card .trn-toggle-card__head {
+  padding: 10px 14px;
+  gap: 10px;
+}
+
+.ccw-criteria-card .trn-toggle-card__meta {
+  gap: 10px;
+}
+
+.ccw-criteria-card .trn-toggle-card__title {
+  font-size: 13px;
+}
+
+.ccw-criteria-card .trn-toggle-card__desc {
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.ccw-criteria-card .trn-toggle-card__body {
+  padding: 10px 14px;
+  gap: 10px;
+}
+
+.ccw-criteria-card .t-form-grid {
+  gap: 10px;
+}
+
+.ccw-criteria-card .t-field__label {
+  font-size: 12px;
+}
+

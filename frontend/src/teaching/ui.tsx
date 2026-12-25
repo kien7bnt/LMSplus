@@ -553,7 +553,7 @@ const LABELS: Record<string, Record<string, [string, string]>> = {
     CUSTOM: ['Tùy chỉnh', 'info'],
   },
   assetWorkflow: {
-    DRAFT: ['Bản nháp', 'warning'],
+    DRAFT: ['Bản nháp', 'info'],
     REVIEW: ['Chờ thẩm định', 'warning'],
     APPROVED: ['Đã duyệt (chờ công bố)', 'info'],
     OFFICIAL: ['Chính thức', 'success'],
@@ -565,8 +565,8 @@ const LABELS: Record<string, Record<string, [string, string]>> = {
     STANDALONE: ['Ngoài khung (dữ liệu cũ)', 'warning'],
   },
   bankScope: {
-    TEACHING_BANK: ['Ngân hàng Giảng dạy', 'info'],
-    EXAM_BANK: ['Kho Đề thi', 'warning'],
+    TEACHING_BANK: ['Kho giảng dạy', 'info'],
+    EXAM_BANK: ['Kho khảo thí', 'warning'],
   },
   assetPermissionRole: {
     OWNER: ['Chủ sở hữu', 'success'],
@@ -832,11 +832,12 @@ export function unlockBodyScroll() {
 
 export const Modal: React.FC<{
   title: string;
+  titleBadge?: React.ReactNode;
   onClose: () => void;
   children: React.ReactNode;
   footer?: React.ReactNode;
   width?: number;
-}> = ({ title, onClose, children, footer, width = 640 }) => {
+}> = ({ title, titleBadge, onClose, children, footer, width = 640 }) => {
   const ref = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -863,7 +864,10 @@ export const Modal: React.FC<{
     <div className="t-modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="t-modal" role="dialog" aria-modal="true" aria-label={title} style={{ maxWidth: `min(${width}px, calc(100vw - 24px))` }} ref={ref}>
         <div className="t-modal__head">
-          <h2>{title}</h2>
+          <div className="t-modal__title-wrap">
+            {titleBadge && <div className="t-modal__eyebrow">{titleBadge}</div>}
+            <h2>{title}</h2>
+          </div>
           <button type="button" className="t-icon-btn t-modal__close t-icon-action--danger" aria-label="Đóng" onClick={onClose}>
             <IconX size={18} />
           </button>

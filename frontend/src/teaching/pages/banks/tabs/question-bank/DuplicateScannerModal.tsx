@@ -3,11 +3,11 @@
  * Đối chiếu độ tương đồng tiếng Việt + công thức với toàn bộ kho được phép.
  */
 import React, { useEffect, useState } from 'react';
-import { BankScope, DuplicateQuestionScanResult, masterApi } from '../api';
-import type { SimpleCourseOption } from '../pages/banks/BankWorkflowAndSharingPanels';
-import { MathText } from './LatexSupport';
-import { IconArrowLeft } from './Icons';
-import { Badge, Btn, ConfirmDialog, Field, Modal, errMsg, label, useToast, UiSelect } from '../ui';
+import { BankScope, DuplicateQuestionScanResult, masterApi } from '../../../../api';
+import type { SimpleCourseOption } from '../../BankWorkflowAndSharingPanels';
+import { MathText } from '../../../../components/LatexSupport';
+import { IconArrowLeft } from '../../../../components/Icons';
+import { Badge, Btn, ConfirmDialog, Field, Modal, errMsg, label, useToast, UiSelect } from '../../../../ui';
 
 interface DuplicateScannerModalProps {
   open: boolean;
@@ -78,6 +78,16 @@ export const DuplicateScannerModal: React.FC<DuplicateScannerModalProps> = ({
   return (
     <>
       <Modal
+        titleBadge={
+          bankScope === 'ALL' ? (
+            <>
+              <Badge kind="bankScope" value="TEACHING_BANK" />
+              <Badge kind="bankScope" value="EXAM_BANK" />
+            </>
+          ) : (
+            <Badge kind="bankScope" value={bankScope} />
+          )
+        }
         title="Quét trùng lặp câu hỏi trong Ngân hàng"
         onClose={onClose}
         width={780}
@@ -111,9 +121,9 @@ export const DuplicateScannerModal: React.FC<DuplicateScannerModalProps> = ({
 
           <Field label="Phạm vi kho">
             <UiSelect className="t-input" value={bankScope} onChange={(e) => setBankScope(e.target.value as BankScope | 'ALL')}>
-              <option value="ALL">Cả Kho Giảng dạy &amp; Kho Đề thi</option>
-              <option value="TEACHING_BANK">Chỉ Ngân hàng Giảng dạy</option>
-              <option value="EXAM_BANK">Chỉ Kho Đề thi &amp; Khảo thí</option>
+              <option value="ALL">Cả Kho giảng dạy &amp; Kho khảo thí</option>
+              <option value="TEACHING_BANK">Chỉ Kho giảng dạy</option>
+              <option value="EXAM_BANK">Chỉ Kho khảo thí</option>
             </UiSelect>
           </Field>
 

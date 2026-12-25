@@ -12,9 +12,9 @@ import {
   QuestionDifficulty,
   QuestionType,
   masterApi,
-} from '../api';
-import type { SimpleCourseOption } from '../pages/banks/BankWorkflowAndSharingPanels';
-import { Btn, Field, Modal, Tone, UiSelect, errMsg, useToast } from '../ui';
+} from '../../../../api';
+import type { SimpleCourseOption } from '../../BankWorkflowAndSharingPanels';
+import { Badge, Btn, Field, Modal, UiSelect, errMsg, useToast } from '../../../../ui';
 import {
   IconArrowDown,
   IconArrowLeft,
@@ -33,10 +33,11 @@ import {
   IconShuffle,
   IconTextCursor,
   IconTrash,
-} from './Icons';
-import { LatexInputControl } from './LatexSupport';
-import { QuestionMediaControl } from './QuestionMediaControl';
-import { OutcomeMultiSelectField } from './OutcomeHelpers';
+} from '../../../../components/Icons';
+import { CurriculumLocationCard } from '../shared';
+import { LatexInputControl } from '../../../../components/LatexSupport';
+import { QuestionMediaControl } from '../../../../components/QuestionMediaControl';
+import { OutcomeMultiSelectField } from '../../../../components/OutcomeHelpers';
 import {
   QuestionDraft,
   QuestionStudentPreview,
@@ -45,7 +46,7 @@ import {
   draftFromQuestionSpec,
   serializeQuestionDraft,
   validateQuestionDraft,
-} from './QuestionSubEditors';
+} from '../../../../components/QuestionSubEditors';
 
 export interface DesignerLessonOption {
   lessonId: string;
@@ -54,7 +55,7 @@ export interface DesignerLessonOption {
   courseTitle: string;
   topicId?: string;
   topicTitle?: string;
-  chapterId: string;
+  chapterId?: string;
   chapterTitle: string;
   lessonTitle: string;
   label?: string;
@@ -136,6 +137,7 @@ export interface QuestionDesignerModalProps {
   defaultTopicId?: string;
   defaultChapterId?: string;
   defaultLessonId?: string;
+  lockedCourseId?: string;
   existing?: BankQuestionRow | null;
   onClose: () => void;
   onSaved: (saved: BankQuestionRow, wasEdit: boolean) => void;
@@ -150,6 +152,7 @@ export const QuestionDesignerModal: React.FC<QuestionDesignerModalProps> = ({
   defaultTopicId = '',
   defaultChapterId = '',
   defaultLessonId = '',
+  lockedCourseId = '',
   existing,
   onClose,
   onSaved,
@@ -187,9 +190,6 @@ export const QuestionDesignerModal: React.FC<QuestionDesignerModalProps> = ({
   const [topicId, setTopicId] = useState<string>(existing?.topic_id || initialLessonMatch?.topicId || defaultTopicId || '');
   const [chapterId, setChapterId] = useState<string>(existing?.chapter_id || initialLessonMatch?.chapterId || defaultChapterId || '');
   const [lessonId, setLessonId] = useState<string>(existing?.lesson_id || initialLessonMatch?.lessonId || '');
-  const [showLocationPicker, setShowLocationPicker] = useState<boolean>(
-    bankScope === 'TEACHING_BANK' ? !Boolean(existing?.lesson_id || initialLessonMatch?.lessonId) : !Boolean(initialCourseId)
-  );
 
   // Metadata
   const [difficulty, setDifficulty] = useState<QuestionDifficulty>(existing?.difficulty || 'MEDIUM');
@@ -210,69 +210,14 @@ export const QuestionDesignerModal: React.FC<QuestionDesignerModalProps> = ({
       if (firstInCourse) {
         setCourseId(firstInCourse.courseId);
         setTopicId(firstInCourse.topicId || '');
-        setChapterId(firstInCourse.chapterId);
+        setChapterId(firstInCourse.chapterId || '');
         setLessonId(firstInCourse.lessonId);
       }
     }
   }, [isEdit, bankScope, lessonId, courseId, lessonOptions]);
 
-  const activeTreeCourse = useMemo(
-    () => treeCourses.find((c) => c.id === courseId) || null,
-    [treeCourses, courseId]
-  );
-
-  const courseLessons = useMemo(
-    () => lessonOptions.filter((l) => !courseId || l.courseId === courseId),
-    [lessonOptions, courseId]
-  );
-
-  const chapterChoices = useMemo(() => {
-    if (!activeTreeCourse) {
-      const map = new Map<string, { id: string; title: string; topicId: string }>();
-      for (const l of courseLessons) {
-        if (!map.has(l.chapterId)) {
-          map.set(l.chapterId, { id: l.chapterId, title: l.chapterTitle, topicId: l.topicId || '' });
-        }
-      }
-      return Array.from(map.values());
-    }
-    const out: Array<{ id: string; title: string; topicId: string }> = [];
-    for (const tp of activeTreeCourse.topics || []) {
-      for (const ch of tp.chapters || []) {
-        out.push({
-          id: ch.id,
-          title: tp.title ? `${tp.title} › ${ch.title}` : ch.title,
-          topicId: tp.id === '__unassigned__' ? '' : tp.id,
-        });
-      }
-    }
-    return out;
-  }, [activeTreeCourse, courseLessons]);
-
-  const filteredLessons = useMemo(() => {
-    if (!chapterId) return courseLessons;
-    return courseLessons.filter((l) => l.chapterId === chapterId);
-  }, [courseLessons, chapterId]);
-
-  const selectedCourseObj = courses.find((c) => c.id === courseId) || activeTreeCourse;
-  const selectedLessonObj = lessonOptions.find((l) => l.lessonId === lessonId);
-  const selectedChapterObj = chapterChoices.find((c) => c.id === chapterId);
-
-  const locationSummaryText = useMemo(() => {
-    if (!selectedCourseObj) return 'Chưa chọn môn học (khuyến nghị chọn môn học bên dưới)';
-    const courseLabel = `${selectedCourseObj.code} — ${selectedCourseObj.title}`;
-    if (selectedLessonObj) {
-      return `${courseLabel} › ${selectedLessonObj.chapterTitle} › ${selectedLessonObj.lessonTitle}`;
-    }
-    if (selectedChapterObj) {
-      return `${courseLabel} › ${selectedChapterObj.title}`;
-    }
-    return `${courseLabel} (Câu hỏi cấp Môn học)`;
-  }, [selectedCourseObj, selectedLessonObj, selectedChapterObj]);
-
   const activeTypeMeta =
     QUESTION_TYPE_CARDS.find((c) => c.type === draft.question_type) || QUESTION_TYPE_CARDS[0];
-  const ActiveIcon = activeTypeMeta.icon;
 
   const handleSelectType = (nextType: QuestionType) => {
     if (nextType === draft.question_type) {
@@ -340,12 +285,10 @@ export const QuestionDesignerModal: React.FC<QuestionDesignerModalProps> = ({
     setErr(null);
     if (!courseId) {
       setErr('Vui lòng chọn Môn học trước khi lưu.');
-      setShowLocationPicker(true);
       return;
     }
     if (bankScope === 'TEACHING_BANK' && !lessonId) {
-      setErr('Kho Giảng dạy yêu cầu chọn Bài học đích (nút lá) để gắn câu hỏi.');
-      setShowLocationPicker(true);
+      setErr('Kho giảng dạy yêu cầu chọn Bài học đích (nút lá) để gắn câu hỏi.');
       return;
     }
     const validationErr = validateQuestionDraft(draft);
@@ -398,6 +341,7 @@ export const QuestionDesignerModal: React.FC<QuestionDesignerModalProps> = ({
 
   return (
     <Modal
+      titleBadge={<Badge kind="bankScope" value={bankScope} />}
       title={modalTitle}
       onClose={onClose}
       width={step === 'type' ? 820 : 940}
@@ -474,132 +418,24 @@ export const QuestionDesignerModal: React.FC<QuestionDesignerModalProps> = ({
 
       {step === 'form' && (
         <div className="qd-form-root">
-          {/* Active type badge + scope indicator */}
-          <div className="qd-type-banner">
-            <div className="qd-type-banner__left">
-              <span className="qd-type-banner__icon" aria-hidden="true">
-                <ActiveIcon size={16} />
-              </span>
-              <div>
-                <strong>{activeTypeMeta.label}</strong>
-                <span className="t-small t-muted"> — {activeTypeMeta.desc}</span>
-              </div>
-            </div>
-            <Tone tone={bankScope === 'EXAM_BANK' ? 'warning' : 'info'}>
-              {bankScope === 'EXAM_BANK' ? 'Kho Đề thi (Bản nháp)' : 'Kho Giảng dạy'}
-            </Tone>
-          </div>
-
-          {/* Curriculum Location Card (Vị trí gắn trong đề cương) */}
-          <div className="qd-location-card">
-            <div className="qd-location-card__head">
-              <div className="qd-location-card__info">
-                <span className="qd-location-card__icon" aria-hidden="true">
-                  <IconLayers size={15} />
-                </span>
-                <div className="qd-location-card__texts">
-                  <span className="qd-location-card__eyebrow">VỊ TRÍ GẮN TRONG ĐỀ CƯƠNG MÔN HỌC</span>
-                  <strong className="qd-location-card__path">{locationSummaryText}</strong>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="em-qact-btn"
-                onClick={() => setShowLocationPicker((v) => !v)}
-              >
-                {showLocationPicker ? 'Thu gọn' : 'Thay đổi vị trí'}
-              </button>
-            </div>
-
-            {showLocationPicker && (
-              <div className="qd-location-card__grid">
-                <Field label="Môn học" required>
-                  <UiSelect
-                    className="t-input t-input--sm"
-                    value={courseId}
-                    disabled={isEdit}
-                    onChange={(e) => {
-                      const nextCid = e.target.value;
-                      setCourseId(nextCid);
-                      setOutcomeIds([]);
-                      setTopicId('');
-                      setChapterId('');
-                      const firstLesson = lessonOptions.find((l) => l.courseId === nextCid);
-                      if (bankScope === 'TEACHING_BANK' && firstLesson) {
-                        setTopicId(firstLesson.topicId || '');
-                        setChapterId(firstLesson.chapterId);
-                        setLessonId(firstLesson.lessonId);
-                      } else {
-                        setLessonId('');
-                      }
-                    }}
-                  >
-                    <option value="">-- Chọn môn học --</option>
-                    {courses.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.code} — {c.title}
-                      </option>
-                    ))}
-                  </UiSelect>
-                </Field>
-
-                <Field label="Chương / Chủ đề">
-                  <UiSelect
-                    className="t-input t-input--sm"
-                    value={chapterId}
-                    disabled={!courseId}
-                    onChange={(e) => {
-                      const nextChId = e.target.value;
-                      const chObj = chapterChoices.find((c) => c.id === nextChId);
-                      setChapterId(nextChId);
-                      setTopicId(chObj?.topicId || '');
-                      const firstInCh = lessonOptions.find(
-                        (l) => l.courseId === courseId && l.chapterId === nextChId
-                      );
-                      if (bankScope === 'TEACHING_BANK') {
-                        setLessonId(firstInCh?.lessonId || '');
-                      } else {
-                        setLessonId('');
-                      }
-                    }}
-                  >
-                    <option value="">-- Cấp môn học / Chưa chọn chương --</option>
-                    {chapterChoices.map((ch) => (
-                      <option key={ch.id} value={ch.id}>
-                        {ch.title}
-                      </option>
-                    ))}
-                  </UiSelect>
-                </Field>
-
-                <Field label="Bài học (nút lá)" required={bankScope === 'TEACHING_BANK'}>
-                  <UiSelect
-                    className="t-input t-input--sm"
-                    value={lessonId}
-                    disabled={!courseId}
-                    onChange={(e) => {
-                      const nextLid = e.target.value;
-                      setLessonId(nextLid);
-                      const lObj = lessonOptions.find((l) => l.lessonId === nextLid);
-                      if (lObj) {
-                        setChapterId(lObj.chapterId);
-                        setTopicId(lObj.topicId || '');
-                      }
-                    }}
-                  >
-                    <option value="">
-                      {bankScope === 'EXAM_BANK' ? '-- Toàn môn / Theo chương --' : '-- Chọn bài học --'}
-                    </option>
-                    {filteredLessons.map((l) => (
-                      <option key={l.lessonId} value={l.lessonId}>
-                        {l.chapterTitle} › {l.lessonTitle}
-                      </option>
-                    ))}
-                  </UiSelect>
-                </Field>
-              </div>
-            )}
-          </div>
+          <CurriculumLocationCard
+            courses={courses}
+            treeCourses={treeCourses}
+            lessonOptions={lessonOptions}
+            courseId={courseId}
+            topicId={topicId}
+            chapterId={chapterId}
+            lessonId={lessonId}
+            hideCourseSelect={Boolean(lockedCourseId || isEdit)}
+            requireLesson={bankScope === 'TEACHING_BANK'}
+            onChange={(next) => {
+              if (next.courseId !== courseId) setOutcomeIds([]);
+              setCourseId(next.courseId);
+              setTopicId(next.topicId);
+              setChapterId(next.chapterId);
+              setLessonId(next.lessonId);
+            }}
+          />
 
           {/* =================================================================
            * CHẾ ĐỘ CÂU HỎI CHÙM (Ngữ cảnh + Media + Danh sách câu con)

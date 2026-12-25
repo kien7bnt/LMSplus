@@ -765,6 +765,8 @@ export async function ensureTrainingLifecycleSchema(db) {
   await addColumn(db, 'class_exam_attempts', 'variant_code', 'TEXT NULL');
   await addColumn(db, 'class_exam_attempts', 'option_shuffles_json', "TEXT NOT NULL DEFAULT '{}'");
   await addColumn(db, 'exam_blueprints', 'matrix_config_json', "TEXT NOT NULL DEFAULT '{}'");
+  await addColumn(db, 'exam_blueprints', 'bank_scope', "TEXT NOT NULL DEFAULT 'EXAM_BANK'");
+  await db.exec('CREATE INDEX IF NOT EXISTS idx_exam_blueprints_scope ON exam_blueprints(course_id, bank_scope, workflow_status, deleted_at)');
   await addColumn(db, 'course_exam_templates', 'bank_scope', "TEXT NOT NULL DEFAULT 'EXAM_BANK'");
   await addColumn(db, 'course_exam_templates', 'asset_id', 'TEXT NULL');
   await addColumn(db, 'course_exam_templates', 'workflow_status', "TEXT NOT NULL DEFAULT 'OFFICIAL'");

@@ -202,8 +202,6 @@
   padding: 3px 9px;
   border: none;
   border-radius: var(--radius-pill);
-  background: var(--brand-tint);
-  color: var(--brand-ink);
   box-shadow: none;
   font-size: 12px;
   font-weight: 600;
@@ -233,6 +231,7 @@
 }
 
 /* 1. Xanh dương (Blue — mặc định cho info, accent, neutral, muted & tag phân loại) */
+.t-badge,
 .t-badge--info,
 .t-badge--accent,
 .t-badge--muted,

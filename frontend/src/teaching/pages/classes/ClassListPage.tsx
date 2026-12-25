@@ -165,7 +165,7 @@ export const ClassListPage: React.FC = () => {
             ariaLabel="Lọc theo trạng thái lớp môn học"
           />
         </div>
-        <div className="trn-filter-row__select">
+        <div className="trn-filter-row__select" style={{ flex: '1 1 240px', maxWidth: 320 }}>
           <SearchableSelect
             value={cohortId}
             onChange={(val) => updateParam('cohort_id', val)}
@@ -175,7 +175,7 @@ export const ClassListPage: React.FC = () => {
             ariaLabel="Lọc theo khóa học"
           />
         </div>
-        <div className="trn-filter-row__select">
+        <div className="trn-filter-row__select" style={{ flex: '1 1 240px', maxWidth: 320 }}>
           <SearchableSelect
             value={courseId}
             onChange={(val) => updateParam('course_id', val)}
@@ -303,12 +303,42 @@ export const ClassListPage: React.FC = () => {
           ) : (
             <div className="t-table-card" aria-busy={listReq.loading}>
               <div className="t-table-wrap t-class-list-wrap">
-                <table className="t-table t-course-table t-sub-compact t-class-list-table">
+                <table
+                  className="t-table t-course-table t-sub-compact t-class-list-table"
+                  style={{ tableLayout: 'fixed', width: '100%', minWidth: focusAssessment ? 1320 : 1220 }}
+                >
+                  <colgroup>
+                    {focusAssessment ? (
+                      <>
+                        <col style={{ width: '9%' }} />
+                        <col style={{ width: '15%' }} />
+                        <col style={{ width: '12%' }} />
+                        <col style={{ width: '9%' }} />
+                        <col style={{ width: '13%' }} />
+                        <col style={{ width: '6%' }} />
+                        <col style={{ width: '6%' }} />
+                        <col style={{ width: '8%' }} />
+                        <col style={{ width: '22%' }} />
+                      </>
+                    ) : (
+                      <>
+                        <col style={{ width: '8%' }} />
+                        <col style={{ width: '18%' }} />
+                        <col style={{ width: '18%' }} />
+                        <col style={{ width: '13%' }} />
+                        <col style={{ width: '14%' }} />
+                        <col style={{ width: '6%' }} />
+                        <col style={{ width: '6%' }} />
+                        <col style={{ width: '8%' }} />
+                        <col style={{ width: '9%' }} />
+                      </>
+                    )}
+                  </colgroup>
                   <thead>
                     <tr>
                       <th className="t-code-col">Mã lớp</th>
                       <th>Tên lớp &amp; Môn học</th>
-                      <th className="t-code-col">Khóa học</th>
+                      <th>Khóa học</th>
                       <th>Giảng viên</th>
                       <th className="t-date-col">Thời gian</th>
                       <th className="t-num-col">Học viên</th>
@@ -324,52 +354,89 @@ export const ClassListPage: React.FC = () => {
                       const isUnused = cls.status === 'DRAFT' || (cls.student_count === 0 && cls.sessions_total === 0);
                       const isCohortLinked = Boolean(cls.cohort_id || cls.cohort?.id);
                       const canDelete = canManage && isUnused && !isCohortLinked;
+                      const courseSubtitle = cls.course ? `${cls.course.code} · ${cls.course.title}` : '';
                       return (
                         <tr key={cls.id}>
-                          <td className="t-code-col">{cls.code}</td>
-                          <td>
-                            <div className="trn-cell-stack">
-                              <Link to={`/teaching/classes/${cls.id}`} className="t-course-table__link">
+                          <td className="t-code-col" style={{ fontSize: 13 }}>{cls.code}</td>
+                          <td style={{ fontSize: 13 }}>
+                            <div className="trn-cell-stack" style={{ minWidth: 0, maxWidth: '100%' }}>
+                              <Link
+                                to={`/teaching/classes/${cls.id}`}
+                                className="t-course-table__link"
+                                style={{
+                                  fontSize: 13,
+                                  display: 'block',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
+                                title={cls.title}
+                              >
                                 <strong>{cls.title}</strong>
                               </Link>
-                              {cls.course && (
-                                <div className="t-muted t-small">
-                                  {cls.course.code} · {cls.course.title}
+                              {courseSubtitle && (
+                                <div
+                                  className="t-muted"
+                                  title={courseSubtitle}
+                                  style={{
+                                    fontSize: 11,
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    maxWidth: '100%',
+                                  }}
+                                >
+                                  {courseSubtitle}
                                 </div>
                               )}
                             </div>
                           </td>
-                          <td className="t-code-col">
+                          <td style={{ fontSize: 13 }}>
                             {cls.cohort ? (
                               <Link
                                 className="t-course-table__link"
                                 to={`/teaching/cohorts/${cls.cohort.id}`}
+                                title={`${cls.cohort.code} · ${cls.cohort.title}`}
+                                style={{
+                                  fontSize: 13,
+                                  display: 'block',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
                               >
-                                {cls.cohort.code}
+                                {cls.cohort.title}
                               </Link>
                             ) : (
                               '—'
                             )}
                           </td>
-                          <td>{primary?.full_name || '—'}</td>
-                          <td className="t-date-col">
-                            {cls.start_date || cls.end_date ? (
-                              <div className="trn-cell-dates">
-                                {cls.start_date && <span>{fmtDate(cls.start_date)}</span>}
-                                {cls.end_date && <span className="t-muted t-small">{fmtDate(cls.end_date)}</span>}
-                              </div>
-                            ) : (
-                              '—'
-                            )}
+                          <td
+                            style={{
+                              fontSize: 13,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                            title={primary?.full_name || undefined}
+                          >
+                            {primary?.full_name || '—'}
                           </td>
-                          <td className="t-num-col tabular-nums">
+                          <td className="t-date-col tabular-nums" style={{ fontSize: 13, whiteSpace: 'nowrap' }}>
+                            {cls.start_date || cls.end_date
+                              ? [cls.start_date ? fmtDate(cls.start_date) : '', cls.end_date ? fmtDate(cls.end_date) : '']
+                                  .filter(Boolean)
+                                  .join(' - ')
+                              : '—'}
+                          </td>
+                          <td className="t-num-col tabular-nums" style={{ fontSize: 13 }}>
                             {cls.student_count}
                             {cls.max_students ? `/${cls.max_students}` : ''}
                           </td>
-                          <td className="t-num-col tabular-nums">
+                          <td className="t-num-col tabular-nums" style={{ fontSize: 13 }}>
                             {cls.sessions_done}/{cls.sessions_total}
                           </td>
-                          <td><Badge kind="class" value={cls.status} /></td>
+                          <td style={{ fontSize: 12 }}><Badge kind="class" value={cls.status} /></td>
                           <td className="t-actions-col">
                             <div className="t-course-row-actions">
                               {focusAssessment ? (

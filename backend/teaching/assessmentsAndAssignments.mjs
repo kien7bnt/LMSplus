@@ -2881,6 +2881,22 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
          ORDER BY cet.sort_order ASC, cet.created_at DESC`
       )
       .all(...qParams);
+    const allDirectQIds = new Set();
+    for (const r of rows) {
+      if (!r.paper_set_id && !r.blueprint_id) {
+        const qIds = safeJson(r.question_ids_json, []);
+        if (Array.isArray(qIds)) qIds.forEach((id) => allDirectQIds.add(String(id)));
+      }
+    }
+    const qPointsMap = new Map();
+    if (allDirectQIds.size > 0) {
+      const idList = Array.from(allDirectQIds);
+      const qPtsRows = await db
+        .prepare(`SELECT id, points FROM question_bank_items WHERE id IN (${idList.map(() => '?').join(',')})`)
+        .all(...idList);
+      for (const qr of qPtsRows) qPointsMap.set(String(qr.id), Number(qr.points || 0));
+    }
+
     const tplOutMap = await getSourceOutcomeIdsMap(db, 'EXAM', rows.map((r) => r.id));
     const canApprove = Boolean(isAdmin(user) || canApproveDepartmentAcademic(user, course.department_id || null));
     return {
@@ -2892,6 +2908,13 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
           : r.blueprint_id
             ? Number(r.blueprint_total_questions || 0)
             : Array.isArray(qIds) ? qIds.length : 0;
+        const totalPoints = r.paper_set_id
+          ? Number(r.paper_set_total_points || 0)
+          : r.blueprint_id
+            ? Number(r.blueprint_total_points || 0)
+            : Array.isArray(qIds)
+              ? Math.round(qIds.reduce((sum, id) => sum + (qPointsMap.get(String(id)) ?? 0), 0) * 100) / 100
+              : 0;
         return {
           ...r,
           bank_scope: r.bank_scope || 'EXAM_BANK',
@@ -2900,6 +2923,7 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
           question_ids: qIds,
           question_ids_json: undefined,
           questions_count: questionsCount,
+          total_points: totalPoints,
           workflow_status: r.workflow_status || 'DRAFT',
           can_approve: canApprove,
           outcomes: outs,
@@ -3034,7 +3058,8 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
       const psRows = await db
         .prepare(
           `SELECT psq.bank_question_id AS id, psq.points, psq.question_snapshot_json,
-                  qb.prompt, qb.question_type, qb.difficulty
+                  qb.prompt, qb.question_type, qb.difficulty, qb.options_json, qb.answer_key_json, qb.explanation,
+                  qb.metadata_json, qb.child_questions_json, qb.media_url, qb.media_type, qb.media_items_json
            FROM exam_paper_set_questions psq
            LEFT JOIN question_bank_items qb ON qb.id = psq.bank_question_id
            WHERE psq.paper_set_id = ?
@@ -3043,31 +3068,54 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
         .all(tpl.paper_set_id);
       questions = psRows.map((row) => {
         const snap = safeJson(row.question_snapshot_json, {});
+        const ak = row.answer_key_json ? safeJson(row.answer_key_json, {}) : (snap?.answer_key || {});
+        const meta = safeJson(row.metadata_json, {});
         return {
           id: row.id,
           prompt: row.prompt || snap?.prompt || 'Câu hỏi',
           question_type: row.question_type || snap?.question_type || 'SINGLE_CHOICE',
           difficulty: row.difficulty || snap?.difficulty || 'MEDIUM',
           points: Number(row.points || snap?.points || 1),
+          options: row.options_json ? safeJson(row.options_json, []) : (Array.isArray(snap?.options) ? snap.options : []),
+          answer_key: ak,
+          explanation: row.explanation || snap?.explanation || '',
+          group_title: meta?.group_title || ak?.group_title || snap?.group_title || null,
+          child_questions: row.child_questions_json ? safeJson(row.child_questions_json, []) : (Array.isArray(snap?.child_questions) ? snap.child_questions : []),
+          media_url: row.media_url || snap?.media_url || null,
+          media_type: row.media_type || snap?.media_type || null,
+          media_items: row.media_items_json ? safeJson(row.media_items_json, []) : (Array.isArray(snap?.media_items) ? snap.media_items : []),
         };
       });
     } else if (Array.isArray(qIds) && qIds.length > 0) {
       const placeholders = qIds.map(() => '?').join(',');
       const qbRows = await db
         .prepare(
-          `SELECT id, prompt, question_type, difficulty, points
+          `SELECT id, prompt, question_type, difficulty, points, options_json, answer_key_json, explanation,
+                  metadata_json, child_questions_json, media_url, media_type, media_items_json
            FROM question_bank_items
            WHERE id IN (${placeholders}) AND deleted_at IS NULL`
         )
         .all(...qIds);
       const byId = new Map(qbRows.map((r) => [r.id, r]));
-      questions = qIds.map((id) => byId.get(id)).filter(Boolean).map((row) => ({
-        id: row.id,
-        prompt: row.prompt,
-        question_type: row.question_type,
-        difficulty: row.difficulty,
-        points: Number(row.points || 1),
-      }));
+      questions = qIds.map((id) => byId.get(id)).filter(Boolean).map((row) => {
+        const ak = safeJson(row.answer_key_json, {});
+        const meta = safeJson(row.metadata_json, {});
+        return {
+          id: row.id,
+          prompt: row.prompt,
+          question_type: row.question_type,
+          difficulty: row.difficulty,
+          points: Number(row.points || 1),
+          options: safeJson(row.options_json, []),
+          answer_key: ak,
+          explanation: row.explanation || '',
+          group_title: meta?.group_title || ak?.group_title || null,
+          child_questions: safeJson(row.child_questions_json, []),
+          media_url: row.media_url || null,
+          media_type: row.media_type || null,
+          media_items: safeJson(row.media_items_json, []),
+        };
+      });
     }
 
     const outs = (await getSourceOutcomeIdsMap(db, 'EXAM', [tpl.id])).get(tpl.id) || [];

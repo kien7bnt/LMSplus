@@ -291,7 +291,19 @@ export const CohortListPage: React.FC = () => {
       {list.data && sortedItems.length > 0 && viewMode === 'table' && (
         <div className="t-table-card" aria-busy={list.loading}>
           <div className="t-table-wrap t-class-list-wrap">
-            <table className="t-table t-course-table t-sub-compact t-cohort-list-table">
+            <table
+              className="t-table t-course-table t-sub-compact t-cohort-list-table"
+              style={{ tableLayout: 'fixed', width: '100%', minWidth: 1060 }}
+            >
+              <colgroup>
+                <col style={{ width: '15%' }} />
+                <col style={{ width: '33%' }} />
+                <col style={{ width: '16%' }} />
+                <col style={{ width: '7%' }} />
+                <col style={{ width: '7%' }} />
+                <col style={{ width: '12%' }} />
+                <col style={{ width: '10%' }} />
+              </colgroup>
               <thead>
                 <tr>
                   <th className="t-code-col">Mã khóa học</th>
@@ -311,33 +323,61 @@ export const CohortListPage: React.FC = () => {
                     .join(' – ');
                   const verLabel = ch.curriculum_version_label || ch.curriculum?.version || '';
                   const termText = [ch.academic_year, ch.semester].filter(Boolean).join(' · ');
+                  const curriculumText = ch.curriculum
+                    ? `${ch.curriculum.title}${verLabel ? ` (${verLabel})` : ''}`
+                    : '';
                   return (
                     <tr key={ch.id}>
-                      <td className="t-code-col">{ch.code}</td>
-                      <td>
-                        <div className="trn-cell-stack">
-                          <Link to={`/teaching/cohorts/${ch.id}`} className="t-course-table__link">
+                      <td className="t-code-col" style={{ fontSize: 13 }}>{ch.code}</td>
+                      <td style={{ fontSize: 13 }}>
+                        <div className="trn-cell-stack" style={{ minWidth: 0, maxWidth: '100%' }}>
+                          <Link
+                            to={`/teaching/cohorts/${ch.id}`}
+                            className="t-course-table__link"
+                            style={{
+                              fontSize: 13,
+                              display: 'block',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                            title={ch.title}
+                          >
                             <strong>{ch.title}</strong>
                           </Link>
-                          {ch.curriculum && (
-                            <div className="t-muted t-small">
-                              {ch.curriculum.code} · {ch.curriculum.title}{verLabel ? ` (${verLabel})` : ''}
+                          {curriculumText && (
+                            <div
+                              className="t-muted"
+                              title={curriculumText}
+                              style={{
+                                fontSize: 11,
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                maxWidth: '100%',
+                              }}
+                            >
+                              {curriculumText}
                             </div>
                           )}
                         </div>
                       </td>
-                      <td className="t-date-col">
-                        <div className="trn-cell-stack">
-                          <span>{termText || '—'}</span>
-                          {dateRange && <span className="t-muted t-small">{dateRange}</span>}
+                      <td className="t-date-col" style={{ fontSize: 13 }}>
+                        <div className="trn-cell-stack" style={{ minWidth: 0, maxWidth: '100%' }}>
+                          <span style={{ fontSize: 13 }}>{termText || '—'}</span>
+                          {dateRange && (
+                            <span className="t-muted tabular-nums" style={{ fontSize: 11 }}>
+                              {dateRange}
+                            </span>
+                          )}
                         </div>
                       </td>
-                      <td className="t-num-col tabular-nums">
+                      <td className="t-num-col tabular-nums" style={{ fontSize: 13 }}>
                         {ch.active_students_count}
                         {ch.max_students ? `/${ch.max_students}` : ''}
                       </td>
-                      <td className="t-num-col tabular-nums">{ch.subject_classes_count}</td>
-                      <td><Badge kind="cohort" value={ch.status} /></td>
+                      <td className="t-num-col tabular-nums" style={{ fontSize: 13 }}>{ch.subject_classes_count}</td>
+                      <td style={{ fontSize: 12 }}><Badge kind="cohort" value={ch.status} /></td>
                       <td className="t-actions-col">
                         <div className="t-course-row-actions">
                           <Link

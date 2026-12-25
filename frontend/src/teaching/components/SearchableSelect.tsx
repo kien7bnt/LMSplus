@@ -57,10 +57,16 @@ const SelectSearchBar: React.FC<{
   </div>
 );
 
+function optionFullTitle(option: SelectOption): string {
+  const main = option.code ? `${option.code} · ${option.label}` : option.label;
+  const sub = [option.meta, option.sublabel].filter(Boolean).join(' · ');
+  return sub ? `${main} — ${sub}` : main;
+}
+
 const SelectOptionBody: React.FC<{ option: SelectOption }> = ({ option }) => {
   const subText = [option.meta, option.sublabel].filter(Boolean).join(' · ');
   return (
-    <span className="t-select-option__body">
+    <span className="t-select-option__body" title={optionFullTitle(option)}>
       <span className="t-select-option__main">
         {option.code && <span className="t-select-option__code">{option.code}</span>}
         <span className="t-select-option__label">{option.label}</span>
@@ -251,7 +257,7 @@ export const SearchableSelect: React.FC<{
       >
         <span
           className={`t-select-trigger__text${selected ? '' : ' is-placeholder'}`}
-          title={selected ? selected.label : undefined}
+          title={selected ? optionFullTitle(selected) : undefined}
         >
           {selected ? (
             <>
@@ -305,6 +311,7 @@ export const SearchableSelect: React.FC<{
                       data-option-idx={idx}
                       disabled={opt.disabled}
                       aria-selected={active}
+                      title={optionFullTitle(opt)}
                       className={`t-select-option${active ? ' is-selected' : ''}${isNavActive ? ' is-active' : ''}`}
                       onMouseEnter={() => setActiveIndex(idx)}
                       onClick={() => {
@@ -498,7 +505,11 @@ export const MultiSearchSelect: React.FC<{
               filtered.map((opt) => {
                 const checked = selectedSet.has(opt.value);
                 return (
-                  <label key={opt.value} className={`t-select-option t-select-option--multi${checked ? ' is-selected' : ''}`}>
+                  <label
+                    key={opt.value}
+                    title={optionFullTitle(opt)}
+                    className={`t-select-option t-select-option--multi${checked ? ' is-selected' : ''}`}
+                  >
                     <input
                       type="checkbox"
                       className="t-select-option__checkbox"

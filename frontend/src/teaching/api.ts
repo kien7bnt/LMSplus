@@ -1392,11 +1392,13 @@ export const masterApi = {
     body: { action: 'SUBMIT_REVIEW' | 'APPROVE_STEP' | 'PUBLISH_OFFICIAL' | 'RETURN_REVISION' | 'ARCHIVE'; comment?: string }
   ) => send<ResourceAssetDetail>('POST', `/assets/${assetId}/workflow`, body),
 
-  getExamBankInventory: (courseId: string) =>
-    get<ExamBankInventory>(`/exam-bank/inventory${qs({ course_id: courseId })}`),
-  listExamBlueprints: (courseId?: string) => get<{ items: ExamBlueprintItem[] }>(`/exam-bank/blueprints${qs({ course_id: courseId })}`),
+  getExamBankInventory: (courseId: string, bankScope: BankScope = 'EXAM_BANK') =>
+    get<ExamBankInventory>(`/exam-bank/inventory${qs({ course_id: courseId, bank_scope: bankScope })}`),
+  listExamBlueprints: (courseId?: string, bankScope?: BankScope) =>
+    get<{ items: ExamBlueprintItem[] }>(`/exam-bank/blueprints${qs({ course_id: courseId, bank_scope: bankScope })}`),
   validateExamBlueprint: (body: {
     course_id: string;
+    bank_scope?: BankScope;
     title?: string;
     duration_minutes?: number;
     matrix_config?: ExamMatrix2DConfig;
@@ -1404,6 +1406,7 @@ export const masterApi = {
   }) => send<ExamBlueprintValidationResult>('POST', '/exam-bank/blueprints/validate', body),
   createExamBlueprint: (body: {
     course_id: string;
+    bank_scope?: BankScope;
     code?: string;
     title: string;
     description?: string;

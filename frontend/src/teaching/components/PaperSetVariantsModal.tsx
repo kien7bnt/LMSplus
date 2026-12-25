@@ -111,6 +111,7 @@ export const PaperSetVariantsModal: React.FC<PaperSetVariantsModalProps> = ({
 
   return (
     <Modal
+      titleBadge={<Badge kind="bankScope" value="EXAM_BANK" />}
       title={`Sinh Mã đề & Mô phỏng chống trùng · ${paperSet.code}`}
       onClose={onClose}
       width={940}
@@ -151,7 +152,7 @@ export const PaperSetVariantsModal: React.FC<PaperSetVariantsModalProps> = ({
             {!isOfficial && (
               <div className="m-semantic-notice" data-tone="warning" style={{ padding: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                 <span>
-                  Bộ đề đang ở trạng thái <strong>{label('assetWorkflow', paperSet.workflow_status)}</strong>. Chỉ Bộ đề <strong>Chính thức</strong> trong Kho Đề thi mới được sinh mã đề phát hành.
+                  Bộ đề đang ở trạng thái <strong>{label('assetWorkflow', paperSet.workflow_status)}</strong>. Chỉ Bộ đề <strong>Chính thức</strong> trong Kho khảo thí mới được sinh mã đề phát hành.
                 </span>
                 {paperSet.asset_id && (
                   <Btn small variant="primary" onClick={() => onOpenWorkflow(paperSet.asset_id!)}>

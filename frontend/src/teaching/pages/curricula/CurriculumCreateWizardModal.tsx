@@ -17,7 +17,7 @@ import {
   useAsync,
   useToast,
 } from '../../ui';
-import { IconCheck, IconPlus, IconTrash, IconX } from '../../components/Icons';
+import { IconPlus, IconTrash, IconX } from '../../components/Icons';
 import { SearchableSelect } from '../../components/SearchableSelect';
 
 interface DraftStage {
@@ -124,6 +124,34 @@ export const CurriculumCreateWizardModal: React.FC<{
   };
 
   const canAdvanceStep0 = code.trim().length >= 2 && title.trim().length >= 2;
+
+  const renderSummaryHeader = (withStats: boolean) => (
+    <div className="trn-doc-card" style={{ padding: '14px 18px', gap: 6 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }}>
+          <ContentTypeSymbol kind="curriculum" size="sm" />
+          <CodeChip>{code.trim().toUpperCase() || 'CHƯA CÓ MÃ'}</CodeChip>
+          <strong style={{ fontSize: 15 }}>{title.trim() || 'Khung chương trình mới'}</strong>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <Tone tone="info">{label('programType', programType)}</Tone>
+          <Tone tone="neutral">{label('delivery', deliveryMode)}</Tone>
+          <Tone tone="neutral">
+            <span className="tabular-nums">{durationMonths} tháng</span>
+          </Tone>
+          {withStats && <Tone tone="info">Bản nháp</Tone>}
+        </div>
+      </div>
+      {withStats ? (
+        <div className="t-muted t-small tabular-nums" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <span>{stages.length} giai đoạn · {selectedSubjects.length} môn học</span>
+          {description && <span>· {description}</span>}
+        </div>
+      ) : (
+        description && <p className="t-sub" style={{ margin: 0 }}>{description}</p>
+      )}
+    </div>
+  );
 
   const handleFinish = async () => {
     if (!canAdvanceStep0) {
@@ -342,33 +370,18 @@ export const CurriculumCreateWizardModal: React.FC<{
       {step === 1 && (
         <>
           {/* Persistent Step 1 Summary Header (Trenning Pattern) */}
-          <div className="trn-doc-card" style={{ padding: '16px 20px', gap: 8 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <ContentTypeSymbol kind="curriculum" size="sm" />
-                <CodeChip>{code || 'CHƯA CÓ MÃ'}</CodeChip>
-                <strong style={{ fontSize: 16 }}>{title || 'Khung chương trình mới'}</strong>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Tone tone="info">{label('programType', programType)}</Tone>
-                <Tone tone="neutral">{label('delivery', deliveryMode)}</Tone>
-                <span className="t-muted t-small tabular-nums">{durationMonths} tháng</span>
-              </div>
-            </div>
-            {description && <p className="t-sub" style={{ margin: 0 }}>{description}</p>}
-          </div>
+          {renderSummaryHeader(false)}
 
           {/* Stage Builder Strip */}
-          <div className="trn-doc-card" style={{ padding: 18, gap: 12 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+          <div className="trn-doc-card ccw-stage-card">
+            <div className="ccw-stage-card__row">
               <div>
-                <strong style={{ fontSize: 14.5 }}>1. Nhóm / Giai đoạn học tập</strong>
-                <div className="t-muted t-small">Chia lộ trình thành các học kỳ hoặc chặng học (tùy chọn).</div>
+                <strong className="ccw-stage-card__title">1. Nhóm / Giai đoạn học tập</strong>
+                <div className="ccw-stage-card__sub">Chia lộ trình thành các học kỳ hoặc chặng học (tùy chọn).</div>
               </div>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <div className="ccw-stage-card__form">
                 <input
-                  className="t-input"
-                  style={{ width: 240 }}
+                  className="t-input t-input--sm ccw-stage-card__input"
                   value={newStageTitle}
                   onChange={(e) => setNewStageTitle(e.target.value)}
                   placeholder="Tên giai đoạn mới (VD: Chuyên ngành)..."
@@ -380,16 +393,23 @@ export const CurriculumCreateWizardModal: React.FC<{
                     }
                   }}
                 />
-                <Btn small variant="secondary" icon={<IconPlus size={14} />} onClick={addDraftStage} disabled={!newStageTitle.trim()}>
+                <Btn
+                  small
+                  variant="secondary"
+                  className="ccw-stage-card__btn"
+                  icon={<IconPlus size={13} />}
+                  onClick={addDraftStage}
+                  disabled={!newStageTitle.trim()}
+                >
                   Thêm giai đoạn
                 </Btn>
               </div>
             </div>
 
             {stages.length > 0 && (
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {stages.map((st, idx) => (
-                  <span key={st.tempId} className="trn-filter-chip" style={{ paddingRight: 6 }}>
+                  <span key={st.tempId} className="trn-filter-chip">
                     <strong className="tabular-nums">{st.code}</strong> · {st.title}
                     {stages.length > 1 && (
                       <button
@@ -406,7 +426,7 @@ export const CurriculumCreateWizardModal: React.FC<{
                           );
                         }}
                       >
-                        <IconX size={12} />
+                        <IconX size={11} />
                       </button>
                     )}
                   </span>
@@ -416,8 +436,10 @@ export const CurriculumCreateWizardModal: React.FC<{
           </div>
 
           {/* Two-Pane Course Library Selector */}
-          <div className="trn-doc-card" style={{ padding: 18 }}>
-            <strong style={{ fontSize: 14.5 }}>2. Chọn Môn học vào Lộ trình ({selectedSubjects.length} môn đã chọn)</strong>
+          <div className="trn-doc-card ccw-picker-card">
+            <strong className="ccw-stage-card__title tabular-nums">
+              2. Chọn Môn học vào Lộ trình ({selectedSubjects.length} môn đã chọn)
+            </strong>
             {coursesReq.loading ? (
               <Loading rows={3} />
             ) : (
@@ -437,26 +459,23 @@ export const CurriculumCreateWizardModal: React.FC<{
                         const isSel = selectedCourseIds.has(c.id);
                         return (
                           <div key={c.id} className={`trn-picker-row${isSel ? ' is-selected' : ''}`}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
-                              <ContentTypeSymbol kind="course" size="sm" />
-                              <div style={{ minWidth: 0 }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                  <CodeChip>{c.code}</CodeChip>
-                                  <strong style={{ fontSize: 13.5 }}>{c.title}</strong>
-                                </div>
-                                <div className="t-muted t-small">
-                                  {c.department_name || 'Chưa phân đơn vị'} · {c.lessons_count} bài học
-                                </div>
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                <CodeChip>{c.code}</CodeChip>
+                                <strong style={{ fontSize: 13 }}>{c.title}</strong>
+                              </div>
+                              <div className="t-muted tabular-nums" style={{ fontSize: 11 }}>
+                                {c.department_name || 'Chưa phân đơn vị'} · {c.lessons_count} bài học
                               </div>
                             </div>
                             <Btn small variant={isSel ? 'secondary' : 'primary'} onClick={() => toggleSelectCourse(c)}>
                               {isSel ? (
                                 <>
-                                  <IconCheck size={13} /> Đã thêm
+                                  <IconX size={12} /> Hủy chọn
                                 </>
                               ) : (
                                 <>
-                                  <IconPlus size={13} /> Thêm
+                                  <IconPlus size={12} /> Thêm
                                 </>
                               )}
                             </Btn>
@@ -477,26 +496,15 @@ export const CurriculumCreateWizardModal: React.FC<{
                     )}
                   </div>
                   {selectedSubjects.length === 0 ? (
-                    <div className="t-muted t-small" style={{ padding: '24px 8px', textAlign: 'center' }}>
+                    <div className="t-muted" style={{ padding: '16px 8px', textAlign: 'center', fontSize: 12 }}>
                       Chọn môn học từ cột bên trái (có thể bỏ qua và gắn sau).
                     </div>
                   ) : (
                     <div className="trn-picker-selected-list">
                       {selectedSubjects.map((item, idx) => (
-                        <div
-                          key={item.course.id}
-                          style={{
-                            padding: 10,
-                            borderRadius: 'var(--radius-sm)',
-                            border: '1px solid var(--border-subtle)',
-                            background: 'var(--bg-surface)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: 6,
-                          }}
-                        >
+                        <div key={item.course.id} className="ccw-selected-item">
                           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-                            <span style={{ fontSize: 13, fontWeight: 600, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            <span className="ccw-selected-item__title tabular-nums">
                               #{idx + 1} · {item.course.code} — {item.course.title}
                             </span>
                             <button
@@ -505,10 +513,10 @@ export const CurriculumCreateWizardModal: React.FC<{
                               aria-label={`Gỡ ${item.course.title}`}
                               onClick={() => toggleSelectCourse(item.course)}
                             >
-                              <IconTrash size={14} />
+                              <IconTrash size={13} />
                             </button>
                           </div>
-                          <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                          <div className="ccw-selected-item__controls">
                             {stages.length > 0 && (
                               <SearchableSelect
                                 size="sm"
@@ -528,19 +536,26 @@ export const CurriculumCreateWizardModal: React.FC<{
                                 }}
                               />
                             )}
-                            <button
-                              type="button"
-                              className="t-btn t-btn--small t-btn--secondary"
-                              onClick={() =>
+                            <SearchableSelect
+                              size="sm"
+                              searchable={false}
+                              className="ccw-selected-item__req-select"
+                              value={item.is_mandatory ? 'MANDATORY' : 'ELECTIVE'}
+                              ariaLabel={`Tính chất của ${item.course.title}`}
+                              options={[
+                                { value: 'MANDATORY', label: 'Bắt buộc' },
+                                { value: 'ELECTIVE', label: 'Tự chọn' },
+                              ]}
+                              onChange={(val) => {
                                 setSelectedSubjects((prev) =>
                                   prev.map((s) =>
-                                    s.course.id === item.course.id ? { ...s, is_mandatory: !s.is_mandatory } : s
+                                    s.course.id === item.course.id
+                                      ? { ...s, is_mandatory: val === 'MANDATORY' }
+                                      : s
                                   )
-                                )
-                              }
-                            >
-                              {item.is_mandatory ? 'Bắt buộc' : 'Tự chọn'}
-                            </button>
+                                );
+                              }}
+                            />
                           </div>
                         </div>
                       ))}
@@ -554,111 +569,94 @@ export const CurriculumCreateWizardModal: React.FC<{
       )}
 
       {step === 2 && (
-        <div className="trn-doc-card">
-          <div>
-            <strong style={{ fontSize: 16 }}>Điều kiện tốt nghiệp & Hoàn thành lộ trình</strong>
-            <p className="t-sub" style={{ margin: '4px 0 0' }}>
-              Bật các tiêu chí xét hoàn thành Khung chương trình và cấu hình ngưỡng đạt cho từng mục.
-            </p>
-          </div>
+        <>
+          {renderSummaryHeader(true)}
 
-          <div className="trn-toggle-list">
-            <ToggleOptionCard
-              icon={<ContentTypeSymbol kind="curriculum" size="sm" />}
-              title="Hoàn thành 100% môn học bắt buộc"
-              description="Học viên phải hoàn thành đạt chuẩn toàn bộ các môn bắt buộc trong các giai đoạn."
-              badge={<Tone tone={passAllMandatory ? 'success' : 'muted'}>{passAllMandatory ? 'Đang bật' : 'Tắt'}</Tone>}
-              checked={passAllMandatory}
-              onChange={setPassAllMandatory}
-            />
-
-            <ToggleOptionCard
-              icon={<ContentTypeSymbol kind="quiz" size="sm" />}
-              title="Ngưỡng điểm trung bình & chuyên cần tối thiểu"
-              description="Áp dụng ngưỡng điểm tổng kết và tỷ lệ tham dự lớp tối thiểu để đủ điều kiện xét tốt nghiệp."
-              badge={
-                enforceThresholds ? (
-                  <CodeChip>{`TB ≥ ${minAvgScore} · CC ≥ ${minAttendancePct}%`}</CodeChip>
-                ) : (
-                  <Tone tone="muted">Không giới hạn</Tone>
-                )
-              }
-              checked={enforceThresholds}
-              onChange={setEnforceThresholds}
-            >
-              <div className="t-form-grid">
-                <Field label="Điểm trung bình tối thiểu (thang 10)">
-                  <input
-                    type="number"
-                    step="0.5"
-                    min={0}
-                    max={10}
-                    className="t-input tabular-nums"
-                    value={minAvgScore}
-                    onChange={(e) => setMinAvgScore(Number(e.target.value) || 0)}
-                  />
-                </Field>
-                <Field label="Chuyên cần tối thiểu (%)">
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    className="t-input tabular-nums"
-                    value={minAttendancePct}
-                    onChange={(e) => setMinAttendancePct(Number(e.target.value) || 0)}
-                  />
-                </Field>
-              </div>
-            </ToggleOptionCard>
-
-            <ToggleOptionCard
-              icon={<ContentTypeSymbol kind="course" size="sm" />}
-              title="Yêu cầu tích lũy môn học tự chọn"
-              description="Yêu cầu học viên hoàn thành tối thiểu một số môn tự chọn bên cạnh các môn cốt lõi."
-              badge={
-                requireElectives ? (
-                  <CodeChip>{`Tối thiểu ${minElectives} môn`}</CodeChip>
-                ) : (
-                  <Tone tone="muted">Không bắt buộc</Tone>
-                )
-              }
-              checked={requireElectives}
-              onChange={setRequireElectives}
-            >
-              <Field label="Số môn tự chọn tối thiểu">
-                <input
-                  type="number"
-                  min={1}
-                  max={20}
-                  className="t-input tabular-nums"
-                  value={minElectives}
-                  onChange={(e) => setMinElectives(Math.max(1, Number(e.target.value) || 1))}
-                />
-              </Field>
-            </ToggleOptionCard>
-          </div>
-
-          <div
-            style={{
-              padding: 14,
-              borderRadius: 'var(--radius-md)',
-              background: 'var(--bg-surface-subtle)',
-              border: '1px solid var(--border-subtle)',
-              display: 'flex',
-              justifyContent: 'space-between',
-              flexWrap: 'wrap',
-              gap: 12,
-            }}
-          >
+          <div className="trn-doc-card ccw-criteria-card">
             <div>
-              <strong>Tóm tắt khởi tạo:</strong>{' '}
-              <span className="tabular-nums">
-                {code.toUpperCase()} — {title} · {stages.length} giai đoạn · {selectedSubjects.length} môn học
-              </span>
+              <strong style={{ fontSize: 14 }}>Điều kiện tốt nghiệp & Hoàn thành lộ trình</strong>
+              <p className="t-sub" style={{ margin: '2px 0 0', fontSize: 12 }}>
+                Bật các tiêu chí xét hoàn thành Khung chương trình và cấu hình ngưỡng đạt cho từng mục.
+              </p>
             </div>
-            <Tone tone="info">Trạng thái ban đầu: Bản nháp</Tone>
+
+            <div className="trn-toggle-list">
+              <ToggleOptionCard
+                icon={<ContentTypeSymbol kind="curriculum" size="sm" />}
+                title="Hoàn thành 100% môn học bắt buộc"
+                description="Học viên phải hoàn thành đạt chuẩn toàn bộ các môn bắt buộc trong các giai đoạn."
+                badge={<Tone tone={passAllMandatory ? 'success' : 'muted'}>{passAllMandatory ? 'Đang bật' : 'Tắt'}</Tone>}
+                checked={passAllMandatory}
+                onChange={setPassAllMandatory}
+              />
+
+              <ToggleOptionCard
+                icon={<ContentTypeSymbol kind="quiz" size="sm" />}
+                title="Ngưỡng điểm trung bình & chuyên cần tối thiểu"
+                description="Áp dụng ngưỡng điểm tổng kết và tỷ lệ tham dự lớp tối thiểu để đủ điều kiện xét tốt nghiệp."
+                badge={
+                  enforceThresholds ? (
+                    <CodeChip>{`TB ≥ ${minAvgScore} · CC ≥ ${minAttendancePct}%`}</CodeChip>
+                  ) : (
+                    <Tone tone="muted">Không giới hạn</Tone>
+                  )
+                }
+                checked={enforceThresholds}
+                onChange={setEnforceThresholds}
+              >
+                <div className="t-form-grid">
+                  <Field label="Điểm trung bình tối thiểu (thang 10)">
+                    <input
+                      type="number"
+                      step="0.5"
+                      min={0}
+                      max={10}
+                      className="t-input t-input--sm tabular-nums"
+                      value={minAvgScore}
+                      onChange={(e) => setMinAvgScore(Number(e.target.value) || 0)}
+                    />
+                  </Field>
+                  <Field label="Chuyên cần tối thiểu (%)">
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      className="t-input t-input--sm tabular-nums"
+                      value={minAttendancePct}
+                      onChange={(e) => setMinAttendancePct(Number(e.target.value) || 0)}
+                    />
+                  </Field>
+                </div>
+              </ToggleOptionCard>
+
+              <ToggleOptionCard
+                icon={<ContentTypeSymbol kind="course" size="sm" />}
+                title="Yêu cầu tích lũy môn học tự chọn"
+                description="Yêu cầu học viên hoàn thành tối thiểu một số môn tự chọn bên cạnh các môn cốt lõi."
+                badge={
+                  requireElectives ? (
+                    <CodeChip>{`Tối thiểu ${minElectives} môn`}</CodeChip>
+                  ) : (
+                    <Tone tone="muted">Không bắt buộc</Tone>
+                  )
+                }
+                checked={requireElectives}
+                onChange={setRequireElectives}
+              >
+                <Field label="Số môn tự chọn tối thiểu">
+                  <input
+                    type="number"
+                    min={1}
+                    max={20}
+                    className="t-input t-input--sm tabular-nums"
+                    value={minElectives}
+                    onChange={(e) => setMinElectives(Math.max(1, Number(e.target.value) || 1))}
+                  />
+                </Field>
+              </ToggleOptionCard>
+            </div>
           </div>
-        </div>
+        </>
       )}
     </WizardSheetModal>
   );

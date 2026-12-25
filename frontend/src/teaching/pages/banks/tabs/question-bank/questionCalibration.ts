@@ -1,4 +1,4 @@
-import type { QuestionDifficulty } from '../api';
+import type { QuestionDifficulty } from '../../../../api';
 
 export type CalibrationTone = 'neutral' | 'info' | 'success' | 'warning';
 export type CalibrationFitDirection = 'INSUFFICIENT' | 'FIT' | 'EASIER' | 'HARDER';

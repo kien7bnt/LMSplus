@@ -2608,10 +2608,25 @@ body:has(.em-drawer-backdrop) {
   flex: 0 0 auto;
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
-  padding: 10px var(--card-pad);
+  padding: 12px var(--card-pad);
   border-bottom: 1px solid var(--border-subtle);
+}
+
+.t-modal__title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.t-modal__eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .t-modal__head h2 {
@@ -8617,6 +8632,241 @@ body:has(.em-drawer-backdrop) {
   white-space: nowrap;
 }
 
+/* Course Wiki Master-Detail Workspace */
+.wiki-split-layout {
+  display: grid;
+  grid-template-columns: minmax(300px, 5fr) minmax(0, 7fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .wiki-split-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.wiki-card-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wiki-item-card {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  cursor: pointer;
+  transition:
+    border-color var(--duration-fast) var(--ease-standard),
+    background-color var(--duration-fast) var(--ease-standard);
+}
+
+.wiki-item-card:hover {
+  border-color: var(--border-brand-subtle);
+  background: var(--bg-surface-subtle);
+}
+
+.wiki-item-card.is-selected {
+  border-color: var(--border-brand-subtle);
+  background: var(--bg-selected);
+}
+
+.wiki-item-card__main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wiki-item-card__title {
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text-primary);
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.wiki-item-card__title:hover,
+.wiki-item-card.is-selected .wiki-item-card__title {
+  color: var(--brand-ink);
+}
+
+.wiki-item-card__title:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-xs);
+}
+
+.wiki-item-card__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.wiki-item-card__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.wiki-item-card--expandable {
+  flex-direction: column;
+  align-items: stretch;
+  cursor: default;
+}
+
+.wiki-item-card__row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.wiki-detail-card {
+  position: sticky;
+  top: 16px;
+  padding: 16px 20px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.wiki-detail-card__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.wiki-detail-card__title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--text-primary);
+}
+
+.wiki-detail-card__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.wiki-detail-summary {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-subtle);
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.wiki-detail-revisions {
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.wiki-detail-lessons {
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wiki-linked-lessons-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wiki-linked-lesson-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface-subtle);
+}
+
+.wiki-linked-lesson-row__main {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.wiki-linked-lesson-row__icon {
+  color: var(--brand-ink);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.wiki-linked-lesson-row__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  line-height: 1.35;
+}
+
+.wiki-linked-lesson-row__path {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.wiki-linked-lesson-row__terms {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
+
+.wiki-detail-revisions__list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
 /* Lesson Studio Live Wiki Auto-Link Strip */
 .ls-wiki-detected {
   display: flex;
@@ -8697,7 +8947,7 @@ body:has(.em-drawer-backdrop) {
   flex-direction: column;
   gap: 10px;
   max-width: 72ch;
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1.7;
   color: var(--text-primary);
 }
@@ -10898,7 +11148,7 @@ button:hover .bento-card {
 
 .em-bank-shell {
   display: grid;
-  grid-template-columns: 400px minmax(0, 1fr);
+  grid-template-columns: 380px minmax(0, 1fr);
   gap: 20px;
   align-items: start;
 }
@@ -11169,17 +11419,20 @@ button:hover .bento-card {
 }
 
 .em-tree-count {
-  padding: 2px 8px;
+  padding: 2px 7px;
   border-radius: var(--radius-pill);
   background: var(--bg-surface-subtle);
   color: var(--text-secondary);
   font-size: 11px;
   font-weight: 600;
+  line-height: 16px;
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
+  margin-left: auto;
 }
 
-.em-tree-item.is-active .em-tree-count {
+.em-tree-item.is-active .em-tree-count,
+.trn-tree-node.is-selected .em-tree-count {
   background: var(--brand-primary);
   color: var(--text-on-brand);
 }
@@ -12336,12 +12589,12 @@ button:hover .bento-card {
   background: var(--status-success);
 }
 
-.em-stat-dot[data-tone="medium"],
-.em-stat-dot[data-tone="review"] {
+.em-stat-dot[data-tone="medium"] {
   background: var(--brand-primary);
 }
 
-.em-stat-dot[data-tone="hard"] {
+.em-stat-dot[data-tone="hard"],
+.em-stat-dot[data-tone="review"] {
   background: var(--status-warning);
 }
 
@@ -12350,7 +12603,7 @@ button:hover .bento-card {
 }
 
 .em-stat-dot[data-tone="draft"] {
-  background: var(--text-muted);
+  background: var(--brand-primary);
 }
 
 .em-qb-filters-2 {
@@ -12625,15 +12878,6 @@ button:hover .bento-card {
 .em-qbadge--cal[data-tone="info"] {
   background: var(--brand-tint);
   color: var(--brand-ink);
-}
-
-.em-qbadge--diff::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: var(--radius-pill);
-  flex-shrink: 0;
-  background: currentColor;
 }
 
 .em-qbadge--diff[data-level="EASY"] {
@@ -13583,9 +13827,10 @@ button:hover .bento-card {
 .t-select-option__main {
   display: flex;
   align-items: baseline;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
   min-width: 0;
+  overflow: hidden;
 }
 
 .t-select-option__code {
@@ -13595,6 +13840,7 @@ button:hover .bento-card {
   color: var(--brand-ink);
   font-variant-numeric: tabular-nums;
   flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .t-select-option__code::after {
@@ -13606,7 +13852,9 @@ button:hover .bento-card {
 
 .t-select-option__label {
   min-width: 0;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .t-select-option__sub {
@@ -13614,6 +13862,9 @@ button:hover .bento-card {
   font-weight: 400;
   color: var(--text-muted);
   line-height: 1.35;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Toggle Switch (Bật / Tắt) */
@@ -16084,7 +16335,7 @@ table.t-table td.actions .t-actions {
 
 .qd-location-card__grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 12px;
   padding-top: 12px;
   border-top: 1px solid var(--border-subtle);

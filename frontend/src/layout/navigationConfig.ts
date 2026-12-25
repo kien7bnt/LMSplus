@@ -128,16 +128,16 @@ export const TEACHING_NAV_GROUPS: NavGroupConfig[] = [
       {
         id: 'teaching-banks',
         to: '/teaching/banks',
-        label: 'Ngân hàng học liệu',
+        label: 'Kho giảng dạy',
         icon: 'banks',
-        keywords: ['ngan hang hoc lieu', 'tai nguyen', 'bai tap', 'cau hoi luyen tap', 'kho giang day', 'banks'],
+        keywords: ['kho giang day', 'ngan hang hoc lieu', 'tai nguyen', 'bai tap', 'bai kiem tra', 'ma tran kiem tra', 'cau hoi luyen tap', 'banks'],
       },
       {
         id: 'teaching-exam-bank',
         to: '/teaching/exam-bank',
-        label: 'Kho Đề thi',
+        label: 'Kho khảo thí',
         icon: 'examBank',
-        keywords: ['kho de thi', 'de thi', 'khao thi', 'cau hoi thi', 'ma tran de', 'bo de', 'ma de', 'exam bank'],
+        keywords: ['kho khao thi', 'kho de thi', 'de thi', 'khao thi', 'cau hoi thi', 'ma tran de', 'bo de', 'ma de', 'exam bank'],
       },
     ],
   },
@@ -407,16 +407,16 @@ const EXTRA_SEARCH_SHORTCUTS: SearchShortcutSeed[] = [
   {
     id: 'shortcut-exam-bank',
     to: '/teaching/exam-bank?tab=blueprints',
-    label: 'Kho Đề thi → Ma trận đề thi',
+    label: 'Kho khảo thí → Ma trận đề thi',
     groupTitle: 'Đào tạo',
     icon: 'examBank',
     allowedRoles: TEACHING_ROLES,
-    keywords: ['kho de thi', 'exam bank', 'ma tran de', 'bo de', 'ngan hang de'],
+    keywords: ['kho khao thi', 'kho de thi', 'exam bank', 'ma tran de', 'bo de', 'ngan hang de'],
   },
   {
     id: 'shortcut-banks-questions',
     to: '/teaching/banks?tab=questions',
-    label: 'Ngân hàng học liệu → Ngân hàng câu hỏi',
+    label: 'Kho giảng dạy → Ngân hàng câu hỏi',
     groupTitle: 'Đào tạo',
     icon: 'banks',
     allowedRoles: TEACHING_ROLES,
@@ -576,25 +576,23 @@ export function resolveBreadcrumbs(
   } else if (pathname.startsWith('/teaching/classes')) {
     crumbs.push({ label: 'Lớp môn học', to: '/teaching/classes' });
   } else if (pathname.startsWith('/teaching/exam-bank')) {
-    crumbs.push({ label: 'Kho Đề thi', to: '/teaching/exam-bank' });
-    if (tab === 'blueprints') crumbs.push({ label: 'Ma trận Đề thi' });
-    else if (tab === 'paper_sets') crumbs.push({ label: 'Bộ đề gốc & Mã đề' });
-    else if (tab === 'assignments') crumbs.push({ label: 'Bài tập đánh giá' });
-    else crumbs.push({ label: 'Câu hỏi Khảo thí' });
+    crumbs.push({ label: 'Kho khảo thí', to: '/teaching/exam-bank' });
+    if (tab === 'blueprints') crumbs.push({ label: 'Ma trận đề thi' });
+    else if (tab === 'paper_sets') crumbs.push({ label: 'Ngân hàng đề thi' });
+    else crumbs.push({ label: 'Ngân hàng câu hỏi' });
   } else if (pathname.startsWith('/teaching/banks')) {
     const scope = sp.get('scope');
     if (scope === 'EXAM_BANK') {
-      crumbs.push({ label: 'Kho Đề thi', to: '/teaching/exam-bank' });
-      if (tab === 'blueprints') crumbs.push({ label: 'Ma trận Đề thi' });
-      else if (tab === 'paper_sets') crumbs.push({ label: 'Bộ đề gốc & Mã đề' });
-      else if (tab === 'assignments') crumbs.push({ label: 'Bài tập đánh giá' });
-      else crumbs.push({ label: 'Câu hỏi Khảo thí' });
+      crumbs.push({ label: 'Kho khảo thí', to: '/teaching/exam-bank' });
+      if (tab === 'blueprints') crumbs.push({ label: 'Ma trận đề thi' });
+      else if (tab === 'paper_sets') crumbs.push({ label: 'Ngân hàng đề thi' });
+      else crumbs.push({ label: 'Ngân hàng câu hỏi' });
     } else {
-      crumbs.push({ label: 'Ngân hàng học liệu', to: '/teaching/banks' });
-      if (tab === 'assignments') crumbs.push({ label: 'Ngân hàng bài tập' });
-      else if (tab === 'exam_templates') crumbs.push({ label: 'Ngân hàng bài kiểm tra' });
+      crumbs.push({ label: 'Kho giảng dạy', to: '/teaching/banks' });
+      if (tab === 'assessments' || tab === 'assignments' || tab === 'exam_templates') {
+        crumbs.push({ label: 'Ngân hàng bài tập/kiểm tra' });
+      } else if (tab === 'blueprints') crumbs.push({ label: 'Ma trận kiểm tra' });
       else if (tab === 'resources') crumbs.push({ label: 'Ngân hàng tài liệu' });
-      else if (tab === 'assets') crumbs.push({ label: 'Kho dùng chung & Độc lập' });
       else crumbs.push({ label: 'Ngân hàng câu hỏi' });
     }
   } else if (pathname.startsWith('/teaching/timetable')) {

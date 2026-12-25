@@ -1681,8 +1681,20 @@ export interface WikiPageItem {
   updated_at: string;
 }
 
+export interface WikiLinkedLessonItem {
+  id: string;
+  title: string;
+  chapter_id: string;
+  chapter_title: string;
+  topic_id: string | null;
+  topic_title: string;
+  match_source: 'DIRECT' | 'EXPLICIT' | 'AUTO_TERM';
+  matched_terms: string[];
+}
+
 export interface WikiPageDetail extends WikiPageItem {
   related_pages: Array<{ id: string; title: string; slug: string; summary: string }>;
+  linked_lessons?: WikiLinkedLessonItem[];
   revisions: Array<{ id: string; revision_number: number; title: string; change_note: string; edited_by_name: string; created_at: string }>;
   can_edit: boolean;
 }
@@ -3245,6 +3257,7 @@ export interface ExamBlueprintItem {
   id: string;
   asset_id: string | null;
   course_id: string;
+  bank_scope?: BankScope;
   course_code?: string;
   course_title?: string;
   code: string;
@@ -3423,6 +3436,7 @@ export interface CourseExamTemplateItem {
   blueprint_status?: AssetWorkflowStatus | null;
   question_ids: string[];
   questions_count?: number;
+  total_points?: number | null;
   title: string;
   description: string;
   time_limit_minutes: number;
@@ -3464,6 +3478,14 @@ export interface CourseExamTemplateDetail extends CourseExamTemplateItem {
     question_type: QuestionType;
     difficulty: QuestionDifficulty;
     points: number;
+    options?: QuestionOptionSpec[];
+    answer_key?: Record<string, unknown>;
+    explanation?: string;
+    group_title?: string | null;
+    child_questions?: QuestionSpec[];
+    media_url?: string | null;
+    media_type?: QuestionMediaType | null;
+    media_items?: QuestionMediaItem[];
   }>;
 }
 

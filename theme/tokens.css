@@ -42,10 +42,10 @@
   --p-sky-900:     #0C4A6E;   /* active */
 
   /* Semantic Status Primitives (EduDigital light tints + AA text inks) */
-  --p-green-50:    #E8FFF3;   /* --bs-success-light */
-  --p-green-300:   #6EE7B7;
-  --p-green-500:   #50CD89;   /* --bs-success — vibrant chart/icon */
-  --p-green-800:   #146C43;   /* AA-safe text (6.11:1 on #E8FFF3) */
+  --p-green-50:    #EBF6EB;   /* light green tint */
+  --p-green-300:   #8ED687;
+  --p-green-500:   #31AA27;   /* primary green — vibrant chart/icon */
+  --p-green-800:   #1E7A16;   /* AA-safe text (4.91:1 on #EBF6EB) */
 
   --p-violet-50:   #F8F5FF;   /* --bs-info-light */
   --p-violet-600:  #7239EA;   /* --bs-info — KPI purple icon & chart series */
@@ -102,7 +102,7 @@
   --border-control:     var(--p-gray-500);       /* #64748B — inputs, selects, secondary buttons */
   --border-focus:       var(--p-sky-500);        /* #009EF7 — crisp focus ring */
   --border-brand-subtle: var(--p-sky-200);       /* #B3E5FC */
-  --border-success:     var(--p-green-300);      /* #6EE7B7 */
+  --border-success:     var(--p-green-300);      /* #8ED687 */
   --border-warning:     var(--p-amber-300);      /* #FCD34D */
   --border-danger:      var(--p-rose-300);       /* #F9A8BE */
   --border-info:        var(--p-sky-200);        /* #B3E5FC */
@@ -122,9 +122,9 @@
   --accent-streak:       var(--p-amber-800);     /* #92400E */
   --accent-streak-tint:  var(--p-amber-50);      /* #FFF8DD */
 
-  /* Semantic Status (solid crisp bg/fg pairs — WCAG >= 5.9:1; bar fills separate from text ink) */
-  --status-success:      var(--p-green-800);     /* #146C43 */
-  --status-success-bg:   var(--p-green-50);      /* #E8FFF3 */
+  /* Semantic Status (solid crisp bg/fg pairs — WCAG >= 4.9:1; bar fills separate from text ink) */
+  --status-success:      var(--p-green-800);     /* #1E7A16 */
+  --status-success-bg:   var(--p-green-50);      /* #EBF6EB */
   --status-warning:      var(--p-amber-800);     /* #92400E — text only */
   --status-warning-bar:  var(--p-amber-600);     /* #D97706 — crisp amber fill for bars/charts */
   --status-warning-bg:   var(--p-amber-50);      /* #FFF8DD */
@@ -145,7 +145,7 @@
 
   /* Centralized Chart Palette (EduDigital ApexCharts series) */
   --chart-1: var(--p-sky-500);                   /* #009EF7 — primary / Offline */
-  --chart-2: var(--p-green-500);                 /* #50CD89 — secondary / Online */
+  --chart-2: var(--p-green-500);                 /* #31AA27 — secondary / Online */
   --chart-3: var(--p-violet-600);                /* #7239EA — tertiary / Hybrid */
   --chart-4: var(--p-amber-500);                 /* #FFC700 — attention / hours */
   --chart-5: var(--p-rose-500);                  /* #F1416C — expense / alert */

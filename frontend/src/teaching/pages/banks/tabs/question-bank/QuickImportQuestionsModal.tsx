@@ -10,10 +10,11 @@ import {
   BankTreeCourse,
   QuestionDifficulty,
   masterApi,
-} from '../api';
-import type { LeafLessonOption } from '../pages/banks/BankWorkflowAndSharingPanels';
-import { Btn, Field, Modal, UiSelect, errMsg, label } from '../ui';
-import { IconDownload, IconUpload } from './Icons';
+} from '../../../../api';
+import type { LeafLessonOption } from '../../BankWorkflowAndSharingPanels';
+import { CurriculumLocationCard } from '../shared';
+import { Badge, Btn, Field, Modal, UiSelect, errMsg, label } from '../../../../ui';
+import { IconDownload, IconUpload } from '../../../../components/Icons';
 import {
   ImportParseResult,
   ParsedImportItem,
@@ -34,6 +35,7 @@ interface QuickImportQuestionsModalProps {
   defaultTopicId?: string;
   defaultChapterId?: string;
   defaultLessonId?: string;
+  lockedCourseId?: string;
   onClose: () => void;
   onImported: (count: number) => void;
 }
@@ -49,6 +51,7 @@ export const QuickImportQuestionsModal: React.FC<QuickImportQuestionsModalProps>
   defaultTopicId = '',
   defaultChapterId = '',
   defaultLessonId = '',
+  lockedCourseId = '',
   onClose,
   onImported,
 }) => {
@@ -204,7 +207,7 @@ export const QuickImportQuestionsModal: React.FC<QuickImportQuestionsModalProps>
     try {
       if (bankScope === 'EXAM_BANK') {
         if (!courseId) {
-          setErr('Vui lòng chọn Môn học cho Kho Đề thi.');
+          setErr('Vui lòng chọn Môn học cho Kho khảo thí.');
           setBusy(false);
           return;
         }
@@ -241,7 +244,8 @@ export const QuickImportQuestionsModal: React.FC<QuickImportQuestionsModalProps>
 
   return (
     <Modal
-      title={`Import danh sách câu hỏi (${bankScope === 'EXAM_BANK' ? 'Kho Đề thi' : 'Kho Giảng dạy'})`}
+      titleBadge={<Badge kind="bankScope" value={bankScope} />}
+      title={`Import danh sách câu hỏi (${bankScope === 'EXAM_BANK' ? 'Kho khảo thí' : 'Kho giảng dạy'})`}
       onClose={onClose}
       width={860}
       footer={
@@ -256,64 +260,24 @@ export const QuickImportQuestionsModal: React.FC<QuickImportQuestionsModalProps>
       }
     >
       <div className="t-form-grid">
-        {bankScope === 'TEACHING_BANK' ? (
-          <Field label="Bài học đích (nút lá cuối cùng)" required wide>
-            <UiSelect className="t-input" value={lessonId} onChange={(e) => setLessonId(e.target.value)}>
-              {lessonOptions.map((o) => (
-                <option key={o.lessonId} value={o.lessonId}>
-                  {o.courseCode} › {o.chapterTitle} › {o.lessonTitle}
-                </option>
-              ))}
-            </UiSelect>
-          </Field>
-        ) : (
-          <>
-            <Field label="Môn học" required>
-              <UiSelect
-                className="t-input"
-                value={courseId}
-                onChange={(e) => {
-                  setCourseId(e.target.value);
-                  setTopicId('');
-                  setChapterId('');
-                }}
-              >
-                {courses.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.code} - {c.title}
-                  </option>
-                ))}
-              </UiSelect>
-            </Field>
-            <Field label="Chủ đề (tùy chọn)">
-              <UiSelect
-                className="t-input"
-                value={topicId}
-                onChange={(e) => {
-                  setTopicId(e.target.value);
-                  setChapterId('');
-                }}
-              >
-                <option value="">Cấp toàn môn học</option>
-                {(activeCourseTree?.topics || []).map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.title}
-                  </option>
-                ))}
-              </UiSelect>
-            </Field>
-            <Field label="Chương (tùy chọn)">
-              <UiSelect className="t-input" value={chapterId} onChange={(e) => setChapterId(e.target.value)}>
-                <option value="">Không giới hạn chương</option>
-                {availableChapters.map((ch) => (
-                  <option key={ch.id} value={ch.id}>
-                    {ch.title}
-                  </option>
-                ))}
-              </UiSelect>
-            </Field>
-          </>
-        )}
+        <CurriculumLocationCard
+          courses={courses.map((c) => ({ id: c.id, code: c.code, title: c.title }))}
+          treeCourses={courses}
+          lessonOptions={lessonOptions}
+          courseId={courseId}
+          topicId={topicId}
+          chapterId={chapterId}
+          lessonId={lessonId}
+          hideCourseSelect={Boolean(lockedCourseId)}
+          requireLesson={bankScope === 'TEACHING_BANK'}
+          showLessonSelect={bankScope === 'TEACHING_BANK'}
+          onChange={(next) => {
+            setCourseId(next.courseId);
+            setTopicId(next.topicId);
+            setChapterId(next.chapterId);
+            setLessonId(next.lessonId);
+          }}
+        />
 
         <div
           className="t-field t-field--wide"

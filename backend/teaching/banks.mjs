@@ -396,7 +396,10 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
       let examTemplatesCount = 0;
       try {
         paperSetsCount = Number((await db.prepare('SELECT COUNT(*) n FROM exam_paper_sets WHERE course_id = ? AND deleted_at IS NULL').get(c.id))?.n || 0);
-        blueprintsCount = Number((await db.prepare('SELECT COUNT(*) n FROM exam_blueprints WHERE course_id = ? AND deleted_at IS NULL').get(c.id))?.n || 0);
+        const bpSql = bankScope
+          ? "SELECT COUNT(*) n FROM exam_blueprints WHERE course_id = ? AND COALESCE(bank_scope, 'EXAM_BANK') = ? AND deleted_at IS NULL"
+          : 'SELECT COUNT(*) n FROM exam_blueprints WHERE course_id = ? AND deleted_at IS NULL';
+        blueprintsCount = Number((await db.prepare(bpSql).get(...(bankScope ? [c.id, bankScope] : [c.id])))?.n || 0);
         const cetSql = bankScope
           ? "SELECT COUNT(*) n FROM course_exam_templates WHERE course_id = ? AND COALESCE(status, 'ACTIVE') <> 'ARCHIVED' AND deleted_at IS NULL AND COALESCE(bank_scope, 'EXAM_BANK') = ?"
           : "SELECT COUNT(*) n FROM course_exam_templates WHERE course_id = ? AND COALESCE(status, 'ACTIVE') <> 'ARCHIVED' AND deleted_at IS NULL";
@@ -2022,6 +2025,22 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
       )
       .all(...params, size, offset);
 
+    const allDirectQIds = new Set();
+    for (const r of rows) {
+      if (!r.paper_set_id && !r.blueprint_id) {
+        const qIds = safeJson(r.question_ids_json, []);
+        if (Array.isArray(qIds)) qIds.forEach((id) => allDirectQIds.add(String(id)));
+      }
+    }
+    const qPointsMap = new Map();
+    if (allDirectQIds.size > 0) {
+      const idList = Array.from(allDirectQIds);
+      const qPtsRows = await db
+        .prepare(`SELECT id, points FROM question_bank_items WHERE id IN (${idList.map(() => '?').join(',')})`)
+        .all(...idList);
+      for (const qr of qPtsRows) qPointsMap.set(String(qr.id), Number(qr.points || 0));
+    }
+
     const canEditCache = new Map();
     const items = [];
     for (const r of rows) {
@@ -2058,6 +2077,13 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
         : r.blueprint_id
           ? Number(r.blueprint_total_questions || 0)
           : Array.isArray(qIds) ? qIds.length : 0;
+      const totalPoints = r.paper_set_id
+        ? Number(r.paper_set_total_points || 0)
+        : r.blueprint_id
+          ? Number(r.blueprint_total_points || 0)
+          : Array.isArray(qIds)
+            ? Math.round(qIds.reduce((sum, id) => sum + (qPointsMap.get(String(id)) ?? 0), 0) * 100) / 100
+            : 0;
       const canApprove = Boolean(isAdmin(user) || canApproveDepartmentAcademic(user, r.course_department_id || null));
       items.push({
         ...r,
@@ -2070,6 +2096,7 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
         question_ids: qIds,
         question_ids_json: undefined,
         questions_count: questionsCount,
+        total_points: totalPoints,
         workflow_status: r.asset_workflow_status || r.workflow_status || 'DRAFT',
         can_edit: Boolean(canEdit),
         can_approve: canApprove,

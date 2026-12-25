@@ -17,12 +17,12 @@ import {
   QuestionDifficulty,
   QuestionType,
   masterApi,
-} from '../api';
-import { BankTreeSelectedNode } from './BankFolderTreeSidebar';
-import { MathText } from './LatexSupport';
+} from '../../../../api';
+import { BankTreeSelectedNode } from '../../../../components/BankFolderTreeSidebar';
+import { MathText } from '../../../../components/LatexSupport';
 import { MIN_CALIBRATION_REVIEW_RESPONSES, evaluateQuestionCalibration } from './questionCalibration';
 import { QuestionBankExportReviewModal } from './QuestionBankExportReviewModal';
-import { StudentQuestionMediaList } from './StudentQuestionInputs';
+import { StudentQuestionMediaList } from '../../../../components/StudentQuestionInputs';
 import { Badge,
   Btn,
   EmptyState,
@@ -38,8 +38,8 @@ import { Badge,
   Tone,
   errMsg,
   label,
-  useToast, UiSelect } from '../ui';
-import { IconChart, IconPlus, IconPrinter, IconUpload } from './Icons';
+  useToast, UiSelect } from '../../../../ui';
+import { IconChart, IconPlus, IconPrinter, IconUpload } from '../../../../components/Icons';
 
 const TYPE_OPTIONS: Array<{ value: QuestionType | ''; label: string }> = [
   { value: '', label: 'Loại: Tất cả' },
@@ -171,8 +171,8 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
   const scopeHeading = useMemo(() => {
     if (selectedNode.level === 'ALL') {
       return bankScope === 'EXAM_BANK'
-        ? 'Tất cả câu hỏi Kho Khảo thí'
-        : 'Tất cả câu hỏi Kho Giảng dạy';
+        ? 'Tất cả câu hỏi Kho khảo thí'
+        : 'Tất cả câu hỏi Kho giảng dạy';
     }
     if (selectedNode.level === 'COURSE') {
       return `Tất cả câu hỏi môn ${selectedNode.title}`;
@@ -716,7 +716,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
           title="Chưa có câu hỏi nào trong phạm vi này"
           text={
             bankScope === 'EXAM_BANK'
-              ? 'Nhấn "+ Tạo câu hỏi" hoặc "Import câu hỏi" để bổ sung câu hỏi cho Kho Khảo thí.'
+              ? 'Nhấn "+ Tạo câu hỏi" hoặc "Import câu hỏi" để bổ sung câu hỏi cho Kho khảo thí.'
               : 'Chọn bài học ở cây Đề cương hoặc nhấn "+ Tạo câu hỏi" / "Import câu hỏi" để thêm mới.'
           }
           action={
@@ -879,6 +879,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
         <Modal
           width={920}
           onClose={() => setCalModalOpen(false)}
+          titleBadge={<Badge kind="bankScope" value={bankScope} />}
           title={`Đánh giá định cỡ câu hỏi (≥ ${MIN_CALIBRATION_REVIEW_RESPONSES} lượt làm bài)`}
           footer={
             <div className="t-actions" style={{ justifyContent: 'space-between', width: '100%', flexWrap: 'wrap', gap: 8 }}>
@@ -1091,6 +1092,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
       <Modal
         width={560}
         onClose={() => setMoveTargets(null)}
+        titleBadge={<Badge kind="bankScope" value={bankScope} />}
         title={`Chuyển chương / mục cho ${moveTargets?.length || 0} câu hỏi${moveCourseTree ? ` · ${moveCourseTree.code}` : ''}`}
         footer={
           <div className="t-actions" style={{ justifyContent: 'flex-end' }}>

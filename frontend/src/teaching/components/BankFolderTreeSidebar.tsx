@@ -47,9 +47,44 @@ export function countExamTemplatesInNode(courses: BankTreeCourse[], node: BankTr
   return 0;
 }
 
+type CountableTreeNode = {
+  questions_count?: number;
+  assignments_count?: number;
+  exam_templates_count?: number;
+  resources_count?: number;
+  blueprints_count?: number;
+  paper_sets_count?: number;
+};
+
+function getNodeTabCount(
+  node: CountableTreeNode,
+  activeTab: BankFolderTreeSidebarProps['activeTab'],
+  level: 'ALL' | 'COURSE' | 'TOPIC' | 'CHAPTER' | 'LESSON'
+): number | null {
+  if (activeTab === 'blueprints') {
+    return level === 'ALL' || level === 'COURSE' ? Number(node.blueprints_count || 0) : null;
+  }
+  if (activeTab === 'paper_sets') {
+    return level === 'ALL' || level === 'COURSE' ? Number(node.paper_sets_count || 0) : null;
+  }
+  if (activeTab === 'assessments') {
+    return Number(node.assignments_count || 0) + Number(node.exam_templates_count || 0);
+  }
+  if (activeTab === 'assignments') {
+    return Number(node.assignments_count || 0);
+  }
+  if (activeTab === 'exam_templates') {
+    return Number(node.exam_templates_count || 0);
+  }
+  if (activeTab === 'resources') {
+    return Number(node.resources_count || 0);
+  }
+  return Number(node.questions_count || 0);
+}
+
 interface BankFolderTreeSidebarProps {
   bankScope: BankScope;
-  activeTab?: 'questions' | 'assignments' | 'exam_templates' | 'resources';
+  activeTab?: 'questions' | 'assignments' | 'exam_templates' | 'assessments' | 'blueprints' | 'paper_sets' | 'resources';
   courses: BankTreeCourse[];
   loading: boolean;
   error: unknown;
@@ -203,13 +238,29 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
       ? 'Tất cả bài tập'
       : activeTab === 'exam_templates'
         ? 'Tất cả bài kiểm tra'
-        : activeTab === 'resources'
-          ? 'Tất cả tài liệu'
-          : activeFocusedCourseId
-            ? 'Tất cả câu hỏi'
-            : bankScope === 'EXAM_BANK'
-              ? 'Tất cả câu hỏi thi'
-              : 'Tất cả câu hỏi';
+        : activeTab === 'assessments'
+          ? 'Tất cả bài tập/kiểm tra'
+          : activeTab === 'blueprints'
+            ? bankScope === 'EXAM_BANK'
+              ? 'Tất cả ma trận đề thi'
+              : 'Tất cả ma trận kiểm tra'
+            : activeTab === 'paper_sets'
+              ? 'Tất cả đề thi'
+              : activeTab === 'resources'
+                ? 'Tất cả tài liệu'
+                : activeFocusedCourseId
+                  ? 'Tất cả câu hỏi'
+                  : bankScope === 'EXAM_BANK'
+                    ? 'Tất cả câu hỏi khảo thí'
+                    : 'Tất cả câu hỏi';
+
+  const rootCount = useMemo(() => {
+    const scopeCourses = activeFocusedCourseId
+      ? courses.filter((c) => c.id === activeFocusedCourseId)
+      : displayedCourses;
+    const sum = scopeCourses.reduce((acc, c) => acc + (getNodeTabCount(c, activeTab, 'COURSE') ?? 0), 0);
+    return activeTab === 'blueprints' || activeTab === 'paper_sets' ? sum : sum;
+  }, [activeFocusedCourseId, activeTab, courses, displayedCourses]);
 
   const isRootActive =
     selected.level === 'ALL' ||
@@ -293,6 +344,7 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
         >
           <IconBookOpen size={14} />
           <span className="trn-tree-node__label">{rootLabel}</span>
+          <span className="em-tree-count">{rootCount}</span>
         </button>
 
         {loading && courses.length === 0 && <Loading rows={4} />}
@@ -348,6 +400,9 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                         )}
                         <IconFolderTree size={14} />
                         <span className="trn-tree-node__label">{tpDisplay}</span>
+                        {getNodeTabCount(tp, activeTab, 'TOPIC') !== null && (
+                          <span className="em-tree-count">{getNodeTabCount(tp, activeTab, 'TOPIC')}</span>
+                        )}
                       </button>
                     </div>
 
@@ -396,6 +451,9 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                                 )}
                                 <IconLayers size={14} />
                                 <span className="trn-tree-node__label">{chDisplay}</span>
+                                {getNodeTabCount(ch, activeTab, 'CHAPTER') !== null && (
+                                  <span className="em-tree-count">{getNodeTabCount(ch, activeTab, 'CHAPTER')}</span>
+                                )}
                               </button>
                             </div>
 
@@ -430,6 +488,9 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                                     >
                                       <IconFile size={13} />
                                       <span className="trn-tree-node__label">{lDisplay}</span>
+                                      {getNodeTabCount(l, activeTab, 'LESSON') !== null && (
+                                        <span className="em-tree-count">{getNodeTabCount(l, activeTab, 'LESSON')}</span>
+                                      )}
                                     </button>
                                   </div>
                                 );
@@ -472,6 +533,9 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
                       <span className="trn-tree-node__label">
                         <strong>{crs.code}</strong> - {crs.title}
                       </span>
+                      {getNodeTabCount(crs, activeTab, 'COURSE') !== null && (
+                        <span className="em-tree-count">{getNodeTabCount(crs, activeTab, 'COURSE')}</span>
+                      )}
                     </button>
                   </div>
                 )}

@@ -3,9 +3,9 @@
  * Hỗ trợ bật/tắt đáp án đúng, giải thích, thông tin chương/độ khó, xem trước & In PDF / Tải JSON.
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { BankQuestionRow, BankScope, masterApi, saveBlob } from '../api';
-import { MathText } from './LatexSupport';
-import { Badge, Btn, EmptyState, Loading, Modal, errMsg, label, useAsync, useToast, UiSelect } from '../ui';
+import { BankQuestionRow, BankScope, masterApi, saveBlob } from '../../../../api';
+import { MathText } from '../../../../components/LatexSupport';
+import { Badge, Btn, EmptyState, Loading, Modal, errMsg, label, useAsync, useToast, UiSelect } from '../../../../ui';
 
 interface QuestionBankExportReviewModalProps {
   open: boolean;
@@ -133,7 +133,7 @@ export const QuestionBankExportReviewModal: React.FC<QuestionBankExportReviewMod
       return;
     }
 
-    const vaultTitle = bankScope === 'EXAM_BANK' ? 'KHO ĐỀ THI & KHẢO THÍ' : 'KHO NGÂN HÀNG GIẢNG DẠY';
+    const vaultTitle = bankScope === 'EXAM_BANK' ? 'KHO KHẢO THÍ' : 'KHO GIẢNG DẠY';
     let qCounter = 0;
     const sectionsHtml = groupedSections
       .map(([secName, list]) => {
@@ -249,7 +249,8 @@ export const QuestionBankExportReviewModal: React.FC<QuestionBankExportReviewMod
     <Modal
       onClose={onClose}
       width={920}
-      title={`Xuất / In rà soát câu hỏi · ${scopeTitle || (bankScope === 'EXAM_BANK' ? 'Kho Đề thi' : 'Kho Giảng dạy')}`}
+      titleBadge={<Badge kind="bankScope" value={bankScope} />}
+      title={`Xuất / In rà soát câu hỏi · ${scopeTitle || (bankScope === 'EXAM_BANK' ? 'Kho khảo thí' : 'Kho giảng dạy')}`}
       footer={
         <div className="t-actions" style={{ justifyContent: 'space-between', width: '100%', flexWrap: 'wrap' }}>
           <Btn variant="ghost" onClick={onClose}>Đóng</Btn>

@@ -427,13 +427,15 @@ export function compileMatrixConfigToRules(matrixConfig) {
   return rules;
 }
 
-export async function selectOfficialQuestionsForBlueprint(db, bp, course, { dryRun = false } = {}) {
+export async function selectOfficialQuestionsForBlueprint(db, bp, course, { dryRun = false, bankScope } = {}) {
+  const effScope = bankScope || bp?.bank_scope || 'EXAM_BANK';
+  const isExamVault = effScope === 'EXAM_BANK';
   const wf = await resolveWorkflowConfig(db, {
-    bankScope: 'EXAM_BANK',
-    assetKind: 'EXAM_QUESTION',
+    bankScope: effScope,
+    assetKind: isExamVault ? 'EXAM_QUESTION' : 'PRACTICE_QUESTION',
     departmentId: course?.department_id || null,
   });
-  const onlyOfficial = wf.enforce_official_for_exam;
+  const onlyOfficial = isExamVault && wf.enforce_official_for_exam;
   const rules = safeJson(bp.rules_json, []);
   const rawPool = await db
     .prepare(
@@ -445,10 +447,10 @@ export async function selectOfficialQuestionsForBlueprint(db, bp, course, { dryR
        LEFT JOIN lessons l ON l.id = qb.lesson_id
        LEFT JOIN chapters ch ON ch.id = COALESCE(l.chapter_id, qb.chapter_id)
        LEFT JOIN resource_assets ra ON ra.id = qb.asset_id
-       WHERE qb.course_id = ? AND COALESCE(qb.bank_scope, 'TEACHING_BANK') = 'EXAM_BANK' AND qb.deleted_at IS NULL
+       WHERE qb.course_id = ? AND COALESCE(qb.bank_scope, 'TEACHING_BANK') = ? AND qb.deleted_at IS NULL
          ${onlyOfficial ? "AND COALESCE(ra.workflow_status, qb.workflow_status, 'DRAFT') = 'OFFICIAL'" : ''}`
     )
-    .all(course.id);
+    .all(course.id, effScope);
 
   const poolRows = rawPool
     .map((q) => ({
@@ -2393,6 +2395,9 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
 
   route('GET', '/exam-bank/inventory', async ({ db, user, url }) => {
     const courseId = (url.searchParams.get('course_id') || '').trim();
+    const rawScope = (url.searchParams.get('bank_scope') || 'EXAM_BANK').trim().toUpperCase();
+    const bankScope = BANK_SCOPES.includes(rawScope) ? rawScope : 'EXAM_BANK';
+    const isExamVault = bankScope === 'EXAM_BANK';
     if (!courseId) fail(422, 'COURSE_REQUIRED', 'Vui lòng chọn môn học để thống kê tồn kho.');
     const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(courseId);
     if (!course) fail(404, 'COURSE_NOT_FOUND', 'Không tìm thấy môn học.');
@@ -2410,8 +2415,8 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
          LEFT JOIN lessons l ON l.id = qb.lesson_id
          LEFT JOIN chapters ch ON ch.id = COALESCE(l.chapter_id, qb.chapter_id)
          LEFT JOIN resource_assets ra ON ra.id = qb.asset_id
-         WHERE qb.course_id = ? AND COALESCE(qb.bank_scope, 'TEACHING_BANK') = 'EXAM_BANK' AND qb.deleted_at IS NULL`
-      ).all(courseId),
+         WHERE qb.course_id = ? AND COALESCE(qb.bank_scope, 'TEACHING_BANK') = ? AND qb.deleted_at IS NULL`
+      ).all(courseId, bankScope),
     ]);
 
     const totalOfficialGrid = createEmptyGrid();
@@ -2455,8 +2460,9 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
       const fmt = getQuestionFormat(q.question_type);
       const diff = QUESTION_DIFFICULTIES.includes(q.difficulty) ? q.difficulty : 'MEDIUM';
       addQuestionToGrid(totalAllGrid, diff, fmt);
-      if (q.eff_status === 'OFFICIAL') {
-        totalOfficial += 1;
+      const isOfficial = q.eff_status === 'OFFICIAL';
+      if (isOfficial) totalOfficial += 1;
+      if (isOfficial || !isExamVault) {
         addQuestionToGrid(totalOfficialGrid, diff, fmt);
         const effCh = q.lesson_chapter_id || q.chapter_id || null;
         const effTp = q.chapter_topic_id || q.topic_id || null;
@@ -2582,6 +2588,8 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
 
   route('POST', '/exam-bank/blueprints/validate', async ({ db, user, body }) => {
     const courseId = text(body, 'course_id', { required: true, max: 64, label: 'môn học' });
+    const rawScope = String(body?.bank_scope || 'EXAM_BANK').trim().toUpperCase();
+    const bankScope = BANK_SCOPES.includes(rawScope) ? rawScope : 'EXAM_BANK';
     const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(courseId);
     if (!course) fail(404, 'COURSE_NOT_FOUND', 'Không tìm thấy môn học.');
     if (!await canViewCourse(db, user, course)) fail(403, 'COURSE_ACCESS_DENIED', 'Bạn không có quyền kiểm tra ma trận môn học này.');
@@ -2590,7 +2598,7 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
     const errors = [];
     const warnings = [];
     if (rules.length === 0) {
-      errors.push('Ma trận đề thi chưa có ô nào có số câu hỏi > 0.');
+      errors.push('Ma trận chưa có ô nào có số câu hỏi > 0.');
     }
 
     const totalQuestions = rules.reduce((s, r) => s + r.question_count, 0);
@@ -2610,17 +2618,18 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
     const sim = rules.length > 0
       ? await selectOfficialQuestionsForBlueprint(
           db,
-          { id: 'preview_validate', title: body?.title || 'Kiểm tra ma trận', rules_json: JSON.stringify(rules) },
+          { id: 'preview_validate', bank_scope: bankScope, title: body?.title || 'Kiểm tra ma trận', rules_json: JSON.stringify(rules) },
           course,
-          { dryRun: true }
+          { dryRun: true, bankScope }
         )
-      : { gaps: [], enforced_official_only: true };
+      : { gaps: [], enforced_official_only: bankScope === 'EXAM_BANK' };
 
     for (const g of sim.gaps) {
       const diffLabel = g.difficulty || 'Mọi độ khó';
       const fmtLabel = g.question_format === 'ESSAY' ? 'Tự luận' : g.question_format === 'OBJECTIVE' ? 'Khách quan' : 'Mọi dạng';
       const prefix = g.row_label ? `[${g.row_label}] ` : `Tiêu chí #${g.rule_index} `;
-      errors.push(`${prefix}${diffLabel} · ${fmtLabel}: cần ${g.required} câu Chính thức nhưng kho mới có ${g.available_official} câu.`);
+      const statusText = bankScope === 'EXAM_BANK' ? 'Chính thức' : 'trong Kho giảng dạy';
+      errors.push(`${prefix}${diffLabel} · ${fmtLabel}: cần ${g.required} câu ${statusText} nhưng kho mới có ${g.available_official} câu.`);
     }
 
     const distDifficulty = { EASY: { count: 0, points: 0 }, MEDIUM: { count: 0, points: 0 }, HARD: { count: 0, points: 0 }, VERY_HARD: { count: 0, points: 0 } };
@@ -2652,12 +2661,17 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
 
   route('GET', '/exam-bank/blueprints', async ({ db, user, url }) => {
     const courseId = (url.searchParams.get('course_id') || '').trim();
+    const rawScope = (url.searchParams.get('bank_scope') || '').trim().toUpperCase();
     const tenantId = userTenantId(user);
     const where = ['bp.deleted_at IS NULL', `COALESCE(c.tenant_id, '${DEFAULT_TENANT_ID}') = ?`];
     const params = [tenantId];
     if (courseId) {
       where.push('bp.course_id = ?');
       params.push(courseId);
+    }
+    if (rawScope && BANK_SCOPES.includes(rawScope)) {
+      where.push("COALESCE(bp.bank_scope, 'EXAM_BANK') = ?");
+      params.push(rawScope);
     }
     if (!isAdmin(user)) {
       const scope = courseScopeSql(user, 'c');
@@ -2695,6 +2709,7 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
         }));
         return {
           ...r,
+          bank_scope: r.bank_scope || 'EXAM_BANK',
           workflow_status: r.asset_workflow_status || r.workflow_status || 'DRAFT',
           rules,
           matrix_config: safeJson(r.matrix_config_json, {}),
@@ -2707,28 +2722,31 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
 
   route('POST', '/exam-bank/blueprints', async ({ db, user, body }) => {
     const courseId = text(body, 'course_id', { required: true, max: 64, label: 'môn học' });
+    const rawScope = String(body?.bank_scope || 'EXAM_BANK').trim().toUpperCase();
+    const bankScope = BANK_SCOPES.includes(rawScope) ? rawScope : 'EXAM_BANK';
     const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(courseId);
     if (!course) fail(404, 'COURSE_NOT_FOUND', 'Không tìm thấy môn học.');
     if (!await canEditCourseDraft(db, user, course)) {
-      fail(403, 'BANK_EDIT_FORBIDDEN', 'Bạn không có quyền tạo ma trận đề thi cho môn học này.');
+      fail(403, 'BANK_EDIT_FORBIDDEN', 'Bạn không có quyền tạo ma trận cho môn học này.');
     }
 
-    const title = text(body, 'title', { required: true, min: 3, max: 200, label: 'tên ma trận đề' });
+    const title = text(body, 'title', { required: true, min: 3, max: 200, label: 'tên ma trận' });
     const code = (body.code ? text(body, 'code', { max: 40 }) : `MT-${crypto.randomBytes(3).toString('hex')}`).toUpperCase();
     const description = text(body, 'description', { max: 1000, label: 'mô tả' }) || '';
     const durationMinutes = intField(body, 'duration_minutes', { min: 5, max: 300, fallback: 45, label: 'thời lượng (phút)' });
     const { matrixConfig, rules } = normalizeBlueprintRulesInput(body);
-    if (rules.length === 0) fail(422, 'VALIDATION_ERROR', 'Ma trận đề thi phải có ít nhất 1 dòng phân bổ câu hỏi.');
+    if (rules.length === 0) fail(422, 'VALIDATION_ERROR', 'Ma trận phải có ít nhất 1 dòng phân bổ câu hỏi.');
 
     const totalQuestions = rules.reduce((s, r) => s + r.question_count, 0);
     const totalPoints = Math.round(rules.reduce((s, r) => s + r.question_count * r.points_per_question, 0) * 100) / 100;
 
     const bpTenantId = course.tenant_id || userTenantId(user);
-    const wf = await resolveWorkflowConfig(db, { bankScope: 'EXAM_BANK', assetKind: 'EXAM_MATRIX', departmentId: course.department_id, tenantId: bpTenantId });
+    const wf = await resolveWorkflowConfig(db, { bankScope, assetKind: 'EXAM_MATRIX', departmentId: course.department_id, tenantId: bpTenantId });
     const bpId = `bp_${crypto.randomBytes(5).toString('hex')}`;
     const assetId = `ast_${bpId}`;
     const verId = `av_${assetId}_v1`;
     const now = nowIso();
+    const tagJson = bankScope === 'TEACHING_BANK' ? '["Ma trận kiểm tra"]' : '["Ma trận đề thi"]';
 
     await tx(db, async () => {
       await db.prepare(
@@ -2737,22 +2755,30 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
            legacy_table, legacy_id, title, description, tags_json, current_version_number, latest_version_id,
            workflow_status, workflow_config_id, current_approval_level, required_approval_levels,
            created_by, created_at, updated_at
-         ) VALUES (?, ?, ?, 'EXAM_BANK', 'EXAM_MATRIX', ?, ?, ?, 'exam_blueprints', ?, ?, ?, '["Ma trận đề"]', 1, ?, 'DRAFT', ?, 0, ?, ?, ?, ?)`
-      ).run(assetId, bpTenantId, code, course.id, course.department_id || null, user.id, bpId, title, description, verId, wf.id, wf.required_levels, user.id, now, now);
+         ) VALUES (?, ?, ?, ?, 'EXAM_MATRIX', ?, ?, ?, 'exam_blueprints', ?, ?, ?, ?, 1, ?, 'DRAFT', ?, 0, ?, ?, ?, ?)`
+      ).run(assetId, bpTenantId, code, bankScope, course.id, course.department_id || null, user.id, bpId, title, description, tagJson, verId, wf.id, wf.required_levels, user.id, now, now);
 
       await db.prepare(
         `INSERT INTO resource_asset_versions (
            id, asset_id, version_number, version_label, content_snapshot_json, change_note,
            workflow_status, created_by, created_by_name, created_at
-         ) VALUES (?, ?, 1, 'v1', ?, 'Khởi tạo ma trận đề thi', 'DRAFT', ?, ?, ?)`
-      ).run(verId, assetId, JSON.stringify({ code, title, duration_minutes: durationMinutes, rules, matrix_config: matrixConfig }), user.id, user.full_name || '', now);
+         ) VALUES (?, ?, 1, 'v1', ?, ?, 'DRAFT', ?, ?, ?)`
+      ).run(
+        verId,
+        assetId,
+        JSON.stringify({ code, title, bank_scope: bankScope, duration_minutes: durationMinutes, rules, matrix_config: matrixConfig }),
+        bankScope === 'TEACHING_BANK' ? 'Khởi tạo ma trận kiểm tra' : 'Khởi tạo ma trận đề thi',
+        user.id,
+        user.full_name || '',
+        now
+      );
 
       await db.prepare(
         `INSERT INTO exam_blueprints (
-           id, asset_id, course_id, code, title, description, duration_minutes, total_questions, total_points,
+           id, asset_id, course_id, bank_scope, code, title, description, duration_minutes, total_questions, total_points,
            rules_json, matrix_config_json, workflow_status, created_by, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?)`
-      ).run(bpId, assetId, course.id, code, title, description, durationMinutes, totalQuestions, totalPoints, JSON.stringify(rules), JSON.stringify(matrixConfig), user.id, now, now);
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?)`
+      ).run(bpId, assetId, course.id, bankScope, code, title, description, durationMinutes, totalQuestions, totalPoints, JSON.stringify(rules), JSON.stringify(matrixConfig), user.id, now, now);
 
       await db.prepare(
         `INSERT INTO resource_permissions (
@@ -2764,6 +2790,7 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
     const created = await db.prepare('SELECT * FROM exam_blueprints WHERE id = ?').get(bpId);
     return [201, {
       ...created,
+      bank_scope: created.bank_scope || bankScope,
       rules: safeJson(created.rules_json, []),
       matrix_config: safeJson(created.matrix_config_json, {}),
       rules_json: undefined,
@@ -2849,11 +2876,11 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
 
   route('POST', '/exam-bank/blueprints/:id/preview-generate', async ({ db, user, params }) => {
     const bp = await db.prepare('SELECT * FROM exam_blueprints WHERE id = ? AND deleted_at IS NULL').get(params.id);
-    if (!bp) fail(404, 'BLUEPRINT_NOT_FOUND', 'Không tìm thấy ma trận đề thi.');
+    if (!bp) fail(404, 'BLUEPRINT_NOT_FOUND', 'Không tìm thấy ma trận.');
     const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(bp.course_id);
-    if (!course || !await canViewCourse(db, user, course)) fail(403, 'COURSE_ACCESS_DENIED', 'Bạn không có quyền truy cập ma trận đề thi này.');
+    if (!course || !await canViewCourse(db, user, course)) fail(403, 'COURSE_ACCESS_DENIED', 'Bạn không có quyền truy cập ma trận này.');
 
-    const res = await selectOfficialQuestionsForBlueprint(db, bp, course);
+    const res = await selectOfficialQuestionsForBlueprint(db, bp, course, { bankScope: bp.bank_scope || 'EXAM_BANK' });
     return {
       blueprint_id: res.blueprint_id,
       title: res.title,

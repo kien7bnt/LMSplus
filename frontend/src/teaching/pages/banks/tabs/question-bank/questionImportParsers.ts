@@ -1,5 +1,5 @@
-import { QuestionDifficulty, QuestionType } from '../api';
-import { saveBlob } from '../api';
+import { QuestionDifficulty, QuestionType } from '../../../../api';
+import { saveBlob } from '../../../../api';
 
 export interface ParsedImportItem {
   question_type: QuestionType;

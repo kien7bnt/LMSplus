@@ -40,9 +40,10 @@ import { IconPlus, IconTrash } from '../../components/Icons';
 export interface LeafLessonOption {
   lessonId: string;
   lessonTitle: string;
+  topicId?: string;
+  topicTitle?: string;
   chapterId?: string;
   chapterTitle: string;
-  topicTitle: string;
   courseId: string;
   courseCode: string;
   courseTitle: string;
@@ -290,6 +291,7 @@ export const AssetDetailAndWorkflowModal: React.FC<{
 
   return (
     <Modal
+      titleBadge={detail?.bank_scope ? <Badge kind="bankScope" value={detail.bank_scope} /> : undefined}
       title={detail ? `${detail.asset_code} · Quy trình & Phiên bản học liệu` : 'Chi tiết học liệu & Quy trình duyệt'}
       onClose={onClose}
       width={780}
@@ -1039,7 +1041,7 @@ export const WorkflowConfigModal: React.FC<{
 
   return (
     <Modal
-      title="Cấu hình Quy trình duyệt Học liệu & Kho Đề thi"
+      title="Cấu hình Quy trình duyệt Kho giảng dạy & Kho khảo thí"
       onClose={onClose}
       width={720}
       footer={
@@ -1053,7 +1055,7 @@ export const WorkflowConfigModal: React.FC<{
       {!req.loading && !req.error && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div className="m-semantic-notice" data-tone="info" style={{ padding: 12 }}>
-            Cùng một Workflow Engine phục vụ cả Ngân hàng Giảng dạy và Kho Đề thi, cho phép thiết lập số cấp duyệt (1–3 cấp), tách bước Đã duyệt và Công bố Chính thức, cũng như bắt buộc câu hỏi Chính thức khi ra đề thi.
+            Cùng một Workflow Engine phục vụ cả Kho giảng dạy và Kho khảo thí, cho phép thiết lập số cấp duyệt (1–3 cấp), tách bước Đã duyệt và Công bố Chính thức, cũng như bắt buộc câu hỏi Chính thức khi ra đề thi.
           </div>
 
           {items.map((cfg) => {
@@ -1304,7 +1306,7 @@ export const CreateIndependentAssetModal: React.FC<{
               className={`bento-seg-btn ${bankScope === 'EXAM_BANK' ? 'is-active' : ''}`}
               onClick={() => switchScope('EXAM_BANK')}
             >
-              Kho Đề thi & Khảo thí
+              Kho khảo thí
             </button>
           </div>
         </div>

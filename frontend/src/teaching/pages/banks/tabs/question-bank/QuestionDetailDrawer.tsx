@@ -3,14 +3,14 @@
  * Không cần rời khỏi danh sách bảng giống EduMate.
  */
 import React, { useEffect, useState } from 'react';
-import { masterApi, type BankQuestionRow } from '../api';
-import { MathText } from './LatexSupport';
-import { MatchingConnectBoard } from './MatchingConnectBoard';
+import { masterApi, type BankQuestionRow } from '../../../../api';
+import { MathText } from '../../../../components/LatexSupport';
+import { MatchingConnectBoard } from '../../../../components/MatchingConnectBoard';
 import { evaluateQuestionCalibration } from './questionCalibration';
-import { QuestionMediaPreview } from './QuestionMediaControl';
-import { StudentQuestionMediaList } from './StudentQuestionInputs';
-import { Badge, Btn, fmtDateTime, label, lockBodyScroll, unlockBodyScroll } from '../ui';
-import { IconX } from './Icons';
+import { QuestionMediaPreview } from '../../../../components/QuestionMediaControl';
+import { StudentQuestionMediaList } from '../../../../components/StudentQuestionInputs';
+import { Badge, Btn, fmtDateTime, label, lockBodyScroll, unlockBodyScroll } from '../../../../ui';
+import { IconX } from '../../../../components/Icons';
 
 interface QuestionDetailDrawerProps {
   question: BankQuestionRow | null;
@@ -78,9 +78,11 @@ export const QuestionDetailDrawer: React.FC<QuestionDetailDrawerProps> = ({
       <div className="em-drawer">
         <div className="em-drawer__head">
           <div className="em-drawer__head-top">
-            <div className="em-drawer__title-row">
+            <div className="t-modal__title-wrap">
+              <div className="t-modal__eyebrow">
+                <Badge kind="bankScope" value={question.bank_scope || 'TEACHING_BANK'} />
+              </div>
               <h3 className="em-drawer__title">Chi tiết câu hỏi</h3>
-              <Badge kind="bankScope" value={question.bank_scope || 'TEACHING_BANK'} />
             </div>
             <button
               type="button"
