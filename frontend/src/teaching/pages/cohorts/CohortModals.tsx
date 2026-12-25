@@ -461,7 +461,11 @@ export const AddCohortStudentsModal: React.FC<{
   const modeSwitcher = (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
       <div className="m-semantic-notice">
-        Học viên được thêm vào đây sẽ tự động cập nhật dùng chung cho tất cả Lớp môn học trực thuộc khóa <strong>{cohort.code}</strong>.
+        {cohort.status === 'ACTIVE' ? (
+          <>Khóa học <strong>{cohort.code}</strong> đã khai giảng và đang đào tạo. Học viên mới thêm sẽ tự động đồng bộ vào tất cả Lớp môn học trực thuộc (không ảnh hưởng dữ liệu điểm danh hoặc học bù/học lại hiện có).</>
+        ) : (
+          <>Học viên được thêm vào đây sẽ tự động cập nhật dùng chung cho tất cả Lớp môn học trực thuộc khóa <strong>{cohort.code}</strong>.</>
+        )}
       </div>
       <div>
         <SegmentedControl

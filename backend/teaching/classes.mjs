@@ -7,7 +7,7 @@ import { appCache } from '../common/cache.mjs';
 import { CLASS_STATUSES, DELIVERY_MODES, insertClassSession, vnIso, vnDate, vnDateTime } from './schema.mjs';
 import {
   DEFAULT_TENANT_ID, canCreateClass, classCapabilities, classScopeSql, canViewCourse, courseScopeSql,
-  isAdmin, isStaff, isHeadOfDepartment, isInstructor, isStudent, INSTRUCTOR_CAN_MANAGE_ROSTER,
+  hasRbacPermission, isAdmin, isStaff, isHeadOfDepartment, isInstructor, isStudent, INSTRUCTOR_CAN_MANAGE_ROSTER,
   staffAssignments, safeJson, sameTenant, userDepartmentIds, userTenantId, parseCourseAuthorIds,
 } from './scope.mjs';
 import {
@@ -394,6 +394,7 @@ export function registerClassRoutes(route) {
     const allowed =
       isAdmin(user) ||
       isStaff(user) ||
+      (role === 'STUDENT' && hasRbacPermission(user, 'cohorts.manage', false)) ||
       (isHeadOfDepartment(user) && role !== 'STUDENT') ||
       (role === 'STUDENT' && isInstructor(user) && INSTRUCTOR_CAN_MANAGE_ROSTER);
     if (!allowed) fail(403, 'USER_LOOKUP_FORBIDDEN', 'Bạn không có quyền tra cứu danh sách người dùng.');

@@ -15,7 +15,7 @@ import {
 } from './http.mjs';
 import {
   DEFAULT_TENANT_ID, isAdmin, isStaff, isHeadOfDepartment, isInstructor, isStudent,
-  assertDepartmentScope, requireRbacPermission, sameDept, sameTenant, safeJson, userDepartmentIds, userTenantId,
+  assertDepartmentScope, hasRbacPermission, requireRbacPermission, sameDept, sameTenant, safeJson, userDepartmentIds, userTenantId,
 } from './scope.mjs';
 import { getAttendancePolicy, rateFromCounts } from './attendance.mjs';
 import { buildPloCloCoverageReport } from './outcomesService.mjs';
@@ -50,6 +50,12 @@ function requireAdminOrStaff(user, deptId = null, permKey = null) {
 
 function canViewPrograms(user) {
   return isAdmin(user) || isStaff(user) || isHeadOfDepartment(user) || isInstructor(user);
+}
+
+function canManageCohort(user, deptId = null) {
+  if (isAdmin(user)) return true;
+  if (!hasRbacPermission(user, 'cohorts.manage', isStaff(user))) return false;
+  return sameDept(user, deptId);
 }
 
 async function logCurriculumAudit(db, curriculumId, actionType, payload, user) {
@@ -347,7 +353,7 @@ export function registerCurriculaAndCohortRoutes(route) {
       page,
       page_size: size,
       total,
-      capabilities: { can_manage: isAdmin(user) || isStaff(user) },
+      capabilities: { can_manage: isAdmin(user) || hasRbacPermission(user, 'curricula.manage', isStaff(user)) },
     };
   });
 
@@ -634,11 +640,12 @@ export function registerCurriculaAndCohortRoutes(route) {
       where.push(`id IN (SELECT cohort_id FROM cohort_enrollments WHERE student_id = ? AND status = 'ACTIVE')`);
       params.push(user.id);
     } else if (!isAdmin(user)) {
-      if (!user.department_id) {
+      const depts = userDepartmentIds(user);
+      if (depts.length === 0) {
         where.push('1 = 0');
       } else {
-        where.push('department_id = ?');
-        params.push(user.department_id);
+        where.push(`department_id IN (${depts.map(() => '?').join(',')})`);
+        params.push(...depts);
       }
     }
     const q = (url.searchParams.get('q') || '').trim();
@@ -673,7 +680,7 @@ export function registerCurriculaAndCohortRoutes(route) {
       page,
       page_size: size,
       total,
-      capabilities: { can_manage: isAdmin(user) || isStaff(user) },
+      capabilities: { can_manage: isAdmin(user) || hasRbacPermission(user, 'cohorts.manage', isStaff(user)) },
     };
   });
 
@@ -1044,7 +1051,7 @@ export function registerCurriculaAndCohortRoutes(route) {
       },
       audit_logs: auditLogs,
       capabilities: {
-        can_manage: isAdmin(user) || (isStaff(user) && (!cohort.department_id || cohort.department_id === user.department_id)),
+        can_manage: canManageCohort(user, cohort.department_id),
       },
     };
   });
@@ -1151,14 +1158,14 @@ export function registerCurriculaAndCohortRoutes(route) {
           notFound.push(key);
           continue;
         }
-        if (cohort.max_students) {
-          const cnt = (await db.prepare(`SELECT COUNT(*) n FROM cohort_enrollments WHERE cohort_id = ? AND status = 'ACTIVE'`).get(cohort.id)).n;
-          if (cnt >= cohort.max_students) fail(422, 'COHORT_FULL', `Lớp khóa học đã đạt sĩ số tối đa (${cohort.max_students}).`);
-        }
         const ex = await db.prepare('SELECT * FROM cohort_enrollments WHERE cohort_id = ? AND student_id = ?').get(cohort.id, u.id);
         if (ex && ex.status === 'ACTIVE') {
           already.push(u.code);
           continue;
+        }
+        if (cohort.max_students) {
+          const cnt = (await db.prepare(`SELECT COUNT(*) n FROM cohort_enrollments WHERE cohort_id = ? AND status = 'ACTIVE'`).get(cohort.id)).n;
+          if (cnt >= cohort.max_students) fail(422, 'COHORT_FULL', `Lớp khóa học đã đạt sĩ số tối đa (${cohort.max_students}).`);
         }
         if (ex) {
           await db.prepare(`UPDATE cohort_enrollments SET status = 'ACTIVE', ended_at = NULL, transfer_to_cohort_id = NULL, enrolled_at = ?, updated_by = ? WHERE id = ?`)

@@ -190,7 +190,14 @@ export const CohortDetailPage: React.FC = () => {
         actions={
           c.capabilities.can_manage ? (
             <>
-              {c.status === 'DRAFT' ? (
+              <Btn
+                variant={c.status === 'DRAFT' || c.status === 'ACTIVE' ? 'secondary' : 'primary'}
+                onClick={() => setImportOpen(true)}
+                icon={<IconPlus size={15} />}
+              >
+                Thêm học viên
+              </Btn>
+              {c.status === 'DRAFT' && (
                 <Btn
                   variant="primary"
                   loading={busyAction}
@@ -200,7 +207,8 @@ export const CohortDetailPage: React.FC = () => {
                 >
                   <IconCheck size={15} /> Bắt đầu đào tạo
                 </Btn>
-              ) : c.status === 'ACTIVE' ? (
+              )}
+              {c.status === 'ACTIVE' && (
                 <Btn
                   variant="primary"
                   loading={busyAction}
@@ -210,10 +218,6 @@ export const CohortDetailPage: React.FC = () => {
                 >
                   <IconCheck size={15} /> Hoàn thành khóa
                 </Btn>
-              ) : (
-                <Btn variant="primary" onClick={() => setImportOpen(true)} icon={<IconPlus size={15} />}>
-                  Thêm học viên
-                </Btn>
               )}
               <ActionMenu
                 items={[
@@ -222,12 +226,6 @@ export const CohortDetailPage: React.FC = () => {
                     label: 'Cập nhật thông tin khóa',
                     icon: <IconEdit size={15} />,
                     onClick: () => setEditingCohort(true),
-                  },
-                  {
-                    id: 'add-students',
-                    label: 'Ghi danh học viên vào khóa',
-                    icon: <IconPlus size={15} />,
-                    onClick: () => setImportOpen(true),
                   },
                 ]}
               />
