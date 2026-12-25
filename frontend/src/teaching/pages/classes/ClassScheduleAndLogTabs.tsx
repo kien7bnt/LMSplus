@@ -5,7 +5,7 @@ import {
   masterApi, saveBlob, SessionSummary, teachingApi, VirtualProviderType,
 } from '../../api';
 import { attendanceLink, SessionRow, virtualSessionLink } from '../../components/SessionRow';
-import { Badge, Btn, Card, ConfirmDialog, EmptyState, ErrorState, Field, Loading, Modal, ProgressMeter, SearchInput, StatCard, Tone,
+import { Badge, Btn, Card, ConfirmDialog, EmptyState, ErrorState, Field, Loading, Modal, ProgressMeter, SearchInput, SegmentedControl, StatCard, Tone,
   displayClassTitle, errMsg, fmtDate, fmtDateTime, fmtDecimal, fmtPct, fmtTime, fmtWeekday, label, todayVn, useAsync, useToast, UiSelect } from '../../ui';
 import { ClassLeaveRequestsPanel } from '../schedule/LeaveRequestsPage';
 import { BankQuestionAttachment, BankQuestionPicker, extractBankQuestionAttachments, mergeInstructionsWithQuestions } from '../../components/BankQuestionPicker';
@@ -34,7 +34,9 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
   const toast = useToast();
   const sessReq = useAsync(() => teachingApi.sessions(cls.id), [cls.id]);
   const existingRoomsReq = useAsync(() => teachingApi.classVirtualRooms(cls.id), [cls.id]);
-  const [modalMode, setModalMode] = useState<SessionSummary | null>(null);
+  const [modalMode, setModalMode] = useState<'new' | SessionSummary | null>(null);
+  const isCreating = modalMode === 'new';
+  const editingSession = modalMode && modalMode !== 'new' ? modalMode : null;
   const [cancelTarget, setCancelTarget] = useState<SessionSummary | null>(null);
 
   const [title, setTitle] = useState('');
@@ -54,8 +56,38 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
   const [startTime, setStartTime] = useState('08:00');
   const [endTime, setEndTime] = useState('09:30');
   const [room, setRoom] = useState(cls.room || '');
+  const [scheduleType, setScheduleType] = useState<'SINGLE' | 'RECURRING'>('SINGLE');
+  const [recStartDate, setRecStartDate] = useState(cls.start_date || todayVn());
+  const [recEndDate, setRecEndDate] = useState(cls.end_date || todayVn());
+  const [recWeekdays, setRecWeekdays] = useState<number[]>([1, 3, 5]);
   const [busy, setBusy] = useState(false);
   const [formErr, setFormErr] = useState<string | null>(null);
+
+  const openCreate = () => {
+    setTitle('');
+    setTeachingContent('');
+    setDeliveryMode(cls.delivery_mode || 'OFFLINE');
+    setVirtualAction(cls.delivery_mode === 'ONLINE' || cls.delivery_mode === 'HYBRID' ? 'EXTERNAL_LINK' : 'NONE');
+    setProvider('ZOOM');
+    setRoomName(`${cls.code} — ${cls.title}`);
+    setExistingRoomId(existingRoomsReq.data?.items[0]?.id || '');
+    setExternalPlatformName('Zoom Meeting');
+    setExternalUrl('');
+    setExternalCode('');
+    lastAutoCodeRef.current = '';
+    setExternalPasscode('');
+    const baseDate = cls.start_date && cls.start_date >= todayVn() ? cls.start_date : todayVn();
+    setDate(baseDate);
+    setStartTime('08:00');
+    setEndTime('09:30');
+    setRoom(cls.room || '');
+    setScheduleType('SINGLE');
+    setRecStartDate(baseDate);
+    setRecEndDate(cls.end_date && cls.end_date >= baseDate ? cls.end_date : baseDate);
+    setRecWeekdays([1, 3, 5]);
+    setFormErr(null);
+    setModalMode('new');
+  };
 
   const openEdit = (s: SessionSummary) => {
     setTitle(s.title);
@@ -145,20 +177,53 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
     setBusy(true);
     try {
       const virtualConfig = buildVirtualRoomConfig();
-      if (modalMode) {
+      if (modalMode === 'new') {
+        if (endTime <= startTime) {
+          setFormErr('Giờ kết thúc phải sau giờ bắt đầu.');
+          setBusy(false);
+          return;
+        }
+        const payload: Record<string, unknown> = {
+          title: title.trim() || undefined,
+          teaching_content: teachingContent.trim() || undefined,
+          delivery_mode: deliveryMode,
+          room_or_link: room.trim() || undefined,
+          start_time: startTime,
+          end_time: endTime,
+        };
+        if (scheduleType === 'RECURRING') {
+          if (recWeekdays.length === 0) {
+            setFormErr('Vui lòng chọn ít nhất một ngày học trong tuần.');
+            setBusy(false);
+            return;
+          }
+          payload.recurrence = { start_date: recStartDate, end_date: recEndDate, weekdays: recWeekdays };
+        } else {
+          payload.date = date;
+        }
+        if (virtualConfig) {
+          payload.virtual_room_config = virtualConfig;
+        }
+        const res = await teachingApi.createSessions(cls.id, payload);
+        toast({
+          tone: 'success',
+          title: `Đã tạo ${res.created_count} buổi học mới`,
+          detail: res.skipped_dates?.length ? `Bỏ qua ${res.skipped_dates.length} ngày trùng giờ: ${res.skipped_dates.join(', ')}` : undefined,
+        });
+      } else if (editingSession) {
         const payload: Record<string, unknown> = {
           title: title.trim(),
           teaching_content: teachingContent.trim(),
           delivery_mode: deliveryMode,
           room_or_link: room.trim(),
         };
-        if (!modalMode.attendance_saved_at) {
+        if (!editingSession.attendance_saved_at) {
           payload.date = date;
           payload.start_time = startTime;
           payload.end_time = endTime;
         }
-        await teachingApi.updateSession(modalMode.id, payload);
-        if (deliveryMode !== 'OFFLINE' && virtualAction === 'EDIT_CURRENT' && modalMode.virtual_room) {
+        await teachingApi.updateSession(editingSession.id, payload);
+        if (deliveryMode !== 'OFFLINE' && virtualAction === 'EDIT_CURRENT' && editingSession.virtual_room) {
           const patchRoom: Record<string, unknown> = {
             provider,
             external_platform_name:
@@ -169,16 +234,16 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
                   : provider === 'MICROSOFT_TEAMS'
                     ? 'Microsoft Teams'
                     : 'Google Meet',
-            room_title: roomName.trim() || title.trim() || modalMode.virtual_room.room_title,
+            room_title: roomName.trim() || title.trim() || editingSession.virtual_room.room_title,
             join_url: externalUrl.trim(),
             external_meeting_id: externalCode.trim(),
           };
           if (externalPasscode.trim()) {
             patchRoom.passcode = externalPasscode.trim();
           }
-          await teachingApi.updateVirtualRoom(modalMode.id, patchRoom);
+          await teachingApi.updateVirtualRoom(editingSession.id, patchRoom);
         } else if (virtualConfig) {
-          await teachingApi.createVirtualRoom(modalMode.id, virtualConfig);
+          await teachingApi.createVirtualRoom(editingSession.id, virtualConfig);
         }
         toast({ tone: 'success', title: 'Đã cập nhật buổi học' });
       }
@@ -198,9 +263,14 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
       title="Lịch các buổi học & Phòng học trực tuyến"
       actions={
         cls.capabilities.can_manage_sessions && (
-          <Link className="t-btn t-btn--small t-btn--secondary" to="/teaching/timetable">
-            Điều phối thời khóa biểu
-          </Link>
+          <div className="t-actions">
+            <Link className="t-btn t-btn--small t-btn--secondary" to="/teaching/timetable">
+              Điều phối thời khóa biểu
+            </Link>
+            <Btn variant="primary" small icon={<IconPlus size={14} />} onClick={openCreate}>
+              Thêm buổi học
+            </Btn>
+          </div>
         )
       }
     >
@@ -209,8 +279,13 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
       {!sessReq.loading && !sessReq.error && (
         (sessReq.data?.items.length || 0) === 0 ? (
           <EmptyState
-            title="Lớp chưa có lịch học từ Thời khóa biểu"
-            text="Lịch học của lớp môn học được đồng bộ trực tiếp sau khi xếp trên màn Điều phối thời khóa biểu."
+            title="Lớp chưa có buổi học nào"
+            text="Giảng viên hoặc đơn vị chủ quản có thể thêm buổi học trực tiếp tại đây, hoặc xếp lịch tập trung trên màn Điều phối thời khóa biểu."
+            action={
+              cls.capabilities.can_manage_sessions ? (
+                <Btn variant="primary" icon={<IconPlus size={15} />} onClick={openCreate}>Thêm buổi học</Btn>
+              ) : undefined
+            }
           />
         ) : (
           <div>
@@ -286,13 +361,13 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
 
       {modalMode && (
         <Modal
-          title="Chỉnh sửa buổi học"
+          title={isCreating ? 'Thêm buổi học mới' : 'Chỉnh sửa buổi học'}
           onClose={() => setModalMode(null)}
           width={640}
           footer={
             <>
               <Btn variant="ghost" onClick={() => setModalMode(null)} disabled={busy}>Hủy</Btn>
-              <Btn variant="primary" onClick={submitSession} loading={busy}>Lưu buổi học</Btn>
+              <Btn variant="primary" onClick={submitSession} loading={busy}>{isCreating ? 'Tạo buổi học' : 'Lưu buổi học'}</Btn>
             </>
           }
         >
@@ -319,26 +394,71 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
                 placeholder="Tóm tắt mục tiêu, học liệu và hoạt động chính trong buổi học…"
               />
             </Field>
-            <Field
-              label="Ngày học"
-              required
-              wide
-              hint={modalMode.attendance_saved_at ? 'Buổi học đã có điểm danh nên không đổi ngày/giờ.' : undefined}
-            >
-              <input
-                className="t-input tabular-nums"
-                type="date"
-                value={date}
-                disabled={Boolean(modalMode.attendance_saved_at)}
-                onChange={(e) => setDate(e.target.value)}
-              />
-            </Field>
+            {isCreating && (
+              <Field asDiv label="Chế độ tạo lịch" wide>
+                <SegmentedControl
+                  ariaLabel="Chế độ tạo buổi học"
+                  value={scheduleType}
+                  onChange={(v) => setScheduleType(v as 'SINGLE' | 'RECURRING')}
+                  options={[
+                    { value: 'SINGLE', label: 'Tạo 1 buổi' },
+                    { value: 'RECURRING', label: 'Lặp lại theo tuần' },
+                  ]}
+                />
+              </Field>
+            )}
+            {isCreating && scheduleType === 'RECURRING' ? (
+              <>
+                <Field label="Từ ngày" required>
+                  <input className="t-input tabular-nums" type="date" value={recStartDate} onChange={(e) => setRecStartDate(e.target.value)} required />
+                </Field>
+                <Field label="Đến ngày" required>
+                  <input className="t-input tabular-nums" type="date" value={recEndDate} onChange={(e) => setRecEndDate(e.target.value)} required />
+                </Field>
+                <Field asDiv label="Các ngày học trong tuần" required wide>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    {WEEKDAYS.map((w) => {
+                      const checked = recWeekdays.includes(w.day);
+                      return (
+                        <button
+                          key={w.day}
+                          type="button"
+                          className={`t-btn t-btn--small ${checked ? 't-btn--primary' : 't-btn--secondary'}`}
+                          onClick={() =>
+                            setRecWeekdays((prev) =>
+                              prev.includes(w.day) ? prev.filter((d) => d !== w.day) : [...prev, w.day]
+                            )
+                          }
+                        >
+                          {w.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </Field>
+              </>
+            ) : (
+              <Field
+                label="Ngày học"
+                required
+                wide
+                hint={editingSession?.attendance_saved_at ? 'Buổi học đã có điểm danh nên không đổi ngày/giờ.' : undefined}
+              >
+                <input
+                  className="t-input tabular-nums"
+                  type="date"
+                  value={date}
+                  disabled={Boolean(editingSession?.attendance_saved_at)}
+                  onChange={(e) => setDate(e.target.value)}
+                />
+              </Field>
+            )}
             <Field label="Giờ bắt đầu" required>
               <input
                 className="t-input tabular-nums"
                 type="time"
                 value={startTime}
-                disabled={typeof modalMode === 'object' && Boolean(modalMode.attendance_saved_at)}
+                disabled={Boolean(editingSession?.attendance_saved_at)}
                 onChange={(e) => setStartTime(e.target.value)}
               />
             </Field>
@@ -347,7 +467,7 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
                 className="t-input tabular-nums"
                 type="time"
                 value={endTime}
-                disabled={typeof modalMode === 'object' && Boolean(modalMode.attendance_saved_at)}
+                disabled={Boolean(editingSession?.attendance_saved_at)}
                 onChange={(e) => setEndTime(e.target.value)}
               />
             </Field>
@@ -360,7 +480,7 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
                   const nextMode = e.target.value as DeliveryMode;
                   setDeliveryMode(nextMode);
                   if ((nextMode === 'ONLINE' || nextMode === 'HYBRID') && virtualAction === 'NONE') {
-                    setVirtualAction(typeof modalMode === 'object' && modalMode.virtual_room ? 'KEEP' : 'EXTERNAL_LINK');
+                    setVirtualAction(editingSession?.virtual_room ? 'KEEP' : 'EXTERNAL_LINK');
                   }
                 }}
               >
@@ -380,8 +500,8 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
                   label="Tùy chọn phòng học trực tuyến"
                   wide
                   hint={
-                    typeof modalMode === 'object' && modalMode.virtual_room
-                      ? modalMode.virtual_room.is_sandbox_room
+                    editingSession?.virtual_room
+                      ? editingSession!.virtual_room.is_sandbox_room
                         ? 'Phòng hiện tại đang dùng link mô phỏng (Sandbox — mở Zoom sẽ báo lỗi 3.001). Chọn "Chỉnh sửa link..." để dán link Zoom/Meet thật.'
                         : 'Khi chỉ sửa tên hoặc nội dung buổi học, hệ thống giữ nguyên phòng đã tạo (không tự tạo phòng mới).'
                       : undefined
@@ -393,8 +513,8 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
                     onChange={(e) => {
                       const next = e.target.value as typeof virtualAction;
                       setVirtualAction(next);
-                      if (next === 'EDIT_CURRENT' && typeof modalMode === 'object' && modalMode.virtual_room) {
-                        const vr = modalMode.virtual_room;
+                      if (next === 'EDIT_CURRENT' && editingSession?.virtual_room) {
+                        const vr = editingSession!.virtual_room;
                         setProvider(vr.provider);
                         setRoomName(vr.room_title);
                         setExternalPlatformName(vr.external_platform_name || 'Zoom Meeting');
@@ -404,12 +524,12 @@ export const ScheduleTab: React.FC<{ cls: ClassDetail; onChanged: () => void }> 
                       }
                     }}
                   >
-                    {typeof modalMode === 'object' && modalMode.virtual_room && (
+                    {editingSession?.virtual_room && (
                       <option value="KEEP">
-                        Giữ nguyên phòng hiện tại ({label('virtualProvider', modalMode.virtual_room.provider)}: {modalMode.virtual_room.room_title})
+                        Giữ nguyên phòng hiện tại ({label('virtualProvider', editingSession!.virtual_room.provider)}: {editingSession!.virtual_room.room_title})
                       </option>
                     )}
-                    {typeof modalMode === 'object' && modalMode.virtual_room && (
+                    {editingSession?.virtual_room && (
                       <option value="EDIT_CURRENT">Chỉnh sửa link &amp; thông tin phòng hiện tại</option>
                     )}
                     <option value="EXTERNAL_LINK">Nhập / Gắn link phòng có sẵn (Zoom / Microsoft Teams / Google Meet)</option>

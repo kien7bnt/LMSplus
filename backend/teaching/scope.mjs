@@ -370,7 +370,7 @@ export async function classCapabilities(db, user, cls) {
     can_view: Boolean(role),
     can_view_roster: Boolean(role) && role !== 'STUDENT',
     can_manage_class: admin || instructor,
-    can_manage_sessions: admin || instructor,
+    can_manage_sessions: admin || deptHead || instructor,
     can_manage_roster: admin || (instructor && INSTRUCTOR_CAN_MANAGE_ROSTER),
     can_manage_staff: admin || deptHead,
     can_take_attendance: !isDraft && (admin || instructor || (role === 'TEACHING_ASSISTANT' && Boolean(perms.can_take_attendance))),
