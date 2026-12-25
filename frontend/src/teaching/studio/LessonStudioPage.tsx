@@ -914,10 +914,6 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
   };
 
   const handlePdfFileChosen = async (blockId: string, file: File) => {
-    if (!/\.(pdf|doc|docx|ppt|pptx|xls|xlsx)$/i.test(file.name)) {
-      toast({ tone: 'error', title: 'Định dạng không hỗ trợ. Chọn PDF, DOC, DOCX, PPT, PPTX, XLS hoặc XLSX' });
-      return;
-    }
     if (file.size > 25 * 1024 * 1024) {
       toast({ tone: 'error', title: 'Tệp tài liệu vượt quá giới hạn 25 MB' });
       return;
@@ -1383,7 +1379,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                 autoFocus
                 value={inserterQuery}
                 onChange={(e) => setInserterQuery(e.target.value)}
-                placeholder="Tìm nhanh: video, văn bản, hình ảnh, PDF, bài kiểm tra…"
+                placeholder="Tìm nhanh: video, văn bản, hình ảnh, tài liệu, bài kiểm tra…"
                 aria-label="Tìm loại khối nội dung"
               />
               {inserterQuery && (
@@ -2165,7 +2161,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
             <div style={{ padding: 32 }}>
               <EmptyState
                 title="Chọn hoặc tạo một bài học ở cột bên trái"
-                text="Mọi thành phần văn bản, video tải lên, câu hỏi tương tác theo giây và tài liệu PDF sẽ hiển thị tại đây."
+                text="Mọi thành phần văn bản, video tải lên, câu hỏi tương tác theo giây và tài liệu sẽ hiển thị tại đây."
               />
             </div>
           ) : lessonLoading ? (
@@ -2375,7 +2371,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                       Các khối nội dung bổ sung riêng cho lớp {classShell?.class.code}
                     </h2>
                     <span className="t-sub">
-                      Thêm video chữa bài, tài liệu PDF, bài tập hoặc ghi chú chỉ dành riêng cho học viên lớp này.
+                      Thêm video chữa bài, tài liệu, bài tập hoặc ghi chú chỉ dành riêng cho học viên lớp này.
                     </span>
                   </div>
                 )}
@@ -2403,7 +2399,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                       const blockUpload = uploadingBlockState[b.id];
                       const videoResources = resources.filter((r) => r.resource_type === 'VIDEO');
                       const pdfResources = resources.filter(
-                        (r) => r.resource_type === 'PDF' || r.mime_type === 'application/pdf' || /^application\/(msword|vnd\.ms-(powerpoint|excel)|vnd\.openxmlformats-officedocument\.(wordprocessingml\.document|presentationml\.presentation|spreadsheetml\.sheet))$/i.test(String(r.mime_type || '')) || /\.(pdf|doc|docx|ppt|pptx|xls|xlsx)$/i.test(String(r.file_name || ''))
+                        (r) => r.resource_type === 'PDF' || r.resource_type === 'FILE'
                       );
                       const pickedRes = c.resource_id ? resourceMap[c.resource_id] : undefined;
                       const blockMarkersCount = markers.filter((m) => m.block_id === b.id).length;
@@ -2937,7 +2933,7 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                     <strong>
                                       {pickedRes
                                         ? `Tài liệu: ${pickedRes.title} (${fmtBytes(pickedRes.file_size_bytes)})`
-                                        : 'Chọn hoặc tải lên tài liệu (PDF, DOC, DOCX, PPT, PPTX, XLS, XLSX — tối đa 25 MB)'}
+                                        : 'Chọn hoặc tải lên tài liệu (PDF, Office, Ảnh, Âm thanh, Video, TXT, ZIP… — tối đa 25 MB)'}
                                     </strong>
                                   </div>
                                   {canEdit && (
@@ -2946,7 +2942,6 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                         {blockUpload ? 'Đang tải…' : <><IconPlus size={14} /> Tải tài liệu lên</>}
                                         <input
                                           type="file"
-                                          accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                                           style={{ display: 'none' }}
                                           onChange={(e) => {
                                             const f = e.target.files?.[0];
@@ -3002,31 +2997,40 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                   />
                                 </Field>
                               </div>
-                              {(pickedRes?.stream_url || c.stream_url) && (
-                                /^application\/(msword|vnd\.ms-(powerpoint|excel)|vnd\.openxmlformats-officedocument\.(wordprocessingml\.document|presentationml\.presentation|spreadsheetml\.sheet))$/i.test(String(pickedRes?.mime_type || '')) || /\.(doc|docx|ppt|pptx|xls|xlsx)$/i.test(String(pickedRes?.file_name || '')) ? (
+                              {(() => {
+                                const docStreamUrl = pickedRes?.stream_url || c.stream_url || '';
+                                if (!docStreamUrl) return null;
+                                const docMime = String(pickedRes?.mime_type || '').toLowerCase();
+                                const docFileName = String(pickedRes?.file_name || '');
+                                const docTitle = c.title || pickedRes?.title || docFileName || 'Tài liệu bài giảng';
+                                const isPdf = pickedRes?.resource_type === 'PDF' || docMime === 'application/pdf' || /\.pdf(?:$|\?)/i.test(docFileName || docStreamUrl) || (!docMime && !docFileName);
+                                const isImg = !isPdf && (docMime.startsWith('image/') || /\.(png|jpe?g|gif|webp)$/i.test(docFileName));
+                                const isAud = !isPdf && (docMime.startsWith('audio/') || /\.(mp3|wav|ogg|m4a)$/i.test(docFileName));
+                                const isVid = !isPdf && (docMime.startsWith('video/') || /\.(mp4|webm|m4v|mov)$/i.test(docFileName));
+                                if (isPdf) {
+                                  return <iframe src={docStreamUrl} title={docTitle} className="ls-pdf-frame" />;
+                                }
+                                return (
                                   <div className="ls-file-card">
+                                    {isImg && <img src={docStreamUrl} alt={docTitle} loading="lazy" decoding="async" className="qd-media-img" />}
+                                    {isAud && <audio controls preload="metadata" src={docStreamUrl} className="qd-media-audio" />}
+                                    {isVid && <video controls preload="metadata" src={docStreamUrl} className="qd-media-video" />}
                                     <div className="ls-file-preview">
                                       <div className="ls-file-preview__meta">
-                                        <span className="ls-file-preview__title">{c.title || pickedRes?.title || pickedRes?.file_name || 'Tài liệu bài giảng'}</span>
+                                        <span className="ls-file-preview__title">{docTitle}</span>
                                         <span className="t-small t-muted">
-                                          {pickedRes?.file_name || c.title}
+                                          {docFileName || docTitle}
                                           {pickedRes?.file_size_bytes ? ` · ${fmtBytes(pickedRes.file_size_bytes)}` : ''}
                                         </span>
                                       </div>
                                       <div className="ls-file-preview__actions">
-                                        <a href={pickedRes?.stream_url || c.stream_url || ''} target="_blank" rel="noopener noreferrer" className="t-btn t-btn--small t-btn--secondary">Mở tệp</a>
-                                        <a href={pickedRes?.stream_url || c.stream_url || ''} download={pickedRes?.file_name || c.title || 'tai-lieu'} className="t-btn t-btn--small t-btn--quiet">Tải xuống</a>
+                                        <a href={docStreamUrl} target="_blank" rel="noopener noreferrer" className="t-btn t-btn--small t-btn--secondary">Mở tệp</a>
+                                        <a href={docStreamUrl} download={docFileName || docTitle} className="t-btn t-btn--small t-btn--quiet">Tải xuống</a>
                                       </div>
                                     </div>
                                   </div>
-                                ) : (
-                                  <iframe
-                                    src={pickedRes?.stream_url || c.stream_url || ''}
-                                    title={c.title || 'Xem trước PDF'}
-                                    className="ls-pdf-frame"
-                                  />
-                                )
-                              )}
+                                );
+                              })()}
                             </div>
                           )}
 

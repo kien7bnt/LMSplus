@@ -55,6 +55,7 @@ const AUDIO_EXT_MIME = {
 };
 
 const DOCUMENT_EXT_MIME = {
+  // Tài liệu văn phòng & PDF
   pdf: 'application/pdf',
   doc: 'application/msword',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
@@ -62,6 +63,29 @@ const DOCUMENT_EXT_MIME = {
   pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   xls: 'application/vnd.ms-excel',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  // Văn bản & Dữ liệu
+  txt: 'text/plain; charset=utf-8',
+  md: 'text/markdown; charset=utf-8',
+  csv: 'text/csv; charset=utf-8',
+  json: 'application/json; charset=utf-8',
+  // Tệp nén
+  zip: 'application/zip',
+  // Hình ảnh
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  // Âm thanh
+  mp3: 'audio/mpeg',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  m4a: 'audio/mp4',
+  // Video
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+  m4v: 'video/x-m4v',
+  mov: 'video/quicktime',
 };
 
 const MAX_VIDEO_BYTES = 250 * 1024 * 1024; // 250 MB
@@ -1689,7 +1713,7 @@ export function registerStudioRoutes(route, { uploadsDir, storage, jwtSecret }) 
     const ext = path.extname(fileName).slice(1).toLowerCase();
     const mimeType = DOCUMENT_EXT_MIME[ext];
     if (!mimeType) {
-      fail(422, 'FILE_TYPE_NOT_ALLOWED', 'Định dạng không hỗ trợ. Cho phép: PDF, DOC, DOCX, PPT, PPTX, XLS, XLSX.');
+      fail(422, 'FILE_TYPE_NOT_ALLOWED', `Định dạng .${ext || '?'} không được hỗ trợ. Cho phép: ${Object.keys(DOCUMENT_EXT_MIME).join(', ')}.`);
     }
     if (typeof body.data_base64 !== 'string' || !body.data_base64) {
       fail(422, 'VALIDATION_ERROR', 'Thiếu dữ liệu tệp tài liệu.');

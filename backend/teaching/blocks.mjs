@@ -282,19 +282,6 @@ async function normalizeContent(type, c, idx, ctx) {
     case 'pdf': {
       const resourceId = str(c.resource_id, 64, 'resource_id', idx, { required: true });
       const res = await findResourceInScope(ctx, resourceId, idx, ['PDF', 'FILE']);
-      const docMimes = new Set([
-        'application/pdf',
-        'application/msword',
-        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        'application/vnd.ms-powerpoint',
-        'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-        'application/vnd.ms-excel',
-        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      ]);
-      const isDocExt = /\.(pdf|doc|docx|ppt|pptx|xls|xlsx)$/i.test(String(res.file_name || ''));
-      if (res.resource_type === 'FILE' && !docMimes.has(String(res.mime_type || '').toLowerCase()) && !isDocExt) {
-        throw new BlockError(idx, 'tài nguyên được chọn không phải tệp tài liệu hợp lệ (PDF, DOC, DOCX, PPT, PPTX, XLS, XLSX).');
-      }
       return {
         resource_id: res.id,
         title: str(c.title, 200, 'title', idx) || res.title,
