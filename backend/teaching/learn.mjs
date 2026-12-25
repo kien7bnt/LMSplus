@@ -44,24 +44,28 @@ async function publishedOutlineForClass(db, cls, course) {
       arr.push(l);
       lessonsByChapter.set(l.chapter_id, arr);
     }
-    const chapters = snapCtx.snapshot.chapters.map((ch) => ({
-      id: ch.id,
-      topic_id: ch.topic_id || null,
-      title: ch.title,
-      description: ch.description || '',
-      sort_order: ch.sort_order,
-      lessons: (lessonsByChapter.get(ch.id) || []).map((l) => ({
-        ...l,
-        chapter_id: ch.id,
-        chapter_title: ch.title,
-      })),
-    }));
-    const topics = Array.isArray(snapCtx.snapshot.topics) ? snapCtx.snapshot.topics : [];
-    return { available: true, chapters, topics, snapCtx };
+    const chapters = snapCtx.snapshot.chapters
+      .map((ch) => ({
+        id: ch.id,
+        topic_id: ch.topic_id || null,
+        title: ch.title,
+        description: ch.description || '',
+        sort_order: ch.sort_order,
+        lessons: (lessonsByChapter.get(ch.id) || []).map((l) => ({
+          ...l,
+          chapter_id: ch.id,
+          chapter_title: ch.title,
+        })),
+      }))
+      .filter((ch) => ch.lessons.length > 0);
+    if (chapters.length > 0) {
+      const topics = Array.isArray(snapCtx.snapshot.topics) ? snapCtx.snapshot.topics : [];
+      return { available: true, chapters, topics, snapCtx };
+    }
   }
   const available = Boolean(course && course.status === 'PUBLISHED');
   if (!available) return { available: false, chapters: [], topics: [], snapCtx: null };
-  const chapters = await outline(db, course.id, { publishedOnly: true });
+  const chapters = (await outline(db, course.id, { publishedOnly: true })).filter((ch) => ch.lessons.length > 0);
   const topics = await db
     .prepare("SELECT * FROM course_topics WHERE course_id = ? AND status <> 'ARCHIVED' ORDER BY sort_order, code")
     .all(course.id);
