@@ -510,6 +510,12 @@ export const teachingApi = {
     blockId: string,
     body: { idempotency_key: string; responses: Record<string, Record<string, unknown>> }
   ) => send<QuizSubmitResult>('POST', `/learn/classes/${classId}/lessons/${lessonId}/quizzes/${blockId}/submit`, body),
+  openLessonAssignmentBlock: (classId: string, lessonId: string, blockId: string) =>
+    send<{ assignment_id: string; class_id: string; title: string }>(
+      'POST',
+      `/learn/classes/${classId}/lessons/${lessonId}/assignment-blocks/${blockId}/open`,
+      {}
+    ),
   checkAnswer: (classId: string, lessonId: string, block_id: string, option_id: string) =>
     send<{ correct: boolean; feedback: string }>('POST', `/learn/classes/${classId}/lessons/${lessonId}/check`, { block_id, option_id }),
   completeLesson: (classId: string, lessonId: string, answers: Record<string, string>) =>

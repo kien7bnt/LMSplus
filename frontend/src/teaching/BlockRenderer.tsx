@@ -175,6 +175,7 @@ export interface RenderCtx {
     blockId: string,
     payload: { idempotency_key: string; responses: Record<string, Record<string, unknown>> }
   ) => Promise<QuizSubmitResult>;
+  onOpenAssignmentBlock?: (blockId: string) => Promise<void>;
   wikiPages?: WikiPageItem[];
   onOpenWikiPage?: (page: WikiPageItem) => void;
 }
@@ -543,6 +544,32 @@ const WorkedExampleBlockView: React.FC<{
   );
 };
 
+const AssignmentSubmitAction: React.FC<{ blockId: string; onOpen: (blockId: string) => Promise<void> }> = ({
+  blockId,
+  onOpen,
+}) => {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const handleClick = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await onOpen(blockId);
+    } catch (ex) {
+      setErr(ex instanceof Error ? ex.message : 'Không mở được trang nộp bài.');
+      setBusy(false);
+    }
+  };
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
+      <Btn small variant="primary" loading={busy} onClick={() => void handleClick()}>
+        Nộp bài
+      </Btn>
+      {err && <span className="t-small" style={{ color: 'var(--status-danger)' }} role="alert">{err}</span>}
+    </div>
+  );
+};
+
 const renderCoreBlock = (block: LessonBlock, ctx: RenderCtx): React.ReactNode => {
   const c = block.content || {};
   switch (block.block_type) {
@@ -824,13 +851,22 @@ const renderCoreBlock = (block: LessonBlock, ctx: RenderCtx): React.ReactNode =>
             {c.due_at ? (
               <span className="t-sub tabular-nums">Hạn nộp: {c.due_at}</span>
             ) : (
-              <span className="t-sub">Nộp theo hướng dẫn của giảng viên phụ trách lớp</span>
+              <span className="t-sub">
+                {ctx.onOpenAssignmentBlock && !ctx.previewMode
+                  ? 'Nhấn "Nộp bài" để đính kèm tệp hoặc nhập bài làm trực tiếp trên hệ thống'
+                  : 'Nộp theo hướng dẫn của giảng viên phụ trách lớp'}
+              </span>
             )}
-            {c.url && (
-              <a className="t-btn t-btn--small t-btn--primary" href={c.url} target="_blank" rel="noopener noreferrer nofollow">
-                Mở trang nộp bài ↗
-              </a>
-            )}
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              {c.url && (
+                <a className="t-btn t-btn--small t-btn--secondary" href={c.url} target="_blank" rel="noopener noreferrer nofollow">
+                  Mở liên kết ngoài ↗
+                </a>
+              )}
+              {ctx.onOpenAssignmentBlock && !ctx.previewMode && (
+                <AssignmentSubmitAction blockId={block.id} onOpen={ctx.onOpenAssignmentBlock} />
+              )}
+            </div>
           </div>
         </div>
       );

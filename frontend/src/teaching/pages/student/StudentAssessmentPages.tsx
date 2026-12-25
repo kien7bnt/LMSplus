@@ -807,6 +807,8 @@ export const StudentExamsPage: React.FC<{ classId?: string }> = ({ classId }) =>
 };
 
 export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId }) => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const targetAssignmentParam = searchParams.get('assignment') || '';
   const toast = useToast();
   const push = (title: string, detail = '', tone: 'success' | 'error' | 'info' = 'info') => toast({ title, detail: detail || undefined, tone });
   const res = useAsync(() => masterApi.listStudentAssignments({ class_id: classId }), [classId]);
@@ -846,6 +848,23 @@ export const StudentAssignmentsPage: React.FC<{ classId?: string }> = ({ classId
     setSubmittedResult(sub);
     setErr(null);
   };
+
+  useEffect(() => {
+    if (!targetAssignmentParam || !res.data?.items?.length) return;
+    const match = res.data.items.find((a) => a.id === targetAssignmentParam);
+    if (!match) return;
+    if (match.can_submit) {
+      openEditor(match);
+    } else if (match.latest_submission) {
+      openResultViewer(match, match.latest_submission);
+    } else {
+      openEditor(match);
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete('assignment');
+    setSearchParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetAssignmentParam, res.data?.items]);
 
   const setQuestionAnswer = (qId: string, val: Record<string, unknown>) => {
     setAnswers((prev) => ({ ...prev, [qId]: val }));

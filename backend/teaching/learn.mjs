@@ -252,6 +252,96 @@ export function registerLearnRoutes(route, { jwtSecret = resolveJwtSecret() } = 
     });
   });
 
+  // Mở / tự động đồng bộ bài tập từ block trong bài học sang class_assignments để học viên nộp bài thật
+  route('POST', '/learn/classes/:id/lessons/:lessonId/assignment-blocks/:blockId/open', async ({ db, user, params }) => {
+    const { cls, lesson } = await loadLessonForStudent(db, user, params.id, params.lessonId);
+    const allBlocks = await mergedPublishedBlocksForClass(db, lesson.id, cls);
+    const blk = allBlocks.find(
+      (b) => b.id === params.blockId && ['assignment', 'assignment_link'].includes(b.block_type)
+    );
+    if (!blk) fail(404, 'ASSIGNMENT_BLOCK_NOT_FOUND', 'Không tìm thấy khối bài tập trong bài học.');
+
+    const c = blk.content || {};
+    const title = String(c.title || 'Bài tập thực hành').trim().slice(0, 200);
+
+    // Ưu tiên dùng lại bài tập cùng tên giảng viên đã giao chính thức trong lớp cho bài học này
+    const existingByTitle = await db
+      .prepare(
+        `SELECT id, title, open_at, status FROM class_assignments
+         WHERE subject_class_id = ? AND lesson_id = ? AND LOWER(title) = LOWER(?) AND status = 'PUBLISHED'
+         ORDER BY created_at DESC LIMIT 1`
+      )
+      .get(cls.id, lesson.id, title);
+    if (existingByTitle) {
+      return { assignment_id: existingByTitle.id, class_id: cls.id, title: existingByTitle.title };
+    }
+
+    const hash = crypto
+      .createHash('sha256')
+      .update(`${cls.id}:${lesson.id}:${blk.id}`)
+      .digest('hex')
+      .slice(0, 12);
+    const asgId = `ca_blk_${hash}`;
+    const existingById = await db
+      .prepare('SELECT id, title, status FROM class_assignments WHERE id = ?')
+      .get(asgId);
+    if (existingById) {
+      return { assignment_id: existingById.id, class_id: cls.id, title: existingById.title };
+    }
+
+    const rawSubType = String(c.submission_type || 'BOTH').toUpperCase();
+    const submissionType =
+      rawSubType === 'TEXT'
+        ? 'TEXT'
+        : rawSubType === 'FILE'
+          ? 'FILE'
+          : rawSubType === 'EXTERNAL' || rawSubType === 'LINK'
+            ? 'LINK'
+            : rawSubType === 'ONLINE_DIRECT'
+              ? 'ONLINE_DIRECT'
+              : 'MIXED';
+    const maxScoreNum = Number(c.max_score ?? 10);
+    const maxScore = Number.isFinite(maxScoreNum) && maxScoreNum > 0 ? Math.min(1000, maxScoreNum) : 10;
+    const instructions = [String(c.description || '').trim(), String(c.instructions || '').trim()]
+      .filter(Boolean)
+      .join('\n\n') || title;
+    const dueAtRaw = String(c.due_at || '').trim();
+    const dueAt = dueAtRaw && !Number.isNaN(Date.parse(dueAtRaw)) ? dueAtRaw : null;
+    const now = nowIso();
+    const chapterRow = lesson.chapter_id
+      ? await db.prepare('SELECT id, topic_id FROM chapters WHERE id = ?').get(lesson.chapter_id)
+      : null;
+
+    await db
+      .prepare(
+        `INSERT INTO class_assignments
+           (id, subject_class_id, course_id, assignment_bank_item_id, topic_id, chapter_id, lesson_id,
+            title, instructions, submission_type, max_score, max_attempts, allow_resubmit, open_at, due_at,
+            rubric_json, attachments_json, status, created_by, created_at, updated_at)
+         VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, 3, 1, ?, ?, '[]', '[]', 'PUBLISHED', ?, ?, ?)
+         ON CONFLICT (id) DO NOTHING`
+      )
+      .run(
+        asgId,
+        cls.id,
+        cls.course_id,
+        chapterRow?.topic_id || null,
+        lesson.chapter_id || null,
+        lesson.id,
+        title,
+        instructions,
+        submissionType,
+        maxScore,
+        now,
+        dueAt,
+        cls.created_by || user.id,
+        now,
+        now
+      );
+
+    return { assignment_id: asgId, class_id: cls.id, title };
+  });
+
   // Lưu tiến độ xem video theo chế độ STRICT (Interval Union + chống tua vượt + hàng đợi idempotent)
   route('PUT', '/learn/classes/:id/lessons/:lessonId/video-progress', async ({ db, user, body, params }) => {
     const { cls, lesson } = await loadLessonForStudent(db, user, params.id, params.lessonId);

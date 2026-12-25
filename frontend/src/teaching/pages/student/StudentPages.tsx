@@ -1698,6 +1698,10 @@ export const StudentLessonPage: React.FC = () => {
                   );
                   return res;
                 },
+                onOpenAssignmentBlock: async (blockId) => {
+                  const opened = await teachingApi.openLessonAssignmentBlock(classId, lesson.id, blockId);
+                  navigate(`/learn/classes/${classId}?tab=assignments&assignment=${encodeURIComponent(opened.assignment_id)}`);
+                },
                 }}
               />
               )}
