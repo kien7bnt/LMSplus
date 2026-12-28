@@ -43,6 +43,7 @@ import {
   Badge,
   Btn,
   ConfirmDialog,
+  ContentTypeSymbol,
   EmptyState,
   ErrorState,
   Field,
@@ -455,30 +456,78 @@ export const AssignmentsExamsTab: React.FC<AssignmentsExamsTabProps> = ({
         </div>
       )}
 
-      <div className="trn-toolbar-row">
-        <div className={typeFilter === 'exam_templates' ? 'em-qb-filters-4' : 'em-qb-filters-3'}>
-          <SearchInput
-            value={q}
-            onChange={(v) => {
-              setQ(v);
-              setPage(1);
-            }}
-            placeholder="Tìm tên bài tập, bài kiểm tra…"
-            label="Tìm kiếm bài tập và bài kiểm tra"
-          />
-          <UiSelect
-            className="t-input"
-            aria-label="Lọc theo loại bài"
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            flexWrap: 'wrap',
+          }}
+        >
+          <SegmentedControl<AssessmentsSubView>
+            ariaLabel="Lọc theo loại bài"
+            size="sm"
             value={typeFilter}
-            onChange={(e) => handleTypeFilterChange(e.target.value as AssessmentsSubView)}
-          >
-            <option value="all">Tất cả loại bài</option>
-            <option value="assignments">Bài tập</option>
-            <option value="exam_templates">Bài kiểm tra</option>
-          </UiSelect>
+            onChange={handleTypeFilterChange}
+            options={[
+              {
+                value: 'all',
+                label: 'Tất cả',
+                count:
+                  assignmentsRes.data && examsRes.data
+                    ? (assignmentsRes.data.total ?? 0) + (examsRes.data.total ?? 0)
+                    : undefined,
+              },
+              {
+                value: 'assignments',
+                label: 'Bài tập',
+                count: assignmentsRes.data ? (assignmentsRes.data.total ?? 0) : undefined,
+              },
+              {
+                value: 'exam_templates',
+                label: 'Bài kiểm tra',
+                count: examsRes.data ? (examsRes.data.total ?? 0) : undefined,
+              },
+            ]}
+          />
+
+          <FilterChipBar
+            inline
+            chips={filterChips}
+            onResetAll={() => {
+              setQ('');
+              handleTypeFilterChange('all');
+              setScopeFilter('');
+              setWorkflowFilter('');
+            }}
+          />
+        </div>
+
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ flex: '1 1 240px', minWidth: 200 }}>
+            <SearchInput
+              value={q}
+              onChange={(v) => {
+                setQ(v);
+                setPage(1);
+              }}
+              placeholder="Tìm tên bài tập, bài kiểm tra…"
+              label="Tìm kiếm bài tập và bài kiểm tra"
+            />
+          </div>
           {typeFilter === 'exam_templates' && (
             <UiSelect
               className="t-input"
+              style={{ width: 170 }}
               aria-label="Lọc theo phạm vi gắn kết"
               value={scopeFilter}
               onChange={(e) => setScopeFilter(e.target.value as '' | ExamScopeType)}
@@ -490,33 +539,26 @@ export const AssignmentsExamsTab: React.FC<AssignmentsExamsTabProps> = ({
               <option value="LESSON">Theo Bài học</option>
             </UiSelect>
           )}
-          <SearchableSelect
-            searchable={false}
-            ariaLabel="Lọc theo trạng thái quy trình"
-            value={workflowFilter}
-            onChange={(v) => {
-              setWorkflowFilter(v as AssetWorkflowStatus | '');
-              setPage(1);
-            }}
-            options={[
-              { value: '', label: 'Tất cả trạng thái' },
-              { value: 'OFFICIAL', label: 'Chính thức' },
-              { value: 'APPROVED', label: 'Đã duyệt' },
-              { value: 'REVIEW', label: 'Chờ thẩm định' },
-              { value: 'DRAFT', label: 'Bản nháp' },
-              { value: 'REJECTED', label: 'Trả sửa' },
-            ]}
-          />
+          <div style={{ width: 185 }}>
+            <SearchableSelect
+              searchable={false}
+              ariaLabel="Lọc theo trạng thái quy trình"
+              value={workflowFilter}
+              onChange={(v) => {
+                setWorkflowFilter(v as AssetWorkflowStatus | '');
+                setPage(1);
+              }}
+              options={[
+                { value: '', label: 'Tất cả trạng thái' },
+                { value: 'OFFICIAL', label: 'Chính thức' },
+                { value: 'APPROVED', label: 'Đã duyệt' },
+                { value: 'REVIEW', label: 'Chờ thẩm định' },
+                { value: 'DRAFT', label: 'Bản nháp' },
+                { value: 'REJECTED', label: 'Trả sửa' },
+              ]}
+            />
+          </div>
         </div>
-        <FilterChipBar
-          inline
-          chips={filterChips}
-          onResetAll={() => {
-            handleTypeFilterChange('all');
-            setScopeFilter('');
-            setWorkflowFilter('');
-          }}
-        />
       </div>
 
       {isLoading && hasNoData && <Loading rows={4} />}
@@ -531,39 +573,88 @@ export const AssignmentsExamsTab: React.FC<AssignmentsExamsTabProps> = ({
       )}
       {!isLoading && !firstError && mergedRows.length === 0 && (
         <EmptyState
-          title="Chưa có bài tập hoặc bài kiểm tra nào ở nút này"
-          text='Nhấn "+ Thêm bài tập" hoặc "+ Thêm bài kiểm tra" để bổ sung vào Kho giảng dạy.'
+          title={
+            q.trim() || filterChips.length > 0
+              ? 'Không tìm thấy bài tập hoặc bài kiểm tra phù hợp'
+              : 'Chưa có bài tập hoặc bài kiểm tra nào ở nút này'
+          }
+          text={
+            q.trim() || filterChips.length > 0
+              ? 'Thử xóa từ khóa tìm kiếm hoặc đặt lại bộ lọc để xem toàn bộ danh sách.'
+              : 'Nhấn "+ Thêm bài tập" hoặc "+ Thêm bài kiểm tra" để bổ sung vào Kho giảng dạy.'
+          }
+          action={
+            q.trim() || filterChips.length > 0 ? (
+              <Btn
+                small
+                variant="secondary"
+                onClick={() => {
+                  setQ('');
+                  handleTypeFilterChange('all');
+                  setScopeFilter('');
+                  setWorkflowFilter('');
+                  setPage(1);
+                }}
+              >
+                Đặt lại bộ lọc
+              </Btn>
+            ) : undefined
+          }
         />
       )}
 
       {!firstError && mergedRows.length > 0 && (
         <div className={isLoading ? 'em-refreshing' : undefined}>
           <div className="t-table-card t-table-wrap">
-            <table className="t-table" style={{ tableLayout: 'fixed', width: '100%', minWidth: 1020 }}>
+            <table className="t-table" style={{ tableLayout: 'fixed', width: '100%' }}>
               <colgroup>
                 <col />
-                <col style={{ width: 112 }} />
-                <col style={{ width: 128 }} />
-                <col style={{ width: 88 }} />
-                <col style={{ width: 78 }} />
-                <col style={{ width: 96 }} />
-                <col style={{ width: 140 }} />
-                <col style={{ width: 148 }} />
+                {typeFilter !== 'assignments' && <col style={{ width: 92 }} />}
+                <col style={{ width: 82 }} />
+                <col style={{ width: 72 }} />
+                <col style={{ width: 92 }} />
+                <col style={{ width: 108 }} />
+                <col style={{ width: 152 }} />
               </colgroup>
               <thead>
                 <tr>
-                  <th>Tên bài</th>
-                  <th className="t-nowrap">Loại bài</th>
-                  <th className="t-num-col t-nowrap">Thời lượng (phút)</th>
-                  <th className="center t-nowrap">Bắt buộc</th>
-                  <th className="t-num-col t-nowrap">Số câu</th>
-                  <th className="t-num-col t-nowrap">Tổng điểm</th>
-                  <th className="t-nowrap">Trạng thái</th>
-                  <th className="t-actions-col t-nowrap">Thao tác</th>
+                  <th style={{ paddingLeft: 14, paddingRight: 12 }}>Tên bài</th>
+                  {typeFilter !== 'assignments' && (
+                    <th className="t-num-col t-nowrap" style={{ textAlign: 'center', paddingLeft: 8, paddingRight: 8 }}>
+                      Thời lượng
+                    </th>
+                  )}
+                  <th className="center t-nowrap" style={{ textAlign: 'center', paddingLeft: 8, paddingRight: 8 }}>
+                    Bắt buộc
+                  </th>
+                  <th className="t-num-col t-nowrap" style={{ textAlign: 'right', paddingLeft: 8, paddingRight: 12 }}>
+                    Số câu
+                  </th>
+                  <th className="t-num-col t-nowrap" style={{ textAlign: 'right', paddingLeft: 8, paddingRight: 12 }}>
+                    Tổng điểm
+                  </th>
+                  <th className="t-nowrap" style={{ textAlign: 'center', paddingLeft: 8, paddingRight: 8 }}>
+                    Trạng thái
+                  </th>
+                  <th className="t-actions-col t-nowrap" style={{ textAlign: 'center', paddingLeft: 8, paddingRight: 8 }}>
+                    Thao tác
+                  </th>
                 </tr>
               </thead>
               <tbody>
-                {pagedRows.map((row) => (
+                {pagedRows.map((row) => {
+                  const typeLabel = row.kind === 'ASSIGNMENT' ? 'Bài tập' : 'Bài kiểm tra';
+                  const subContext =
+                    selectedNode.level === 'LESSON'
+                      ? typeLabel
+                      : row.kind === 'ASSIGNMENT'
+                        ? [typeLabel, row.assignment.course_code, row.assignment.lesson_title || row.assignment.chapter_title]
+                            .filter(Boolean)
+                            .join(' · ')
+                        : [typeLabel, row.examTemplate.course_code, row.examTemplate.lesson_title || row.examTemplate.chapter_title]
+                            .filter(Boolean)
+                            .join(' · ');
+                  return (
                   <tr
                     key={row.id}
                     className="em-clickable-row"
@@ -572,29 +663,83 @@ export const AssignmentsExamsTab: React.FC<AssignmentsExamsTabProps> = ({
                       openRowDetail(row);
                     }}
                   >
-                    <td style={{ fontSize: 13 }}>
-                      {row.kind === 'EXAM_TEMPLATE' ? <MathText text={row.title} /> : row.title}
+                    <td style={{ fontSize: 13, paddingLeft: 14, paddingRight: 12 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                        <ContentTypeSymbol
+                          kind={row.kind === 'ASSIGNMENT' ? 'assignment' : 'quiz'}
+                          size="sm"
+                        />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <button
+                            type="button"
+                            onClick={() => openRowDetail(row)}
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              padding: 0,
+                              margin: 0,
+                              font: 'inherit',
+                              fontWeight: 600,
+                              color: 'var(--text-primary)',
+                              textAlign: 'left',
+                              cursor: 'pointer',
+                              lineHeight: 1.35,
+                              width: '100%',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                          >
+                            {row.kind === 'EXAM_TEMPLATE' ? <MathText text={row.title} /> : row.title}
+                          </button>
+                          <div
+                            className="t-small t-muted"
+                            style={{
+                              fontSize: 12,
+                              lineHeight: 1.3,
+                              marginTop: 2,
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                              whiteSpace: 'nowrap',
+                            }}
+                            title={subContext}
+                          >
+                            {subContext}
+                          </div>
+                        </div>
+                      </div>
                     </td>
-                    <td style={{ fontSize: 13 }}>
-                      {row.kind === 'ASSIGNMENT' ? 'Bài tập' : 'Bài kiểm tra'}
-                    </td>
-                    <td className="t-num-col tabular-nums" style={{ fontSize: 13 }}>
-                      {row.durationMinutes !== null ? row.durationMinutes : '—'}
-                    </td>
-                    <td className="center" style={{ fontSize: 13 }}>
+                    {typeFilter !== 'assignments' && (
+                      <td
+                        className="t-num-col tabular-nums"
+                        style={{ fontSize: 13, whiteSpace: 'nowrap', textAlign: 'center', paddingLeft: 8, paddingRight: 8 }}
+                      >
+                        {row.durationMinutes !== null ? `${row.durationMinutes} phút` : '—'}
+                      </td>
+                    )}
+                    <td className="center" style={{ fontSize: 13, textAlign: 'center', paddingLeft: 8, paddingRight: 8 }}>
                       <MandatoryMark value={row.isMandatory} />
                     </td>
-                    <td className="t-num-col tabular-nums" style={{ fontSize: 13 }}>
+                    <td
+                      className="t-num-col tabular-nums"
+                      style={{ fontSize: 13, textAlign: 'right', paddingLeft: 8, paddingRight: 12 }}
+                    >
                       {row.questionCount}
                     </td>
-                    <td className="t-num-col tabular-nums" style={{ fontSize: 13 }}>
+                    <td
+                      className="t-num-col tabular-nums"
+                      style={{ fontSize: 13, textAlign: 'right', paddingLeft: 8, paddingRight: 12 }}
+                    >
                       {row.totalPoints !== null ? fmtScore(row.totalPoints) : '—'}
                     </td>
-                    <td>
+                    <td style={{ textAlign: 'center', paddingLeft: 8, paddingRight: 8 }}>
                       <Badge kind="assetWorkflow" value={row.workflowStatus} />
                     </td>
-                    <td className="t-actions-col" onClick={(e) => e.stopPropagation()}>
-                      <div className="t-course-row-actions">
+                    <td
+                      className="t-actions-col"
+                      style={{ textAlign: 'center', paddingLeft: 8, paddingRight: 8 }}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="t-course-row-actions" style={{ justifyContent: 'center' }}>
                         <button
                           type="button"
                           className="t-icon-action"
@@ -685,7 +830,8 @@ export const AssignmentsExamsTab: React.FC<AssignmentsExamsTabProps> = ({
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
