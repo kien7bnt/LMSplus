@@ -357,8 +357,38 @@ async function outline(db, courseId, { publishedOnly = false } = {}) {
        ORDER BY sort_order, code`
     )
     .all(...chIds);
+
+  // Detect which lessons actually have Video or Quiz content (so UI hides empty "Kết quả Video & Quiz" actions)
+  const videoLessonIds = new Set();
+  const quizLessonIds = new Set();
+  if (allLessons.length > 0) {
+    const lIds = allLessons.map((l) => l.id);
+    const lIn = lIds.map(() => '?').join(',');
+    try {
+      const blkRows = await db
+        .prepare(
+          `SELECT DISTINCT lesson_id, block_type FROM lesson_blocks
+           WHERE lesson_id IN (${lIn}) AND status <> 'ARCHIVED'
+             AND block_type IN ('video','youtube','interactive_video','quiz','inline_mcq','review_question')`
+        )
+        .all(...lIds);
+      for (const br of blkRows) {
+        if (['video', 'youtube', 'interactive_video'].includes(br.block_type)) videoLessonIds.add(br.lesson_id);
+        if (['quiz', 'inline_mcq', 'review_question'].includes(br.block_type)) quizLessonIds.add(br.lesson_id);
+      }
+    } catch { /* non-blocking */ }
+    try {
+      const mRows = await db
+        .prepare(`SELECT DISTINCT lesson_id FROM video_quiz_markers WHERE lesson_id IN (${lIn})`)
+        .all(...lIds);
+      for (const mr of mRows) quizLessonIds.add(mr.lesson_id);
+    } catch { /* non-blocking */ }
+  }
+
   const byChapter = new Map();
   for (const l of allLessons) {
+    const hasVideo = videoLessonIds.has(l.id);
+    const hasQuiz = quizLessonIds.has(l.id);
     const arr = byChapter.get(l.chapter_id) || [];
     arr.push({
       id: l.id,
@@ -371,6 +401,9 @@ async function outline(db, courseId, { publishedOnly = false } = {}) {
         l.publish_status !== 'ARCHIVED' &&
         (Number(l.published_version) === 0 || (l.updated_at && l.published_at && l.updated_at > l.published_at)),
       completion_rule: l.completion_rule || 'MANUAL',
+      has_video: hasVideo,
+      has_quiz: hasQuiz,
+      has_video_or_quiz: hasVideo || hasQuiz,
       sort_order: l.sort_order,
     });
     byChapter.set(l.chapter_id, arr);

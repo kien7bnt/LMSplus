@@ -176,6 +176,9 @@ export interface OutlineLesson {
   published_version: number;
   has_unpublished_changes: boolean;
   completion_rule: CompletionRule;
+  has_video?: boolean;
+  has_quiz?: boolean;
+  has_video_or_quiz?: boolean;
   sort_order: number;
   min_video_watch_pct?: number;
   require_video_quizzes?: boolean;
@@ -624,6 +627,7 @@ export interface LessonLinkedAssetItem {
 
 export interface LessonLinkedAssignmentItem {
   id: string;
+  assignment_bank_item_id?: string | null;
   title: string;
   submission_type: AssignmentSubmissionType;
   max_score: number;
@@ -1350,7 +1354,7 @@ export interface LearnClassDetail {
   course: { id: string; title: string; description: string; objectives: string; status: CourseStatus } | null;
   content_available: boolean;
   topics?: Array<{ id: string; code: string; title: string; description?: string; sort_order: number }>;
-  chapters: Array<{ id: string; topic_id?: string | null; title: string; description: string; lessons: Array<{ id: string; title: string; duration_minutes: number; progress_status: 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED' }> }>;
+  chapters: Array<{ id: string; topic_id?: string | null; title: string; description: string; is_locked?: boolean; unlock_reason?: string | null; lessons: Array<{ id: string; title: string; duration_minutes: number; progress_status: 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED'; is_locked?: boolean; unlock_reason?: string | null }> }>;
   upcoming_sessions?: Array<{
     id: string;
     title: string;

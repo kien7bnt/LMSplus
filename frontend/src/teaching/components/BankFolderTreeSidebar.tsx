@@ -160,6 +160,18 @@ export const BankFolderTreeSidebar: React.FC<BankFolderTreeSidebarProps> = ({
   const isExpanded = (id: string, map = expanded) => {
     if (search.trim()) return true;
     if (id in map) return map[id];
+    if (
+      selected.level === 'LESSON' &&
+      (id === selected.courseId || id === selected.topicId || id === selected.chapterId)
+    ) {
+      return true;
+    }
+    if (selected.level === 'CHAPTER' && (id === selected.courseId || (selected.topicId && id === selected.topicId))) {
+      return true;
+    }
+    if (selected.level === 'TOPIC' && id === selected.courseId) {
+      return true;
+    }
     if (activeFocusedCourseId && id === activeFocusedCourseId) return true;
     if (hideCourseHeader && courses[0]?.topics[0]?.id === id) return true;
     return courses[0]?.id === id;

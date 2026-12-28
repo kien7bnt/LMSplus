@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiHttpError } from '../../api/elearningClient';
 import {
+  AssignmentBankItem,
   BlockAlign,
   BlockBorderStyle,
   BlockDisplayConfig,
@@ -10,6 +11,7 @@ import {
   BlockVisibility,
   BlockWidth,
   CompletionRule,
+  CourseExamTemplateItem,
   LessonBlock,
   LessonEditorData,
   LessonVersionItem,
@@ -45,18 +47,27 @@ import { Badge,
   Field,
   ImageUrlInput,
   Loading,
+  MandatoryMark,
   Modal,
   SearchInput,
   Tone,
   errMsg,
   fmtBytes,
   fmtDateTime,
-  fromDateTimeLocal,
+  fmtScore,
   label,
+  normalizeViText,
   useToast,
   useUnsavedWarning, UiSelect,
   NumberInput,
 } from '../ui';
+import {
+  AssignmentDetailModal,
+  ClassAssignmentDetailModal,
+  ClassExamDetailModal,
+  ExamTemplateDetailModal,
+  getAssignmentQuestionCount,
+} from '../pages/banks/tabs/AssignmentsExamsTab';
 import { QuestionBankModal, QuestionForm, createDefaultQuestionSpec } from './QuestionEditorFields';
 import { ExtendedBlockEditor } from './ExtendedBlockEditors';
 import {
@@ -189,16 +200,18 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
   const [qaResourceMode, setQaResourceMode] = useState<'FILE' | 'LINK'>('FILE');
   const [qaFile, setQaFile] = useState<File | null>(null);
   const [qaUrl, setQaUrl] = useState('');
-  const [qaUsage, setQaUsage] = useState<'MANDATORY' | 'REFERENCE'>('MANDATORY');
-  const [qaInstructions, setQaInstructions] = useState('');
-  const [qaSubType, setQaSubType] = useState<'MIXED' | 'FILE' | 'TEXT' | 'LINK'>('MIXED');
-  const [qaMaxScore, setQaMaxScore] = useState(10);
-  const [qaDueAt, setQaDueAt] = useState('');
-  const [qaTimeLimit, setQaTimeLimit] = useState(30);
-  const [qaMaxAttempts, setQaMaxAttempts] = useState(1);
-  const [qaPassPct, setQaPassPct] = useState(50);
   const [qaBusy, setQaBusy] = useState(false);
   const [qaErr, setQaErr] = useState<string | null>(null);
+  const [bankSearch, setBankSearch] = useState('');
+  const [bankLoading, setBankLoading] = useState(false);
+  const [bankErr, setBankErr] = useState<unknown>(null);
+  const [bankAssignments, setBankAssignments] = useState<AssignmentBankItem[]>([]);
+  const [bankExams, setBankExams] = useState<CourseExamTemplateItem[]>([]);
+  const [selectedBankIds, setSelectedBankIds] = useState<string[]>([]);
+  const [previewAssignment, setPreviewAssignment] = useState<AssignmentBankItem | null>(null);
+  const [previewExamTemplate, setPreviewExamTemplate] = useState<CourseExamTemplateItem | null>(null);
+  const [detailClassAssignmentId, setDetailClassAssignmentId] = useState<string | null>(null);
+  const [detailClassExamId, setDetailClassExamId] = useState<string | null>(null);
 
   useEffect(() => {
     const onKey = (ev: KeyboardEvent) => {
@@ -1226,26 +1239,140 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
     })).filter((g) => g.items.length > 0);
   })();
 
+  const loadQuickBankItems = async (kind: 'ASSIGNMENT' | 'EXAM', courseId: string, lessonId: string) => {
+    setBankLoading(true);
+    setBankErr(null);
+    try {
+      if (kind === 'ASSIGNMENT') {
+        const res = await masterApi.listAssignmentBank({
+          bank_scope: 'TEACHING_BANK',
+          course_id: courseId,
+          lesson_id: lessonId,
+          page: 1,
+          page_size: 200,
+        });
+        setBankAssignments(res.items || []);
+      } else {
+        const res = await masterApi.listBankExamTemplates({
+          bank_scope: 'TEACHING_BANK',
+          course_id: courseId,
+          lesson_id: lessonId,
+          page: 1,
+          page_size: 200,
+        });
+        setBankExams(res.items || []);
+      }
+    } catch (ex) {
+      setBankErr(ex);
+    } finally {
+      setBankLoading(false);
+    }
+  };
+
   const openQuickAssetModal = (kind: 'RESOURCE' | 'ASSIGNMENT' | 'EXAM') => {
     setQaTitle('');
     setQaResourceMode('FILE');
     setQaFile(null);
     setQaUrl('');
-    setQaUsage('MANDATORY');
-    setQaInstructions('');
-    setQaSubType('MIXED');
-    setQaMaxScore(10);
-    setQaDueAt('');
-    setQaTimeLimit(30);
-    setQaMaxAttempts(1);
-    setQaPassPct(50);
     setQaErr(null);
+    setBankSearch('');
+    setBankErr(null);
+    setSelectedBankIds([]);
+    setPreviewAssignment(null);
+    setPreviewExamTemplate(null);
     setQuickAssetModal(kind);
+    if (kind === 'ASSIGNMENT' || kind === 'EXAM') {
+      const courseRefId = studioMode === 'COURSE' ? courseLesson?.course?.id : classLesson?.course?.id;
+      const lessonRefId = studioMode === 'COURSE' ? courseLesson?.id : classLesson?.lesson?.id;
+      if (courseRefId && lessonRefId) {
+        void loadQuickBankItems(kind, courseRefId, lessonRefId);
+      }
+    }
+  };
+
+  const toggleBankSelection = (id: string) => {
+    setQaErr(null);
+    setSelectedBankIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const submitQuickBankAdd = async () => {
+    if (!quickAssetModal || quickAssetModal === 'RESOURCE') return;
+    const courseRefId = studioMode === 'COURSE' ? courseLesson?.course?.id : classLesson?.course?.id;
+    const lessonRefId = studioMode === 'COURSE' ? courseLesson?.id : classLesson?.lesson?.id;
+    if (!courseRefId || !lessonRefId) return;
+    if (selectedBankIds.length === 0) {
+      setQaErr(
+        quickAssetModal === 'ASSIGNMENT'
+          ? 'Vui lòng chọn ít nhất 1 bài tập từ Ngân hàng giảng dạy.'
+          : 'Vui lòng chọn ít nhất 1 bài kiểm tra từ Ngân hàng giảng dạy.'
+      );
+      return;
+    }
+    setQaBusy(true);
+    setQaErr(null);
+    try {
+      if (quickAssetModal === 'ASSIGNMENT') {
+        const picked = bankAssignments.filter((a) => selectedBankIds.includes(a.id));
+        if (studioMode === 'CLASS' && routeClassId) {
+          for (const item of picked) {
+            await masterApi.createClassAssignment(routeClassId, {
+              assignment_bank_item_id: item.id,
+              lesson_id: lessonRefId,
+            });
+          }
+          toast({ tone: 'success', title: `Đã thêm ${picked.length} bài tập vào bài học` });
+        } else {
+          toast({ tone: 'info', title: 'Các bài tập này đã thuộc Ngân hàng bài tập của bài học' });
+        }
+      } else {
+        const picked = bankExams.filter((ex) => selectedBankIds.includes(ex.id));
+        if (studioMode === 'CLASS' && routeClassId) {
+          for (const item of picked) {
+            let detailQuestionsCount = Array.isArray(item.question_ids) ? item.question_ids.length : 0;
+            let questionIds = Array.isArray(item.question_ids) ? item.question_ids : [];
+            if (!item.paper_set_id && !item.blueprint_id) {
+              const detail = await masterApi.getCourseExamTemplateDetail(courseRefId, item.id);
+              if (Array.isArray(detail.questions) && detail.questions.length > 0) {
+                questionIds = detail.questions.map((q) => q.id);
+                detailQuestionsCount = questionIds.length;
+              }
+            }
+            const hasQuestions = Boolean(item.paper_set_id || item.blueprint_id || detailQuestionsCount > 0);
+            await masterApi.createClassExam(routeClassId, {
+              lesson_id: lessonRefId,
+              scope_type: 'LESSON',
+              title: item.title,
+              description: item.description || '',
+              ...(item.paper_set_id
+                ? { paper_set_id: item.paper_set_id }
+                : item.blueprint_id
+                  ? { blueprint_id: item.blueprint_id }
+                  : { question_bank_ids: questionIds }),
+              time_limit_minutes: item.time_limit_minutes || 30,
+              max_attempts: item.max_attempts || 1,
+              shuffle_questions: Boolean(item.shuffle_questions),
+              scoring_policy: item.scoring_policy || 'HIGHEST',
+              pass_score_pct: item.pass_score_pct ?? 50,
+              status: hasQuestions ? 'PUBLISHED' : 'DRAFT',
+            });
+          }
+          toast({ tone: 'success', title: `Đã thêm ${picked.length} bài kiểm tra vào bài học` });
+        } else {
+          toast({ tone: 'info', title: 'Các bài kiểm tra này đã thuộc Ngân hàng bài kiểm tra của bài học' });
+        }
+      }
+      setQuickAssetModal(null);
+      await loadActiveLesson(activeLessonId);
+    } catch (ex) {
+      setQaErr(errMsg(ex));
+    } finally {
+      setQaBusy(false);
+    }
   };
 
   const submitQuickAsset = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!quickAssetModal) return;
+    if (quickAssetModal !== 'RESOURCE') return;
     const courseRefId = studioMode === 'COURSE' ? courseLesson?.course?.id : classLesson?.course?.id;
     const lessonRefId = studioMode === 'COURSE' ? courseLesson?.id : classLesson?.lesson?.id;
     if (!courseRefId || !lessonRefId) return;
@@ -1256,89 +1383,43 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
     setQaBusy(true);
     setQaErr(null);
     try {
-      if (quickAssetModal === 'RESOURCE') {
-        if (qaResourceMode === 'LINK') {
-          if (!qaUrl.trim()) {
-            setQaErr('Vui lòng nhập đường dẫn tài liệu (URL).');
-            setQaBusy(false);
-            return;
-          }
-          await teachingApi.addResource(courseRefId, {
-            title: qaTitle.trim(),
-            resource_type: 'LINK',
-            lesson_id: lessonRefId,
-            url: qaUrl.trim(),
-          });
-        } else {
-          if (!qaFile) {
-            setQaErr('Vui lòng chọn tệp tài liệu để tải lên.');
-            setQaBusy(false);
-            return;
-          }
-          if (qaFile.size > 25 * 1024 * 1024) {
-            setQaErr('Tệp vượt quá dung lượng tối đa 25 MB.');
-            setQaBusy(false);
-            return;
-          }
-          await teachingApi.addResource(courseRefId, {
-            title: qaTitle.trim(),
-            resource_type: 'FILE',
-            lesson_id: lessonRefId,
-            file_name: qaFile.name,
-            data_base64: await fileToBase64(qaFile),
-          });
+      if (qaResourceMode === 'LINK') {
+        if (!qaUrl.trim()) {
+          setQaErr('Vui lòng nhập đường dẫn tài liệu (URL).');
+          setQaBusy(false);
+          return;
         }
-        if (studioMode === 'COURSE') {
-          setCourseShell(await teachingApi.studioCourse(courseRefId));
-        } else if (routeClassId) {
-          setClassShell(await teachingApi.studioClass(routeClassId));
-        }
-        toast({ tone: 'success', title: 'Đã thêm tài liệu của môn học' });
-      } else if (quickAssetModal === 'ASSIGNMENT') {
-        if (studioMode === 'COURSE') {
-          await masterApi.createAssignmentBankItem({
-            course_id: courseRefId,
-            lesson_id: lessonRefId,
-            title: qaTitle.trim(),
-            instructions: qaInstructions.trim() || 'Thực hiện theo yêu cầu bài học.',
-            submission_type: qaSubType,
-            max_score: qaMaxScore,
-            due_at: fromDateTimeLocal(qaDueAt),
-            relative_due_days: null,
-            is_mandatory: true,
-          });
-        } else {
-          await masterApi.createClassAssignment(routeClassId, {
-            lesson_id: lessonRefId,
-            title: qaTitle.trim(),
-            instructions: qaInstructions.trim() || 'Thực hiện theo yêu cầu bài học.',
-            submission_type: qaSubType,
-            max_score: qaMaxScore,
-            due_at: fromDateTimeLocal(qaDueAt) ?? undefined,
-          });
-        }
-        toast({ tone: 'success', title: 'Đã thêm bài tập gắn bài học' });
+        await teachingApi.addResource(courseRefId, {
+          title: qaTitle.trim(),
+          resource_type: 'LINK',
+          lesson_id: lessonRefId,
+          url: qaUrl.trim(),
+        });
       } else {
-        if (studioMode === 'COURSE') {
-          await masterApi.createCourseExamTemplate(courseRefId, {
-            lesson_id: lessonRefId,
-            title: qaTitle.trim(),
-            time_limit_minutes: qaTimeLimit,
-            max_attempts: qaMaxAttempts,
-            pass_score_pct: qaPassPct,
-            is_mandatory: true,
-          });
-        } else {
-          await masterApi.createClassExam(routeClassId, {
-            lesson_id: lessonRefId,
-            title: qaTitle.trim(),
-            time_limit_minutes: qaTimeLimit,
-            max_attempts: qaMaxAttempts,
-            status: 'DRAFT',
-          });
+        if (!qaFile) {
+          setQaErr('Vui lòng chọn tệp tài liệu để tải lên.');
+          setQaBusy(false);
+          return;
         }
-        toast({ tone: 'success', title: 'Đã thêm bài kiểm tra gắn bài học' });
+        if (qaFile.size > 25 * 1024 * 1024) {
+          setQaErr('Tệp vượt quá dung lượng tối đa 25 MB.');
+          setQaBusy(false);
+          return;
+        }
+        await teachingApi.addResource(courseRefId, {
+          title: qaTitle.trim(),
+          resource_type: 'FILE',
+          lesson_id: lessonRefId,
+          file_name: qaFile.name,
+          data_base64: await fileToBase64(qaFile),
+        });
       }
+      if (studioMode === 'COURSE') {
+        setCourseShell(await teachingApi.studioCourse(courseRefId));
+      } else if (routeClassId) {
+        setClassShell(await teachingApi.studioClass(routeClassId));
+      }
+      toast({ tone: 'success', title: 'Đã thêm tài liệu của môn học' });
       setQuickAssetModal(null);
       await loadActiveLesson(activeLessonId);
     } catch (ex) {
@@ -1346,6 +1427,65 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
     } finally {
       setQaBusy(false);
     }
+  };
+
+  const confirmDeleteLinkedAsset = (kind: 'RESOURCE' | 'ASSIGNMENT' | 'EXAM', id: string, title: string) => {
+    const courseRefId = studioMode === 'COURSE' ? courseLesson?.course?.id : classLesson?.course?.id;
+    const isResource = kind === 'RESOURCE';
+    const isAssignment = kind === 'ASSIGNMENT';
+    setTreeConfirm({
+      title: isResource
+        ? `Xóa tài liệu "${title}"?`
+        : isAssignment
+          ? `Xóa bài tập "${title}"?`
+          : `Xóa bài kiểm tra "${title}"?`,
+      message: isResource
+        ? 'Tài liệu môn học này sẽ bị gỡ khỏi khóa học và các bài học đang liên kết.'
+        : studioMode === 'CLASS'
+          ? isAssignment
+            ? 'Bài tập của lớp (và các mục điểm liên quan) sẽ bị xóa khỏi bài học này.'
+            : 'Bài kiểm tra của lớp (và các mục điểm liên quan) sẽ bị xóa khỏi bài học này.'
+          : isAssignment
+            ? 'Bài tập mẫu này sẽ bị gỡ khỏi ngân hàng bài học của môn học.'
+            : 'Bài kiểm tra mẫu này sẽ bị lưu trữ và gỡ khỏi bài học của môn học.',
+      label: 'Xóa',
+      danger: true,
+      run: async () => {
+        try {
+          if (isResource) {
+            await teachingApi.deleteResource(id);
+            if (studioMode === 'COURSE' && courseRefId) {
+              setCourseShell(await teachingApi.studioCourse(courseRefId));
+            } else if (routeClassId) {
+              setClassShell(await teachingApi.studioClass(routeClassId));
+            }
+            toast({ tone: 'success', title: 'Đã xóa tài liệu của môn học' });
+          } else if (isAssignment) {
+            if (studioMode === 'CLASS') {
+              await masterApi.deleteClassAssignment(id);
+              setDetailClassAssignmentId((cur) => (cur === id ? null : cur));
+            } else {
+              await masterApi.deleteAssignmentBankItem(id);
+              setPreviewAssignment((cur) => (cur?.id === id ? null : cur));
+            }
+            await loadActiveLesson(activeLessonId);
+            toast({ tone: 'success', title: 'Đã xóa bài tập khỏi bài học' });
+          } else {
+            if (studioMode === 'CLASS') {
+              await masterApi.deleteExam(id);
+              setDetailClassExamId((cur) => (cur === id ? null : cur));
+            } else if (courseRefId) {
+              await masterApi.deleteCourseExamTemplate(courseRefId, id);
+              setPreviewExamTemplate((cur) => (cur?.id === id ? null : cur));
+            }
+            await loadActiveLesson(activeLessonId);
+            toast({ tone: 'success', title: 'Đã xóa bài kiểm tra khỏi bài học' });
+          }
+        } catch (ex) {
+          toast({ tone: 'error', title: 'Không xóa được mục đã chọn', detail: errMsg(ex) });
+        }
+      },
+    });
   };
 
   const renderInlineInserter = (afterIndex: number) => {
@@ -3815,6 +3955,8 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                 const courseRefId = studioMode === 'COURSE' ? courseLesson?.course?.id : classLesson?.course?.id;
                 const lessonRefId = studioMode === 'COURSE' ? courseLesson?.id : classLesson?.lesson?.id;
                 const lessonResources = lessonRefId ? resources.filter((r) => r.lesson_id === lessonRefId) : [];
+                const canManageCourseResource =
+                  studioMode === 'COURSE' ? canEdit : Boolean(classLesson?.capabilities?.can_open_canonical_course);
                 const hasLinked = lessonResources.length > 0 || activeLessonAssignments.length > 0 || activeLessonExams.length > 0;
                 return (
                   <Card
@@ -3822,11 +3964,13 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                     actions={
                       courseRefId && lessonRefId ? (
                         <div className="t-actions">
+                          {canManageCourseResource && (
+                            <Btn small variant="secondary" onClick={() => openQuickAssetModal('RESOURCE')} icon={<IconPlus size={14} />}>
+                              Tài liệu
+                            </Btn>
+                          )}
                           {canEdit && (
                             <>
-                              <Btn small variant="secondary" onClick={() => openQuickAssetModal('RESOURCE')} icon={<IconPlus size={14} />}>
-                                Tài liệu
-                              </Btn>
                               <Btn small variant="secondary" onClick={() => openQuickAssetModal('ASSIGNMENT')} icon={<IconPlus size={14} />}>
                                 Bài tập
                               </Btn>
@@ -3835,6 +3979,12 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                               </Btn>
                             </>
                           )}
+                          <Link
+                            className="t-btn t-btn--small t-btn--quiet"
+                            to={`/teaching/banks?tab=assessments&course_id=${encodeURIComponent(courseRefId)}&lesson_id=${encodeURIComponent(lessonRefId)}`}
+                          >
+                            Mở Ngân hàng bài tập/kiểm tra
+                          </Link>
                           <Link
                             className="t-btn t-btn--small t-btn--quiet"
                             to={`/teaching/courses/${courseRefId}?tab=resources`}
@@ -3901,6 +4051,17 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                     >
                                       {r.resource_type === 'LINK' ? 'Mở' : 'Tải xuống'}
                                     </Btn>
+                                    {canManageCourseResource && (
+                                      <button
+                                        type="button"
+                                        className="t-icon-action t-icon-action--danger"
+                                        title="Xóa tài liệu"
+                                        aria-label={`Xóa tài liệu ${r.title}`}
+                                        onClick={() => confirmDeleteLinkedAsset('RESOURCE', r.id, r.title)}
+                                      >
+                                        <IconTrash size={15} />
+                                      </button>
+                                    )}
                                   </div>
                                 </div>
                               ))}
@@ -3927,10 +4088,58 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                     background: 'var(--bg-surface)',
                                   }}
                                 >
-                                  <span><strong>{asg.title}</strong></span>
-                                  <span className="t-small tabular-nums">
-                                    {asg.max_score}đ · {label('submissionType', asg.submission_type)}
-                                  </span>
+                                  <span style={{ minWidth: 0 }}><strong>{asg.title}</strong></span>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+                                    <span className="t-small tabular-nums">
+                                      {asg.max_score}đ · {label('submissionType', asg.submission_type)}
+                                    </span>
+                                    <div className="t-course-row-actions">
+                                      <button
+                                        type="button"
+                                        className="t-icon-action"
+                                        title="Xem chi tiết bài tập"
+                                        aria-label={`Xem chi tiết bài tập ${asg.title}`}
+                                        onClick={() => {
+                                          if (studioMode === 'CLASS') {
+                                            setDetailClassAssignmentId(asg.id);
+                                          } else if (courseRefId) {
+                                            setPreviewAssignment({
+                                              id: asg.id,
+                                              course_id: courseRefId,
+                                              lesson_id: lessonRefId || null,
+                                              topic_id: null,
+                                              chapter_id: null,
+                                              title: asg.title,
+                                              description: '',
+                                              instructions: '',
+                                              submission_type: asg.submission_type,
+                                              max_score: asg.max_score,
+                                              max_attempts: 1,
+                                              allow_resubmit: true,
+                                              due_at: asg.due_at,
+                                              is_mandatory: asg.is_mandatory,
+                                              attachments: [],
+                                              tags: [],
+                                              updated_at: '',
+                                            });
+                                          }
+                                        }}
+                                      >
+                                        <IconEye size={15} />
+                                      </button>
+                                      {canEdit && (
+                                        <button
+                                          type="button"
+                                          className="t-icon-action t-icon-action--danger"
+                                          title="Xóa bài tập"
+                                          aria-label={`Xóa bài tập ${asg.title}`}
+                                          onClick={() => confirmDeleteLinkedAsset('ASSIGNMENT', asg.id, asg.title)}
+                                        >
+                                          <IconTrash size={15} />
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
                                 </div>
                               ))}
                             </div>
@@ -3956,13 +4165,65 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                                     background: 'var(--bg-surface)',
                                   }}
                                 >
-                                  <span><strong>{ex.title}</strong></span>
-                                  <span className="t-small tabular-nums">
-                                    {[
-                                      ex.question_count != null ? `${ex.question_count} câu` : null,
-                                      ex.time_limit_minutes != null ? `${ex.time_limit_minutes} phút` : null,
-                                    ].filter(Boolean).join(' · ') || 'Chưa cấu hình'}
-                                  </span>
+                                  <span style={{ minWidth: 0 }}><strong>{ex.title}</strong></span>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
+                                    <span className="t-small tabular-nums">
+                                      {[
+                                        ex.question_count != null ? `${ex.question_count} câu` : null,
+                                        ex.time_limit_minutes != null ? `${ex.time_limit_minutes} phút` : null,
+                                      ].filter(Boolean).join(' · ') || 'Chưa cấu hình'}
+                                    </span>
+                                    <div className="t-course-row-actions">
+                                      <button
+                                        type="button"
+                                        className="t-icon-action"
+                                        title="Xem chi tiết bài kiểm tra"
+                                        aria-label={`Xem chi tiết bài kiểm tra ${ex.title}`}
+                                        onClick={() => {
+                                          if (studioMode === 'CLASS') {
+                                            setDetailClassExamId(ex.id);
+                                          } else if (courseRefId) {
+                                            setPreviewExamTemplate({
+                                              id: ex.id,
+                                              course_id: courseRefId,
+                                              scope_type: 'LESSON',
+                                              topic_id: null,
+                                              chapter_id: null,
+                                              lesson_id: lessonRefId || null,
+                                              paper_set_id: null,
+                                              blueprint_id: null,
+                                              title: ex.title,
+                                              description: '',
+                                              question_ids: [],
+                                              time_limit_minutes: ex.time_limit_minutes,
+                                              max_attempts: ex.max_attempts,
+                                              shuffle_questions: true,
+                                              scoring_policy: 'HIGHEST',
+                                              pass_score_pct: ex.pass_score_pct,
+                                              is_mandatory: true,
+                                              status: 'ACTIVE',
+                                              sort_order: 0,
+                                              created_at: '',
+                                              updated_at: '',
+                                            });
+                                          }
+                                        }}
+                                      >
+                                        <IconEye size={15} />
+                                      </button>
+                                      {canEdit && (
+                                        <button
+                                          type="button"
+                                          className="t-icon-action t-icon-action--danger"
+                                          title="Xóa bài kiểm tra"
+                                          aria-label={`Xóa bài kiểm tra ${ex.title}`}
+                                          onClick={() => confirmDeleteLinkedAsset('EXAM', ex.id, ex.title)}
+                                        >
+                                          <IconTrash size={15} />
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
                                 </div>
                               ))}
                             </div>
@@ -4798,15 +5059,9 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
       )}
 
       {/* 6. Quick-Add Course Resource / Lesson Assignment / Exam */}
-      {quickAssetModal && (
+      {quickAssetModal === 'RESOURCE' && (
         <Modal
-          title={
-            quickAssetModal === 'RESOURCE'
-              ? 'Thêm tài liệu của môn học'
-              : quickAssetModal === 'ASSIGNMENT'
-                ? 'Thêm nhanh bài tập gắn bài học'
-                : 'Thêm nhanh bài kiểm tra gắn bài học'
-          }
+          title="Thêm tài liệu của môn học"
           onClose={() => !qaBusy && setQuickAssetModal(null)}
           width={560}
           footer={
@@ -4815,162 +5070,328 @@ export const LessonStudioPage: React.FC<{ mode?: 'COURSE' | 'CLASS' }> = ({ mode
                 Hủy
               </Btn>
               <Btn variant="primary" type="submit" form="ls-quick-asset-form" loading={qaBusy}>
-                {quickAssetModal === 'RESOURCE'
-                  ? 'Thêm tài liệu'
-                  : quickAssetModal === 'ASSIGNMENT'
-                    ? 'Thêm bài tập'
-                    : 'Thêm bài kiểm tra'}
+                Thêm tài liệu
               </Btn>
             </>
           }
         >
           <form id="ls-quick-asset-form" className="t-form-grid" onSubmit={submitQuickAsset}>
-            <Field
-              label={
-                quickAssetModal === 'RESOURCE'
-                  ? 'Tên tài liệu'
-                  : quickAssetModal === 'ASSIGNMENT'
-                    ? 'Tiêu đề bài tập'
-                    : 'Tiêu đề bài kiểm tra'
-              }
-              required
-              wide
-            >
+            <Field label="Tên tài liệu" required wide>
               <input
                 className="t-input"
                 value={qaTitle}
                 onChange={(e) => setQaTitle(e.target.value)}
-                placeholder={
-                  quickAssetModal === 'RESOURCE'
-                    ? 'VD: Slide bài giảng Chương 1 (PDF / Drive)'
-                    : quickAssetModal === 'ASSIGNMENT'
-                      ? 'VD: Bài tập thực hành viết truy vấn SQL'
-                      : 'VD: Kiểm tra nhanh 15 phút cuối bài'
-                }
+                placeholder="VD: Slide bài giảng Chương 1 (PDF / Drive)"
                 required
               />
             </Field>
-
-            {quickAssetModal === 'RESOURCE' && (
-              <>
-                <Field label="Loại tài liệu" wide>
-                  <UiSelect
-                    className="t-input"
-                    value={qaResourceMode}
-                    onChange={(e) => {
-                      setQaResourceMode(e.target.value as 'FILE' | 'LINK');
-                      setQaErr(null);
-                    }}
-                  >
-                    <option value="FILE">Tải tệp lên (PDF, Word, PPT, Excel, ZIP… tối đa 25 MB)</option>
-                    <option value="LINK">Liên kết ngoài (URL)</option>
-                  </UiSelect>
-                </Field>
-                {qaResourceMode === 'LINK' ? (
-                  <Field label="Đường dẫn tài liệu (URL)" required wide>
-                    <input
-                      className="t-input"
-                      type="url"
-                      value={qaUrl}
-                      onChange={(e) => setQaUrl(e.target.value)}
-                      placeholder="https://..."
-                      required
-                    />
-                  </Field>
-                ) : (
-                  <Field label="Chọn tệp tài liệu" required wide hint="Hỗ trợ PDF, Word, PowerPoint, Excel, ảnh, ZIP, TXT (tối đa 25 MB).">
-                    <input
-                      className="t-input"
-                      type="file"
-                      accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv,.zip,.png,.jpg,.jpeg,.webp"
-                      onChange={(e) => setQaFile(e.target.files?.[0] || null)}
-                      required
-                    />
-                  </Field>
-                )}
-              </>
+            <Field label="Loại tài liệu" wide>
+              <UiSelect
+                className="t-input"
+                value={qaResourceMode}
+                onChange={(e) => {
+                  setQaResourceMode(e.target.value as 'FILE' | 'LINK');
+                  setQaErr(null);
+                }}
+              >
+                <option value="FILE">Tải tệp lên (PDF, Word, PPT, Excel, ZIP… tối đa 25 MB)</option>
+                <option value="LINK">Liên kết ngoài (URL)</option>
+              </UiSelect>
+            </Field>
+            {qaResourceMode === 'LINK' ? (
+              <Field label="Đường dẫn tài liệu (URL)" required wide>
+                <input
+                  className="t-input"
+                  type="url"
+                  value={qaUrl}
+                  onChange={(e) => setQaUrl(e.target.value)}
+                  placeholder="https://..."
+                  required
+                />
+              </Field>
+            ) : (
+              <Field label="Chọn tệp tài liệu" required wide hint="Hỗ trợ PDF, Word, PowerPoint, Excel, ảnh, ZIP, TXT (tối đa 25 MB).">
+                <input
+                  className="t-input"
+                  type="file"
+                  accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.txt,.csv,.zip,.png,.jpg,.jpeg,.webp"
+                  onChange={(e) => setQaFile(e.target.files?.[0] || null)}
+                  required
+                />
+              </Field>
             )}
-
-            {quickAssetModal === 'ASSIGNMENT' && (
-              <>
-                <Field label="Hướng dẫn làm bài" wide>
-                  <LatexInputControl
-                    as="textarea"
-                    rows={3}
-                    value={qaInstructions}
-                    onChange={setQaInstructions}
-                    placeholder="Mô tả yêu cầu, sản phẩm cần nộp (hỗ trợ $...$ cho công thức LaTeX)..."
-                  />
-                </Field>
-                <Field label="Hình thức nộp">
-                  <UiSelect
-                    className="t-input"
-                    value={qaSubType}
-                    onChange={(e) => setQaSubType(e.target.value as 'MIXED' | 'FILE' | 'TEXT' | 'LINK')}
-                  >
-                    <option value="MIXED">Hỗn hợp (File + Văn bản)</option>
-                    <option value="FILE">Nộp tệp đính kèm</option>
-                    <option value="TEXT">Nhập trực tiếp</option>
-                    <option value="LINK">Nộp liên kết</option>
-                  </UiSelect>
-                </Field>
-                <Field label="Thang điểm tối đa">
-                  <NumberInput
-                    className="t-input tabular-nums"
-                    min={1}
-                    max={100}
-                    value={qaMaxScore}
-                    onChange={(e) => setQaMaxScore(Math.max(1, Number(e.target.value) || 10))}
-                  />
-                </Field>
-                <Field label="Hạn nộp (Ngày & giờ kết thúc)" hint="Để trống nếu không giới hạn thời gian nộp" wide>
-                  <input
-                    className="t-input tabular-nums"
-                    type="datetime-local"
-                    value={qaDueAt}
-                    onChange={(e) => setQaDueAt(e.target.value)}
-                  />
-                </Field>
-              </>
-            )}
-
-            {quickAssetModal === 'EXAM' && (
-              <>
-                <Field label="Thời lượng làm bài (phút)">
-                  <NumberInput
-                    className="t-input tabular-nums"
-                    min={5}
-                    max={240}
-                    value={qaTimeLimit}
-                    onChange={(e) => setQaTimeLimit(Math.max(5, Number(e.target.value) || 30))}
-                  />
-                </Field>
-                <Field label="Số lần làm tối đa">
-                  <NumberInput
-                    className="t-input tabular-nums"
-                    min={1}
-                    max={20}
-                    value={qaMaxAttempts}
-                    onChange={(e) => setQaMaxAttempts(Math.max(1, Number(e.target.value) || 1))}
-                  />
-                </Field>
-                {studioMode === 'COURSE' && (
-                  <Field label="Điểm đạt (%)" wide>
-                    <NumberInput
-                      className="t-input tabular-nums"
-                      min={0}
-                      max={100}
-                      value={qaPassPct}
-                      onChange={(e) => setQaPassPct(Math.max(0, Math.min(100, Number(e.target.value) || 0)))}
-                    />
-                  </Field>
-                )}
-              </>
-            )}
-
             {qaErr && <p className="t-field__error t-field--wide" role="alert">{qaErr}</p>}
           </form>
         </Modal>
+      )}
+
+      {(quickAssetModal === 'ASSIGNMENT' || quickAssetModal === 'EXAM') && (() => {
+        const courseRefId = studioMode === 'COURSE' ? courseLesson?.course?.id : classLesson?.course?.id;
+        const lessonRefId = studioMode === 'COURSE' ? courseLesson?.id : classLesson?.lesson?.id;
+        const qNorm = normalizeViText(bankSearch.trim());
+        const filteredAssignments = bankAssignments.filter(
+          (a) => !qNorm || normalizeViText(a.title).includes(qNorm)
+        );
+        const filteredExams = bankExams.filter(
+          (ex) => !qNorm || normalizeViText(ex.title).includes(qNorm)
+        );
+        const isAssignment = quickAssetModal === 'ASSIGNMENT';
+        const visibleCount = isAssignment ? filteredAssignments.length : filteredExams.length;
+        return (
+          <Modal
+            title={
+              isAssignment
+                ? 'Thêm bài tập từ Ngân hàng giảng dạy'
+                : 'Thêm bài kiểm tra từ Ngân hàng giảng dạy'
+            }
+            onClose={() => {
+              if (!qaBusy && !previewAssignment && !previewExamTemplate) {
+                setQuickAssetModal(null);
+              }
+            }}
+            width={880}
+            footer={
+              <>
+                <Btn variant="ghost" onClick={() => setQuickAssetModal(null)} disabled={qaBusy}>
+                  Hủy
+                </Btn>
+                <Btn
+                  variant="primary"
+                  onClick={submitQuickBankAdd}
+                  loading={qaBusy}
+                  disabled={bankLoading || selectedBankIds.length === 0}
+                >
+                  {isAssignment
+                    ? `Thêm bài tập${selectedBankIds.length > 0 ? ` (${selectedBankIds.length})` : ''}`
+                    : `Thêm bài kiểm tra${selectedBankIds.length > 0 ? ` (${selectedBankIds.length})` : ''}`}
+                </Btn>
+              </>
+            }
+          >
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <div style={{ flex: '1 1 280px', maxWidth: 380 }}>
+                  <SearchInput
+                    value={bankSearch}
+                    onChange={setBankSearch}
+                    placeholder={isAssignment ? 'Tìm tên bài tập...' : 'Tìm tên bài kiểm tra...'}
+                  />
+                </div>
+                <span className="t-small t-muted tabular-nums">
+                  {isAssignment ? `Tổng ${visibleCount} bài tập` : `Tổng ${visibleCount} bài kiểm tra`}
+                </span>
+              </div>
+
+              {bankLoading ? (
+                <Loading rows={3} />
+              ) : bankErr ? (
+                <ErrorState
+                  error={bankErr}
+                  onRetry={() => {
+                    if (courseRefId && lessonRefId) {
+                      void loadQuickBankItems(quickAssetModal, courseRefId, lessonRefId);
+                    }
+                  }}
+                />
+              ) : visibleCount === 0 ? (
+                <EmptyState
+                  title={
+                    isAssignment
+                      ? 'Chưa có bài tập phù hợp trong Ngân hàng giảng dạy'
+                      : 'Chưa có bài kiểm tra phù hợp trong Ngân hàng giảng dạy'
+                  }
+                  text={
+                    bankSearch.trim()
+                      ? 'Thử xóa từ khóa tìm kiếm để xem tất cả mục gắn với bài học này.'
+                      : 'Vào Kho giảng dạy → Ngân hàng bài tập/kiểm tra để tạo mới và gắn với bài học này.'
+                  }
+                />
+              ) : isAssignment ? (
+                <div className="t-table-card t-table-wrap">
+                  <table className="t-table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: 44 }} aria-label="Chọn" />
+                        <th>Tên bài tập</th>
+                        <th className="t-nowrap">Hình thức nộp</th>
+                        <th className="center t-nowrap">Bắt buộc</th>
+                        <th className="t-num-col t-nowrap">Số câu</th>
+                        <th className="t-num-col t-nowrap">Tổng điểm</th>
+                        <th className="t-nowrap">Trạng thái</th>
+                        <th className="t-actions-col t-nowrap">Thao tác</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredAssignments.map((item) => {
+                        const checked = selectedBankIds.includes(item.id);
+                        return (
+                          <tr
+                            key={item.id}
+                            className="em-clickable-row"
+                            onClick={() => toggleBankSelection(item.id)}
+                          >
+                            <td onClick={(ev) => ev.stopPropagation()}>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleBankSelection(item.id)}
+                                aria-label={`Chọn bài tập ${item.title}`}
+                              />
+                            </td>
+                            <td style={{ fontSize: 13 }}>
+                              <strong>{item.title}</strong>
+                            </td>
+                            <td className="t-small">{label('submissionType', item.submission_type)}</td>
+                            <td className="center" style={{ fontSize: 13 }}>
+                              <MandatoryMark value={item.is_mandatory !== false} />
+                            </td>
+                            <td className="t-num-col tabular-nums" style={{ fontSize: 13 }}>
+                              {getAssignmentQuestionCount(item)}
+                            </td>
+                            <td className="t-num-col tabular-nums" style={{ fontSize: 13 }}>
+                              {fmtScore(item.max_score)}
+                            </td>
+                            <td>
+                              <Badge kind="assetWorkflow" value={item.workflow_status || 'OFFICIAL'} />
+                            </td>
+                            <td className="t-actions-col" onClick={(ev) => ev.stopPropagation()}>
+                              <div className="t-course-row-actions">
+                                <button
+                                  type="button"
+                                  className="t-icon-action"
+                                  title="Xem chi tiết"
+                                  aria-label={`Xem chi tiết bài tập ${item.title}`}
+                                  onClick={() => setPreviewAssignment(item)}
+                                >
+                                  <IconEye size={15} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <div className="t-table-card t-table-wrap">
+                  <table className="t-table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: 44 }} aria-label="Chọn" />
+                        <th>Tên bài kiểm tra</th>
+                        <th className="t-num-col t-nowrap">Thời lượng (phút)</th>
+                        <th className="center t-nowrap">Bắt buộc</th>
+                        <th className="t-num-col t-nowrap">Số câu</th>
+                        <th className="t-num-col t-nowrap">Tổng điểm</th>
+                        <th className="t-nowrap">Trạng thái</th>
+                        <th className="t-actions-col t-nowrap">Thao tác</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredExams.map((item) => {
+                        const checked = selectedBankIds.includes(item.id);
+                        const qCount =
+                          typeof item.questions_count === 'number'
+                            ? item.questions_count
+                            : Array.isArray(item.question_ids)
+                              ? item.question_ids.length
+                              : 0;
+                        const resolvedPoints =
+                          item.total_points !== undefined && item.total_points !== null
+                            ? Number(item.total_points)
+                            : item.paper_set_total_points !== undefined && item.paper_set_total_points !== null
+                              ? Number(item.paper_set_total_points)
+                              : item.blueprint_total_points !== undefined && item.blueprint_total_points !== null
+                                ? Number(item.blueprint_total_points)
+                                : null;
+                        return (
+                          <tr
+                            key={item.id}
+                            className="em-clickable-row"
+                            onClick={() => toggleBankSelection(item.id)}
+                          >
+                            <td onClick={(ev) => ev.stopPropagation()}>
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleBankSelection(item.id)}
+                                aria-label={`Chọn bài kiểm tra ${item.title}`}
+                              />
+                            </td>
+                            <td style={{ fontSize: 13 }}>
+                              <strong>{item.title}</strong>
+                            </td>
+                            <td className="t-num-col tabular-nums" style={{ fontSize: 13 }}>
+                              {item.time_limit_minutes}
+                            </td>
+                            <td className="center" style={{ fontSize: 13 }}>
+                              <MandatoryMark value={Boolean(item.is_mandatory)} />
+                            </td>
+                            <td className="t-num-col tabular-nums" style={{ fontSize: 13 }}>
+                              {qCount}
+                            </td>
+                            <td className="t-num-col tabular-nums" style={{ fontSize: 13 }}>
+                              {resolvedPoints !== null ? fmtScore(resolvedPoints) : '—'}
+                            </td>
+                            <td>
+                              <Badge kind="assetWorkflow" value={item.workflow_status || 'DRAFT'} />
+                            </td>
+                            <td className="t-actions-col" onClick={(ev) => ev.stopPropagation()}>
+                              <div className="t-course-row-actions">
+                                <button
+                                  type="button"
+                                  className="t-icon-action"
+                                  title="Xem chi tiết"
+                                  aria-label={`Xem chi tiết bài kiểm tra ${item.title}`}
+                                  onClick={() => setPreviewExamTemplate(item)}
+                                >
+                                  <IconEye size={15} />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
+              {qaErr && <p className="t-field__error" role="alert">{qaErr}</p>}
+            </div>
+          </Modal>
+        );
+      })()}
+
+      {previewAssignment && (
+        <AssignmentDetailModal
+          assignment={previewAssignment}
+          canEdit={false}
+          onClose={() => setPreviewAssignment(null)}
+        />
+      )}
+
+      {previewExamTemplate && (
+        <ExamTemplateDetailModal
+          item={previewExamTemplate}
+          canEdit={false}
+          onClose={() => setPreviewExamTemplate(null)}
+        />
+      )}
+
+      {detailClassAssignmentId && (
+        <ClassAssignmentDetailModal
+          assignmentId={detailClassAssignmentId}
+          onClose={() => setDetailClassAssignmentId(null)}
+        />
+      )}
+
+      {detailClassExamId && (
+        <ClassExamDetailModal
+          examId={detailClassExamId}
+          onClose={() => setDetailClassExamId(null)}
+        />
       )}
 
       {/* 5. Tree Delete / Archive Confirmation */}

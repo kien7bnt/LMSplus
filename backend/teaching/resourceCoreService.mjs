@@ -603,15 +603,16 @@ export async function loadLessonLinkedBundle(db, { courseId, lessonId, classId =
       const nowMs = Date.now();
       lessonAssignments = (await db
         .prepare(
-          `SELECT id, title, submission_type, max_score, open_at, due_at, status, is_mandatory
+          `SELECT id, assignment_bank_item_id, title, submission_type, max_score, open_at, due_at, status, is_mandatory
            FROM class_assignments
-           WHERE subject_class_id = ? AND lesson_id = ? AND status IN ('PUBLISHED', 'CLOSED')
+           WHERE subject_class_id = ? AND lesson_id = ? ${forLearner ? "AND status IN ('PUBLISHED', 'CLOSED')" : "AND status IN ('DRAFT', 'PUBLISHED', 'CLOSED')"}
            ORDER BY created_at ASC`
         )
         .all(classId, lessonId))
         .filter((a) => !forLearner || (Boolean(a.open_at) && !Number.isNaN(Date.parse(a.open_at)) && Date.parse(a.open_at) <= nowMs))
         .map((a) => ({
           id: a.id,
+          assignment_bank_item_id: a.assignment_bank_item_id || null,
           title: a.title,
           submission_type: a.submission_type,
           max_score: Number(a.max_score || 10),
@@ -627,7 +628,7 @@ export async function loadLessonLinkedBundle(db, { courseId, lessonId, classId =
           `SELECT id, title, time_limit_minutes, max_attempts, pass_score_pct, open_at, close_at, status,
                   (SELECT COUNT(*) FROM class_exam_questions q WHERE q.exam_id = class_exams.id) AS question_count
            FROM class_exams
-           WHERE subject_class_id = ? AND lesson_id = ? AND status IN ('PUBLISHED', 'CLOSED')
+           WHERE subject_class_id = ? AND lesson_id = ? ${forLearner ? "AND status IN ('PUBLISHED', 'CLOSED')" : "AND status IN ('DRAFT', 'PUBLISHED', 'CLOSED')"}
            ORDER BY created_at ASC`
         )
         .all(classId, lessonId))

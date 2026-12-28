@@ -1108,15 +1108,17 @@ export const CourseContentSection: React.FC<{ cls: ClassDetail; onOpenEditClass:
                       <td><Badge kind="lesson" value={l.publish_status} /></td>
                       <td className="t-actions-col">
                         <div className="t-course-row-actions">
-                          <button
-                            type="button"
-                            className="t-icon-action"
-                            onClick={() => openLessonAnalytics(l.id, l.title)}
-                            aria-label={`Xem kết quả lớp bài ${l.title}`}
-                            title="Kết quả làm bài của lớp"
-                          >
-                            <IconChart size={15} />
-                          </button>
+                          {l.has_video_or_quiz && (
+                            <button
+                              type="button"
+                              className="t-icon-action"
+                              onClick={() => openLessonAnalytics(l.id, l.title)}
+                              aria-label={`Xem kết quả lớp bài ${l.title}`}
+                              title="Kết quả làm bài của lớp"
+                            >
+                              <IconChart size={15} />
+                            </button>
+                          )}
                           <Link
                             className="t-icon-action t-icon-action--primary"
                             to={`/teaching/classes/${cls.id}/studio?lesson=${l.id}`}
@@ -1186,9 +1188,11 @@ export const CourseContentSection: React.FC<{ cls: ClassDetail; onOpenEditClass:
                     <span className="t-sub tabular-nums">{l.duration_minutes} phút</span>
                   </div>
                   <Badge kind="lesson" value={l.publish_status} />
-                  <Btn small variant="ghost" onClick={() => openLessonAnalytics(l.id, l.title)}>
-                    <IconChart size={14} /> Kết quả Video & Quiz
-                  </Btn>
+                  {l.has_video_or_quiz && (
+                    <Btn small variant="ghost" onClick={() => openLessonAnalytics(l.id, l.title)}>
+                      <IconChart size={14} /> Kết quả Video & Quiz
+                    </Btn>
+                  )}
                   <Link className="t-btn t-btn--small" to={`/teaching/classes/${cls.id}/studio?lesson=${l.id}`}>
                     Tùy biến lớp
                   </Link>

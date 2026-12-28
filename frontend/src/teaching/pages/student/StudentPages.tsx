@@ -1345,36 +1345,72 @@ export const StudentClassPage: React.FC = () => {
           </Card>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {d.chapters.map((ch, ci) => (
-              <div key={ch.id} className="t-chapter">
-                <div className="t-chapter__head">
-                  <h3>Chương {ci + 1}. {ch.title.replace(/^Chương\s*\d+\s*[:.\-–]?\s*/i, '').trim() || ch.title}</h3>
-                  <span className="t-sub tabular-nums">{ch.lessons.length} bài học</span>
-                </div>
-                {ch.lessons.map((l, li) => (
-                  <div key={l.id} className="t-lesson-row">
-                    <div className="t-lesson-row__title">
-                      <Link to={`/learn/classes/${classId}/lessons/${l.id}`}>
-                        Bài {ci + 1}.{li + 1}. {l.title.replace(/^Bài\s*\d+(?:\.\d+)?\s*[:.\-–]?\s*/i, '').trim() || l.title}
-                      </Link>
-                      <span className="t-sub tabular-nums">{l.duration_minutes} phút</span>
-                    </div>
-                    <div className="t-lesson-row__meta">
-                      {l.progress_status === 'COMPLETED' ? (
-                        <Tone tone="success">Đã hoàn thành</Tone>
-                      ) : l.progress_status === 'IN_PROGRESS' ? (
-                        <Tone tone="info">Đang học</Tone>
-                      ) : (
-                        <Tone tone="neutral">Chưa học</Tone>
-                      )}
-                      <Link className="t-btn t-btn--small t-btn--primary" to={`/learn/classes/${classId}/lessons/${l.id}`}>
-                        {l.progress_status === 'COMPLETED' ? 'Ôn lại' : 'Vào học'}
-                      </Link>
-                    </div>
+            {d.chapters.map((ch, ci) => {
+              const chLocked = Boolean(ch.is_locked);
+              return (
+                <div key={ch.id} className="t-chapter">
+                  <div className="t-chapter__head">
+                    <h3>Chương {ci + 1}. {ch.title.replace(/^Chương\s*\d+\s*[:.\-–]?\s*/i, '').trim() || ch.title}</h3>
+                    {chLocked ? (
+                      <Tone tone="neutral">Chưa mở khóa</Tone>
+                    ) : (
+                      <span className="t-sub tabular-nums">{ch.lessons.length} bài học</span>
+                    )}
                   </div>
-                ))}
-              </div>
-            ))}
+                  {chLocked ? (
+                    <div className="t-lesson-row" style={{ color: 'var(--text-muted)' }}>
+                      <span className="t-sub t-small">
+                        {ch.unlock_reason || 'Hoàn thành bài hoặc buổi học trước để mở nội dung tiếp theo.'}
+                      </span>
+                    </div>
+                  ) : (
+                    ch.lessons.map((l, li) => {
+                      const locked = Boolean(l.is_locked);
+                      const cleanTitle = l.title.replace(/^Bài\s*\d+(?:\.\d+)?\s*[:.\-–]?\s*/i, '').trim() || l.title;
+                      return (
+                        <div key={l.id} className="t-lesson-row">
+                          <div className="t-lesson-row__title">
+                            {locked ? (
+                              <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>
+                                Bài {ci + 1}.{li + 1}. {cleanTitle}
+                              </span>
+                            ) : (
+                              <Link to={`/learn/classes/${classId}/lessons/${l.id}`}>
+                                Bài {ci + 1}.{li + 1}. {cleanTitle}
+                              </Link>
+                            )}
+                            <span className="t-sub tabular-nums">{l.duration_minutes} phút</span>
+                          </div>
+                          <div className="t-lesson-row__meta">
+                            {locked ? (
+                              <>
+                                <Tone tone="neutral">Chưa mở</Tone>
+                                <Btn small variant="secondary" disabled title={l.unlock_reason || 'Hoàn thành bài trước để mở'}>
+                                  Chưa mở
+                                </Btn>
+                              </>
+                            ) : (
+                              <>
+                                {l.progress_status === 'COMPLETED' ? (
+                                  <Tone tone="success">Đã hoàn thành</Tone>
+                                ) : l.progress_status === 'IN_PROGRESS' ? (
+                                  <Tone tone="info">Đang học</Tone>
+                                ) : (
+                                  <Tone tone="neutral">Chưa học</Tone>
+                                )}
+                                <Link className="t-btn t-btn--small t-btn--primary" to={`/learn/classes/${classId}/lessons/${l.id}`}>
+                                  {l.progress_status === 'COMPLETED' ? 'Ôn lại' : 'Vào học'}
+                                </Link>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              );
+            })}
           </div>
         )
       )}

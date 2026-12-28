@@ -91,13 +91,101 @@ async function studentProgress(db, userId, cls) {
   );
 }
 
+async function computeLessonUnlockState(db, cls, chapters, prog) {
+  const now = nowVn();
+  let pastSessionsCount = 0;
+  const pastLessonIds = new Set();
+  try {
+    const classSessions = await db
+      .prepare(
+        `SELECT session_id, scheduled_start_at, scheduled_end_at, actual_end_at, session_status, confirmation_status, lessons_delivery_json
+         FROM sessions
+         WHERE subject_class_id = ? AND COALESCE(session_status, '') <> 'CANCELLED'
+           AND COALESCE(schedule_state, 'PUBLISHED') = 'PUBLISHED'`
+      )
+      .all(cls.id);
+
+    const passedIds = [];
+    for (const s of classSessions) {
+      const doneStatus = ['COMPLETED', 'CONFIRMED', 'CONFIRMED_LATE', 'IN_PROGRESS'].includes(String(s.confirmation_status || s.session_status || '').toUpperCase());
+      const startedOrEnded = Boolean(s.actual_end_at) || (s.scheduled_start_at && String(s.scheduled_start_at) <= now);
+      if (doneStatus || startedOrEnded) {
+        pastSessionsCount++;
+        passedIds.push(s.session_id);
+        const deliv = safeJson(s.lessons_delivery_json, []);
+        if (Array.isArray(deliv)) {
+          for (const d of deliv) {
+            const lid = typeof d === 'string' ? d : d?.lesson_id;
+            if (lid) pastLessonIds.add(String(lid));
+          }
+        }
+      }
+    }
+    if (passedIds.length > 0) {
+      const ph = passedIds.map(() => '?').join(',');
+      const slRows = await db
+        .prepare(`SELECT DISTINCT lesson_id FROM session_lessons WHERE session_id IN (${ph})`)
+        .all(...passedIds)
+        .catch(() => []);
+      for (const r of slRows) {
+        if (r?.lesson_id) pastLessonIds.add(String(r.lesson_id));
+      }
+    }
+  } catch { /* non-blocking if optional columns absent */ }
+
+  const lockMap = new Map();
+  let prevLessonCompleted = true;
+  let prevChapterPassedBySession = false;
+  let flatIdx = 0;
+
+  for (let ci = 0; ci < chapters.length; ci++) {
+    const ch = chapters[ci];
+    const chLessons = ch.lessons || [];
+    let thisChapterPassedBySession = false;
+
+    for (let li = 0; li < chLessons.length; li++) {
+      const l = chLessons[li];
+      const st = prog[l.id]?.status || 'NOT_STARTED';
+      if (pastLessonIds.has(String(l.id))) thisChapterPassedBySession = true;
+
+      const unlocked =
+        flatIdx === 0 ||
+        st === 'COMPLETED' ||
+        st === 'IN_PROGRESS' ||
+        prevLessonCompleted ||
+        pastLessonIds.has(String(l.id)) ||
+        (li === 0 && prevChapterPassedBySession) ||
+        ci < pastSessionsCount;
+
+      lockMap.set(l.id, {
+        is_locked: !unlocked,
+        unlock_reason: unlocked ? null : 'Hoàn thành bài hoặc buổi học trước để mở nội dung tiếp theo.',
+      });
+
+      prevLessonCompleted = st === 'COMPLETED';
+      flatIdx++;
+    }
+    prevChapterPassedBySession = thisChapterPassedBySession;
+  }
+  return lockMap;
+}
+
 async function loadLessonForStudent(db, user, classId, lessonId) {
   const { cls, course } = await requireEnrollment(db, user, classId);
-  const { available, snapCtx } = await publishedOutlineForClass(db, cls, course);
+  const { available, chapters, snapCtx } = await publishedOutlineForClass(db, cls, course);
   if (!available) fail(403, 'COURSE_NOT_PUBLISHED', 'Nội dung khóa học đang được chuẩn bị.');
-  const list = await publishedLessonIdsForClass(db, cls, course);
+  const prog = await studentProgress(db, user.id, cls);
+  const visibleChapters = chapters.filter((ch) => (ch.lessons || []).length > 0);
+  const lockMap = await computeLessonUnlockState(db, cls, visibleChapters, prog);
+  const list = visibleChapters.flatMap((ch) =>
+    ch.lessons.map((l) => ({ ...l, chapter_id: ch.id, chapter_title: ch.title, topic_id: ch.topic_id || null }))
+  );
   const idx = list.findIndex((l) => l.id === lessonId);
   if (idx === -1) fail(403, 'LESSON_NOT_AVAILABLE', 'Bài học chưa được xuất bản hoặc không thuộc lớp của bạn.');
+  const lockInfo = lockMap.get(lessonId);
+  if (lockInfo?.is_locked) {
+    fail(403, 'LESSON_LOCKED', lockInfo.unlock_reason || 'Hoàn thành bài hoặc buổi học trước để mở nội dung tiếp theo.');
+  }
   const dbLesson = await db.prepare('SELECT * FROM lessons WHERE id = ?').get(lessonId);
   const snapLesson = snapCtx?.snapshot?.lessons?.find((l) => l.id === lessonId);
   const effectiveLesson = snapLesson ? { ...dbLesson, ...snapLesson } : dbLesson;
@@ -172,21 +260,33 @@ export function registerLearnRoutes(route, { jwtSecret = resolveJwtSecret() } = 
     const courseVersion = snapCtx?.version
       ? { id: snapCtx.version.id, version_number: snapCtx.version.version_number, version_label: snapCtx.version.version_label }
       : null;
+    const visibleRawChapters = available ? rawChapters.filter((ch) => (ch.lessons || []).length > 0) : [];
+    const lockMap = available ? await computeLessonUnlockState(db, cls, visibleRawChapters, prog) : new Map();
     const chapters = available
-      ? rawChapters
-          .map((ch) => ({
-            id: ch.id,
-            topic_id: ch.topic_id || null,
-            title: ch.title,
-            description: ch.description,
-            lessons: ch.lessons.map((l) => ({
-              id: l.id,
-              title: l.title,
-              duration_minutes: l.duration_minutes,
-              progress_status: prog[l.id]?.status || 'NOT_STARTED',
-            })),
-          }))
-          .filter((ch) => ch.lessons.length > 0)
+      ? visibleRawChapters
+          .map((ch) => {
+            const lessons = ch.lessons.map((l) => {
+              const li = lockMap.get(l.id) || { is_locked: false, unlock_reason: null };
+              return {
+                id: l.id,
+                title: l.title,
+                duration_minutes: l.duration_minutes,
+                progress_status: prog[l.id]?.status || 'NOT_STARTED',
+                is_locked: li.is_locked,
+                unlock_reason: li.unlock_reason,
+              };
+            });
+            const chapterLocked = lessons.length > 0 && lessons.every((l) => l.is_locked);
+            return {
+              id: ch.id,
+              topic_id: ch.topic_id || null,
+              title: ch.title,
+              description: ch.description,
+              is_locked: chapterLocked,
+              unlock_reason: chapterLocked ? 'Hoàn thành bài hoặc buổi học trước để mở chương tiếp theo.' : null,
+              lessons,
+            };
+          })
       : [];
     const all = chapters.flatMap((c) => c.lessons);
     const done = all.filter((l) => l.progress_status === 'COMPLETED').length;
