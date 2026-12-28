@@ -133,6 +133,12 @@
   --status-info:         var(--p-sky-700);       /* #0369A1 */
   --status-info-bg:      var(--p-sky-50);        /* #F1FAFF */
 
+  /* Dedicated Tag / Badge Pill Pairs */
+  --tag-blue-bg:         #EBF4FE;
+  --tag-blue-fg:         #03369D;                /* 9.37:1 on #EBF4FE */
+  --tag-brown-bg:        #FBF5DB;
+  --tag-brown-fg:        #9B6132;                /* 4.62:1 on #FBF5DB */
+
   /* Legacy Tint Aliases (mapped to EduDigital solid light tints) */
   --edu-tint-primary:    var(--p-sky-50);
   --edu-tint-info:       var(--p-sky-50);

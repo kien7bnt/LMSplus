@@ -29,15 +29,15 @@
 
 .trn-wizard-header {
   position: relative;
-  min-height: 56px;
-  padding: 12px 20px;
+  min-height: 54px;
+  padding: 10px 20px;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-subtle);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px 16px;
+  flex-wrap: nowrap;
+  gap: 12px;
   flex-shrink: 0;
 }
 
@@ -45,6 +45,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-shrink: 0;
   min-width: 0;
 }
 
@@ -61,23 +62,33 @@
 .trn-wizard-header__center {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
+  justify-content: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 4px;
+}
+
+.trn-wizard-header__center::-webkit-scrollbar {
+  display: none;
 }
 
 .trn-wizard-step-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
+  gap: 5px;
+  padding: 4px 8px;
   border-radius: var(--radius-pill);
   border: 1px solid transparent;
   background: transparent;
   color: var(--text-muted);
   font-family: var(--font-sans);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
+  flex-shrink: 0;
   cursor: default;
   transition: background-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
 }
@@ -111,9 +122,9 @@
 }
 
 .trn-wizard-step-pill.is-active {
-  background: var(--brand-tint);
+  background: var(--tag-blue-bg);
   border-color: var(--hero-surface-border);
-  color: var(--brand-ink);
+  color: var(--tag-blue-fg);
 }
 
 .trn-wizard-step-pill.is-active .trn-wizard-step-pill__num {
@@ -139,16 +150,22 @@
   flex-shrink: 0;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 820px) {
   .trn-wizard-overlay {
     padding: 12px 8px;
   }
   .trn-wizard-dialog {
     max-height: calc(100dvh - 16px);
   }
+  .trn-wizard-header {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
   .trn-wizard-header__center {
     order: 3;
     width: 100%;
+    flex-basis: 100%;
+    justify-content: flex-start;
     padding-top: 2px;
   }
 }
@@ -169,6 +186,11 @@
   overscroll-behavior: contain;
   padding: 18px 20px;
   background: var(--bg-surface-subtle);
+}
+
+.trn-wizard-body--flat {
+  background: var(--bg-surface);
+  padding: 20px 24px;
 }
 
 .trn-wizard-canvas {
@@ -644,7 +666,8 @@
 }
 
 .ccw-criteria-card {
-  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
   gap: 10px;
 }
 

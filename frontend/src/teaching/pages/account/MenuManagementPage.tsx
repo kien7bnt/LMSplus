@@ -182,15 +182,26 @@ export const MenuManagementPage: React.FC = () => {
 
           <Card padded={false}>
             <div className="t-table-wrap">
-              <table className="t-table">
+              <table
+                className="t-table t-course-table t-sub-compact"
+                style={{ tableLayout: 'fixed', width: '100%', minWidth: 920 }}
+              >
+                <colgroup>
+                  <col style={{ width: '9%' }} />
+                  <col style={{ width: '24%' }} />
+                  <col style={{ width: '15%' }} />
+                  <col style={{ width: '22%' }} />
+                  <col style={{ width: '19%' }} />
+                  <col style={{ width: '11%' }} />
+                </colgroup>
                 <thead>
                   <tr>
-                    <th className="center" style={{ width: 92 }}>Thứ tự</th>
-                    <th style={{ minWidth: 220 }}>Tên hiển thị</th>
+                    <th className="center">Thứ tự</th>
+                    <th>Tên hiển thị</th>
                     <th>Nhóm</th>
                     <th>Đường dẫn</th>
                     <th>Quyền RBAC yêu cầu</th>
-                    <th className="center" style={{ width: 110 }}>Hiển thị</th>
+                    <th className="center">Hiển thị</th>
                   </tr>
                 </thead>
                 <tbody>

@@ -259,6 +259,7 @@ export const CurriculumCreateWizardModal: React.FC<{
       nextDisabled={step === 0 && !canAdvanceStep0}
       nextLabel={step === WIZARD_STEPS.length - 1 ? 'Tạo khung chương trình' : 'Tiếp tục'}
       busy={busy}
+      flatBody
     >
       {err && (
         <div className="m-semantic-notice" data-tone="warning" role="alert">
@@ -267,8 +268,7 @@ export const CurriculumCreateWizardModal: React.FC<{
       )}
 
       {step === 0 && (
-        <div className="trn-doc-card">
-          <div className="t-form-grid">
+        <div className="t-form-grid">
             <Field label="Tên khung chương trình" required wide>
               <input
                 className="t-input"
@@ -363,7 +363,6 @@ export const CurriculumCreateWizardModal: React.FC<{
                 {description.length}/2000
               </span>
             </Field>
-          </div>
         </div>
       )}
 
@@ -572,7 +571,7 @@ export const CurriculumCreateWizardModal: React.FC<{
         <>
           {renderSummaryHeader(true)}
 
-          <div className="trn-doc-card ccw-criteria-card">
+          <div className="ccw-criteria-card">
             <div>
               <strong style={{ fontSize: 14 }}>Điều kiện tốt nghiệp & Hoàn thành lộ trình</strong>
               <p className="t-sub" style={{ margin: '2px 0 0', fontSize: 12 }}>

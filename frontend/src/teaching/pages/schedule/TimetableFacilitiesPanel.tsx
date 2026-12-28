@@ -95,7 +95,19 @@ export const TimetableFacilitiesPanel: React.FC<{
             />
           ) : (
             <div className="t-table-card t-table-wrap">
-              <table className="t-table t-course-table">
+              <table
+                className="t-table t-course-table t-sub-compact"
+                style={{ tableLayout: 'fixed', width: '100%', minWidth: 960 }}
+              >
+                <colgroup>
+                  <col style={{ width: '11%' }} />
+                  <col style={{ width: '20%' }} />
+                  <col style={{ width: '18%' }} />
+                  <col style={{ width: canManage ? '23%' : '32%' }} />
+                  <col style={{ width: '12%' }} />
+                  <col style={{ width: '7%' }} />
+                  {canManage && <col style={{ width: '9%' }} />}
+                </colgroup>
                 <thead>
                   <tr>
                     <th className="t-code-col">Mã cơ sở</th>
@@ -204,7 +216,20 @@ export const TimetableFacilitiesPanel: React.FC<{
             />
           ) : (
             <div className="t-table-card t-table-wrap">
-              <table className="t-table t-course-table">
+              <table
+                className="t-table t-course-table t-sub-compact"
+                style={{ tableLayout: 'fixed', width: '100%', minWidth: 1020 }}
+              >
+                <colgroup>
+                  <col style={{ width: '16%' }} />
+                  <col style={{ width: '10%' }} />
+                  <col style={{ width: '17%' }} />
+                  <col style={{ width: '8%' }} />
+                  <col style={{ width: '14%' }} />
+                  <col style={{ width: '10%' }} />
+                  <col style={{ width: canManage ? '16%' : '25%' }} />
+                  {canManage && <col style={{ width: '9%' }} />}
+                </colgroup>
                 <thead>
                   <tr>
                     <th>Cơ sở</th>
@@ -311,7 +336,18 @@ export const TimetableFacilitiesPanel: React.FC<{
             />
           ) : (
             <div className="t-table-card t-table-wrap">
-              <table className="t-table t-course-table">
+              <table
+                className="t-table t-course-table t-sub-compact"
+                style={{ tableLayout: 'fixed', width: '100%', minWidth: 780 }}
+              >
+                <colgroup>
+                  <col style={{ width: '14%' }} />
+                  <col style={{ width: canManage ? '34%' : '44%' }} />
+                  <col style={{ width: '15%' }} />
+                  <col style={{ width: '15%' }} />
+                  <col style={{ width: '12%' }} />
+                  {canManage && <col style={{ width: '10%' }} />}
+                </colgroup>
                 <thead>
                   <tr>
                     <th className="t-code-col">Mã ca</th>
@@ -411,7 +447,16 @@ export const TimetableFacilitiesPanel: React.FC<{
             />
           ) : (
             <div className="t-table-card t-table-wrap">
-              <table className="t-table t-course-table">
+              <table
+                className="t-table t-course-table t-sub-compact"
+                style={{ tableLayout: 'fixed', width: '100%', minWidth: 700 }}
+              >
+                <colgroup>
+                  <col style={{ width: canManage ? '50%' : '62%' }} />
+                  <col style={{ width: '19%' }} />
+                  <col style={{ width: '19%' }} />
+                  {canManage && <col style={{ width: '12%' }} />}
+                </colgroup>
                 <thead>
                   <tr>
                     <th>Kỳ nghỉ lễ / Sự kiện</th>
@@ -498,7 +543,17 @@ export const TimetableFacilitiesPanel: React.FC<{
             />
           ) : (
             <div className="t-table-card t-table-wrap">
-              <table className="t-table t-course-table">
+              <table
+                className="t-table t-course-table t-sub-compact"
+                style={{ tableLayout: 'fixed', width: '100%', minWidth: 820 }}
+              >
+                <colgroup>
+                  <col style={{ width: '25%' }} />
+                  <col style={{ width: '16%' }} />
+                  <col style={{ width: '16%' }} />
+                  <col style={{ width: '33%' }} />
+                  <col style={{ width: '10%' }} />
+                </colgroup>
                 <thead>
                   <tr>
                     <th>Giảng viên</th>

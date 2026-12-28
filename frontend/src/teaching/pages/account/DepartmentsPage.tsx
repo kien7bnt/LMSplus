@@ -615,7 +615,18 @@ export const DepartmentsPage: React.FC = () => {
                       <EmptyState title="Chưa có môn học nào gắn với đơn vị này" />
                     ) : (
                       <div className="t-table-wrap">
-                        <table className="t-table">
+                        <table
+                          className="t-table t-course-table t-sub-compact"
+                          style={{ tableLayout: 'fixed', width: '100%', minWidth: 820 }}
+                        >
+                          <colgroup>
+                            <col style={{ width: '13%' }} />
+                            <col style={{ width: '28%' }} />
+                            <col style={{ width: '16%' }} />
+                            <col style={{ width: '14%' }} />
+                            <col style={{ width: '21%' }} />
+                            <col style={{ width: '8%' }} />
+                          </colgroup>
                           <thead>
                             <tr>
                               <th className="t-code-col">Mã môn</th>
@@ -685,7 +696,18 @@ export const DepartmentsPage: React.FC = () => {
                       <EmptyState title="Chưa có nhân sự trực thuộc đơn vị này" />
                     ) : (
                       <div className="t-table-wrap">
-                        <table className="t-table">
+                        <table
+                          className="t-table t-course-table t-sub-compact"
+                          style={{ tableLayout: 'fixed', width: '100%', minWidth: 860 }}
+                        >
+                          <colgroup>
+                            <col style={{ width: '11%' }} />
+                            <col style={{ width: '26%' }} />
+                            <col style={{ width: '17%' }} />
+                            <col style={{ width: '13%' }} />
+                            <col style={{ width: canManage ? '23%' : '33%' }} />
+                            {canManage && <col style={{ width: '10%' }} />}
+                          </colgroup>
                           <thead>
                             <tr>
                               <th className="t-code-col">Mã NS</th>

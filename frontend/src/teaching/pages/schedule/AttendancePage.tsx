@@ -578,7 +578,18 @@ export const AttendancePage: React.FC = () => {
               <EmptyState title="Không có học viên nào khớp bộ lọc" text="Thử xóa từ khóa tìm kiếm hoặc chuyển bộ lọc về Tất cả học viên." />
             ) : (
               <div className="t-table-wrap">
-                <table className="t-table">
+                <table
+                  className="t-table t-course-table t-sub-compact"
+                  style={{ tableLayout: 'fixed', width: '100%', minWidth: 960 }}
+                >
+                  <colgroup>
+                    <col style={{ width: '6%' }} />
+                    <col style={{ width: '11%' }} />
+                    <col style={{ width: '19%' }} />
+                    <col style={{ width: '29%' }} />
+                    <col style={{ width: '13%' }} />
+                    <col style={{ width: '22%' }} />
+                  </colgroup>
                   <thead>
                     <tr>
                       <th className="num">STT</th>
@@ -729,7 +740,17 @@ export const AttendancePage: React.FC = () => {
             <EmptyState title="Chưa có lịch sử thay đổi" text="Các lần chỉnh sửa lại trạng thái điểm danh của học viên sẽ được ghi nhận tại đây." />
           ) : (
             <div className="t-table-wrap">
-              <table className="t-table">
+              <table
+                className="t-table t-course-table t-sub-compact"
+                style={{ tableLayout: 'fixed', width: '100%', minWidth: 860 }}
+              >
+                <colgroup>
+                  <col style={{ width: '16%' }} />
+                  <col style={{ width: '20%' }} />
+                  <col style={{ width: '22%' }} />
+                  <col style={{ width: '18%' }} />
+                  <col style={{ width: '24%' }} />
+                </colgroup>
                 <thead>
                   <tr>
                     <th>Thời gian</th>

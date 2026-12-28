@@ -382,20 +382,22 @@ export const CourseOutcomesPanel: React.FC<{
             />
           ) : (
             <div className="t-table-card t-table-wrap">
-              <table className="t-table t-sub-compact" style={{ tableLayout: 'fixed', width: '100%', minWidth: 1020 }}>
+              <table className="t-table t-sub-compact" style={{ tableLayout: 'fixed', width: '100%' }}>
                 <colgroup>
-                  <col style={{ width: '8%' }} />
-                  <col style={{ width: '28%' }} />
-                  <col style={{ width: '18%' }} />
-                  <col style={{ width: '9%' }} />
-                  <col style={{ width: '14%' }} />
-                  <col style={{ width: '12%' }} />
-                  <col style={{ width: '11%' }} />
+                  <col style={{ width: '80px' }} />
+                  <col />
+                  <col style={{ width: '200px' }} />
+                  <col style={{ width: '180px' }} />
+                  <col style={{ width: '80px' }} />
+                  <col style={{ width: '140px' }} />
+                  <col style={{ width: '130px' }} />
+                  <col style={{ width: '160px' }} />
                 </colgroup>
                 <thead>
                   <tr>
                     <th>Mã</th>
                     <th>Tên chuẩn đầu ra</th>
+                    <th>Nhóm chuẩn đầu ra</th>
                     <th>Phương thức & Ngưỡng</th>
                     <th className="center">Bắt buộc</th>
                     <th>Nguồn đánh giá</th>
@@ -411,18 +413,14 @@ export const CourseOutcomesPanel: React.FC<{
                       </td>
                       <td>
                         <p style={{ display: 'block', margin: 0, fontSize: 13 }}>{formatOutcomeLabel(item.name)}</p>
-                        {(item.group_name || item.description) && (
-                          <div className="t-sub" style={{ margin: '2px 0 0', fontSize: 11 }}>
-                            {item.group_name ? `${item.group_name}` : ''}
-                            {item.group_name && item.description ? ' · ' : ''}
-                            {item.description}
-                          </div>
-                        )}
                         {item.is_legacy_unconfigured && (
                           <div style={{ marginTop: 4 }}>
                             <Tone tone="warning">Dữ liệu cũ chưa cấu hình ngưỡng & phương thức</Tone>
                           </div>
                         )}
+                      </td>
+                      <td style={{ fontSize: 13 }}>
+                        {item.group_name ? item.group_name : <span className="t-sub" style={{ fontSize: 11 }}>—</span>}
                       </td>
                       <td>
                         {item.eval_method === 'SCORE' ? (

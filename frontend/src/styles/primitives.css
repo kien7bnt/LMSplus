@@ -266,9 +266,9 @@ input[type='number'] {
 .t-dept-tag--co,
 .em-vault-badge,
 .em-vault-card[data-vault="EXAM_BANK"].is-active .em-vault-badge.is-active {
-  background: var(--brand-tint);
+  background: var(--tag-blue-bg);
   border: none;
-  color: var(--brand-ink);
+  color: var(--tag-blue-fg);
 }
 
 /* 2. Xanh lá (Green) */
@@ -293,9 +293,9 @@ input[type='number'] {
 .em-qbadge--clo,
 .em-qbadge--cal[data-tone="warning"],
 .ls-save-pill.is-dirty {
-  background: var(--accent-streak-tint);
+  background: var(--tag-brown-bg);
   border: none;
-  color: var(--status-warning);
+  color: var(--tag-brown-fg);
 }
 
 /* 4. Đỏ (Red) */
@@ -727,9 +727,8 @@ input[type='number'] {
 }
 
 .trn-toggle-card__body {
-  padding: 16px 18px;
-  border-top: 1px solid var(--border-subtle);
-  background: var(--bg-surface-subtle);
+  padding: 0px 18px 18px 18px;
+  background: var(--bg-white);
   display: flex;
   flex-direction: column;
   gap: 14px;

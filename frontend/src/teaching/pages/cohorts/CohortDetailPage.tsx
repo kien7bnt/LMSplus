@@ -320,7 +320,19 @@ export const CohortDetailPage: React.FC = () => {
                 />
               ) : (
                 <div className="t-table-wrap">
-                  <table className="t-table t-sub-compact">
+                  <table
+                    className="t-table t-course-table t-sub-compact"
+                    style={{ tableLayout: 'fixed', width: '100%', minWidth: 960 }}
+                  >
+                    <colgroup>
+                      <col style={{ width: '11%' }} />
+                      <col style={{ width: '24%' }} />
+                      <col style={{ width: '13%' }} />
+                      <col style={{ width: '13%' }} />
+                      <col style={{ width: '18%' }} />
+                      <col style={{ width: '11%' }} />
+                      <col style={{ width: '10%' }} />
+                    </colgroup>
                     <thead>
                       <tr>
                         <th className="t-code-col">Mã HV</th>
@@ -399,7 +411,21 @@ export const CohortDetailPage: React.FC = () => {
                 </div>
               ) : (
                 <div className="t-table-wrap">
-                  <table className="t-table t-course-table">
+                  <table
+                    className="t-table t-course-table t-sub-compact"
+                    style={{ tableLayout: 'fixed', width: '100%', minWidth: 1080 }}
+                  >
+                    <colgroup>
+                      <col style={{ width: '14%' }} />
+                      <col style={{ width: '10%' }} />
+                      <col style={{ width: '22%' }} />
+                      <col style={{ width: '7%' }} />
+                      <col style={{ width: '8%' }} />
+                      <col style={{ width: '12%' }} />
+                      <col style={{ width: '11%' }} />
+                      <col style={{ width: '8%' }} />
+                      <col style={{ width: '8%' }} />
+                    </colgroup>
                     <thead>
                       <tr>
                         <th>Giai đoạn / Học kỳ</th>
@@ -510,7 +536,18 @@ export const CohortDetailPage: React.FC = () => {
                 />
               ) : (
                 <div className="t-table-wrap">
-                  <table className="t-table t-table--outcomes t-sub-compact">
+                  <table
+                    className="t-table t-course-table t-table--outcomes t-sub-compact"
+                    style={{ tableLayout: 'fixed', width: '100%', minWidth: 940 }}
+                  >
+                    <colgroup>
+                      <col style={{ width: '13%' }} />
+                      <col style={{ width: '31%' }} />
+                      <col style={{ width: '14%' }} />
+                      <col style={{ width: '18%' }} />
+                      <col style={{ width: '14%' }} />
+                      <col style={{ width: '10%' }} />
+                    </colgroup>
                     <thead>
                       <tr>
                         <th className="t-code-col">Mã lớp</th>

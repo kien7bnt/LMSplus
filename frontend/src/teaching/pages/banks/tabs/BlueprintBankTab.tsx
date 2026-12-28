@@ -162,7 +162,19 @@ export const BlueprintBankTab: React.FC<BlueprintBankTabProps> = ({
       )}
       {items.length > 0 && (
         <div className={`t-table-card t-table-wrap${blueprintsReq.loading ? ' em-refreshing' : ''}`}>
-          <table className="t-table">
+          <table
+            className="t-table t-course-table t-sub-compact"
+            style={{ tableLayout: 'fixed', width: '100%', minWidth: 980 }}
+          >
+            <colgroup>
+              <col style={{ width: '13%' }} />
+              <col style={{ width: '32%' }} />
+              <col style={{ width: '8%' }} />
+              <col style={{ width: '8%' }} />
+              <col style={{ width: '12%' }} />
+              <col style={{ width: '13%' }} />
+              <col style={{ width: '14%' }} />
+            </colgroup>
             <thead>
               <tr>
                 <th className="t-code-col">Mã ma trận</th>

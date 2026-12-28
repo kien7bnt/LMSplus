@@ -212,10 +212,9 @@ export const CourseFormModal: React.FC<{
           </div>
         </header>
 
-        <div className="trn-wizard-body">
+        <div className="trn-wizard-body trn-wizard-body--flat">
           <div className="trn-wizard-canvas">
-            <div className="trn-doc-card">
-              <div className="t-form-grid">
+            <div className="t-form-grid">
                 <Field label="Tên môn học" required wide error={errors.title}>
                   <input
                     className="t-input"
@@ -319,9 +318,9 @@ export const CourseFormModal: React.FC<{
                     maxLength={2000}
                     placeholder="Mô tả ngắn gọn nội dung cốt lõi và mục tiêu cần đạt của môn học..."
                   />
-                  <span className="t-muted t-small tabular-nums" style={{ textAlign: 'right' }}>
+                  {/* <span className="t-muted t-small tabular-nums" style={{ textAlign: 'right' }}>
                     {f.description.length}/2000
-                  </span>
+                  </span> */}
                 </Field>
 
                 <Field
@@ -338,7 +337,6 @@ export const CourseFormModal: React.FC<{
                     placeholder="VD: Học viên mới bắt đầu hoặc học sinh ôn thi nâng cao..."
                   />
                 </Field>
-              </div>
             </div>
           </div>
         </div>

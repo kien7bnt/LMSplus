@@ -329,52 +329,54 @@ export const CourseDetailPage: React.FC = () => {
 
   return (
     <div className="t-page t-course-detail-page">
-      <PageHeader
-        title={c.title}
-        subtitle={
-          <span className="t-course-hero__meta">
-            <CodeChip>{c.code}</CodeChip>
-            {c.department_name && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>{c.department_name}</span>
-              </>
-            )}
-            <span aria-hidden="true">·</span>
-            <span className="tabular-nums">Cập nhật {fmtDate(c.updated_at)}</span>
-          </span>
-        }
-        actions={
-          <>
-            {canManage && (
-              <CourseStatusDropdown
-                status={c.status}
-                disabled={lifecycleStatus === 'PENDING_APPROVAL'}
-                onSelect={(next) => setStatusConfirm(next)}
-              />
-            )}
-            {canManage && lifecycleStatus === 'PUBLISHED' ? (
-              <Btn variant="primary" loading={openingVersion} onClick={openNewDraftVersion} icon={<IconPlus size={15} />}>
-                Mở phiên bản mới
-              </Btn>
-            ) : (
-              <Link className="t-btn t-btn--primary" to={`/teaching/courses/${c.id}/studio`}>
-                Mở Lesson Studio
-              </Link>
-            )}
-            <ActionMenu items={menuActions} />
-          </>
-        }
-      />
+      <div className="t-course-hero">
+        <PageHeader
+          title={c.title}
+          subtitle={
+            <span className="t-course-hero__meta">
+              {c.code}
+              {c.department_name && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{c.department_name}</span>
+                </>
+              )}
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums">Cập nhật {fmtDate(c.updated_at)}</span>
+            </span>
+          }
+          actions={
+            <>
+              {canManage && (
+                <CourseStatusDropdown
+                  status={c.status}
+                  disabled={lifecycleStatus === 'PENDING_APPROVAL'}
+                  onSelect={(next) => setStatusConfirm(next)}
+                />
+              )}
+              {canManage && lifecycleStatus === 'PUBLISHED' ? (
+                <Btn variant="primary" loading={openingVersion} onClick={openNewDraftVersion} icon={<IconPlus size={15} />}>
+                  Mở phiên bản mới
+                </Btn>
+              ) : (
+                <Link className="t-btn t-btn--primary" to={`/teaching/courses/${c.id}/studio`}>
+                  Mở Lesson Studio
+                </Link>
+              )}
+              <ActionMenu items={menuActions} />
+            </>
+          }
+        />
 
-      <Tabs
-        active={section}
-        onChange={(id) => {
-          const next = id as Section;
-          setParams({ section: next });
-        }}
-        tabs={COURSE_SECTIONS}
-      />
+        <Tabs
+          active={section}
+          onChange={(id) => {
+            const next = id as Section;
+            setParams({ section: next });
+          }}
+          tabs={COURSE_SECTIONS}
+        />
+      </div>
 
       {section === 'info' &&
         (infoSubTab === 'clo' || infoSubTab === 'assessment' ? (
@@ -391,8 +393,8 @@ export const CourseDetailPage: React.FC = () => {
             metrics={[
               {
                 label: 'Cấu trúc đề cương',
-                value: `${topicsCount} chủ đề · ${c.chapters_count} chương`,
-                hint: `${c.lessons_count} bài học · ${c.classes.length} lớp đang sử dụng`,
+                value: `${topicsCount} chủ đề · ${c.chapters_count} chương · ${c.lessons_count} bài học`,
+                hint: ` ${c.classes.length} lớp đang sử dụng`,
               },
               {
                 label: 'Trạng thái',
@@ -410,18 +412,6 @@ export const CourseDetailPage: React.FC = () => {
                 hint: 'Cộng tự động vào Khung CT',
               },
             ]}
-            primaryAction={
-              <Link className="t-btn t-btn--primary" to={`/teaching/courses/${c.id}/studio`}>
-                Mở Lesson Studio
-              </Link>
-            }
-            secondaryAction={
-              isDraftEditable ? (
-                <Btn variant="secondary" onClick={() => setEditOpen(true)}>
-                  Sửa thông tin cơ bản
-                </Btn>
-              ) : undefined
-            }
           >
             <CourseInfoTab
               course={c}

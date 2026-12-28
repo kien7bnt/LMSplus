@@ -243,6 +243,7 @@ export const CourseCreateWizardModal: React.FC<{
       nextDisabled={step === 0 && !canAdvanceStep0}
       nextLabel={step === COURSE_WIZARD_STEPS.length - 1 ? 'Tạo môn học' : 'Tiếp tục'}
       busy={busy}
+      flatBody
     >
       {err && (
         <div className="m-semantic-notice" data-tone="warning" role="alert">
@@ -251,8 +252,7 @@ export const CourseCreateWizardModal: React.FC<{
       )}
 
       {step === 0 && (
-        <div className="trn-doc-card">
-          <div className="t-form-grid">
+        <div className="t-form-grid">
             <Field label="Tên môn học" required wide>
               <input
                 className="t-input"
@@ -337,9 +337,9 @@ export const CourseCreateWizardModal: React.FC<{
                 placeholder="Mô tả ngắn gọn nội dung cốt lõi và mục tiêu cần đạt của môn học..."
                 maxLength={2000}
               />
-              <span className="t-muted t-small tabular-nums" style={{ textAlign: 'right' }}>
+              {/* <span className="t-muted t-small tabular-nums" style={{ textAlign: 'right' }}>
                 {description.length}/2000
-              </span>
+              </span> */}
             </Field>
 
             <Field label="Đối tượng học viên (tùy chọn)" wide>
@@ -352,12 +352,11 @@ export const CourseCreateWizardModal: React.FC<{
                 maxLength={1000}
               />
             </Field>
-          </div>
         </div>
       )}
 
       {step === 1 && (
-        <div className="trn-doc-card">
+        <>
           <div>
             <strong style={{ fontSize: 16 }}>Thời lượng chuẩn &amp; Tiêu chuẩn đánh giá</strong>
             <p className="t-sub" style={{ margin: '4px 0 0' }}>
@@ -462,27 +461,46 @@ export const CourseCreateWizardModal: React.FC<{
               onChange={setRequireMandatoryAsg}
             />
           </div>
-        </div>
+        </>
       )}
 
       {step === 2 && (
         <>
-          <div className="trn-doc-card" style={{ padding: '14px 18px', gap: 6 }}>
+          <div
+            style={{
+              padding: '12px 16px',
+              borderRadius: 'var(--radius-md)',
+              border: '1px solid var(--border-subtle)',
+              background: 'var(--bg-white)',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+            }}
+          >
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                 <ContentTypeSymbol kind="course" size="sm" />
                 <CodeChip>{code || 'CHƯA CÓ MÃ'}</CodeChip>
-                <strong style={{ fontSize: 15.5 }}>{title || 'Môn học mới'}</strong>
+                <strong style={{ fontSize: 15 }}>{title || 'Môn học mới'}</strong>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <span className="t-muted t-small">{selectedDeptName}</span>
-                <Tone tone={status === 'PUBLISHED' ? 'success' : 'warning'}>{label('course', status)}</Tone>
-              </div>
+              <Tone tone={status === 'PUBLISHED' ? 'success' : 'warning'}>{label('course', status)}</Tone>
             </div>
-            {description && <p className="t-sub" style={{ margin: 0 }}>{description}</p>}
+            <div className="t-muted t-small tabular-nums" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <span>{selectedDeptName}</span>
+              <span aria-hidden="true">·</span>
+              <span>{chapters.length} chương</span>
+              <span aria-hidden="true">·</span>
+              <span>{totalClassPeriods} tiết học</span>
+              {description && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{description}</span>
+                </>
+              )}
+            </div>
           </div>
 
-          <div className="trn-doc-card">
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
               <div>
                 <strong style={{ fontSize: 15 }}>Khởi tạo nhanh cấu trúc Chương học ({chapters.length})</strong>
@@ -491,7 +509,7 @@ export const CourseCreateWizardModal: React.FC<{
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <input
                   className="t-input"
-                  style={{ width: 260 }}
+                  style={{ width: 350 }}
                   value={newChapterTitle}
                   onChange={(e) => setNewChapterTitle(e.target.value)}
                   placeholder="Tên chương mới (VD: Thực hành tổng hợp)..."
@@ -536,26 +554,6 @@ export const CourseCreateWizardModal: React.FC<{
                 ))}
               </div>
             )}
-
-            <div
-              style={{
-                padding: 14,
-                borderRadius: 'var(--radius-md)',
-                background: 'var(--bg-surface-subtle)',
-                border: '1px solid var(--border-subtle)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: 12,
-              }}
-            >
-              <div className="tabular-nums">
-                <strong>Tóm tắt khởi tạo:</strong> {code.trim().toUpperCase()} — {title.trim()} · {chapters.length} chương · {totalClassPeriods} tiết học
-              </div>
-              <Tone tone={status === 'PUBLISHED' ? 'success' : 'warning'}>
-                Trạng thái ban đầu: {label('course', status)}
-              </Tone>
-            </div>
           </div>
         </>
       )}

@@ -119,7 +119,21 @@ export const PaperSetsBankTab: React.FC<PaperSetsBankTabProps> = ({
       )}
       {items.length > 0 && (
         <div className={`t-table-card t-table-wrap${paperSetsReq.loading ? ' em-refreshing' : ''}`}>
-          <table className="t-table">
+          <table
+            className="t-table t-course-table t-sub-compact"
+            style={{ tableLayout: 'fixed', width: '100%', minWidth: 1080 }}
+          >
+            <colgroup>
+              <col style={{ width: '11%' }} />
+              <col style={{ width: '21%' }} />
+              <col style={{ width: '18%' }} />
+              <col style={{ width: '7%' }} />
+              <col style={{ width: '7%' }} />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '6%' }} />
+              <col style={{ width: '10%' }} />
+              <col style={{ width: '10%' }} />
+            </colgroup>
             <thead>
               <tr>
                 <th className="t-code-col">Mã bộ đề</th>

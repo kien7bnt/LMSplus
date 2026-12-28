@@ -8,7 +8,7 @@
 /* Clickable Card Grid (.edu-card-hover) */
 .trn-card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
   gap: 16px;
 }
 
@@ -276,6 +276,50 @@
   font-variant-numeric: tabular-nums;
 }
 
+.trn-entity-card--compact {
+  padding: 14px 16px;
+  gap: 10px;
+}
+
+.trn-entity-card--compact .trn-entity-card__top {
+  margin-bottom: 6px;
+  gap: 8px;
+}
+
+.trn-entity-card--compact .trn-entity-card__title {
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.trn-entity-card--compact .trn-entity-card__desc {
+  margin: 3px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.trn-entity-card--compact .trn-entity-card__meta {
+  padding-top: 8px;
+  gap: 6px 8px;
+  font-size: 12px;
+}
+
+.trn-entity-card--compact .trn-entity-card__stats {
+  gap: 5px;
+}
+
+.trn-entity-card__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.trn-entity-card__actions .t-icon-action {
+  width: 28px;
+  height: 28px;
+}
+
 .trn-stretched-link {
   color: inherit;
   text-decoration: none;
@@ -297,7 +341,7 @@
 .trn-summary-rail-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 320px;
-  gap: 24px;
+  gap: 14px;
   align-items: start;
 }
 
@@ -319,9 +363,9 @@
   top: calc(var(--app-header-h, 60px) + 16px);
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 20px;
-  border-radius: var(--radius-lg);
+  gap: 12px;
+  padding: 16px 20px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
 }
@@ -331,13 +375,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border-subtle);
 }
 
 .trn-summary-rail__title {
   margin: 0;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
   color: var(--text-primary);
 }
@@ -345,35 +387,48 @@
 .trn-summary-rail__list {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap:15px;
   margin: 0;
 }
 
 .trn-summary-rail__row {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.trn-summary-rail__row:first-child {
+  border-top: none;
+}
+
+.trn-summary-rail__row:last-child {
+  padding-bottom: 2px;
 }
 
 .trn-summary-rail__label {
-  font-size: 13px;
-  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--text-muted);
 }
 
 .trn-summary-rail__val {
+  margin: 0;
   font-size: 14px;
   font-weight: 700;
+  line-height: 1.35;
   color: var(--text-primary);
-  text-align: right;
+  text-align: left;
   font-variant-numeric: tabular-nums;
 }
 
 .trn-summary-rail__hint {
   display: block;
+  margin-top: 2px;
   font-size: 12px;
   font-weight: 400;
-  color: var(--text-muted);
+  line-height: 1.4;
+  color: var(--text-secondary);
 }
 
 .trn-summary-rail__actions {
@@ -1600,8 +1655,8 @@
 
 .trn-session-row__status-slot .t-badge--warning {
   border: 1px solid var(--border-warning);
-  background: var(--status-warning-bg);
-  color: var(--status-warning);
+  background: var(--tag-brown-bg);
+  color: var(--tag-brown-fg);
 }
 
 .trn-session-row__status-slot .t-badge--success {
@@ -1747,10 +1802,10 @@
 .tc-assign-input {
   flex: 1 1 260px;
   min-width: 0;
-  height: 36px;
+  height: 34px;
   padding: 0 12px;
   border-radius: var(--radius-md);
-  border: 1px solid var(--border-control);
+  border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
   color: var(--text-primary);
   font-size: 13.5px;
@@ -1966,8 +2021,9 @@
 .t-table.t-course-list-table th,
 .em-bank-shell .t-table th {
   white-space: nowrap;
+  font-size: 13px;
   line-height: 1.35;
-  padding: 12px 14px;
+  padding: 8px 12px;
   vertical-align: middle;
   text-align: left;
 }
@@ -1979,16 +2035,30 @@
 .t-table.t-class-list-table td,
 .t-table.t-course-list-table td,
 .em-bank-shell .t-table td {
-  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 1.45;
+  padding: 8px 12px;
   vertical-align: middle;
   text-align: left;
   overflow-wrap: break-word;
   word-break: normal;
 }
 
+.t-table td .t-small,
+.t-table td .t-sub,
+.t-table td .trn-cell-stack > .t-muted {
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.t-table td .t-badge,
+.t-table td .t-course-multi-badge {
+  font-size: 12px;
+}
+
 .t-table--outcomes th,
 .t-table--outcomes td {
-  padding: 10px 12px;
+  padding: 7px 10px;
   vertical-align: middle;
 }
 
@@ -2008,7 +2078,7 @@
 .t-table.t-course-list-table td:first-child,
 .t-table-wrap .t-table th:first-child,
 .t-table-wrap .t-table td:first-child {
-  padding-left: 18px;
+  padding-left: 16px;
 }
 
 .t-card--flush .t-table th:last-child,
@@ -2027,7 +2097,7 @@
 .t-table.t-course-list-table td:last-child,
 .t-table-wrap .t-table th:last-child,
 .t-table-wrap .t-table td:last-child {
-  padding-right: 18px;
+  padding-right: 16px;
 }
 
 /* Data-type table column alignment rules */
@@ -2129,6 +2199,11 @@ table.t-table td.t-actions-col {
   text-align: left;
   gap: 2px;
   min-width: 0;
+  max-width: 100%;
+}
+
+.trn-cell-stack > * {
+  max-width: 100%;
 }
 
 .trn-cell-dates {

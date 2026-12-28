@@ -4,12 +4,10 @@ import { ClassSummary, masterApi, teachingApi } from '../../api';
 import { IconEdit, IconEye, IconPlus, IconTrash } from '../../components/Icons';
 import { SearchableSelect, SelectOption } from '../../components/SearchableSelect';
 import {
-  ActionMenu,
   Badge,
   Btn,
   CodeChip,
   ConfirmDialog,
-  ContentTypeSymbol,
   EmptyState,
   ErrorState,
   FilterChipBar,
@@ -228,36 +226,42 @@ export const ClassListPage: React.FC = () => {
                   const canDelete = canManage && isUnused && !isCohortLinked;
 
                   return (
-                    <article key={cls.id} className="trn-entity-card edu-card-hover">
+                    <article key={cls.id} className="trn-entity-card trn-entity-card--compact edu-card-hover">
                       <div>
-                        <div className="trn-entity-card__top" style={{ marginBottom: 12 }}>
+                        <div className="trn-entity-card__top">
                           <div className="trn-entity-card__head-left">
-                            <ContentTypeSymbol kind="class" size="md" />
                             <CodeChip>{cls.code}</CodeChip>
                           </div>
-                          <div className="trn-card-front-action" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          <div className="trn-card-front-action trn-entity-card__actions">
                             <Badge kind="class" value={cls.status} />
                             {canManage && (
-                              <ActionMenu
-                                label={`Tùy chọn cho ${cls.code}`}
-                                items={[
-                                  {
-                                    id: 'edit',
-                                    label: 'Chỉnh sửa lớp',
-                                    icon: <IconEdit size={15} />,
-                                    onClick: () => setEditing(cls),
-                                  },
-                                  {
-                                    id: 'delete',
-                                    label: 'Xóa lớp môn học',
-                                    icon: <IconTrash size={15} />,
-                                    tone: 'danger',
-                                    disabled: !canDelete,
-                                    title: isCohortLinked ? 'Lớp đồng bộ từ Khóa học' : 'Xóa lớp',
-                                    onClick: () => setDeleting(cls),
-                                  },
-                                ]}
-                              />
+                              <>
+                                <button
+                                  type="button"
+                                  className="t-icon-action"
+                                  onClick={() => setEditing(cls)}
+                                  aria-label={`Chỉnh sửa lớp ${cls.code}`}
+                                  title="Chỉnh sửa lớp môn học"
+                                >
+                                  <IconEdit size={15} />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="t-icon-action t-icon-action--danger"
+                                  disabled={!canDelete}
+                                  onClick={() => setDeleting(cls)}
+                                  aria-label={`Xóa lớp ${cls.code}`}
+                                  title={
+                                    isCohortLinked
+                                      ? 'Lớp đồng bộ từ Khóa học — hãy quản lý tại Khóa học'
+                                      : canDelete
+                                        ? 'Xóa lớp môn học'
+                                        : 'Chỉ xóa được lớp nháp hoặc chưa có học viên / buổi học'
+                                  }
+                                >
+                                  <IconTrash size={15} />
+                                </button>
+                              </>
                             )}
                           </div>
                         </div>
@@ -279,26 +283,33 @@ export const ClassListPage: React.FC = () => {
                           <span>·</span>
                           <span><strong>{cls.sessions_done}/{cls.sessions_total}</strong> buổi</span>
                         </div>
-                        {cls.cohort && <CodeChip>{cls.cohort.code}</CodeChip>}
+                        {cls.cohort && (
+                          <span
+                            className="t-muted"
+                            title={cls.cohort.title}
+                            style={{ maxWidth: 160, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
+                          >
+                            {cls.cohort.title}
+                          </span>
+                        )}
                       </div>
                     </article>
                   );
                 })}
               </div>
-              <div style={{ marginTop: 16 }}>
-                <Pagination
-                  page={listReq.data.page}
-                  pageSize={listReq.data.page_size}
-                  total={listReq.data.total}
-                  itemLabel="lớp môn học"
-                  alwaysShow
-                  onChange={(p) => updateParam('page', String(p))}
-                  onPageSizeChange={(nextSize) => {
-                    setPageSize(nextSize);
-                    updateParam('page', '1');
-                  }}
-                />
-              </div>
+              <Pagination
+                page={listReq.data.page}
+                pageSize={listReq.data.page_size}
+                total={listReq.data.total}
+                plain
+                itemLabel="lớp môn học"
+                alwaysShow
+                onChange={(p) => updateParam('page', String(p))}
+                onPageSizeChange={(nextSize) => {
+                  setPageSize(nextSize);
+                  updateParam('page', '1');
+                }}
+              />
             </>
           ) : (
             <div className="t-table-card" aria-busy={listReq.loading}>
@@ -323,14 +334,14 @@ export const ClassListPage: React.FC = () => {
                     ) : (
                       <>
                         <col style={{ width: '8%' }} />
-                        <col style={{ width: '18%' }} />
-                        <col style={{ width: '18%' }} />
+                        <col style={{ width: '17%' }} />
+                        <col style={{ width: '16%' }} />
                         <col style={{ width: '13%' }} />
-                        <col style={{ width: '14%' }} />
+                        <col style={{ width: '16%' }} />
                         <col style={{ width: '6%' }} />
                         <col style={{ width: '6%' }} />
                         <col style={{ width: '8%' }} />
-                        <col style={{ width: '9%' }} />
+                        <col style={{ width: '10%' }} />
                       </>
                     )}
                   </colgroup>
@@ -366,6 +377,7 @@ export const ClassListPage: React.FC = () => {
                                 style={{
                                   fontSize: 13,
                                   display: 'block',
+                                  maxWidth: '100%',
                                   overflow: 'hidden',
                                   textOverflow: 'ellipsis',
                                   whiteSpace: 'nowrap',
@@ -400,6 +412,7 @@ export const ClassListPage: React.FC = () => {
                                 style={{
                                   fontSize: 13,
                                   display: 'block',
+                                  maxWidth: '100%',
                                   overflow: 'hidden',
                                   textOverflow: 'ellipsis',
                                   whiteSpace: 'nowrap',

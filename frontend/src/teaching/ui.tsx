@@ -700,6 +700,7 @@ export const Pagination: React.FC<{
   pageSizeOptions?: number[];
   onPageSizeChange?: (nextSize: number) => void;
   alwaysShow?: boolean;
+  plain?: boolean;
 }> = ({
   page,
   pageSize,
@@ -708,6 +709,7 @@ export const Pagination: React.FC<{
   pageSizeOptions = [12, 24, 50, 100],
   onPageSizeChange,
   alwaysShow = false,
+  plain = false,
 }) => {
   const pages = Math.max(1, Math.ceil(total / pageSize));
   if (total === 0 || (!alwaysShow && !onPageSizeChange && total <= pageSize)) return null;
@@ -717,7 +719,7 @@ export const Pagination: React.FC<{
   const sizeOpts = normalizedSizes.map((n) => ({ value: String(n), label: `${n} / trang` }));
 
   return (
-    <nav className="t-pagination" aria-label="Phân trang">
+    <nav className={`t-pagination${plain ? ' t-pagination--plain' : ''}`} aria-label="Phân trang">
       <div className="t-pagination__left">
         {onPageSizeChange && (
           <>
@@ -1641,6 +1643,7 @@ export const WizardSheetModal: React.FC<{
   nextDisabled?: boolean;
   busy?: boolean;
   width?: number;
+  flatBody?: boolean;
   children: React.ReactNode;
 }> = ({
   title,
@@ -1657,6 +1660,7 @@ export const WizardSheetModal: React.FC<{
   nextDisabled = false,
   busy = false,
   width = 880,
+  flatBody = false,
   children,
 }) => {
   useEffect(() => {
@@ -1731,7 +1735,7 @@ export const WizardSheetModal: React.FC<{
           <div className="trn-wizard-progress" style={{ width: `${progressPct}%` }} aria-hidden="true" />
         </header>
 
-        <div className="trn-wizard-body">
+        <div className={`trn-wizard-body${flatBody ? ' trn-wizard-body--flat' : ''}`}>
           <div className="trn-wizard-canvas">{children}</div>
         </div>
 

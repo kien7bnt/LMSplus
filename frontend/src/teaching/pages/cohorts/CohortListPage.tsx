@@ -5,12 +5,10 @@ import React, { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CohortSummary, masterApi } from '../../api';
 import {
-  ActionMenu,
   Badge,
   Btn,
   CodeChip,
   ConfirmDialog,
-  ContentTypeSymbol,
   EmptyState,
   ErrorState,
   FilterChipBar,
@@ -29,7 +27,7 @@ import { IconEdit, IconEye, IconPlus, IconTrash } from '../../components/Icons';
 import { SearchableSelect, SelectOption } from '../../components/SearchableSelect';
 import { COHORT_SORT_OPTIONS } from './cohortHelpers';
 import { EditCohortModal } from './CohortModals';
-import { CohortInitializeWizardModal } from '../curricula/CurriculumBlueprintPanels';
+import { CohortInitializeWizardModal } from '../curricula/CohortInitializeWizardModal';
 
 const COHORT_STATUS_SEGMENTS: SelectOption[] = [
   { value: '', label: 'Tất cả trạng thái' },
@@ -216,37 +214,35 @@ export const CohortListPage: React.FC = () => {
               const canDelete = ch.can_delete ?? (ch.active_students_count === 0 && ch.subject_classes_count === 0);
               const dateRange = [ch.start_date ? fmtDate(ch.start_date) : '', ch.end_date ? fmtDate(ch.end_date) : '']
                 .filter(Boolean)
-                .join(' – ');
+                .join(' - ');
               return (
-                <article key={ch.id} className="trn-entity-card edu-card-hover">
+                <article key={ch.id} className="trn-entity-card trn-entity-card--compact edu-card-hover">
                   <div>
-                    <div className="trn-entity-card__top" style={{ marginBottom: 12 }}>
+                    <div className="trn-entity-card__top">
                       <div className="trn-entity-card__head-left">
-                        <ContentTypeSymbol kind="cohort" size="md" />
                         <CodeChip>{ch.code}</CodeChip>
                       </div>
-                      <div className="trn-card-front-action" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <div className="trn-card-front-action trn-entity-card__actions">
                         <Badge kind="cohort" value={ch.status} />
-                        <ActionMenu
-                          label={`Tùy chọn cho ${ch.title}`}
-                          items={[
-                            {
-                              id: 'edit',
-                              label: 'Chỉnh sửa khóa học',
-                              icon: <IconEdit size={15} />,
-                              onClick: () => setEditTarget(ch),
-                            },
-                            {
-                              id: 'delete',
-                              label: 'Xóa khóa học',
-                              icon: <IconTrash size={15} />,
-                              tone: 'danger',
-                              disabled: !canDelete,
-                              title: canDelete ? 'Xóa khóa học' : 'Không thể xóa khóa học đã có học viên hoặc lớp môn',
-                              onClick: () => setDeleteTarget(ch),
-                            },
-                          ]}
-                        />
+                        <button
+                          type="button"
+                          className="t-icon-action"
+                          onClick={() => setEditTarget(ch)}
+                          aria-label={`Chỉnh sửa khóa học ${ch.title}`}
+                          title="Chỉnh sửa khóa học"
+                        >
+                          <IconEdit size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="t-icon-action t-icon-action--danger"
+                          disabled={!canDelete}
+                          onClick={() => setDeleteTarget(ch)}
+                          aria-label={`Xóa khóa học ${ch.title}`}
+                          title={canDelete ? 'Xóa khóa học' : 'Không thể xóa khóa học đã có học viên hoặc lớp môn'}
+                        >
+                          <IconTrash size={15} />
+                        </button>
                       </div>
                     </div>
 
@@ -255,15 +251,15 @@ export const CohortListPage: React.FC = () => {
                         {ch.title}
                       </Link>
                     </h3>
-                    <p className="trn-entity-card__desc">
-                      {ch.curriculum ? `${ch.curriculum.code} · ${ch.curriculum.title}` : 'Chưa gắn khung CT'}
+                    <p className="trn-entity-card__desc tabular-nums">
+                      {ch.curriculum ? ch.curriculum.title : 'Chưa gắn khung CT'}
                       {dateRange ? ` · ${dateRange}` : ''}
                     </p>
                   </div>
 
                   <div className="trn-entity-card__meta">
                     <div className="trn-entity-card__stats">
-                      <span><strong>{ch.active_students_count}</strong>/{ch.max_students ?? '—'} học viên</span>
+                      <span><strong>{ch.active_students_count}</strong>/{ch.max_students ?? '—'} HV</span>
                       <span>·</span>
                       <span><strong>{ch.subject_classes_count}</strong> lớp môn</span>
                     </div>
@@ -277,6 +273,7 @@ export const CohortListPage: React.FC = () => {
             page={page}
             pageSize={list.data.page_size}
             total={list.data.total}
+            plain
             itemLabel="khóa học"
             alwaysShow
             onChange={setPage}

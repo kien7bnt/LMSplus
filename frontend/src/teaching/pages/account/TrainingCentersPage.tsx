@@ -438,7 +438,18 @@ export const TrainingCentersPage: React.FC = () => {
                 text="Thử xóa bộ lọc tìm kiếm hoặc khởi tạo trung tâm đào tạo mới."
               />
             ) : (
-              <table className="t-table">
+              <table
+                className="t-table t-course-table t-sub-compact"
+                style={{ tableLayout: 'fixed', width: '100%', minWidth: 960 }}
+              >
+                <colgroup>
+                  <col style={{ width: '13%' }} />
+                  <col style={{ width: '25%' }} />
+                  <col style={{ width: '14%' }} />
+                  <col style={{ width: '14%' }} />
+                  <col style={{ width: '20%' }} />
+                  <col style={{ width: '14%' }} />
+                </colgroup>
                 <thead>
                   <tr>
                     <th>Mã</th>
@@ -888,7 +899,17 @@ export const TrainingCentersPage: React.FC = () => {
                     />
                   ) : (
                     <div className="t-table-wrap tc-members-table-wrap">
-                      <table className="t-table tc-members-table">
+                      <table
+                        className="t-table t-course-table t-sub-compact tc-members-table"
+                        style={{ tableLayout: 'fixed', width: '100%', minWidth: 740 }}
+                      >
+                        <colgroup>
+                          <col style={{ width: '14%' }} />
+                          <col style={{ width: '34%' }} />
+                          <col style={{ width: '24%' }} />
+                          <col style={{ width: '16%' }} />
+                          <col style={{ width: '12%' }} />
+                        </colgroup>
                         <thead>
                           <tr>
                             <th className="tc-col-code">Mã</th>

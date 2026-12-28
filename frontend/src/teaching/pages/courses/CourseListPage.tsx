@@ -4,12 +4,10 @@ import { Course, DepartmentItem, teachingApi } from '../../api';
 import { IconEdit, IconEye, IconPlus, IconTrash } from '../../components/Icons';
 import { SearchableSelect, SelectOption } from '../../components/SearchableSelect';
 import {
-  ActionMenu,
   Badge,
   Btn,
   CodeChip,
   ConfirmDialog,
-  ContentTypeSymbol,
   EmptyState,
   ErrorState,
   FilterChipBar,
@@ -311,37 +309,40 @@ export const CourseListPage: React.FC = () => {
               const canDelete = c.classes_count === 0 && c.can_manage !== false && c.can_delete !== false;
 
               return (
-                <article key={c.id} className="trn-entity-card edu-card-hover">
+                <article key={c.id} className="trn-entity-card trn-entity-card--compact edu-card-hover">
                   <div>
-                    <div className="trn-entity-card__top" style={{ marginBottom: 12 }}>
+                    <div className="trn-entity-card__top">
                       <div className="trn-entity-card__head-left">
-                        <ContentTypeSymbol kind="course" size="md" />
                         <CodeChip>{c.code}</CodeChip>
                       </div>
-                      <div className="trn-card-front-action" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <div className="trn-card-front-action trn-entity-card__actions">
                         <Badge kind="course" value={c.status} />
-                        {c.can_manage !== false && (
-                          <ActionMenu
-                            label={`Tùy chọn cho ${c.title}`}
-                            items={[
-                              {
-                                id: 'edit',
-                                label: 'Sửa thông tin môn',
-                                icon: <IconEdit size={15} />,
-                                onClick: () => setEditingCourse(c),
-                              },
-                              {
-                                id: 'delete',
-                                label: 'Xóa môn học',
-                                icon: <IconTrash size={15} />,
-                                tone: 'danger',
-                                disabled: !canDelete,
-                                title: canDelete ? 'Xóa môn học' : 'Không thể xóa môn học đã dùng cho lớp học',
-                                onClick: () => setDeletingCourse(c),
-                              },
-                            ]}
-                          />
-                        )}
+                        <button
+                          type="button"
+                          className="t-icon-action"
+                          disabled={c.can_manage === false}
+                          onClick={() => setEditingCourse(c)}
+                          aria-label={`Chỉnh sửa môn học ${c.title}`}
+                          title="Chỉnh sửa môn học"
+                        >
+                          <IconEdit size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="t-icon-action t-icon-action--danger"
+                          disabled={!canDelete}
+                          onClick={() => setDeletingCourse(c)}
+                          aria-label={`Xóa môn học ${c.title}`}
+                          title={
+                            c.classes_count > 0
+                              ? 'Không thể xóa môn học đã đưa vào sử dụng cho lớp học'
+                              : (c.can_manage === false || c.can_delete === false)
+                                ? 'Bạn không có quyền xóa môn học này'
+                                : 'Xóa môn học'
+                          }
+                        >
+                          <IconTrash size={15} />
+                        </button>
                       </div>
                     </div>
 
@@ -360,10 +361,12 @@ export const CourseListPage: React.FC = () => {
                     <div className="trn-entity-card__stats">
                       <span><strong>{c.chapters_count}</strong> chương</span>
                       <span>·</span>
-                      <span><strong>{c.lessons_count}</strong> bài học</span>
+                      <span><strong>{c.lessons_count}</strong> bài</span>
                     </div>
                     <Badge kind="lifecycleStatus" value={lifecycle}>
-                      <span className="tabular-nums">{c.version_code || 'v2026.1'}</span>
+                      <span className="tabular-nums">
+                        {label('lifecycleStatus', lifecycle)} ({c.version_code || 'v2026.1'})
+                      </span>
                     </Badge>
                   </div>
                 </article>
@@ -376,6 +379,7 @@ export const CourseListPage: React.FC = () => {
             total={data.total}
             itemLabel="môn học"
             alwaysShow
+            plain
             onChange={setPage}
             onPageSizeChange={(nextSize) => {
               setPageSize(nextSize);
@@ -397,8 +401,8 @@ export const CourseListPage: React.FC = () => {
                 <col style={{ width: '19%' }} />
                 <col style={{ width: '15%' }} />
                 <col style={{ width: '20%' }} />
-                <col style={{ width: '11%' }} />
-                <col style={{ width: '15%' }} />
+                <col style={{ width: '10%' }} />
+                <col style={{ width: '16%' }} />
                 <col style={{ width: '10%' }} />
               </colgroup>
               <thead>

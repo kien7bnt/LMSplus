@@ -868,6 +868,7 @@ export const QuestionBankEduMatePanel: React.FC<QuestionBankEduMatePanelProps> =
             total={total}
             itemLabel="câu hỏi"
             alwaysShow
+            plain
             onChange={onPageChange}
             onPageSizeChange={onPageSizeChange}
           />

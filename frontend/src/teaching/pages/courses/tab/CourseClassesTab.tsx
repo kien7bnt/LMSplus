@@ -23,7 +23,17 @@ export const CourseClassesTab: React.FC<{ course: CourseDetail }> = ({ course: c
       />
     ) : (
       <div className="t-table-wrap">
-        <table className="t-table">
+        <table
+          className="t-table t-course-table t-sub-compact"
+          style={{ tableLayout: 'fixed', width: '100%', minWidth: 760 }}
+        >
+          <colgroup>
+            <col style={{ width: '16%' }} />
+            <col style={{ width: '44%' }} />
+            <col style={{ width: '18%' }} />
+            <col style={{ width: '12%' }} />
+            <col style={{ width: '10%' }} />
+          </colgroup>
           <thead>
             <tr>
               <th className="t-code-col">Mã lớp</th>

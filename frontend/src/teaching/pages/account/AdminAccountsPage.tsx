@@ -321,7 +321,19 @@ export const AdminAccountsPage: React.FC = () => {
         ) : (
           <>
             <div className="t-table-card t-table-wrap" aria-busy={dataReq.loading}>
-              <table className="t-table t-course-table">
+              <table
+                className="t-table t-course-table t-sub-compact"
+                style={{ tableLayout: 'fixed', width: '100%', minWidth: 1060 }}
+              >
+                <colgroup>
+                  <col style={{ width: '10%' }} />
+                  <col style={{ width: '17%' }} />
+                  <col style={{ width: '20%' }} />
+                  <col style={{ width: '17%' }} />
+                  <col style={{ width: canManage ? '16%' : '23%' }} />
+                  <col style={{ width: '12%' }} />
+                  {canManage && <col style={{ width: '8%' }} />}
+                </colgroup>
                 <thead>
                   <tr>
                     <th className="t-code-col">Mã số</th>

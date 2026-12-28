@@ -221,7 +221,16 @@ const CourseLifecycleAndDiffSection: React.FC<{ course: CourseDetail; onChanged:
       {can_manage && course.classes.length > 0 && versions.length > 0 && (
         <Card title="Tùy chọn đẩy phiên bản mới sang lớp đang học">
           <div className="t-table-card t-table-wrap">
-            <table className="t-table t-sub-compact">
+            <table
+              className="t-table t-course-table t-sub-compact"
+              style={{ tableLayout: 'fixed', width: '100%', minWidth: 720 }}
+            >
+              <colgroup>
+                <col style={{ width: '44%' }} />
+                <col style={{ width: '20%' }} />
+                <col style={{ width: '14%' }} />
+                <col style={{ width: '22%' }} />
+              </colgroup>
               <thead>
                 <tr>
                   <th>Lớp môn học</th>
@@ -398,7 +407,18 @@ export const CourseVersionsTab: React.FC<{ course: CourseDetail; onCourseChanged
           />
         ) : (
           <div className="t-table-wrap">
-            <table className="t-table">
+            <table
+              className="t-table t-course-table t-sub-compact"
+              style={{ tableLayout: 'fixed', width: '100%', minWidth: 900 }}
+            >
+              <colgroup>
+                <col style={{ width: '15%' }} />
+                <col style={{ width: canManage ? '31%' : '39%' }} />
+                <col style={{ width: '15%' }} />
+                <col style={{ width: '18%' }} />
+                <col style={{ width: '11%' }} />
+                {canManage && <col style={{ width: '10%' }} />}
+              </colgroup>
               <thead>
                 <tr>
                   <th className="t-code-col">Phiên bản</th>

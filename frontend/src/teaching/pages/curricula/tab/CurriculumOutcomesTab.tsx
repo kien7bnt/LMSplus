@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ProgramOutcomeItem, masterApi } from '../../api';
+import { ProgramOutcomeItem, masterApi } from '../../../api';
 import {
   Btn,
   Card,
@@ -12,11 +12,10 @@ import {
   Modal,
   SearchInput,
   Tone,
-  UiSelect,
   errMsg,
   useAsync,
   useToast,
-} from '../../ui';
+} from '../../../ui';
 import {
   IconArrowDown,
   IconArrowUp,
@@ -27,10 +26,16 @@ import {
   IconPlus,
   IconRestore,
   IconTrash,
-} from '../../components/Icons';
-import { formatOutcomeCode, formatOutcomeLabel } from '../../components/OutcomeHelpers';
+} from '../../../components/Icons';
+import { formatOutcomeCode, formatOutcomeLabel } from '../../../components/OutcomeHelpers';
+import { SearchableSelect, SelectOption } from '../../../components/SearchableSelect';
 
-export const CurriculumOutcomesPanel: React.FC<{
+const AGG_RULE_OPTIONS: SelectOption[] = [
+  { value: 'ALL', label: 'Đạt tất cả chuẩn đầu ra đã chọn' },
+  { value: 'ANY', label: 'Đạt ít nhất một chuẩn đầu ra đã chọn' },
+];
+
+export const CurriculumOutcomesTab: React.FC<{
   curriculumId: string;
   versionId?: string;
   onChanged?: () => void;
@@ -45,6 +50,7 @@ export const CurriculumOutcomesPanel: React.FC<{
   const [isRequired, setIsRequired] = useState(true);
   const [groupId, setGroupId] = useState('');
   const [description, setDescription] = useState('');
+  const [showDescription, setShowDescription] = useState(false);
   const [linkedCoIds, setLinkedCoIds] = useState<Set<string>>(new Set());
   const [courseSearch, setCourseSearch] = useState('');
   const [expandedCourses, setExpandedCourses] = useState<Set<string>>(new Set());
@@ -57,6 +63,14 @@ export const CurriculumOutcomesPanel: React.FC<{
   const subjects = req.data?.subjects_with_outcomes || [];
   const canManage = req.data?.can_manage ?? false;
 
+  const groupOptions = useMemo<SelectOption[]>(
+    () => [
+      { value: '', label: 'Không chọn nhóm' },
+      ...groups.map((g) => ({ value: g.id, label: g.name })),
+    ],
+    [groups]
+  );
+
   const openCreateModal = () => {
     setEditing(null);
     setName('');
@@ -64,6 +78,7 @@ export const CurriculumOutcomesPanel: React.FC<{
     setIsRequired(true);
     setGroupId('');
     setDescription('');
+    setShowDescription(false);
     setLinkedCoIds(new Set());
     setCourseSearch('');
     setExpandedCourses(new Set(subjects.map((s) => s.course_id)));
@@ -77,6 +92,7 @@ export const CurriculumOutcomesPanel: React.FC<{
     setIsRequired(po.is_required !== false);
     setGroupId(po.group_id || '');
     setDescription(po.description || '');
+    setShowDescription(Boolean(po.description?.trim()));
     setLinkedCoIds(new Set(po.linked_course_outcome_ids || []));
     setCourseSearch('');
     setExpandedCourses(new Set(subjects.map((s) => s.course_id)));
@@ -241,15 +257,27 @@ export const CurriculumOutcomesPanel: React.FC<{
           </div>
         ) : (
           <div className="t-table-wrap">
-            <table className="t-table t-sub-compact t-table--outcomes">
+            <table
+              className="t-table t-course-table t-sub-compact t-table--outcomes"
+              style={{ tableLayout: 'fixed', width: '100%', minWidth: 960 }}
+            >
+              <colgroup>
+                <col style={{ width: '8%' }} />
+                <col style={{ width: canManage ? '26%' : '32%' }} />
+                <col style={{ width: '13%' }} />
+                <col style={{ width: canManage ? '22%' : '26%' }} />
+                <col style={{ width: '8%' }} />
+                <col style={{ width: '12%' }} />
+                {canManage && <col style={{ width: '11%' }} />}
+              </colgroup>
               <thead>
                 <tr>
-                  <th style={{ width: 68 }}>Mã</th>
+                  <th className="t-code-col">Mã</th>
                   <th>Chuẩn đầu ra chương trình</th>
-                  <th style={{ width: 128 }}>Điều kiện đạt</th>
+                  <th>Điều kiện đạt</th>
                   <th>Chuẩn đầu ra môn học liên kết</th>
-                  <th className="center" style={{ width: 84 }}>Bắt buộc</th>
-                  <th style={{ width: 118 }}>Trạng thái</th>
+                  <th className="center">Bắt buộc</th>
+                  <th>Trạng thái</th>
                   {canManage && <th className="t-actions-col">Thao tác</th>}
                 </tr>
               </thead>
@@ -313,60 +341,60 @@ export const CurriculumOutcomesPanel: React.FC<{
                       </Tone>
                     </td>
                     {canManage && (
-                    <td className="t-actions-col">
-                      <div className="t-course-row-actions">
-                        <button
-                          type="button"
-                          className="t-icon-action"
-                          disabled={idx === 0 || busyId === po.id}
-                          onClick={() => moveItem(idx, -1)}
-                          aria-label={`Chuyển lên ${formatOutcomeCode(po.code)}`}
-                          title="Chuyển lên"
-                        >
-                          <IconArrowUp size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          className="t-icon-action"
-                          disabled={idx === items.length - 1 || busyId === po.id}
-                          onClick={() => moveItem(idx, 1)}
-                          aria-label={`Chuyển xuống ${formatOutcomeCode(po.code)}`}
-                          title="Chuyển xuống"
-                        >
-                          <IconArrowDown size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          className="t-icon-action"
-                          onClick={() => openEditModal(po)}
-                          aria-label={`Chỉnh sửa ${formatOutcomeCode(po.code)}`}
-                          title="Chỉnh sửa chuẩn đầu ra"
-                        >
-                          <IconEdit size={15} />
-                        </button>
-                        <button
-                          type="button"
-                          className={po.status === 'ACTIVE' ? 't-icon-action t-icon-action--warning' : 't-icon-action t-icon-action--success'}
-                          disabled={busyId === po.id}
-                          onClick={() => handleToggleStatus(po)}
-                          aria-label={po.status === 'ACTIVE' ? `Ngừng sử dụng ${formatOutcomeCode(po.code)}` : `Mở lại ${formatOutcomeCode(po.code)}`}
-                          title={po.status === 'ACTIVE' ? 'Ngừng sử dụng' : 'Mở lại / Kích hoạt'}
-                        >
-                          {po.status === 'ACTIVE' ? <IconBan size={15} /> : <IconRestore size={15} />}
-                        </button>
-                        {po.can_hard_delete && (
+                      <td className="t-actions-col">
+                        <div className="t-course-row-actions">
                           <button
                             type="button"
-                            className="t-icon-action t-icon-action--danger"
-                            onClick={() => setDeleteTarget(po)}
-                            aria-label={`Xóa ${formatOutcomeCode(po.code)}`}
-                            title="Xóa chuẩn đầu ra"
+                            className="t-icon-action"
+                            disabled={idx === 0 || busyId === po.id}
+                            onClick={() => moveItem(idx, -1)}
+                            aria-label={`Chuyển lên ${formatOutcomeCode(po.code)}`}
+                            title="Chuyển lên"
                           >
-                            <IconTrash size={15} />
+                            <IconArrowUp size={15} />
                           </button>
-                        )}
-                      </div>
-                    </td>
+                          <button
+                            type="button"
+                            className="t-icon-action"
+                            disabled={idx === items.length - 1 || busyId === po.id}
+                            onClick={() => moveItem(idx, 1)}
+                            aria-label={`Chuyển xuống ${formatOutcomeCode(po.code)}`}
+                            title="Chuyển xuống"
+                          >
+                            <IconArrowDown size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            className="t-icon-action"
+                            onClick={() => openEditModal(po)}
+                            aria-label={`Chỉnh sửa ${formatOutcomeCode(po.code)}`}
+                            title="Chỉnh sửa chuẩn đầu ra"
+                          >
+                            <IconEdit size={15} />
+                          </button>
+                          <button
+                            type="button"
+                            className={po.status === 'ACTIVE' ? 't-icon-action t-icon-action--warning' : 't-icon-action t-icon-action--success'}
+                            disabled={busyId === po.id}
+                            onClick={() => handleToggleStatus(po)}
+                            aria-label={po.status === 'ACTIVE' ? `Ngừng sử dụng ${formatOutcomeCode(po.code)}` : `Mở lại ${formatOutcomeCode(po.code)}`}
+                            title={po.status === 'ACTIVE' ? 'Ngừng sử dụng' : 'Mở lại / Kích hoạt'}
+                          >
+                            {po.status === 'ACTIVE' ? <IconBan size={15} /> : <IconRestore size={15} />}
+                          </button>
+                          {po.can_hard_delete && (
+                            <button
+                              type="button"
+                              className="t-icon-action t-icon-action--danger"
+                              onClick={() => setDeleteTarget(po)}
+                              aria-label={`Xóa ${formatOutcomeCode(po.code)}`}
+                              title="Xóa chuẩn đầu ra"
+                            >
+                              <IconTrash size={15} />
+                            </button>
+                          )}
+                        </div>
+                      </td>
                     )}
                   </tr>
                 ))}
@@ -376,102 +404,138 @@ export const CurriculumOutcomesPanel: React.FC<{
         )}
       </Card>
 
-      {/* Modal Thêm / Sửa & Liên kết Chuẩn đầu ra môn học dạng nhóm mở rộng + checkbox (§5.3) */}
       {formOpen && (
         <Modal
-          title={editing ? `Cập nhật ${editing.code}` : 'Thêm chuẩn đầu ra chương trình'}
+          title={editing ? `Cập nhật ${formatOutcomeCode(editing.code)}` : 'Thêm chuẩn đầu ra chương trình'}
           onClose={() => setFormOpen(false)}
-          width={720}
+          width={680}
           footer={
             <>
-              <Btn variant="ghost" onClick={() => setFormOpen(false)} disabled={saving}>Hủy</Btn>
+              <Btn variant="ghost" onClick={() => setFormOpen(false)} disabled={saving}>
+                Hủy
+              </Btn>
               <Btn type="submit" form="program-outcome-form" variant="primary" loading={saving}>
                 {editing ? 'Lưu thay đổi' : 'Lưu chuẩn đầu ra'}
               </Btn>
             </>
           }
         >
-          <form id="program-outcome-form" onSubmit={submitForm} className="t-form-stack">
-            <Field label="Tên chuẩn đầu ra chương trình *" required>
-              <input
-                className="t-input"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="VD: Giao tiếp thành thạo trong các tình huống công việc hằng ngày"
-                autoFocus
-              />
-            </Field>
-
-            <div className="t-grid-2">
-              <Field label="Điều kiện đạt *">
-                <UiSelect
-                  className="t-input"
-                  value={aggRule}
-                  onChange={(e) => setAggRule(e.target.value as 'ALL' | 'ANY')}
-                >
-                  <option value="ALL">Đạt tất cả chuẩn đầu ra đã chọn</option>
-                  <option value="ANY">Đạt ít nhất một chuẩn đầu ra đã chọn</option>
-                </UiSelect>
+          <form id="program-outcome-form" onSubmit={submitForm} className="cpo-form">
+            <div className="t-form-grid">
+              <Field label="Tên chuẩn đầu ra chương trình" required wide>
+                <input
+                  className="t-input t-input--sm"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="VD: Giao tiếp thành thạo trong các tình huống công việc hằng ngày"
+                  autoFocus
+                />
               </Field>
-              <div style={{ display: 'flex', alignItems: 'flex-end', paddingBottom: 8 }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 14 }}>
-                  <input
-                    type="checkbox"
-                    checked={isRequired}
-                    onChange={(e) => setIsRequired(e.target.checked)}
-                  />
-                  <span>Bắt buộc đạt chuẩn đầu ra này</span>
-                </label>
-              </div>
+
+              <Field label="Điều kiện đạt" required asDiv>
+                <SearchableSelect
+                  size="sm"
+                  searchable={false}
+                  value={aggRule}
+                  onChange={(val) => setAggRule(val as 'ALL' | 'ANY')}
+                  options={AGG_RULE_OPTIONS}
+                  ariaLabel="Điều kiện đạt chuẩn đầu ra"
+                />
+              </Field>
+
+              <Field label="Nhóm chuẩn đầu ra" asDiv>
+                <SearchableSelect
+                  size="sm"
+                  searchable={groups.length > 5}
+                  value={groupId}
+                  onChange={setGroupId}
+                  options={groupOptions}
+                  placeholder="Không chọn nhóm"
+                  searchPlaceholder="Tìm nhóm chuẩn đầu ra..."
+                  ariaLabel="Nhóm chuẩn đầu ra"
+                />
+              </Field>
             </div>
 
-            <details>
-              <summary style={{ cursor: 'pointer', fontWeight: 600, fontSize: 13, color: 'var(--text-secondary)' }}>
-                Thông tin bổ sung (không bắt buộc)
-              </summary>
-              <div className="t-form-stack" style={{ marginTop: 10 }}>
-                <Field label="Nhóm chuẩn đầu ra">
-                  <UiSelect className="t-input" value={groupId} onChange={(e) => setGroupId(e.target.value)}>
-                    <option value="">-- Không chọn nhóm --</option>
-                    {groups.map((g) => (
-                      <option key={g.id} value={g.id}>{g.name}</option>
-                    ))}
-                  </UiSelect>
-                </Field>
-                <Field label="Mô tả chi tiết">
-                  <textarea
-                    className="t-input"
-                    rows={2}
-                    value={description}
-                    onChange={(e) => setDescription(e.target.value)}
-                    placeholder="Mô tả chi tiết năng lực sau chương trình…"
-                  />
-                </Field>
-              </div>
-            </details>
+            <div className="cpo-meta-row">
+              <label className="t-checkbox">
+                <input
+                  type="checkbox"
+                  className="t-checkbox__input"
+                  checked={isRequired}
+                  onChange={(e) => setIsRequired(e.target.checked)}
+                />
+                <span className="t-checkbox__label">Bắt buộc đạt chuẩn đầu ra này</span>
+              </label>
 
-            <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                <strong>Chuẩn đầu ra môn học làm căn cứ đánh giá</strong>
-                <Tone tone="info">
-                  <span className="tabular-nums">Đã chọn {linkedCoIds.size} chuẩn đầu ra</span>
-                </Tone>
+              <button
+                type="button"
+                className="cpo-desc-toggle"
+                aria-expanded={showDescription}
+                onClick={() => setShowDescription((v) => !v)}
+              >
+                {showDescription ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
+                <span>{showDescription ? 'Ẩn mô tả chi tiết' : 'Thêm mô tả chi tiết'}</span>
+              </button>
+            </div>
+
+            {showDescription && (
+              <Field label="Mô tả chi tiết">
+                <textarea
+                  className="t-input"
+                  rows={2}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Mô tả chi tiết năng lực sau chương trình…"
+                />
+              </Field>
+            )}
+
+            <div className="cpo-picker">
+              <div className="cpo-picker__head">
+                <div className="cpo-picker__title-group">
+                  <strong className="cpo-picker__title">Chuẩn đầu ra môn học làm căn cứ đánh giá</strong>
+                  <Tone tone="info">
+                    <span className="tabular-nums">Đã chọn {linkedCoIds.size}</span>
+                  </Tone>
+                </div>
+
+                {filteredSubjects.length > 1 && (
+                  <div className="cpo-picker__quick">
+                    <Btn
+                      small
+                      variant="ghost"
+                      type="button"
+                      onClick={() => setExpandedCourses(new Set(filteredSubjects.map((s) => s.course_id)))}
+                    >
+                      Mở hết
+                    </Btn>
+                    <Btn
+                      small
+                      variant="ghost"
+                      type="button"
+                      onClick={() => setExpandedCourses(new Set())}
+                    >
+                      Gập hết
+                    </Btn>
+                  </div>
+                )}
               </div>
 
-              <div style={{ marginBottom: 10 }}>
+              <div className="cpo-picker__search">
                 <SearchInput
                   value={courseSearch}
                   onChange={setCourseSearch}
-                  placeholder="Tìm theo tên môn học hoặc tên chuẩn đầu ra…"
+                  placeholder="Tìm theo mã, tên môn học hoặc chuẩn đầu ra…"
                 />
               </div>
 
               {subjects.length === 0 ? (
-                <p className="t-sub">Khung chương trình chưa có môn học nào.</p>
+                <p className="t-sub" style={{ margin: 0 }}>Khung chương trình chưa có môn học nào.</p>
               ) : filteredSubjects.length === 0 ? (
-                <p className="t-sub">Không tìm thấy môn học hoặc chuẩn đầu ra phù hợp.</p>
+                <p className="t-sub" style={{ margin: 0 }}>Không tìm thấy môn học hoặc chuẩn đầu ra phù hợp.</p>
               ) : (
-                <div style={{ maxHeight: 300, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div className="cpo-course-list">
                   {filteredSubjects.map((sub) => {
                     const isExpanded = expandedCourses.has(sub.course_id);
                     const activeSubOutcomes = sub.outcomes.filter((o) => o.status === 'ACTIVE' || linkedCoIds.has(o.id));
@@ -480,51 +544,27 @@ export const CurriculumOutcomesPanel: React.FC<{
                     const selectedInCourse = activeIds.filter((id) => linkedCoIds.has(id)).length;
 
                     return (
-                      <div
-                        key={sub.course_id}
-                        style={{
-                          border: '1px solid var(--border-subtle)',
-                          borderRadius: 'var(--radius-md)',
-                          overflow: 'hidden',
-                        }}
-                      >
-                        <div
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 8,
-                            padding: '8px 12px',
-                            background: 'var(--bg-surface-subtle)',
-                          }}
-                        >
+                      <div key={sub.course_id} className="cpo-course-card">
+                        <div className="cpo-course-card__head">
                           <button
                             type="button"
+                            className="cpo-course-card__toggle"
                             onClick={() => toggleExpandCourse(sub.course_id)}
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: 6,
-                              background: 'none',
-                              border: 'none',
-                              padding: 0,
-                              cursor: 'pointer',
-                              color: 'var(--text-primary)',
-                              fontWeight: 600,
-                              fontSize: 13,
-                            }}
+                            aria-expanded={isExpanded}
                           >
                             {isExpanded ? <IconChevronDown size={14} /> : <IconChevronRight size={14} />}
                             <span className="t-code-plain tabular-nums">{sub.course_code}</span>
-                            <span>{sub.course_title}</span>
+                            <span className="cpo-course-card__name" title={sub.course_title}>
+                              {sub.course_title}
+                            </span>
                           </button>
 
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                            <span className="t-sub tabular-nums" style={{ margin: 0 }}>
+                          <div className="cpo-course-card__meta">
+                            <span className="cpo-course-card__count tabular-nums">
                               {selectedInCourse}/{activeIds.length}
                             </span>
                             {activeIds.length > 0 && (
-                              <label style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, cursor: 'pointer' }}>
+                              <label className="cpo-course-card__all">
                                 <input
                                   type="checkbox"
                                   checked={allSelected}
@@ -537,25 +577,18 @@ export const CurriculumOutcomesPanel: React.FC<{
                         </div>
 
                         {isExpanded && (
-                          <div style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                          <div className="cpo-course-card__body">
                             {activeSubOutcomes.length === 0 ? (
-                              <span className="t-sub" style={{ margin: 0 }}>Môn học này chưa khai báo chuẩn đầu ra.</span>
+                              <span className="t-sub" style={{ margin: '2px 6px' }}>
+                                Môn học này chưa khai báo chuẩn đầu ra.
+                              </span>
                             ) : (
                               activeSubOutcomes.map((o) => {
                                 const checked = linkedCoIds.has(o.id);
                                 return (
                                   <label
                                     key={o.id}
-                                    style={{
-                                      display: 'flex',
-                                      alignItems: 'center',
-                                      gap: 8,
-                                      fontSize: 13,
-                                      cursor: 'pointer',
-                                      padding: '4px 6px',
-                                      borderRadius: 'var(--radius-sm)',
-                                      background: checked ? 'var(--bg-surface-subtle)' : 'transparent',
-                                    }}
+                                    className={`cpo-outcome-row${checked ? ' is-selected' : ''}`}
                                   >
                                     <input
                                       type="checkbox"
@@ -563,10 +596,10 @@ export const CurriculumOutcomesPanel: React.FC<{
                                       onChange={() => toggleCourseOutcome(o.id)}
                                     />
                                     <span className="t-code-plain tabular-nums">{formatOutcomeCode(o.code)}</span>
-                                    <span style={{ flex: 1 }}>{formatOutcomeLabel(o.name)}</span>
-                                    <span className="t-sub" style={{ margin: 0, fontSize: 12 }}>
+                                    <span className="cpo-outcome-row__text">{formatOutcomeLabel(o.name)}</span>
+                                    <span className="cpo-outcome-row__method tabular-nums">
                                       {o.eval_method === 'SCORE'
-                                        ? `Điểm >= ${o.pass_threshold_pct ?? 70}%`
+                                        ? `Điểm ≥ ${o.pass_threshold_pct ?? 70}%`
                                         : o.eval_method === 'INSTRUCTOR'
                                           ? 'GV đánh giá'
                                           : 'Chưa cấu hình'}

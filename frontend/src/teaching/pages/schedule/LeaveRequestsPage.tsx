@@ -109,8 +109,19 @@ export const ClassLeaveRequestsPanel: React.FC<{ classId?: string }> = ({ classI
       )}
       {list.data && list.data.items.length > 0 && (
         <>
-          <div className="t-table-wrap t-table-desktop-only">
-            <table className="t-table">
+          <div className="t-table-card t-table-wrap t-table-desktop-only">
+            <table
+              className="t-table t-course-table t-sub-compact"
+              style={{ tableLayout: 'fixed', width: '100%', minWidth: 960 }}
+            >
+              <colgroup>
+                <col style={{ width: '16%' }} />
+                <col style={{ width: '24%' }} />
+                <col style={{ width: '24%' }} />
+                <col style={{ width: '12%' }} />
+                <col style={{ width: '14%' }} />
+                <col style={{ width: '10%' }} />
+              </colgroup>
               <thead>
                 <tr>
                   <th>Học viên</th>

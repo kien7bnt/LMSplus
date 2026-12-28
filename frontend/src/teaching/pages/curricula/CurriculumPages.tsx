@@ -8,12 +8,10 @@ import {
   masterApi,
 } from '../../api';
 import {
-  ActionMenu,
   Badge,
   Btn,
   CodeChip,
   ConfirmDialog,
-  ContentTypeSymbol,
   EmptyState,
   ErrorState,
   FilterChipBar,
@@ -213,43 +211,48 @@ export const CurriculumListPage: React.FC = () => {
               const tuition = typeof c.final_tuition_fee === 'number' ? c.final_tuition_fee : 0;
 
               return (
-                <article key={c.id} className="trn-entity-card edu-card-hover">
+                <article key={c.id} className="trn-entity-card trn-entity-card--compact edu-card-hover">
                   <div>
-                    <div className="trn-entity-card__top" style={{ marginBottom: 12 }}>
+                    <div className="trn-entity-card__top">
                       <div className="trn-entity-card__head-left">
-                        <ContentTypeSymbol kind="curriculum" size="md" />
                         <CodeChip>{c.code}</CodeChip>
                       </div>
-                      <div className="trn-card-front-action" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      <div className="trn-card-front-action trn-entity-card__actions">
                         <Badge kind="curriculumLifecycleStatus" value={effLifecycle}>
                           <span className="tabular-nums">
                             {label('curriculumLifecycleStatus', effLifecycle)}
                             {c.version ? ` (${/^v/i.test(c.version) ? c.version : `v${c.version}`})` : ''}
                           </span>
                         </Badge>
-                        {canManage && (canEdit || canDelete) && (
-                          <ActionMenu
-                            label={`Tùy chọn cho ${c.title}`}
-                            items={[
-                              {
-                                id: 'edit',
-                                label: 'Sửa thông tin khung',
-                                icon: <IconEdit size={15} />,
-                                disabled: !canEdit,
-                                title: canEdit ? 'Chỉnh sửa thông tin' : 'Chỉ sửa được ở Bản nháp',
-                                onClick: () => setEditingTarget(c),
-                              },
-                              {
-                                id: 'delete',
-                                label: 'Xóa khung chương trình',
-                                icon: <IconTrash size={15} />,
-                                tone: 'danger',
-                                disabled: !canDelete,
-                                title: canDelete ? 'Xóa khung chương trình' : 'Chỉ xóa được Bản nháp chưa có khóa học',
-                                onClick: () => setDeleteTarget(c),
-                              },
-                            ]}
-                          />
+                        {canManage && (
+                          <>
+                            <button
+                              type="button"
+                              className="t-icon-action"
+                              disabled={!canEdit}
+                              onClick={() => setEditingTarget(c)}
+                              aria-label={`Chỉnh sửa khung chương trình ${c.title}`}
+                              title={canEdit ? 'Chỉnh sửa khung chương trình' : 'Chỉ sửa được ở Bản nháp'}
+                            >
+                              <IconEdit size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              className="t-icon-action t-icon-action--danger"
+                              disabled={!canDelete}
+                              onClick={() => setDeleteTarget(c)}
+                              aria-label={`Xóa khung chương trình ${c.title}`}
+                              title={
+                                canDelete
+                                  ? 'Xóa khung chương trình'
+                                  : !isDraft
+                                    ? 'Chỉ xóa được ở trạng thái Bản nháp'
+                                    : 'Không thể xóa khung đang được khóa học sử dụng'
+                              }
+                            >
+                              <IconTrash size={15} />
+                            </button>
+                          </>
                         )}
                       </div>
                     </div>
@@ -278,20 +281,19 @@ export const CurriculumListPage: React.FC = () => {
               );
             })}
           </div>
-          <div style={{ marginTop: 16 }}>
-            <Pagination
-              page={page}
-              pageSize={list.data.page_size}
-              total={list.data.total}
-              itemLabel="khung chương trình"
-              alwaysShow
-              onChange={setPage}
-              onPageSizeChange={(nextSize) => {
-                setPageSize(nextSize);
-                setPage(1);
-              }}
-            />
-          </div>
+          <Pagination
+            page={page}
+            pageSize={list.data.page_size}
+            total={list.data.total}
+            plain
+            itemLabel="khung chương trình"
+            alwaysShow
+            onChange={setPage}
+            onPageSizeChange={(nextSize) => {
+              setPageSize(nextSize);
+              setPage(1);
+            }}
+          />
         </>
       )}
 
