@@ -1,0 +1,49 @@
+# VCS & IDE
+.git
+.gitignore
+.gitattributes
+.vercel
+.agents
+graphify-out
+
+# Dependencies & build outputs
+node_modules
+frontend
+dist
+
+# Secrets & local env
+.env
+.env.*
+!.env.example
+
+# Runtime data & local databases
+logs
+uploads
+backend/uploads
+backend/logs
+backend/.media_cache
+exports
+backups
+.tmp
+.media_cache
+database/backups
+database/*.sqlite
+database/*.sqlite-*
+
+# Docs, tests & helper scripts (không cần trong container runtime)
+docs
+tests
+scripts
+design-system
+theme
+*.md
+*.bat
+*.docx
+*.log
+
+# Legacy Python FastAPI (không dùng cho runtime Node.js chính)
+backend/app
+backend/main.py
+backend/requirements.txt
+backend/**/__pycache__
+backend/**/.pytest_cache
