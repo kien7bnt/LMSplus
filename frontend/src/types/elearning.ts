@@ -7,6 +7,7 @@ export type UserRole =
   | 'STUDENT'
   | 'TEACHING_ASSISTANT'
   | 'INSTRUCTOR'
+  | 'PERSONAL_TEACHER'
   | 'HEAD_OF_DEPARTMENT'
   | 'HEAD_OF_UNIT'
   | 'ACADEMIC_STAFF'

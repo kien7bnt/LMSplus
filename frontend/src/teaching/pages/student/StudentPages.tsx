@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ApexOptions } from 'apexcharts';
 import { useBreadcrumbTrail } from '../../../layout/BreadcrumbContext';
 import { LearnLesson, WikiPageItem, learningIntelligenceApi, masterApi, saveBlob, teachingApi } from '../../api';
+import { personalApi } from '../../../personal/api';
 import { BlockList } from '../../BlockRenderer';
 import { ApexChart, getChartPalette } from '../../components/ApexChart';
 import {
@@ -76,6 +77,13 @@ export const StudentHomePage: React.FC = () => {
   const classesReq = useAsync(() => teachingApi.learnClasses(), []);
   const learnOutcomesReq = useAsync(() => masterApi.getLearnOutcomes().catch(() => ({ items: [] })), []);
   const liAccessReq = useAsync(() => learningIntelligenceApi.access().catch(() => ({ visible: false })), []);
+  const personalOverviewReq = useAsync(
+    () =>
+      personalApi
+        .studentOverview()
+        .catch(() => ({ live_sessions: [], upcoming_sessions: [], past_sessions: [], direct_assignments: [] })),
+    []
+  );
   const [sp, setSp] = useSearchParams();
   const [code, setCode] = useState('');
   const [checkInOpen, setCheckInOpen] = useState(false);
@@ -426,6 +434,10 @@ export const StudentHomePage: React.FC = () => {
             ]}
           />
 
+          <Link className="t-btn t-btn--secondary" to="/join">
+            Tham gia bằng mã
+          </Link>
+
           <Btn variant="secondary" onClick={() => setCheckInOpen(true)}>
             Điểm danh 6 số
           </Btn>
@@ -494,6 +506,82 @@ export const StudentHomePage: React.FC = () => {
                 </Card>
               )}
             </section>
+
+            {/* Buổi học linh hoạt & bài giao trực tiếp từ giáo viên cá nhân */}
+            {personalOverviewReq.data &&
+              (personalOverviewReq.data.live_sessions.length > 0 ||
+                personalOverviewReq.data.upcoming_sessions.length > 0 ||
+                personalOverviewReq.data.direct_assignments.length > 0 ||
+                personalOverviewReq.data.past_sessions.length > 0) && (
+                <section aria-label="Buổi học tự do và bài giao trực tiếp">
+                  <div className="stu-dash-sec-head">
+                    <h2 className="stu-dash-sec-title">Buổi học linh hoạt & bài giao trực tiếp</h2>
+                    <Link className="t-btn t-btn--ghost" to="/join">Nhập mã buổi</Link>
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {personalOverviewReq.data.live_sessions.map((s) => (
+                      <Card key={s.session_id}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                          <div>
+                            <div style={{ fontWeight: 700, color: 'var(--status-danger)' }}>● Đang diễn ra · {s.title}</div>
+                            <div className="t-sub t-small">GV: {s.instructor_name || 'Giáo viên'}{s.join_code ? ` · Mã: ${s.join_code}` : ''}</div>
+                          </div>
+                          <Link className="t-btn t-btn--primary" to={s.join_code ? `/join/${s.join_code}` : '/join'}>
+                            Vào buổi ngay
+                          </Link>
+                        </div>
+                      </Card>
+                    ))}
+                    {personalOverviewReq.data.upcoming_sessions.slice(0, 4).map((s) => (
+                      <Card key={s.session_id}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                          <div>
+                            <div style={{ fontWeight: 600 }}>{s.title}</div>
+                            <div className="t-sub t-small tabular-nums">
+                              {s.scheduled_start_at ? fmtDateTime(s.scheduled_start_at) : 'Sắp diễn ra'} · GV: {s.instructor_name || 'Giáo viên'}
+                            </div>
+                          </div>
+                          {s.join_code && (
+                            <Link className="t-btn t-btn--secondary" to={`/join/${s.join_code}`}>
+                              Mở phòng
+                            </Link>
+                          )}
+                        </div>
+                      </Card>
+                    ))}
+                    {personalOverviewReq.data.direct_assignments.slice(0, 4).map((a) => (
+                      <Card key={a.id}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                          <div>
+                            <div style={{ fontWeight: 600 }}>{a.title}</div>
+                            <div className="t-sub t-small">
+                              Giao bởi {a.teacher_name}{a.due_at ? ` · Hạn ${fmtDateTime(a.due_at)}` : ''}
+                            </div>
+                          </div>
+                          <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--brand-ink)' }}>Bài giao trực tiếp</span>
+                        </div>
+                      </Card>
+                    ))}
+                    {personalOverviewReq.data.past_sessions.slice(0, 3).map((s) => (
+                      <Card key={`past-${s.session_id}`}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                          <div>
+                            <div style={{ fontWeight: 500 }}>{s.title}</div>
+                            <div className="t-sub t-small tabular-nums">
+                              Đã học {s.actual_start_at ? fmtDate(s.actual_start_at) : ''} · GV: {s.instructor_name || 'Giáo viên'}
+                            </div>
+                          </div>
+                          {s.join_code && (
+                            <Link className="t-btn t-btn--ghost" to={`/join/${s.join_code}`}>
+                              Xem lại
+                            </Link>
+                          )}
+                        </div>
+                      </Card>
+                    ))}
+                  </div>
+                </section>
+              )}
 
             {/* Môn học đã đăng ký */}
             <section aria-label="Môn học đã đăng ký">

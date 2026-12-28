@@ -25,10 +25,12 @@ import {
 } from '../teaching/scope.mjs';
 import { hashPasswordScrypt, isProductionRuntime, validatePasswordStrength } from '../common/security.mjs';
 import { loadCustomRoles, ROLE_CATALOG } from './rbacService.mjs';
+import { ensurePersonalWorkspace } from '../personal/workspaces.mjs';
 
 const VALID_ROLES = [
   'STUDENT',
   'INSTRUCTOR',
+  'PERSONAL_TEACHER',
   'TEACHING_ASSISTANT',
   'HEAD_OF_DEPARTMENT',
   'HEAD_OF_UNIT',
@@ -260,26 +262,30 @@ export function registerUsersRoutes(route) {
     const id = `usr_${crypto.randomBytes(6).toString('hex')}`;
     const pwdHash = hashPasswordScrypt(String(body.password));
 
+    const isPersonalRole = roles.includes('PERSONAL_TEACHER');
+    const isPurePersonal = roles.length > 0 && roles.every((r) => r === 'PERSONAL_TEACHER');
     await tx(db, async () => {
       await db
         .prepare(
-          `INSERT INTO users (id, tenant_id, code, email, full_name, password_hash, roles_json, department_id, assigned_course_ids_json, enrolled_subject_class_ids_json, token_version, is_active)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', 1, 1)`
+          `INSERT INTO users (id, tenant_id, code, email, full_name, password_hash, roles_json, department_id, assigned_course_ids_json, enrolled_subject_class_ids_json, token_version, is_active, is_personal_teacher)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, '[]', '[]', 1, 1, ?)`
         )
-        .run(id, tenantId, code, email, fullName, pwdHash, JSON.stringify(roles), departmentId);
+        .run(id, tenantId, code, email, fullName, pwdHash, JSON.stringify(roles), isPurePersonal ? null : departmentId, isPersonalRole ? 1 : 0);
       const now = nowIso();
-      await db
-        .prepare(
-          `INSERT INTO user_tenant_memberships (id, user_id, tenant_id, roles_json, is_primary, is_active, created_at, updated_at)
-           VALUES (?, ?, ?, ?, 1, 1, ?, ?) ON CONFLICT (user_id, tenant_id) DO NOTHING`
-        )
-        .run(`utm_${id}_${tenantId}`, id, tenantId, JSON.stringify(roles), now, now);
+      if (!isPurePersonal) {
+        await db
+          .prepare(
+            `INSERT INTO user_tenant_memberships (id, user_id, tenant_id, roles_json, is_primary, is_active, created_at, updated_at)
+             VALUES (?, ?, ?, ?, 1, 1, ?, ?) ON CONFLICT (user_id, tenant_id) DO NOTHING`
+          )
+          .run(`utm_${id}_${tenantId}`, id, tenantId, JSON.stringify(roles), now, now);
+      }
       const resolvedForPersonnel = roles.flatMap((r) => {
         const custom = customMap.get(r);
         if (!custom) return [r];
         return custom.base_role_key ? [r, custom.base_role_key] : [r, 'INSTRUCTOR'];
       });
-      if (departmentId && isPersonnelRoles(resolvedForPersonnel)) {
+      if (!isPurePersonal && departmentId && isPersonnelRoles(resolvedForPersonnel)) {
         await db
           .prepare(
             `INSERT INTO department_memberships (id, user_id, department_id, membership_type, position_title, effective_from, is_active, assigned_by, created_at, updated_at)
@@ -292,7 +298,10 @@ export function registerUsersRoutes(route) {
     appCache.invalidatePrefix(db, 'departments');
     appCache.invalidatePrefix(db, 'facilities');
     log('INFO', `[users] created account ${code} (${roles.join(',')}) by ${user.id}`);
-    const created = await db.prepare('SELECT id, code, email, full_name, roles_json, department_id, is_active, token_version FROM users WHERE id = ?').get(id);
+    const created = await db.prepare('SELECT id, code, email, full_name, roles_json, department_id, is_active, token_version, is_personal_teacher FROM users WHERE id = ?').get(id);
+    if (isPersonalRole) {
+      await ensurePersonalWorkspace(db, created);
+    }
     return [201, formatUserDto(created)];
   });
 
@@ -341,6 +350,8 @@ export function registerUsersRoutes(route) {
     if (rolesChanged) {
       sets.push('roles_json = ?');
       args.push(JSON.stringify(effectiveRoles));
+      sets.push('is_personal_teacher = ?');
+      args.push(effectiveRoles.includes('PERSONAL_TEACHER') ? 1 : 0);
       mustRevokeSession = true;
     }
     if ('department_id' in body) {
@@ -384,7 +395,22 @@ export function registerUsersRoutes(route) {
           await db
             .prepare('UPDATE department_memberships SET is_active = 0, updated_at = ? WHERE user_id = ? AND is_active = 1')
             .run(now, target.id);
-        } else if ('department_id' in body || rolesChanged) {
+        }
+        const becomesPurePersonal = effectiveRoles.length > 0 && effectiveRoles.every((r) => r === 'PERSONAL_TEACHER');
+        if (rolesChanged && becomesPurePersonal) {
+          await db
+            .prepare('UPDATE user_tenant_memberships SET is_active = 0, updated_at = ? WHERE user_id = ? AND is_active = 1')
+            .run(now, target.id);
+        } else if (rolesChanged && effectiveRoles.some((r) => r !== 'PERSONAL_TEACHER')) {
+          await db
+            .prepare(
+              `INSERT INTO user_tenant_memberships (id, user_id, tenant_id, roles_json, is_primary, is_active, created_at, updated_at)
+               VALUES (?, ?, ?, ?, 1, 1, ?, ?)
+               ON CONFLICT (user_id, tenant_id) DO UPDATE SET roles_json = excluded.roles_json, is_active = 1, updated_at = excluded.updated_at`
+            )
+            .run(`utm_${target.id}_${tenantId}`, target.id, tenantId, JSON.stringify(effectiveRoles), now, now);
+        }
+        if (isPersonnelRoles(effectiveRoles) && ('department_id' in body || rolesChanged)) {
           const effectiveDept = 'department_id' in body
             ? (body.department_id ? String(body.department_id).trim() : null)
             : (target.department_id ? String(target.department_id).trim() : null);
@@ -415,6 +441,10 @@ export function registerUsersRoutes(route) {
       });
       appCache.invalidatePrefix(db, 'departments');
       appCache.invalidatePrefix(db, 'facilities');
+      if (rolesChanged && effectiveRoles.includes('PERSONAL_TEACHER')) {
+        const refreshed = await db.prepare('SELECT id, full_name, email FROM users WHERE id = ?').get(target.id);
+        if (refreshed) await ensurePersonalWorkspace(db, refreshed);
+      }
       log('INFO', `[users] updated ${target.id} (revoked=${mustRevokeSession}) by ${user.id}`);
     }
 

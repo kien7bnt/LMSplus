@@ -31,6 +31,7 @@ export interface AuthenticatedUser {
   email: string;
   full_name: string;
   roles: UserRole[];
+  is_personal_teacher?: boolean;
   effective_roles?: string[];
   role_labels?: Record<string, string>;
   permissions?: string[];
@@ -77,11 +78,13 @@ export interface BootstrapPayload {
 
 const AUTH_STORAGE_KEY = 'lmsplus_auth_session_v2';
 const TENANT_STORAGE_KEY = 'lmsplus_active_tenant_id_v1';
+const WORKSPACE_STORAGE_KEY = 'lmsplus_active_workspace_id_v1';
 
 let currentJwtToken: string | null = null;
 let currentRefreshToken: string | null = null;
 let currentAuthUser: AuthenticatedUser | null = null;
 let currentTenantId: string | null = null;
+let currentWorkspaceId: string | null = null;
 let inflightRefreshPromise: Promise<boolean> | null = null;
 
 try {
@@ -95,6 +98,10 @@ try {
   const savedTenant = localStorage.getItem(TENANT_STORAGE_KEY);
   if (savedTenant) {
     currentTenantId = savedTenant.trim() || null;
+  }
+  const savedWorkspace = localStorage.getItem(WORKSPACE_STORAGE_KEY);
+  if (savedWorkspace) {
+    currentWorkspaceId = savedWorkspace.trim() || null;
   }
 } catch {
   // ignore storage errors
@@ -124,6 +131,28 @@ if (typeof window !== 'undefined') {
 
 export function getActiveTenantId(): string | null {
   return currentTenantId || currentAuthUser?.tenant_id || null;
+}
+
+export function getActiveWorkspaceId(): string | null {
+  return currentWorkspaceId;
+}
+
+export function setActiveWorkspaceId(workspaceId: string | null, workspaceType?: string | null): void {
+  const normalized = workspaceId ? String(workspaceId).trim() : null;
+  currentWorkspaceId = normalized || null;
+  try {
+    if (currentWorkspaceId) localStorage.setItem(WORKSPACE_STORAGE_KEY, currentWorkspaceId);
+    else localStorage.removeItem(WORKSPACE_STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('lmsplus:workspace-changed', { detail: { workspaceId: currentWorkspaceId, workspaceType: workspaceType || null } }));
+  }
+}
+
+export function getJwtToken(): string | null {
+  return currentJwtToken;
 }
 
 export function setActiveTenantId(tenantId: string | null, reloadPage = false): void {
@@ -156,6 +185,7 @@ function saveAuthSession(accessToken: string | null, user: AuthenticatedUser | n
   currentAuthUser = user;
   if (!accessToken) {
     currentTenantId = null;
+    currentWorkspaceId = null;
   }
   try {
     if (accessToken && user) {
@@ -166,6 +196,7 @@ function saveAuthSession(accessToken: string | null, user: AuthenticatedUser | n
     } else {
       localStorage.removeItem(AUTH_STORAGE_KEY);
       localStorage.removeItem(TENANT_STORAGE_KEY);
+      localStorage.removeItem(WORKSPACE_STORAGE_KEY);
     }
   } catch {
     // ignore storage errors
@@ -473,18 +504,24 @@ export async function apiLogin(
   return data;
 }
 
-/** Tự đăng ký công khai: luôn tạo tài khoản Học viên và đăng nhập ngay. */
+/** Tự đăng ký công khai: hỗ trợ Học viên (mặc định) hoặc Giáo viên cá nhân (không cần trung tâm). */
 export async function apiRegister(payload: {
   full_name: string;
   email: string;
   code?: string;
   password: string;
+  account_type?: 'STUDENT' | 'PERSONAL_TEACHER';
 }): Promise<{ access_token: string; refresh_token?: string; user: AuthenticatedUser }> {
+  const accountType = payload.account_type || 'STUDENT';
   const data = await requestJson<{ access_token: string; refresh_token?: string; user: AuthenticatedUser }>(
     '/auth/register',
     {
       method: 'POST',
-      body: JSON.stringify({ ...payload, role: 'STUDENT' }),
+      body: JSON.stringify({
+        ...payload,
+        account_type: accountType,
+        role: accountType === 'PERSONAL_TEACHER' ? 'INSTRUCTOR' : 'STUDENT',
+      }),
     }
   );
   saveAuthSession(data.access_token, data.user, data.refresh_token || null);

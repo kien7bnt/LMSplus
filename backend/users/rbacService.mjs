@@ -205,6 +205,18 @@ export const PERMISSION_GROUPS = [
     ],
   },
   {
+    key: 'personal',
+    label: 'Giảng dạy Độc lập (Cá nhân)',
+    description: 'Quyền sử dụng không gian giảng dạy cá nhân dành cho giảng viên độc lập, gia sư 1-1 và dạy nhóm tự do.',
+    permissions: [
+      {
+        key: 'personal.workspace.access',
+        label: 'Sử dụng không gian giảng dạy cá nhân',
+        description: 'Tự tạo môn học, lớp học, bài giảng, buổi học linh hoạt (QR/mã), quản lý học viên/nhóm riêng và xem Learning Intelligence cá nhân.',
+      },
+    ],
+  },
+  {
     key: 'learning',
     label: 'Không gian Học tập',
     description: 'Trải nghiệm học tập của học viên đối với các lớp được tham gia.',
@@ -388,6 +400,21 @@ export const ROLE_CATALOG = [
     ],
   },
   {
+    key: 'PERSONAL_TEACHER',
+    name: 'Giảng viên độc lập',
+    summary: 'Giảng dạy trong không gian cá nhân riêng biệt: tự tạo môn học, lớp học, bài giảng, buổi học linh hoạt (mã/QR), quản lý học viên/nhóm và xem Learning Intelligence mà không cần thuộc trung tâm.',
+    data_scope_label: 'Không gian giảng dạy cá nhân',
+    tone: 'success',
+    is_system: true,
+    is_custom: false,
+    is_system_locked: false,
+    locked_permissions: ['personal.workspace.access'],
+    default_permissions: [
+      'personal.workspace.access',
+      'intelligence.view',
+    ],
+  },
+  {
     key: 'TEACHING_ASSISTANT',
     name: 'Trợ giảng',
     summary: 'Hỗ trợ lớp học được phân công, theo dõi điểm danh, chấm điểm và hỗ trợ học liệu theo ủy quyền.',
@@ -431,6 +458,7 @@ const CUSTOM_BASE_TEMPLATE_KEYS = [
   'ACADEMIC_STAFF',
   'HEAD_OF_DEPARTMENT',
   'INSTRUCTOR',
+  'PERSONAL_TEACHER',
   'TEACHING_ASSISTANT',
   'STUDENT',
 ];

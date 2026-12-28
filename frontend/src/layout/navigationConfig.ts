@@ -309,10 +309,109 @@ export interface NavMenuOverride {
   visible: boolean;
 }
 
+export const PERSONAL_NAV_GROUPS: NavGroupConfig[] = [
+  {
+    id: 'personal-overview',
+    title: 'Tổng quan',
+    items: [
+      {
+        id: 'personal-dashboard',
+        to: '/teaching',
+        label: 'Tổng quan',
+        icon: 'dashboard',
+        end: true,
+        keywords: ['tong quan', 'dashboard', 'mo buoi ngay', 'ca nhan'],
+      },
+      {
+        id: 'personal-calendar',
+        to: '/personal/calendar',
+        label: 'Lịch của tôi',
+        icon: 'schedule',
+        keywords: ['lich', 'calendar', 'buoi chua xep lich', 'keo tha'],
+      },
+    ],
+  },
+  {
+    id: 'personal-teaching',
+    title: 'Giảng dạy',
+    items: [
+      {
+        id: 'personal-classes',
+        to: '/personal/classes',
+        label: 'Lớp học',
+        icon: 'classes',
+        keywords: ['lop hoc', 'tao lop', 'day kem', 'classes'],
+      },
+      {
+        id: 'personal-sessions',
+        to: '/personal/sessions',
+        label: 'Buổi học',
+        icon: 'schedule',
+        keywords: ['buoi hoc', 'mo ngay', 'phong day', 'qr', 'sessions'],
+      },
+      {
+        id: 'personal-students',
+        to: '/personal/students',
+        label: 'Học viên',
+        icon: 'accounts',
+        keywords: ['hoc vien', '1-1', 'gia su', 'students'],
+      },
+      {
+        id: 'personal-groups',
+        to: '/personal/groups',
+        label: 'Nhóm học viên',
+        icon: 'cohorts',
+        keywords: ['nhom', 'student groups', 'lop nho'],
+      },
+    ],
+  },
+  {
+    id: 'personal-content',
+    title: 'Học liệu',
+    items: [
+      {
+        id: 'personal-courses',
+        to: '/personal/courses',
+        label: 'Môn học',
+        icon: 'curricula',
+        keywords: ['mon hoc', 'tao mon', 'courses', 'subjects'],
+      },
+      {
+        id: 'personal-lessons',
+        to: '/personal/lessons',
+        label: 'Bài giảng',
+        icon: 'courses',
+        keywords: ['bai giang', 'lesson studio', 'thu vien', 'my lessons'],
+      },
+      {
+        id: 'teaching-banks',
+        to: '/teaching/banks',
+        label: 'Ngân hàng câu hỏi',
+        icon: 'banks',
+        keywords: ['cau hoi', 'tai lieu', 'bai tap', 'banks'],
+      },
+    ],
+  },
+  {
+    id: 'personal-analytics',
+    title: 'Phân tích',
+    items: [
+      {
+        id: 'personal-intelligence',
+        to: '/personal/intelligence',
+        label: 'Learning Intelligence',
+        icon: 'analytics',
+        keywords: ['learning intelligence', 'phan tich hoc tap', 'nang luc', 'de xuat'],
+      },
+    ],
+  },
+];
+
 export interface NavVisibilityOptions {
   showLearningIntelligence?: boolean;
   permissions?: string[];
   menuConfig?: NavMenuOverride[];
+  workspaceType?: 'PERSONAL' | 'TEAM' | 'ORGANIZATION' | null;
 }
 
 function hasRequiredPermission(
@@ -329,6 +428,9 @@ function hasRequiredPermission(
 }
 
 export function getVisibleNavGroups(roles: UserRole[], options?: NavVisibilityOptions): NavGroupConfig[] {
+  if (options?.workspaceType === 'PERSONAL') {
+    return PERSONAL_NAV_GROUPS;
+  }
   const hasStudent = roles.includes('STUDENT');
   const isStudentOnly = hasStudent && roles.every((r) => r === 'STUDENT');
   const isSuper = roles.includes('SUPER_ADMIN');
@@ -681,6 +783,24 @@ export function resolveBreadcrumbs(
     crumbs.push({ label: 'Đơn xin nghỉ', to: '/teaching/leave-requests' });
   } else if (pathname.startsWith('/teaching/intelligence')) {
     crumbs.push({ label: 'Phân tích học tập', to: '/teaching/intelligence' });
+  } else if (pathname.startsWith('/personal/courses')) {
+    crumbs.push({ label: 'Môn học của tôi', to: '/personal/courses' });
+  } else if (pathname.startsWith('/personal/classes')) {
+    crumbs.push({ label: 'Lớp học của tôi', to: '/personal/classes' });
+  } else if (pathname.startsWith('/personal/lessons')) {
+    crumbs.push({ label: 'Thư viện bài giảng', to: '/personal/lessons' });
+    if (/^\/personal\/lessons\/[^/]+$/.test(pathname)) crumbs.push({ label: 'Biên soạn bài giảng' });
+  } else if (pathname.startsWith('/personal/sessions')) {
+    crumbs.push({ label: 'Buổi học', to: '/personal/sessions' });
+    if (pathname.endsWith('/room')) crumbs.push({ label: 'Phòng dạy' });
+  } else if (pathname.startsWith('/personal/students')) {
+    crumbs.push({ label: 'Học viên', to: '/personal/students' });
+  } else if (pathname.startsWith('/personal/groups')) {
+    crumbs.push({ label: 'Nhóm học viên', to: '/personal/groups' });
+  } else if (pathname.startsWith('/personal/calendar')) {
+    crumbs.push({ label: 'Lịch của tôi', to: '/personal/calendar' });
+  } else if (pathname.startsWith('/personal/intelligence')) {
+    crumbs.push({ label: 'Learning Intelligence', to: '/personal/intelligence' });
   } else if (pathname.startsWith('/admin/centers')) {
     crumbs.push({ label: 'Trung tâm đào tạo', to: '/admin/centers' });
   } else if (pathname.startsWith('/admin/facilities')) {
@@ -771,6 +891,31 @@ function pushGroupOrSingleLink(
 
 /** Chuyển cấu hình điều hướng theo RBAC sang thanh menu ngang gọn trên 1 hàng header. */
 export function getTopNavEntries(roles: UserRole[], options?: NavVisibilityOptions): TopNavEntry[] {
+  if (options?.workspaceType === 'PERSONAL') {
+    const direct: NavItemConfig[] = [
+      PERSONAL_NAV_GROUPS[0].items[0], // Tổng quan
+      PERSONAL_NAV_GROUPS[0].items[1], // Lịch của tôi
+      PERSONAL_NAV_GROUPS[1].items[0], // Lớp học
+      PERSONAL_NAV_GROUPS[2].items[0], // Môn học
+      PERSONAL_NAV_GROUPS[2].items[1], // Bài giảng
+      PERSONAL_NAV_GROUPS[1].items[2], // Học viên
+    ];
+    return [
+      ...direct.map((item) => ({ type: 'link' as const, id: item.id, item })),
+      {
+        type: 'menu',
+        id: 'personal-more',
+        label: 'Thêm',
+        icon: 'analytics',
+        items: [
+          PERSONAL_NAV_GROUPS[1].items[1], // Buổi học
+          PERSONAL_NAV_GROUPS[1].items[3], // Nhóm học viên
+          PERSONAL_NAV_GROUPS[2].items[2], // Ngân hàng câu hỏi
+          PERSONAL_NAV_GROUPS[3].items[0], // Learning Intelligence
+        ],
+      },
+    ];
+  }
   const hasStudent = roles.includes('STUDENT');
   const isStudentOnly = hasStudent && roles.every((r) => r === 'STUDENT');
   const isGovernance = roles.some((r) =>

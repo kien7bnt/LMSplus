@@ -23,6 +23,7 @@ import { AccountFormModal } from './AccountFormModal';
 const DEFAULT_ROLE_KEYS = [
   'STUDENT',
   'INSTRUCTOR',
+  'PERSONAL_TEACHER',
   'TEACHING_ASSISTANT',
   'HEAD_OF_DEPARTMENT',
   'HEAD_OF_UNIT',
@@ -42,6 +43,7 @@ const ROLE_TONE_MAP: Record<string, 'success' | 'warning' | 'danger' | 'info' | 
   SUPER_ADMIN: 'danger',
   ADMIN: 'danger',
   INSTRUCTOR: 'info',
+  PERSONAL_TEACHER: 'success',
   TEACHING_ASSISTANT: 'info',
   ASSISTANT: 'info',
   STUDENT: 'warning',
@@ -367,7 +369,9 @@ export const AdminAccountsPage: React.FC = () => {
                             ? 'Học viên (theo lớp)'
                             : u.department_id
                               ? deptMap.get(u.department_id) || 'Đơn vị không xác định'
-                              : 'Toàn hệ thống / Chưa gán'}
+                              : u.roles.length > 0 && u.roles.every((r) => r === 'PERSONAL_TEACHER')
+                                ? 'Không gian cá nhân'
+                                : 'Toàn hệ thống / Chưa gán'}
                         </td>
                         <td>
                           <Tone tone={u.is_active ? 'success' : 'danger'}>

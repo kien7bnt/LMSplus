@@ -6,6 +6,7 @@ import { Btn, errMsg } from '../../teaching/ui';
 export const ROLE_DISPLAY_LABELS: Record<UserRole, string> = {
   STUDENT: 'Học viên',
   INSTRUCTOR: 'Giảng viên',
+  PERSONAL_TEACHER: 'Giảng viên độc lập',
   TEACHING_ASSISTANT: 'Trợ giảng',
   HEAD_OF_DEPARTMENT: 'Trưởng bộ môn',
   HEAD_OF_UNIT: 'Trưởng đơn vị',
@@ -105,6 +106,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess }) => {
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [studentCode, setStudentCode] = useState('');
+  const [accountType, setAccountType] = useState<'STUDENT' | 'PERSONAL_TEACHER'>('STUDENT');
   const [regPassword, setRegPassword] = useState('');
   const [regConfirm, setRegConfirm] = useState('');
 
@@ -156,6 +158,7 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess }) => {
         email: email.trim(),
         code: studentCode.trim() || undefined,
         password: regPassword,
+        account_type: accountType,
       });
       onAuthSuccess(res.user, `Tạo tài khoản thành công. Chào mừng ${res.user.full_name}!`);
     } catch (err: unknown) {
@@ -180,7 +183,11 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess }) => {
 
           <div>
             <h1 className="auth-title">
-              {mode === 'LOGIN' ? 'Đăng nhập' : 'Tạo tài khoản học viên'}
+              {mode === 'LOGIN'
+                ? 'Đăng nhập'
+                : accountType === 'PERSONAL_TEACHER'
+                  ? 'Đăng ký giáo viên cá nhân'
+                  : 'Tạo tài khoản học viên'}
             </h1>
             <p className="auth-subtitle">
               {mode === 'LOGIN' ? (
@@ -283,6 +290,73 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess }) => {
             </form>
           ) : (
             <form onSubmit={handleRegister} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+              <div
+                role="radiogroup"
+                aria-label="Loại tài khoản"
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr',
+                  gap: 6,
+                  padding: 4,
+                  borderRadius: 'var(--radius-sm)',
+                  border: '1px solid var(--border-subtle)',
+                  background: 'var(--bg-surface-subtle)',
+                }}
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={accountType === 'STUDENT'}
+                  onClick={() => setAccountType('STUDENT')}
+                  style={{
+                    padding: '8px 10px',
+                    borderRadius: 'var(--radius-sm)',
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontSize: 13,
+                    fontWeight: 600,
+                    background: accountType === 'STUDENT' ? 'var(--bg-surface)' : 'transparent',
+                    color: accountType === 'STUDENT' ? 'var(--brand-ink)' : 'var(--text-secondary)',
+                    boxShadow: accountType === 'STUDENT' ? 'var(--shadow-xs)' : 'none',
+                  }}
+                >
+                  Học viên
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={accountType === 'PERSONAL_TEACHER'}
+                  onClick={() => setAccountType('PERSONAL_TEACHER')}
+                  style={{
+                    padding: '8px 10px',
+                    borderRadius: 'var(--radius-sm)',
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontSize: 13,
+                    fontWeight: 600,
+                    background: accountType === 'PERSONAL_TEACHER' ? 'var(--bg-surface)' : 'transparent',
+                    color: accountType === 'PERSONAL_TEACHER' ? 'var(--brand-ink)' : 'var(--text-secondary)',
+                    boxShadow: accountType === 'PERSONAL_TEACHER' ? 'var(--shadow-xs)' : 'none',
+                  }}
+                >
+                  Giáo viên độc lập
+                </button>
+              </div>
+              {accountType === 'PERSONAL_TEACHER' && (
+                <div
+                  style={{
+                    fontSize: 12.5,
+                    color: 'var(--text-secondary)',
+                    background: 'var(--brand-tint)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 'var(--radius-sm)',
+                    padding: '8px 10px',
+                    lineHeight: 1.45,
+                  }}
+                >
+                  Hệ thống tự thiết lập không gian giảng dạy riêng chỉ cho bạn — tự tạo <strong>môn học</strong>, <strong>lớp học</strong>, <strong>bài giảng</strong> và mở buổi học ngay mà không cần trung tâm.
+                </div>
+              )}
               <label className="auth-field">
                 <span className="auth-field__label">Họ và tên</span>
                 <input
@@ -307,16 +381,18 @@ export const AuthPage: React.FC<AuthPageProps> = ({ onAuthSuccess }) => {
                   />
                 </div>
               </label>
-              <label className="auth-field">
-                <span className="auth-field__label">Mã học viên (không bắt buộc)</span>
-                <input
-                  className="auth-input auth-input--no-icon"
-                  type="text"
-                  value={studentCode}
-                  onChange={(e) => setStudentCode(e.target.value)}
-                  placeholder="Để trống nếu chưa có mã"
-                />
-              </label>
+              {accountType === 'STUDENT' && (
+                <label className="auth-field">
+                  <span className="auth-field__label">Mã học viên (không bắt buộc)</span>
+                  <input
+                    className="auth-input auth-input--no-icon"
+                    type="text"
+                    value={studentCode}
+                    onChange={(e) => setStudentCode(e.target.value)}
+                    placeholder="Để trống nếu chưa có mã"
+                  />
+                </label>
+              )}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))', gap: '12px' }}>
                 <label className="auth-field">
                   <span className="auth-field__label">Mật khẩu</span>

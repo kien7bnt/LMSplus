@@ -1,8 +1,9 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { AuthenticatedUser, apiLogout, getSavedAuthUser, syncSavedAuthUser } from './api/elearningClient';
+import { AuthenticatedUser, apiLogout, getActiveWorkspaceId, getSavedAuthUser, syncSavedAuthUser } from './api/elearningClient';
 import { AuthPage } from './components/elearning/AuthPage';
 import { AppLayout } from './layout/AppLayout';
+import { personalApi } from './personal/api';
 import { masterApi, NotificationItem, teachingApi } from './teaching/api';
 import { Loading, useToast } from './teaching/ui';
 import { UserRole } from './types/elearning';
@@ -39,6 +40,20 @@ const LearningIntelligencePage = lazy(() => import('./teaching/pages/intelligenc
 const VirtualSessionPage = lazy(() => import('./teaching/pages/schedule/VirtualSessionPage').then((m) => ({ default: m.VirtualSessionPage })));
 const LessonStudioPage = lazy(() => import('./teaching/studio/LessonStudioPage').then((m) => ({ default: m.LessonStudioPage })));
 
+// Personal Teaching Mode pages
+const PersonalDashboardPage = lazy(() => import('./personal/pages/PersonalDashboardPage').then((m) => ({ default: m.PersonalDashboardPage })));
+const MyLessonsPage = lazy(() => import('./personal/pages/MyLessonsPage').then((m) => ({ default: m.MyLessonsPage })));
+const PersonalLessonEditorPage = lazy(() => import('./personal/pages/PersonalLessonEditorPage').then((m) => ({ default: m.PersonalLessonEditorPage })));
+const FlexibleSessionsPage = lazy(() => import('./personal/pages/FlexibleSessionsPage').then((m) => ({ default: m.FlexibleSessionsPage })));
+const TeachingRoomPage = lazy(() => import('./personal/pages/TeachingRoomPage').then((m) => ({ default: m.TeachingRoomPage })));
+const JoinSessionPage = lazy(() => import('./personal/pages/JoinSessionPage').then((m) => ({ default: m.JoinSessionPage })));
+const PersonalStudentsPage = lazy(() => import('./personal/pages/PersonalStudentsPage').then((m) => ({ default: m.PersonalStudentsPage })));
+const StudentGroupsPage = lazy(() => import('./personal/pages/StudentGroupsPage').then((m) => ({ default: m.StudentGroupsPage })));
+const MyCalendarPage = lazy(() => import('./personal/pages/MyCalendarPage').then((m) => ({ default: m.MyCalendarPage })));
+const PersonalIntelligencePage = lazy(() => import('./personal/pages/PersonalIntelligencePage').then((m) => ({ default: m.PersonalIntelligencePage })));
+const PersonalCoursesPage = lazy(() => import('./personal/pages/PersonalCoursesPage').then((m) => ({ default: m.PersonalCoursesPage })));
+const PersonalClassesPage = lazy(() => import('./personal/pages/PersonalClassesPage').then((m) => ({ default: m.PersonalClassesPage })));
+
 const THEME_STORAGE_KEY = 'lmsplus_theme_v1';
 
 const BanksRouteEntry: React.FC<{ isStudentOnly: boolean; homePath: string }> = ({ isStudentOnly, homePath }) => {
@@ -61,6 +76,45 @@ export const App: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<AuthenticatedUser | null>(getSavedAuthUser);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [activeWorkspaceType, setActiveWorkspaceType] = useState<'PERSONAL' | 'TEAM' | 'ORGANIZATION' | null>(
+    () => {
+      const saved = getSavedAuthUser();
+      if (!saved) return null;
+      return saved.is_personal_teacher || (saved.roles || []).includes('PERSONAL_TEACHER') ? 'PERSONAL' : null;
+    }
+  );
+
+  useEffect(() => {
+    if (!currentUser?.id) {
+      setActiveWorkspaceType(null);
+      return;
+    }
+    let alive = true;
+    const syncWs = (ev?: Event) => {
+      const detail = (ev as CustomEvent<{ workspaceType?: string | null }> | undefined)?.detail;
+      if (detail?.workspaceType) {
+        setActiveWorkspaceType(detail.workspaceType as 'PERSONAL' | 'TEAM' | 'ORGANIZATION');
+        return;
+      }
+      personalApi
+        .listWorkspaces()
+        .then((res) => {
+          if (!alive) return;
+          const activeId = getActiveWorkspaceId();
+          const cur = (res.items || []).find((w) => w.id === activeId) || (res.items || [])[0] || null;
+          setActiveWorkspaceType(cur ? cur.workspace_type : null);
+        })
+        .catch(() => {
+          if (alive) setActiveWorkspaceType(null);
+        });
+    };
+    syncWs();
+    window.addEventListener('lmsplus:workspace-changed', syncWs);
+    return () => {
+      alive = false;
+      window.removeEventListener('lmsplus:workspace-changed', syncWs);
+    };
+  }, [currentUser?.id]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', 'airbnb-light');
@@ -98,6 +152,7 @@ export const App: React.FC = () => {
             full_name: res.user.full_name,
             email: res.user.email,
             roles: res.user.roles as UserRole[],
+            is_personal_teacher: Boolean((res.user as { is_personal_teacher?: boolean }).is_personal_teacher),
             effective_roles: res.user.effective_roles,
             role_labels: res.user.role_labels,
             permissions: res.user.permissions,
@@ -161,11 +216,24 @@ export const App: React.FC = () => {
     };
   }, [currentUser?.id, location.pathname]);
 
+  // Public / guest QR session join route — accessible without login
+  if (location.pathname === '/join' || location.pathname.startsWith('/join/')) {
+    return (
+      <Suspense fallback={<div style={{ padding: 24 }}><Loading rows={4} /></div>}>
+        <Routes>
+          <Route path="/join" element={<JoinSessionPage />} />
+          <Route path="/join/:code" element={<JoinSessionPage />} />
+        </Routes>
+      </Suspense>
+    );
+  }
+
   if (!currentUser) {
     return (
       <AuthPage
         onAuthSuccess={(user, msg) => {
           setCurrentUser(user);
+          if (user.is_personal_teacher) setActiveWorkspaceType('PERSONAL');
           toast({ tone: 'success', title: msg });
           const eff = (user.effective_roles && user.effective_roles.length > 0 ? user.effective_roles : user.roles) || [];
           const studentOnly = eff.includes('STUDENT') && eff.every((r) => r === 'STUDENT');
@@ -242,7 +310,27 @@ export const App: React.FC = () => {
           <Route path="/" element={<Navigate to={homePath} replace />} />
 
           {/* Cổng Giảng dạy & Đào tạo */}
-          <Route path="/teaching" element={isStudentOnly ? <Navigate to="/learn" replace /> : <TeachingDashboard />} />
+          <Route
+            path="/teaching"
+            element={
+              isStudentOnly
+                ? <Navigate to="/learn" replace />
+                : activeWorkspaceType === 'PERSONAL'
+                  ? <PersonalDashboardPage />
+                  : <TeachingDashboard />
+            }
+          />
+          {/* Không gian giảng dạy cá nhân */}
+          <Route path="/personal/courses" element={isStudentOnly ? <Navigate to="/learn" replace /> : <PersonalCoursesPage />} />
+          <Route path="/personal/classes" element={isStudentOnly ? <Navigate to="/learn" replace /> : <PersonalClassesPage />} />
+          <Route path="/personal/lessons" element={isStudentOnly ? <Navigate to="/learn" replace /> : <MyLessonsPage />} />
+          <Route path="/personal/lessons/:lessonId" element={isStudentOnly ? <Navigate to="/learn" replace /> : <PersonalLessonEditorPage />} />
+          <Route path="/personal/sessions" element={isStudentOnly ? <Navigate to="/learn" replace /> : <FlexibleSessionsPage />} />
+          <Route path="/personal/sessions/:sessionId/room" element={isStudentOnly ? <Navigate to="/learn" replace /> : <TeachingRoomPage />} />
+          <Route path="/personal/students" element={isStudentOnly ? <Navigate to="/learn" replace /> : <PersonalStudentsPage />} />
+          <Route path="/personal/groups" element={isStudentOnly ? <Navigate to="/learn" replace /> : <StudentGroupsPage />} />
+          <Route path="/personal/calendar" element={isStudentOnly ? <Navigate to="/learn" replace /> : <MyCalendarPage />} />
+          <Route path="/personal/intelligence" element={isStudentOnly ? <Navigate to="/learn" replace /> : <PersonalIntelligencePage />} />
           <Route path="/teaching/curricula" element={canCoordinateTraining ? <CurriculumListPage /> : <Navigate to={homePath} replace />} />
           <Route path="/teaching/curricula/:curriculumId" element={isStudentOnly ? <Navigate to="/learn" replace /> : <CurriculumDetailPage />} />
           <Route path="/teaching/cohorts" element={canCoordinateTraining ? <CohortListPage /> : <Navigate to={homePath} replace />} />

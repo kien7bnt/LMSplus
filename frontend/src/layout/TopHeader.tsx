@@ -9,6 +9,7 @@ import { NavLayoutMode, NavVisibilityOptions } from './navigationConfig';
 import { NotificationDropdown } from './NotificationDropdown';
 import { TopNavBar } from './TopNavBar';
 import { UserProfileMenu } from './UserProfileMenu';
+import { WorkspaceSwitcher } from '../personal/WorkspaceSwitcher';
 
 interface TopHeaderProps {
   headerRef: React.RefObject<HTMLElement>;
@@ -101,6 +102,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
         </div>
 
         <div className="saas-header__right">
+          <WorkspaceSwitcher />
           <GlobalSearchTrigger onOpen={onOpenSearch} />
 
           {showDesktopNav && canSwitchNavLayout && onChangeNavLayout && (

@@ -660,3 +660,9 @@ export const IconClock: React.FC<IconProps> = ({ size = 14, className }) => (
   </svg>
 );
 
+export const IconPlay: React.FC<IconProps> = ({ size = 15, className }) => (
+  <svg {...baseProps(size, className)}>
+    <polygon points="6 4 20 12 6 20 6 4" />
+  </svg>
+);
+

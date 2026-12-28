@@ -39,6 +39,8 @@ import { mapAsync } from './teaching/http.mjs';
 import { createStorageAdapter } from './storage/adapter.mjs';
 import { verifyMediaStreamTokenSafe, isProductionRuntime, resolveJwtSecret, hashPasswordScrypt, verifyPassword, validatePasswordStrength, createJwtToken as signJwtWithSecret, verifyJwtToken as verifyJwtWithSecret, generateRefreshTokenPair, hashOpaqueToken, buildSecurityAndCorsHeaders, checkRateLimit, extractClientIp, DEFAULT_ACCESS_TOKEN_TTL_SEC, DEFAULT_REFRESH_TOKEN_TTL_DAYS } from './common/security.mjs';
 import { canManageCourse, assertDepartmentScope, isAdmin, isStaff, isHeadOfDepartment, isInstructor, userTenantId } from './teaching/scope.mjs';
+import { ensurePersonalTeachingSchema } from './personal/schema.mjs';
+import { ensurePersonalWorkspace } from './personal/workspaces.mjs';
 
 const currentFilePath = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(currentFilePath);
@@ -61,7 +63,7 @@ if (LOG_FILE && !fs.existsSync(path.dirname(LOG_FILE))) {
 }
 const PORT = Number(process.env.BACKEND_PORT || 8000);
 const JWT_SECRET = resolveJwtSecret();
-const VALID_USER_ROLES = ['STUDENT', 'INSTRUCTOR', 'TEACHING_ASSISTANT', 'HEAD_OF_DEPARTMENT', 'HEAD_OF_UNIT', 'ACADEMIC_STAFF', 'ADMIN', 'SUPER_ADMIN'];
+const VALID_USER_ROLES = ['STUDENT', 'INSTRUCTOR', 'PERSONAL_TEACHER', 'TEACHING_ASSISTANT', 'HEAD_OF_DEPARTMENT', 'HEAD_OF_UNIT', 'ACADEMIC_STAFF', 'ADMIN', 'SUPER_ADMIN'];
 
 export const db = createDbClient();
 
@@ -101,6 +103,7 @@ function sanitizeUserRecord(row) {
     email: row.email,
     full_name: row.full_name,
     roles: JSON.parse(row.roles_json || '["STUDENT"]'),
+    is_personal_teacher: Number(row.is_personal_teacher || 0) === 1,
     department_id: row.department_id,
     tenant_id: row.tenant_id || DEFAULT_TENANT_ID,
     is_active: row.is_active === undefined ? true : Boolean(row.is_active),
@@ -317,6 +320,7 @@ export async function initSchemaAndSeed(forceReset = false) {
     // Module giảng dạy: chỉ bổ sung bảng/cột (không xóa dữ liệu hiện có)
     await ensureTeachingSchema(db);
   }
+  await ensurePersonalTeachingSchema(db);
 
   const skipDemoSeed =
     process.env.LMSPLUS_SKIP_DEMO_SEED === '1' ||
@@ -656,10 +660,18 @@ async function enrichUserMemberships(userObj, requestedTenantId = null) {
       membershipByTenant.set(r.tenant_id, Array.isArray(mRoles) ? mRoles.filter((x) => x !== 'SUPER_ADMIN') : []);
     }
 
+    const isPtFlag = Number(userObj.is_personal_teacher || 0) === 1 || (Array.isArray(userObj.roles) && userObj.roles.includes('PERSONAL_TEACHER'));
+    const hasOrgMembershipRole = utmRows.some((r) => {
+      const mRoles = membershipByTenant.get(r.tenant_id) || [];
+      return mRoles.some((role) => String(role).toUpperCase() !== 'PERSONAL_TEACHER');
+    });
     if (isPlatformSuperAdmin) {
       availableTenants = (await db
         .prepare(`SELECT * FROM tenants WHERE is_active = 1 ORDER BY CASE WHEN id = 'ten_default' THEN 0 ELSE 1 END, LOWER(name) ASC`)
         .all()).map(formatTenantSummary);
+    } else if (isPtFlag && !hasOrgMembershipRole) {
+      // Giảng viên độc lập chưa gắn trung tâm: tuyệt đối không gán trung tâm mặc định
+      availableTenants = [];
     } else {
       const homeRow = await db.prepare('SELECT * FROM tenants WHERE id = ? AND is_active = 1').get(homeTenantId);
       const map = new Map();
@@ -754,6 +766,7 @@ async function enrichUserMemberships(userObj, requestedTenantId = null) {
   return {
     ...userObj,
     roles: activeRoles,
+    is_personal_teacher: Number(userObj.is_personal_teacher || 0) === 1 || activeRoles.includes('PERSONAL_TEACHER'),
     department_id: primaryDeptId,
     tenant_id: effectiveTenantId,
     home_tenant_id: homeTenantId,
@@ -1083,15 +1096,17 @@ async function handleApiRequestInner(req, res, bodyData) {
     const fullName = String(body.full_name || '').trim();
     const email = String(body.email || '').trim().toLowerCase();
     const password = String(body.password || '');
-    const role = String(body.role || 'STUDENT').toUpperCase();
-    // Tự đăng ký công khai chỉ tạo tài khoản Học viên; vai trò khác phải do Quản trị viên tạo.
+    const accountType = String(body.account_type || 'STUDENT').toUpperCase();
+    const isPersonalTeacherSignup = accountType === 'PERSONAL_TEACHER';
+    const role = isPersonalTeacherSignup ? 'PERSONAL_TEACHER' : String(body.role || 'STUDENT').toUpperCase();
+    // Tự đăng ký công khai chỉ tạo tài khoản Học viên hoặc Giáo viên cá nhân (không gắn trung tâm); vai trò quản trị khác phải do Quản trị viên tạo.
     const requester = await resolveUser(req);
     const requesterIsAdmin = Boolean(requester && isAdmin(requester));
-    if (role !== 'STUDENT' && !requesterIsAdmin) {
+    if (!isPersonalTeacherSignup && role !== 'STUDENT' && !requesterIsAdmin) {
       sendJson(res, 403, {
         detail: {
           code: 'REGISTER_ROLE_FORBIDDEN',
-          message: 'Tài khoản tự đăng ký chỉ dành cho Học viên. Vui lòng liên hệ Quản trị viên.',
+          message: 'Tài khoản tự đăng ký chỉ dành cho Học viên hoặc Giáo viên cá nhân. Vui lòng liên hệ Quản trị viên.',
         },
       });
       return;
@@ -1139,7 +1154,7 @@ async function handleApiRequestInner(req, res, bodyData) {
       targetTenantId = tenantRow.id;
     }
 
-    const prefix = assignedRole === 'INSTRUCTOR' ? 'GV' : assignedRole === 'STUDENT' ? 'HS' : 'CB';
+    const prefix = assignedRole === 'INSTRUCTOR' || assignedRole === 'PERSONAL_TEACHER' ? 'GV' : assignedRole === 'STUDENT' ? 'HS' : 'CB';
     const userCode =
       String(body.code || '').trim().toUpperCase() ||
       `${prefix}${Math.floor(100000 + Math.random() * 900000)}`;
@@ -1162,7 +1177,9 @@ async function handleApiRequestInner(req, res, bodyData) {
          ORDER BY CASE WHEN id = 'khoi_5' THEN 0 WHEN org_type = 'ORGANIZATION' THEN 2 ELSE 1 END, created_at ASC LIMIT 1`
       )
       .get(targetTenantId);
-    const resolvedDept = String(body.department_id || '').trim() || defaultDeptRow?.department_id || null;
+    const resolvedDept = isPersonalTeacherSignup
+      ? null
+      : (String(body.department_id || '').trim() || defaultDeptRow?.department_id || null);
     const newId = `usr_${crypto.randomBytes(4).toString('hex')}`;
     const regNow = new Date().toISOString();
 
@@ -1179,13 +1196,22 @@ async function handleApiRequestInner(req, res, bodyData) {
       JSON.stringify([assignedRole]),
       resolvedDept
     );
-    await db.prepare(
-      `INSERT INTO user_tenant_memberships (id, user_id, tenant_id, roles_json, is_primary, is_active, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 1, 1, ?, ?)
-       ON CONFLICT (user_id, tenant_id) DO NOTHING`
-    ).run(`utm_${crypto.randomBytes(5).toString('hex')}`, newId, targetTenantId, JSON.stringify([assignedRole]), regNow, regNow);
+    if (!isPersonalTeacherSignup || requestedTenantCode) {
+      await db.prepare(
+        `INSERT INTO user_tenant_memberships (id, user_id, tenant_id, roles_json, is_primary, is_active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 1, 1, ?, ?)
+         ON CONFLICT (user_id, tenant_id) DO NOTHING`
+      ).run(`utm_${crypto.randomBytes(5).toString('hex')}`, newId, targetTenantId, JSON.stringify([assignedRole]), regNow, regNow);
+    }
 
     const createdRow = await db.prepare('SELECT * FROM users WHERE id = ?').get(newId);
+    if (isPersonalTeacherSignup) {
+      await ensurePersonalWorkspace(db, createdRow);
+      if (!requestedTenantCode) {
+        await db.prepare('UPDATE users SET is_personal_teacher = 1 WHERE id = ?').run(newId);
+        createdRow.is_personal_teacher = 1;
+      }
+    }
     const tokensData = await issueSessionTokensForUser(db, createdRow, req.headers['user-agent']);
     sendJson(res, 201, {
       success: true,
@@ -1230,6 +1256,15 @@ async function handleApiRequestInner(req, res, bodyData) {
     const tokensData = await issueSessionTokensForUser(db, updatedRow, req.headers['user-agent']);
     sendJson(res, 200, { success: true, data: tokensData });
     return;
+  }
+
+  // Các endpoint tham gia buổi học linh hoạt bằng mã/QR/khách (tự kiểm tra chính sách allow_guest, join_policy & is_locked ở handler)
+  const isGuestJoinOrLiveRoute =
+    pathname.startsWith(`${TEACHING_PREFIX}/sessions/join/`) ||
+    /^\/api\/v1\/teaching\/personal\/sessions\/[^/]+\/(?:live-view|leave|items\/[^/]+\/submit)$/.test(pathname);
+  if (isGuestJoinOrLiveRoute) {
+    const optUser = await resolveUser(req, url, pathname, method);
+    return handleTeaching({ req, method, pathname, url, body, bodyError, user: optUser || null, res, sendJson });
   }
 
   // Webhook từ nhà cung cấp phòng học trực tuyến (Zoom / Google Meet) xác thực bằng chữ ký HMAC-SHA256 riêng

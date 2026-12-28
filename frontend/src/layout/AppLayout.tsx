@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { AuthenticatedUser } from '../api/elearningClient';
+import { AuthenticatedUser, getActiveWorkspaceId } from '../api/elearningClient';
 import { MenuConfigItem, NotificationItem, learningIntelligenceApi, menusApi } from '../teaching/api';
+import { personalApi } from '../personal/api';
 import { UserRole } from '../types/elearning';
 import { Breadcrumb } from './Breadcrumb';
 import { BreadcrumbProvider } from './BreadcrumbContext';
@@ -59,9 +60,43 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   const [searchOpen, setSearchOpen] = useState(false);
 
   const roles = ((user.effective_roles && user.effective_roles.length > 0 ? user.effective_roles : user.roles) || []) as UserRole[];
+  const isStudentOnly = roles.includes('STUDENT') && roles.every((r) => r === 'STUDENT');
+  const isPersonalOnly = roles.includes('PERSONAL_TEACHER') && roles.every((r) => r === 'PERSONAL_TEACHER');
   const isAdminRole = roles.includes('ADMIN') || roles.includes('SUPER_ADMIN');
   const [showLearningIntelligence, setShowLearningIntelligence] = useState<boolean>(isAdminRole);
   const [menuConfig, setMenuConfig] = useState<MenuConfigItem[] | undefined>(undefined);
+  const [workspaceType, setWorkspaceType] = useState<'PERSONAL' | 'TEAM' | 'ORGANIZATION' | null>(
+    () => (user.is_personal_teacher || isPersonalOnly ? 'PERSONAL' : null)
+  );
+
+  useEffect(() => {
+    let alive = true;
+    const syncWorkspace = (ev?: Event) => {
+      const detail = (ev as CustomEvent<{ workspaceId?: string | null; workspaceType?: string | null }> | undefined)?.detail;
+      if (detail && detail.workspaceType) {
+        const t = detail.workspaceType as 'PERSONAL' | 'TEAM' | 'ORGANIZATION';
+        setWorkspaceType(t);
+        return;
+      }
+      personalApi
+        .listWorkspaces()
+        .then((res) => {
+          if (!alive) return;
+          const activeId = getActiveWorkspaceId();
+          const cur = (res.items || []).find((w) => w.id === activeId) || (res.items || [])[0] || null;
+          setWorkspaceType(cur ? cur.workspace_type : null);
+        })
+        .catch(() => {
+          if (alive) setWorkspaceType(null);
+        });
+    };
+    syncWorkspace();
+    window.addEventListener('lmsplus:workspace-changed', syncWorkspace);
+    return () => {
+      alive = false;
+      window.removeEventListener('lmsplus:workspace-changed', syncWorkspace);
+    };
+  }, [user.id]);
 
   useEffect(() => {
     let alive = true;
@@ -100,12 +135,14 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
     showLearningIntelligence,
     permissions: user.permissions,
     menuConfig,
+    workspaceType,
   };
   const displayRoles = (user.roles || []) as UserRole[];
-  const isStudentOnly = roles.includes('STUDENT') && roles.every((r) => r === 'STUDENT');
   const homePath = isStudentOnly ? '/learn' : '/teaching';
   const isFlushWorkspace =
-    location.pathname.endsWith('/studio') || location.pathname.startsWith('/teaching/lessons/');
+    location.pathname.endsWith('/studio') ||
+    location.pathname.startsWith('/teaching/lessons/') ||
+    /^\/personal\/sessions\/[^/]+\/room$/.test(location.pathname);
   const isExamTakeMode =
     location.pathname.startsWith('/learn/exams/') && location.pathname.endsWith('/take');
   const isActiveNavShell = !isFlushWorkspace && !isExamTakeMode;

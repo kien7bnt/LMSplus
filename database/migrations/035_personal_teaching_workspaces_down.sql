@@ -1,0 +1,20 @@
+-- Migration 035 DOWN (Safe rollback of new tables only; preserves existing center data)
+BEGIN;
+DROP TABLE IF EXISTS direct_assignments;
+DROP TABLE IF EXISTS learning_activities;
+DROP TABLE IF EXISTS session_notes;
+DROP TABLE IF EXISTS session_content_progress;
+DROP TABLE IF EXISTS session_invitations;
+DROP TABLE IF EXISTS session_participants;
+DROP TABLE IF EXISTS session_content_items;
+DROP TABLE IF EXISTS student_group_members;
+DROP TABLE IF EXISTS student_groups;
+DROP TABLE IF EXISTS teacher_student_relationships;
+DROP TABLE IF EXISTS lesson_shares;
+DROP TABLE IF EXISTS lesson_collection_items;
+DROP TABLE IF EXISTS lesson_collections;
+DROP TABLE IF EXISTS lesson_folders;
+DROP TABLE IF EXISTS workspace_members;
+DROP TABLE IF EXISTS workspaces;
+DELETE FROM schema_migrations WHERE id = '035_personal_teaching_workspaces';
+COMMIT;
