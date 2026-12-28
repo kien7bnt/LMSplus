@@ -1601,6 +1601,7 @@ export const StudentLessonPage: React.FC = () => {
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [drawerTab, setDrawerTab] = useState<'outline' | 'forum' | 'wiki'>('outline');
   const [outlineQuery, setOutlineQuery] = useState('');
+  const [lockedNotice, setLockedNotice] = useState<string | null>(null);
 
   const outlineReq = useAsync(() => teachingApi.learnClass(classId), [classId]);
   const classWikiReq = useAsync(() => masterApi.listStudentClassWiki(classId), [classId]);
@@ -1632,10 +1633,39 @@ export const StudentLessonPage: React.FC = () => {
       const data = await teachingApi.learnLesson(classId, lessonId);
       setLesson(data);
     } catch (e) {
-      setError(e);
+      const errObj = e as { status?: number; code?: string; message?: string };
+      if (errObj?.code === 'LESSON_LOCKED') {
+        const msg = errObj.message || 'Hoàn thành bài hoặc buổi học trước để mở nội dung tiếp theo.';
+        if (lesson) {
+          // Giữ nguyên màn bài học hiện tại và hiện popup thông báo
+          setLockedNotice(msg);
+          navigate(`/learn/classes/${classId}/lessons/${lesson.id}`, { replace: true });
+        } else {
+          // Truy cập trực tiếp URL bài bị khóa: đưa về trang lớp và thông báo popup/toast
+          toast({ tone: 'info', title: 'Nội dung chưa mở khóa', detail: msg });
+          navigate(`/learn/classes/${classId}`, { replace: true });
+        }
+      } else {
+        setError(e);
+      }
     } finally {
       setLoading(false);
     }
+  };
+
+  const tryOpenLesson = (targetId: string) => {
+    // Nếu học viên vừa hoàn thành bài hiện tại, cho phép mở ngay bài kế tiếp
+    if (lesson && lesson.progress_status === 'COMPLETED' && lesson.next_lesson?.id === targetId) {
+      navigate(`/learn/classes/${classId}/lessons/${targetId}`);
+      return;
+    }
+    const flatLessons = (outlineReq.data?.chapters || []).flatMap((ch) => ch.lessons || []);
+    const target = flatLessons.find((x) => x.id === targetId);
+    if (target?.is_locked) {
+      setLockedNotice(target.unlock_reason || 'Hoàn thành bài hoặc buổi học trước để mở nội dung tiếp theo.');
+      return;
+    }
+    navigate(`/learn/classes/${classId}/lessons/${targetId}`);
   };
 
   useEffect(() => {
@@ -1941,7 +1971,7 @@ export const StudentLessonPage: React.FC = () => {
               {lesson.next_lesson && (
                 <Btn
                   variant={lesson.progress_status === 'COMPLETED' ? 'primary' : 'secondary'}
-                  onClick={() => navigate(`/learn/classes/${classId}/lessons/${lesson.next_lesson!.id}`)}
+                  onClick={() => tryOpenLesson(lesson.next_lesson!.id)}
                 >
                   Bài tiếp theo ›
                 </Btn>
@@ -1990,13 +2020,41 @@ export const StudentLessonPage: React.FC = () => {
                           </strong>
                           {matchingLessons.map((l) => {
                             const li = ch.lessons.findIndex((x) => x.id === l.id);
+                            const labelText = `${ci + 1}.${li + 1}. ${l.title.replace(/^Bài\s*\d+(?:\.\d+)?\s*[:.\-–]?\s*/i, '').trim() || l.title}`;
+                            if (l.is_locked) {
+                              return (
+                                <button
+                                  key={l.id}
+                                  type="button"
+                                  onClick={() => setLockedNotice(l.unlock_reason || 'Hoàn thành bài hoặc buổi học trước để mở nội dung tiếp theo.')}
+                                  style={{
+                                    width: '100%',
+                                    textAlign: 'left',
+                                    background: 'transparent',
+                                    border: 'none',
+                                    padding: '6px 8px',
+                                    borderRadius: 'var(--radius-sm)',
+                                    color: 'var(--text-muted)',
+                                    fontSize: 13,
+                                    cursor: 'pointer',
+                                    display: 'flex',
+                                    justifyContent: 'space-between',
+                                    alignItems: 'center',
+                                    gap: 6,
+                                  }}
+                                >
+                                  <span>{labelText}</span>
+                                  <span style={{ fontSize: 11, fontWeight: 600 }}>Chưa mở</span>
+                                </button>
+                              );
+                            }
                             return (
                               <Link
                                 key={l.id}
                                 to={`/learn/classes/${classId}/lessons/${l.id}`}
                                 aria-current={l.id === lesson.id ? 'page' : undefined}
                               >
-                                <span>{ci + 1}.{li + 1}. {l.title.replace(/^Bài\s*\d+(?:\.\d+)?\s*[:.\-–]?\s*/i, '').trim() || l.title}</span>
+                                <span>{labelText}</span>
                                 {l.progress_status === 'COMPLETED' && (
                                   <span className="t-learn-outline__check" aria-label="Đã hoàn thành">
                                     <IconCheck size={14} />
@@ -2018,6 +2076,34 @@ export const StudentLessonPage: React.FC = () => {
           </aside>
         )}
       </div>
+
+      {lockedNotice && (
+        <Modal
+          title="Nội dung chưa mở khóa"
+          onClose={() => setLockedNotice(null)}
+          footer={
+            <>
+              <Btn variant="secondary" onClick={() => setLockedNotice(null)}>Đóng</Btn>
+              {lesson.progress_status !== 'COMPLETED' && (
+                <Btn
+                  variant="primary"
+                  loading={completing}
+                  onClick={() => {
+                    setLockedNotice(null);
+                    void handleComplete();
+                  }}
+                >
+                  Hoàn thành bài học
+                </Btn>
+              )}
+            </>
+          }
+        >
+          <p style={{ margin: 0, fontSize: 14, lineHeight: 1.55, color: 'var(--text-primary)' }}>
+            {lockedNotice}
+          </p>
+        </Modal>
+      )}
     </div>
   );
 };
