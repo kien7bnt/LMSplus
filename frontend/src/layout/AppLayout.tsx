@@ -1,13 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { AuthenticatedUser, getActiveWorkspaceId } from '../api/elearningClient';
-import { MenuConfigItem, NotificationItem, learningIntelligenceApi, menusApi } from '../teaching/api';
+import { MenuConfigItem, NotificationItem, learningIntelligenceApi, menusApi, teachingApi } from '../teaching/api';
 import { personalApi } from '../personal/api';
 import { UserRole } from '../types/elearning';
 import { Breadcrumb } from './Breadcrumb';
 import { BreadcrumbProvider } from './BreadcrumbContext';
 import { GlobalSearchModal } from './GlobalSearch';
-import { NavLayoutMode, NavVisibilityOptions } from './navigationConfig';
+import { NavLayoutMode, NavVisibilityOptions, StudentNavClassOption } from './navigationConfig';
 import { Sidebar } from './Sidebar';
 import { TopHeader } from './TopHeader';
 
@@ -65,9 +65,37 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   const isAdminRole = roles.includes('ADMIN') || roles.includes('SUPER_ADMIN');
   const [showLearningIntelligence, setShowLearningIntelligence] = useState<boolean>(isAdminRole);
   const [menuConfig, setMenuConfig] = useState<MenuConfigItem[] | undefined>(undefined);
+  const [studentClasses, setStudentClasses] = useState<StudentNavClassOption[]>([]);
   const [workspaceType, setWorkspaceType] = useState<'PERSONAL' | 'TEAM' | 'ORGANIZATION' | null>(
     () => (user.is_personal_teacher || isPersonalOnly ? 'PERSONAL' : null)
   );
+
+  useEffect(() => {
+    if (!roles.includes('STUDENT')) {
+      setStudentClasses([]);
+      return;
+    }
+    let alive = true;
+    teachingApi
+      .learnClasses()
+      .then((res) => {
+        if (!alive) return;
+        setStudentClasses(
+          (res.items || []).map((c) => ({
+            id: c.id,
+            code: c.code || '',
+            title: c.title || c.code || 'Lớp học',
+            subject: c.subject || null,
+          }))
+        );
+      })
+      .catch(() => {
+        if (alive) setStudentClasses([]);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [user.id, roles.includes('STUDENT')]);
 
   useEffect(() => {
     let alive = true;
@@ -136,6 +164,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
     permissions: user.permissions,
     menuConfig,
     workspaceType,
+    studentClasses,
   };
   const displayRoles = (user.roles || []) as UserRole[];
   const homePath = isStudentOnly ? '/learn' : '/teaching';

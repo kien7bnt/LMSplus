@@ -253,6 +253,13 @@ export const STUDENT_NAV_GROUPS: NavGroupConfig[] = [
         keywords: ['hoc tap', 'lop cua toi', 'tien do', 'diem danh'],
       },
       {
+        id: 'learn-enter',
+        to: '/learn?view=classes',
+        label: 'Vào học',
+        icon: 'classes',
+        keywords: ['vao hoc', 'lop hoc', 'lop dang hoc', 'mon hoc'],
+      },
+      {
         id: 'learn-schedule',
         to: '/learn/schedule',
         label: 'Lịch học',
@@ -407,11 +414,19 @@ export const PERSONAL_NAV_GROUPS: NavGroupConfig[] = [
   },
 ];
 
+export interface StudentNavClassOption {
+  id: string;
+  code: string;
+  title: string;
+  subject?: string | null;
+}
+
 export interface NavVisibilityOptions {
   showLearningIntelligence?: boolean;
   permissions?: string[];
   menuConfig?: NavMenuOverride[];
   workspaceType?: 'PERSONAL' | 'TEAM' | 'ORGANIZATION' | null;
+  studentClasses?: StudentNavClassOption[];
 }
 
 function hasRequiredPermission(
@@ -479,9 +494,23 @@ export function getVisibleNavGroups(roles: UserRole[], options?: NavVisibilityOp
   };
 
   if (isStudentOnly) {
+    const clsList = options?.studentClasses || [];
     return STUDENT_NAV_GROUPS.map((group) => ({
       ...group,
-      items: applyOverrideAndSort(group.items.filter(isItemVisible)),
+      items: applyOverrideAndSort(group.items.filter(isItemVisible)).map((item) => {
+        if (item.id === 'learn-enter' && clsList.length > 0) {
+          return {
+            ...item,
+            children: clsList.map((c) => ({
+              id: `learn-class-${c.id}`,
+              to: `/learn/classes/${c.id}`,
+              label: c.title || c.code,
+              keywords: [c.code, c.title, c.subject || ''],
+            })),
+          };
+        }
+        return item;
+      }),
     })).filter((g) => g.items.length > 0);
   }
 
@@ -548,6 +577,14 @@ export function isNavItemActive(item: NavItemConfig, pathname: string, search: s
     const scope = new URLSearchParams(search).get('scope');
     if (pathname.startsWith('/teaching/banks') && scope === 'EXAM_BANK') return true;
     return pathname === '/teaching/exam-bank' || pathname.startsWith('/teaching/exam-bank/');
+  }
+  if (item.id === 'learn-home') {
+    const view = new URLSearchParams(search).get('view');
+    return pathname === '/learn' && view !== 'classes';
+  }
+  if (item.id === 'learn-enter') {
+    const view = new URLSearchParams(search).get('view');
+    return (pathname === '/learn' && view === 'classes') || pathname.startsWith('/learn/classes/');
   }
   if (item.end) return pathname === basePath;
   return pathname === basePath || pathname.startsWith(`${basePath}/`);
@@ -924,11 +961,36 @@ export function getTopNavEntries(roles: UserRole[], options?: NavVisibilityOptio
   const visibleGroups = getVisibleNavGroups(roles, options);
 
   if (isStudentOnly) {
-    return visibleGroups.flatMap((g) => g.items).map((item) => ({
-      type: 'link' as const,
-      id: item.id,
-      item,
-    }));
+    const clsList = options?.studentClasses || [];
+    return visibleGroups.flatMap((g) => g.items).map((item) => {
+      if (item.id === 'learn-enter' && clsList.length > 0) {
+        return {
+          type: 'menu' as const,
+          id: 'top-menu-learn-enter',
+          label: item.label,
+          icon: item.icon,
+          items: [
+            ...clsList.map((c) => ({
+              id: `top-learn-class-${c.id}`,
+              to: `/learn/classes/${c.id}`,
+              label: c.code ? `${c.code} · ${c.title}` : c.title,
+              icon: 'classes' as NavIconKey,
+            })),
+            {
+              id: 'top-learn-classes-all',
+              to: '/learn?view=classes',
+              label: 'Xem tất cả lớp học',
+              icon: 'learn' as NavIconKey,
+            },
+          ],
+        };
+      }
+      return {
+        type: 'link' as const,
+        id: item.id,
+        item,
+      };
+    });
   }
 
   const byId = new Map<string, NavItemConfig>();
