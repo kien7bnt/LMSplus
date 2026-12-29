@@ -64,186 +64,34 @@ const ASSET_ALLOWED_EXT = {
 const MAX_ASSET_UPLOAD_BYTES = 25 * 1024 * 1024;
 
 export async function resolveWorkflowConfig(
-  db,
-  { bankScope = 'TEACHING_BANK', assetKind = 'ALL', departmentId = null, tenantId = DEFAULT_TENANT_ID } = {}
+  _db,
+  { bankScope = 'TEACHING_BANK', assetKind = 'ALL' } = {}
 ) {
-  const effTenant = tenantId || DEFAULT_TENANT_ID;
-  const rows = await db
-    .prepare(
-      `SELECT * FROM workflow_configs
-       WHERE bank_scope = ? AND is_active = 1
-         AND (asset_kind = ? OR asset_kind = 'ALL')
-         AND (department_id = ? OR department_id IS NULL)
-         AND COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') IN (?, '${DEFAULT_TENANT_ID}')
-       ORDER BY
-         CASE WHEN COALESCE(tenant_id, '${DEFAULT_TENANT_ID}') = ? THEN 0 ELSE 1 END ASC,
-         CASE WHEN department_id IS NOT NULL THEN 0 ELSE 1 END ASC,
-         CASE WHEN asset_kind <> 'ALL' THEN 0 ELSE 1 END ASC,
-         updated_at DESC
-       LIMIT 1`
-    )
-    .all(bankScope, assetKind, departmentId || '', effTenant, effTenant);
-  if (rows[0]) {
-    return {
-      ...rows[0],
-      required_levels: Number(rows[0].required_levels || 1),
-      level_roles: safeJson(rows[0].level_roles_json, []),
-      require_official_release: Number(rows[0].require_official_release ?? 1) === 1,
-      enforce_official_for_exam: Number(rows[0].enforce_official_for_exam ?? 1) === 1,
-      allow_self_approve: Number(rows[0].allow_self_approve ?? 0) === 1,
-    };
-  }
+  // Bỏ toàn bộ phân cấp duyệt: cho phép biên soạn, xuất bản và xóa trực tiếp theo quyền sở hữu/sửa.
   return {
-    id: bankScope === 'EXAM_BANK' ? 'wf_exam_strict' : 'wf_teaching_default',
-    code: bankScope === 'EXAM_BANK' ? 'WF_EXAM_STRICT' : 'WF_TEACHING_DEFAULT',
-    name: bankScope === 'EXAM_BANK' ? 'Quy trình Kho Đề thi' : 'Quy trình Học liệu',
+    id: bankScope === 'EXAM_BANK' ? 'wf_exam_direct' : 'wf_teaching_direct',
+    code: bankScope === 'EXAM_BANK' ? 'WF_EXAM_DIRECT' : 'WF_TEACHING_DIRECT',
+    name: 'Chỉnh sửa & xuất bản trực tiếp',
     bank_scope: bankScope,
-    asset_kind: 'ALL',
-    required_levels: bankScope === 'EXAM_BANK' ? 2 : 1,
-    level_roles: [
-      { level: 1, label: 'Trưởng bộ môn / Trưởng đơn vị duyệt chuyên môn', roles: ['HEAD_OF_UNIT', 'HEAD_OF_DEPARTMENT', 'ACADEMIC_STAFF', 'ADMIN', 'SUPER_ADMIN'] },
-      ...(bankScope === 'EXAM_BANK' ? [{ level: 2, label: 'Phòng Đào tạo / Khảo thí duyệt', roles: ['HEAD_OF_UNIT', 'ACADEMIC_STAFF', 'ADMIN', 'SUPER_ADMIN'] }] : []),
-    ],
-    require_official_release: true,
-    enforce_official_for_exam: bankScope === 'EXAM_BANK',
-    allow_self_approve: false,
+    asset_kind: assetKind || 'ALL',
+    required_levels: 0,
+    level_roles: [],
+    require_official_release: false,
+    enforce_official_for_exam: false,
+    allow_self_approve: true,
   };
 }
 
-export async function assertOfficialExamAssetIfRequired(
-  db,
-  { bankScope = 'TEACHING_BANK', assetKind = 'EXAM_QUESTION', workflowStatus = 'DRAFT', departmentId = null, label = 'Học liệu Kho Đề thi' } = {}
-) {
-  if (bankScope !== 'EXAM_BANK') return;
-  const wf = await resolveWorkflowConfig(db, {
-    bankScope: 'EXAM_BANK',
-    assetKind,
-    departmentId,
-  });
-  if (wf.enforce_official_for_exam && workflowStatus !== 'OFFICIAL') {
-    const code =
-      assetKind === 'EXAM_PAPER_SET'
-        ? 'EXAM_PAPER_SET_NOT_OFFICIAL'
-        : assetKind === 'EXAM_MATRIX'
-          ? 'EXAM_BLUEPRINT_NOT_OFFICIAL'
-          : assetKind === 'ASSIGNMENT'
-            ? 'EXAM_ASSIGNMENT_NOT_OFFICIAL'
-            : 'EXAM_QUESTION_NOT_OFFICIAL';
-    fail(
-      422,
-      code,
-      `${label} đang ở trạng thái "${workflowStatus || 'DRAFT'}", chưa được công bố CHÍNH THỨC (OFFICIAL) nên không thể đưa vào đề thi / lớp học.`
-    );
-  }
+export async function assertOfficialExamAssetIfRequired() {
+  // Bỏ phân cấp duyệt: học liệu/đề thi sử dụng trực tiếp không yêu cầu phê duyệt OFFICIAL.
 }
 
-export async function assertOfficialExamQuestionIfRequired(db, qbRow) {
-  if (!qbRow) return;
-  const scope = qbRow.bank_scope || 'TEACHING_BANK';
-  if (scope !== 'EXAM_BANK') return;
-  const course = qbRow.course_id ? await db.prepare('SELECT department_id FROM courses WHERE id = ?').get(qbRow.course_id) : null;
-  await assertOfficialExamAssetIfRequired(db, {
-    bankScope: scope,
-    assetKind: 'EXAM_QUESTION',
-    workflowStatus: qbRow.workflow_status || 'DRAFT',
-    departmentId: course?.department_id || null,
-    label: 'Câu hỏi thuộc Kho Đề thi',
-  });
+export async function assertOfficialExamQuestionIfRequired() {
+  // Bỏ phân cấp duyệt: câu hỏi sử dụng trực tiếp không yêu cầu phê duyệt OFFICIAL.
 }
 
-export async function assertCourseAssetsOfficialForPublish(db, courseId) {
-  const unofficial = [];
-  const seen = new Set();
-  const pushItem = (kind, id, title, workflowStatus) => {
-    const key = `${kind}:${id}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    unofficial.push({ kind, id, title: title || id, workflow_status: workflowStatus || 'DRAFT' });
-  };
-
-  try {
-    const linkedRows = await db
-      .prepare(
-        `SELECT ra.id, ra.asset_kind, ra.title, ra.workflow_status
-         FROM lesson_resource_links lrl
-         JOIN resource_assets ra ON ra.id = lrl.asset_id
-         WHERE lrl.course_id = ? AND lrl.is_active = 1 AND ra.deleted_at IS NULL
-           AND ra.workflow_status <> 'OFFICIAL'`
-      )
-      .all(courseId);
-    for (const r of linkedRows) pushItem(r.asset_kind || 'ASSET', r.id, r.title, r.workflow_status);
-  } catch { /* ignore */ }
-
-  try {
-    const abRows = await db
-      .prepare(
-        `SELECT ab.id, ab.title, COALESCE(ra.workflow_status, ab.workflow_status, 'OFFICIAL') AS wf_status
-         FROM assignment_bank_items ab
-         LEFT JOIN resource_assets ra ON ra.id = ab.asset_id
-         WHERE ab.course_id = ? AND ab.deleted_at IS NULL
-           AND COALESCE(ra.workflow_status, ab.workflow_status, 'OFFICIAL') <> 'OFFICIAL'`
-      )
-      .all(courseId);
-    for (const r of abRows) pushItem('ASSIGNMENT', r.id, r.title, r.wf_status);
-  } catch { /* ignore */ }
-
-  try {
-    const lrRows = await db
-      .prepare(
-        `SELECT lr.id, lr.title, COALESCE(ra.workflow_status, lr.workflow_status, 'OFFICIAL') AS wf_status
-         FROM learning_resources lr
-         LEFT JOIN resource_assets ra ON ra.id = lr.asset_id
-         WHERE lr.course_id = ? AND lr.class_id IS NULL AND lr.lesson_id IS NOT NULL AND lr.deleted_at IS NULL
-           AND COALESCE(ra.workflow_status, lr.workflow_status, 'OFFICIAL') <> 'OFFICIAL'`
-      )
-      .all(courseId);
-    for (const r of lrRows) pushItem('RESOURCE', r.id, r.title, r.wf_status);
-  } catch { /* ignore */ }
-
-  try {
-    const tplRows = await db
-      .prepare(
-        `SELECT cet.id, cet.title, cet.paper_set_id, cet.blueprint_id, cet.question_ids_json,
-                ps.workflow_status AS ps_wf, ps.title AS ps_title,
-                bp.workflow_status AS bp_wf, bp.title AS bp_title
-         FROM course_exam_templates cet
-         LEFT JOIN exam_paper_sets ps ON ps.id = cet.paper_set_id AND ps.deleted_at IS NULL
-         LEFT JOIN exam_blueprints bp ON bp.id = cet.blueprint_id AND bp.deleted_at IS NULL
-         WHERE cet.course_id = ? AND cet.status = 'ACTIVE' AND cet.deleted_at IS NULL`
-      )
-      .all(courseId);
-    for (const t of tplRows) {
-      if (t.paper_set_id && t.ps_wf && t.ps_wf !== 'OFFICIAL') {
-        pushItem('EXAM_PAPER_SET', t.paper_set_id, t.ps_title || t.title, t.ps_wf);
-      }
-      if (t.blueprint_id && t.bp_wf && t.bp_wf !== 'OFFICIAL') {
-        pushItem('EXAM_MATRIX', t.blueprint_id, t.bp_title || t.title, t.bp_wf);
-      }
-      const qIds = safeJson(t.question_ids_json, []);
-      if (Array.isArray(qIds) && qIds.length > 0) {
-        const ph = qIds.map(() => '?').join(',');
-        const nonOfficialQs = await db
-          .prepare(
-            `SELECT qb.id, qb.prompt, COALESCE(ra.workflow_status, qb.workflow_status, 'OFFICIAL') AS wf_status
-             FROM question_bank_items qb
-             LEFT JOIN resource_assets ra ON ra.id = qb.asset_id
-             WHERE qb.id IN (${ph}) AND qb.deleted_at IS NULL
-               AND COALESCE(ra.workflow_status, qb.workflow_status, 'OFFICIAL') <> 'OFFICIAL'`
-          )
-          .all(...qIds);
-        for (const q of nonOfficialQs) pushItem('QUESTION', q.id, String(q.prompt || '').slice(0, 120), q.wf_status);
-      }
-    }
-  } catch { /* ignore */ }
-
-  if (unofficial.length > 0) {
-    fail(
-      422,
-      'COURSE_HAS_UNOFFICIAL_ASSETS',
-      `Không thể ban hành môn học vì còn ${unofficial.length} học liệu / bài tập / bộ đề đang ở trạng thái Nháp hoặc chưa Công bố chính thức (OFFICIAL). Vui lòng duyệt và công bố Chính thức trước khi ban hành.`,
-      { unofficial_assets: unofficial }
-    );
-  }
+export async function assertCourseAssetsOfficialForPublish() {
+  // Bỏ phân cấp duyệt: không chặn xuất bản môn học vì học liệu chưa qua duyệt.
 }
 
 export function getQuestionFormat(questionType) {
@@ -736,7 +584,7 @@ export async function syncLegacyToAssetCore(
     if (crs?.tenant_id) resolvedTenantId = crs.tenant_id;
   }
   const wf = await resolveWorkflowConfig(db, { bankScope, assetKind, departmentId: deptId, tenantId: resolvedTenantId });
-  const initialStatus = workflowStatus || 'DRAFT';
+  const initialStatus = workflowStatus || 'OFFICIAL';
 
   if (!existing) {
     const assetId = `ast_${crypto.randomBytes(6).toString('hex')}`;
@@ -953,57 +801,26 @@ export async function computeAssetCapabilities(db, user, asset, wfConfig) {
     inHierarchyAcademic ||
     (course ? await canViewCourse(db, user, course) : sameDept(user, asset.department_id));
 
-  const status = asset.workflow_status || 'DRAFT';
+  const status = asset.workflow_status || 'OFFICIAL';
   const canAuthor = isOwner || isCoAuthor || isCourseEditor;
-  const canEdit = canAuthor && ['DRAFT', 'REJECTED'].includes(status);
-
-  const curLevel = Number(asset.current_approval_level || 0);
-  const reqLevels = Number(wfConfig?.required_levels || asset.required_approval_levels || 1);
-  const levelDefs = Array.isArray(wfConfig?.level_roles) ? wfConfig.level_roles : [];
-  const nextDef = levelDefs.find((d) => Number(d.level) === curLevel + 1) || levelDefs[levelDefs.length - 1] || null;
-  const userRoles = Array.isArray(user.roles) ? user.roles : [];
-  const matchesLevelRole = !nextDef || !Array.isArray(nextDef.roles) || nextDef.roles.some((r) => userRoles.includes(r));
-  let isConcurrentTeachingOnly = false;
-  if (!admin && !isStaff(user) && isHeadOfDepartment(user) && deptId) {
-    try {
-      const mem = await db
-        .prepare('SELECT membership_type, position_code FROM department_memberships WHERE user_id = ? AND department_id = ? AND is_active = 1 LIMIT 1')
-        .get(user.id, deptId);
-      const posCode = String(mem?.position_code || '').toUpperCase();
-      if (mem && mem.membership_type === 'CONCURRENT' && ['INSTRUCTOR', 'LECTURER', 'TA', 'TEACHING_ASSISTANT'].includes(posCode)) {
-        isConcurrentTeachingOnly = true;
-      }
-    } catch { /* ignore */ }
-  }
-  const inApproveScope =
-    admin ||
-    explicitRoles.has('APPROVER') ||
-    (!isConcurrentTeachingOnly && (canApproveDepartmentAcademic(user, deptId) || inHierarchyAcademic));
-  const blockedSelfApprove = !wfConfig?.allow_self_approve && asset.created_by === user.id && !admin;
-
-  const canApproveStep = status === 'REVIEW' && inApproveScope && (curLevel >= reqLevels || matchesLevelRole) && !blockedSelfApprove;
-  const canReturnRevision = ['REVIEW', 'APPROVED'].includes(status) && (admin || explicitRoles.has('APPROVER') || (!isConcurrentTeachingOnly && (canApproveDepartmentAcademic(user, deptId) || inHierarchyAcademic)));
-  const canPublishOfficial =
-    status === 'APPROVED' &&
-    (admin || explicitRoles.has('APPROVER') || (!isConcurrentTeachingOnly && (isStaff(user) || isHeadOfDepartment(user)))) &&
-    (admin || explicitRoles.has('APPROVER') || (!isConcurrentTeachingOnly && (sameDept(user, deptId) || inHierarchyAcademic))) &&
-    !blockedSelfApprove;
+  // Bỏ phân cấp duyệt: người có quyền sửa được chỉnh sửa, xuất bản và xóa trực tiếp.
+  const canEdit = canAuthor;
 
   return {
     explicit_roles: Array.from(explicitRoles),
     can_view: Boolean(canView),
     can_edit: Boolean(canEdit),
-    can_create_version: Boolean(canAuthor && ['APPROVED', 'OFFICIAL', 'REVIEW'].includes(status)),
+    can_create_version: Boolean(canAuthor),
     can_link: Boolean(canView),
     can_copy: Boolean(canView),
     can_manage_permissions: Boolean(isOwner),
-    can_delete: Boolean(isOwner),
-    can_submit_review: Boolean(canAuthor && ['DRAFT', 'REJECTED'].includes(status)),
-    can_approve_step: Boolean(canApproveStep),
-    can_return_revision: Boolean(canReturnRevision),
-    can_publish_official: Boolean(canPublishOfficial),
-    next_approval_level: status === 'REVIEW' ? curLevel + 1 : null,
-    next_approval_label: status === 'REVIEW' ? (nextDef?.label || `Cấp duyệt ${curLevel + 1}`) : null,
+    can_delete: Boolean(isOwner || canAuthor),
+    can_submit_review: false,
+    can_approve_step: false,
+    can_return_revision: false,
+    can_publish_official: Boolean(canAuthor && status !== 'OFFICIAL'),
+    next_approval_level: null,
+    next_approval_label: null,
   };
 }
 
@@ -1621,7 +1438,7 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
                media_url, media_type, media_items_json, child_questions_json, metadata_json,
                bank_scope, asset_id, workflow_status, clo_id, bloom_level, current_version,
                created_by, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, 1, ?, ?, ?)`
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OFFICIAL', ?, ?, 1, ?, ?, ?)`
           )
           .run(
             legacyId, courseId, qTopicId, qChapterId, firstLessonId, course?.subject || '', spec.question_type, spec.prompt,
@@ -1666,7 +1483,7 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
                submission_type, max_score, max_attempts, allow_resubmit, due_at, relative_due_days, is_mandatory,
                rubric_json, attachments_json, tags_json, status, bank_scope, asset_id, workflow_status, clo_id,
                current_version, created_by, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, 'DRAFT', ?, 1, ?, ?, ?)`
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, 'OFFICIAL', ?, 1, ?, ?, ?)`
           ).run(
             legacyId, courseId, topicId, chapterId, firstLessonId, title, description, instructions,
             submissionType, maxScore, maxAttempts, allowResubmit, dueAt, relDays, isMandatory,
@@ -1706,7 +1523,7 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
                id, course_id, lesson_id, title, description, visibility, usage_type, tags_json,
                resource_type, storage_provider, storage_key, file_name, mime_type, file_size_bytes, checksum_sha256,
                status, processing_status, bank_scope, asset_id, workflow_status, current_version, created_by, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'READY', 'READY', ?, ?, 'DRAFT', 1, ?, ?, ?)`
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'READY', 'READY', ?, ?, 'OFFICIAL', 1, ?, ?, ?)`
           ).run(
             legacyId, courseId, firstLessonId, title, description, visibility, usageType, JSON.stringify(tags),
             resType, stored.storageProvider, stored.storageKey, safeName, ASSET_ALLOWED_EXT[ext], stored.sizeBytes,
@@ -1724,7 +1541,7 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
                id, course_id, lesson_id, title, description, visibility, usage_type, tags_json,
                resource_type, storage_provider, storage_key, status, processing_status,
                bank_scope, asset_id, workflow_status, current_version, created_by, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'EXTERNAL_URL', ?, 'READY', 'READY', ?, ?, 'DRAFT', 1, ?, ?, ?)`
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'EXTERNAL_URL', ?, 'READY', 'READY', ?, ?, 'OFFICIAL', 1, ?, ?, ?)`
           ).run(
             legacyId, courseId, firstLessonId, title, description, visibility, usageType, JSON.stringify(tags),
             resType, u.toString(), bankScope, assetId, user.id, now, now
@@ -1738,19 +1555,19 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
            id, tenant_id, asset_code, bank_scope, asset_kind, course_id, department_id, owner_user_id,
            legacy_table, legacy_id, title, description, clo_id, bloom_level, difficulty, tags_json,
            current_version_number, latest_version_id, official_version_id, workflow_status, workflow_config_id,
-           current_approval_level, required_approval_levels, created_by, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, NULL, 'DRAFT', ?, 0, ?, ?, ?, ?)`
+           current_approval_level, required_approval_levels, created_by, official_published_by, official_published_at, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 'OFFICIAL', ?, 0, 0, ?, ?, ?, ?, ?)`
       ).run(
         assetId, assetTenantId, assetCode, bankScope, assetKind, courseId, deptId, user.id,
         legacyTable, legacyId, title, description, cloId, bloomLevel, difficulty, JSON.stringify(tags),
-        verId, wf.id, wf.required_levels, user.id, now, now
+        verId, verId, wf.id, user.id, user.id, now, now, now
       );
 
       await db.prepare(
         `INSERT INTO resource_asset_versions (
            id, asset_id, version_number, version_label, content_snapshot_json, change_note,
            workflow_status, created_by, created_by_name, created_at
-         ) VALUES (?, ?, 1, 'v1', ?, 'Khởi tạo học liệu mới (Bản nháp)', 'DRAFT', ?, ?, ?)`
+         ) VALUES (?, ?, 1, 'v1', ?, 'Khởi tạo học liệu mới', 'OFFICIAL', ?, ?, ?)`
       ).run(verId, assetId, JSON.stringify(snapshot), user.id, user.full_name || '', now);
 
       await db.prepare(
@@ -1763,7 +1580,7 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
         `INSERT INTO resource_workflow_logs (
            id, asset_id, asset_version_number, from_status, to_status, action, approval_level, comment,
            actor_id, actor_name, actor_roles_json, created_at
-         ) VALUES (?, ?, 1, 'NEW', 'DRAFT', 'CREATE', 0, 'Khởi tạo học liệu mới', ?, ?, ?, ?)`
+         ) VALUES (?, ?, 1, 'NEW', 'OFFICIAL', 'CREATE', 0, 'Khởi tạo học liệu mới', ?, ?, ?, ?)`
       ).run(`rwl_${crypto.randomBytes(5).toString('hex')}`, assetId, user.id, user.full_name || '', JSON.stringify(user.roles || []), now);
 
       const initialLinks = Array.isArray(body.lesson_links) ? body.lesson_links : (body.lesson_id ? [{ lesson_id: body.lesson_id }] : []);
@@ -1824,9 +1641,6 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
     const wf = await resolveWorkflowConfig(db, { bankScope: asset.bank_scope, assetKind: asset.asset_kind, departmentId: asset.department_id, tenantId: asset.tenant_id || userTenantId(user) });
     const caps = await computeAssetCapabilities(db, user, asset, wf);
     if (!caps.can_edit) {
-      if (['REVIEW', 'APPROVED', 'OFFICIAL'].includes(asset.workflow_status)) {
-        fail(409, 'ASSET_LOCKED_CREATE_NEW_VERSION', `Tài nguyên đang ở trạng thái "${asset.workflow_status}", không thể sửa trực tiếp. Hãy tạo phiên bản nháp mới.`);
-      }
       fail(403, 'ASSET_EDIT_FORBIDDEN', 'Bạn không có quyền chỉnh sửa tài nguyên này.');
     }
 
@@ -2050,7 +1864,7 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
                  points, explanation, correct_feedback, wrong_feedback, difficulty, tags_json,
                  media_url, media_type, media_items_json, child_questions_json, metadata_json,
                  bank_scope, asset_id, workflow_status, clo_id, bloom_level, current_version, created_by, created_at, updated_at
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, 1, ?, ?, ?)`
+               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OFFICIAL', ?, ?, 1, ?, ?, ?)`
             ).run(
               newLegacyId, targetCourse?.id || qb.course_id, resolvedTargetLesson?.topic?.id || null, resolvedTargetLesson?.chapter?.id || null,
               resolvedTargetLesson?.lesson?.id || null, targetCourse?.subject || qb.subject, qb.question_type, qb.prompt,
@@ -2251,62 +2065,28 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
 
     const action = oneOf(body, 'action', ['SUBMIT_REVIEW', 'APPROVE_STEP', 'PUBLISH_OFFICIAL', 'RETURN_REVISION', 'ARCHIVE'], {
       required: true,
-      label: 'hành động phê duyệt',
+      label: 'hành động cập nhật trạng thái',
     });
     const comment = text(body || {}, 'comment', { max: 1000, label: 'nhận xét / lý do' }) || '';
-    const fromStatus = asset.workflow_status || 'DRAFT';
-    const curLevel = Number(asset.current_approval_level || 0);
-    const reqLevels = Number(wf.required_levels || asset.required_approval_levels || 1);
+    const fromStatus = asset.workflow_status || 'OFFICIAL';
     const now = nowIso();
 
-    let toStatus = fromStatus;
-    let nextLevel = curLevel;
-
-    if (action === 'SUBMIT_REVIEW') {
-      if (!caps.can_submit_review) {
-        fail(409, 'INVALID_WORKFLOW_TRANSITION', `Chỉ bản nháp hoặc bản bị trả sửa mới có thể gửi duyệt (hiện tại: ${fromStatus}).`);
-      }
-      toStatus = 'REVIEW';
-      nextLevel = 0;
-    } else if (action === 'APPROVE_STEP') {
-      if (fromStatus !== 'REVIEW') {
-        fail(409, 'INVALID_WORKFLOW_TRANSITION', `Tài nguyên phải ở trạng thái Chờ duyệt (REVIEW) mới được duyệt cấp tiếp theo (hiện tại: ${fromStatus}).`);
-      }
-      if (!caps.can_approve_step) {
-        fail(403, 'WORKFLOW_APPROVE_FORBIDDEN', 'Bạn không có quyền phê duyệt bước này (hoặc không được tự duyệt tài nguyên mình tạo).');
-      }
-      nextLevel = curLevel + 1;
-      if (nextLevel >= reqLevels) {
-        // Quan trọng §4.13: APPROVED không đồng nghĩa OFFICIAL khi require_official_release bật!
-        toStatus = wf.require_official_release ? 'APPROVED' : 'OFFICIAL';
-      } else {
-        toStatus = 'REVIEW';
-      }
-    } else if (action === 'PUBLISH_OFFICIAL') {
-      if (fromStatus !== 'APPROVED') {
-        fail(422, 'APPROVAL_REQUIRED_BEFORE_OFFICIAL', `Tài nguyên phải đạt trạng thái Đã phê duyệt chuyên môn (APPROVED) trước khi công bố Chính thức (hiện tại: ${fromStatus}).`);
-      }
-      if (!caps.can_publish_official) {
-        fail(403, 'WORKFLOW_OFFICIAL_FORBIDDEN', 'Bạn không có quyền niêm phong / công bố Chính thức (OFFICIAL).');
-      }
-      toStatus = 'OFFICIAL';
-      nextLevel = reqLevels;
-    } else if (action === 'RETURN_REVISION') {
-      if (!['REVIEW', 'APPROVED'].includes(fromStatus)) {
-        fail(409, 'INVALID_WORKFLOW_TRANSITION', `Không thể trả sửa từ trạng thái ${fromStatus}.`);
-      }
-      if (!caps.can_return_revision) {
-        fail(403, 'WORKFLOW_RETURN_FORBIDDEN', 'Bạn không có quyền trả lại chỉnh sửa học liệu này.');
-      }
-      if (comment.trim().length < 3) {
-        fail(422, 'COMMENT_REQUIRED', 'Vui lòng nhập rõ lý do / yêu cầu chỉnh sửa khi trả lại bản nháp.');
-      }
-      toStatus = 'DRAFT';
-      nextLevel = 0;
-    } else if (action === 'ARCHIVE') {
-      if (!caps.can_delete) fail(403, 'FORBIDDEN', 'Bạn không có quyền lưu trữ tài nguyên.');
-      toStatus = 'ARCHIVED';
+    if (!caps.can_edit && !caps.can_delete) {
+      fail(403, 'FORBIDDEN', 'Bạn không có quyền cập nhật tài nguyên này.');
     }
+
+    let toStatus = fromStatus;
+    const nextLevel = 0;
+
+    // Bỏ phân cấp duyệt: chuyển thẳng sang OFFICIAL / DRAFT / ARCHIVED
+    if (action === 'RETURN_REVISION') {
+      toStatus = 'DRAFT';
+    } else if (action === 'ARCHIVE') {
+      toStatus = 'ARCHIVED';
+    } else {
+      toStatus = 'OFFICIAL';
+    }
+    const reqLevels = 0;
 
     await tx(db, async () => {
       await db.prepare(
@@ -2756,14 +2536,14 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
            legacy_table, legacy_id, title, description, tags_json, current_version_number, latest_version_id,
            workflow_status, workflow_config_id, current_approval_level, required_approval_levels,
            created_by, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, 'EXAM_MATRIX', ?, ?, ?, 'exam_blueprints', ?, ?, ?, ?, 1, ?, 'DRAFT', ?, 0, ?, ?, ?, ?)`
-      ).run(assetId, bpTenantId, code, bankScope, course.id, course.department_id || null, user.id, bpId, title, description, tagJson, verId, wf.id, wf.required_levels, user.id, now, now);
+         ) VALUES (?, ?, ?, ?, 'EXAM_MATRIX', ?, ?, ?, 'exam_blueprints', ?, ?, ?, ?, 1, ?, 'OFFICIAL', ?, 0, 0, ?, ?, ?)`
+      ).run(assetId, bpTenantId, code, bankScope, course.id, course.department_id || null, user.id, bpId, title, description, tagJson, verId, wf.id, user.id, now, now);
 
       await db.prepare(
         `INSERT INTO resource_asset_versions (
            id, asset_id, version_number, version_label, content_snapshot_json, change_note,
            workflow_status, created_by, created_by_name, created_at
-         ) VALUES (?, ?, 1, 'v1', ?, ?, 'DRAFT', ?, ?, ?)`
+         ) VALUES (?, ?, 1, 'v1', ?, ?, 'OFFICIAL', ?, ?, ?)`
       ).run(
         verId,
         assetId,
@@ -2778,7 +2558,7 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
         `INSERT INTO exam_blueprints (
            id, asset_id, course_id, bank_scope, code, title, description, duration_minutes, total_questions, total_points,
            rules_json, matrix_config_json, workflow_status, created_by, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?)`
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OFFICIAL', ?, ?, ?)`
       ).run(bpId, assetId, course.id, bankScope, code, title, description, durationMinutes, totalQuestions, totalPoints, JSON.stringify(rules), JSON.stringify(matrixConfig), user.id, now, now);
 
       await db.prepare(
@@ -2807,10 +2587,6 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
       fail(403, 'BANK_EDIT_FORBIDDEN', 'Bạn không có quyền sửa ma trận đề thi này.');
     }
     const asset = bp.asset_id ? await db.prepare('SELECT * FROM resource_assets WHERE id = ?').get(bp.asset_id) : null;
-    const wfStatus = asset?.workflow_status || bp.workflow_status || 'DRAFT';
-    if (['REVIEW', 'APPROVED', 'OFFICIAL'].includes(wfStatus)) {
-      fail(409, 'ASSET_LOCKED_CREATE_NEW_VERSION', `Ma trận đang ở trạng thái "${wfStatus}", không thể sửa trực tiếp.`);
-    }
 
     const title = body?.title !== undefined ? text(body, 'title', { required: true, min: 3, max: 200, label: 'tên ma trận' }) : bp.title;
     const description = body?.description !== undefined ? text(body, 'description', { max: 1000, label: 'mô tả' }) : bp.description;
@@ -2929,17 +2705,17 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
            legacy_table, legacy_id, title, description, tags_json, current_version_number, latest_version_id,
            workflow_status, workflow_config_id, current_approval_level, required_approval_levels,
            created_by, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, 'EXAM_PAPER_SET', ?, ?, ?, 'exam_paper_sets', ?, ?, ?, '["Bộ đề kiểm tra"]', 1, ?, 'DRAFT', ?, 0, ?, ?, ?, ?)`
+         ) VALUES (?, ?, ?, ?, 'EXAM_PAPER_SET', ?, ?, ?, 'exam_paper_sets', ?, ?, ?, '["Bộ đề kiểm tra"]', 1, ?, 'OFFICIAL', ?, 0, 0, ?, ?, ?)`
       ).run(
         assetId, psTenantId, code, bankScope, course.id, course.department_id || null, user.id,
-        psId, title, description, verId, wf.id, wf.required_levels, user.id, now, now
+        psId, title, description, verId, wf.id, user.id, now, now
       );
 
       await db.prepare(
         `INSERT INTO resource_asset_versions (
            id, asset_id, version_number, version_label, content_snapshot_json, change_note,
            workflow_status, created_by, created_by_name, created_at
-         ) VALUES (?, ?, 1, 'v1', ?, 'Khởi tạo Bộ đề kiểm tra', 'DRAFT', ?, ?, ?)`
+         ) VALUES (?, ?, 1, 'v1', ?, 'Khởi tạo Bộ đề kiểm tra', 'OFFICIAL', ?, ?, ?)`
       ).run(
         verId,
         assetId,
@@ -2954,7 +2730,7 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
            id, asset_id, course_id, bank_scope, blueprint_id, code, title, description,
            duration_minutes, pass_score_pct, shuffle_questions, total_questions, total_points,
            workflow_status, created_by, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?)`
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OFFICIAL', ?, ?, ?)`
       ).run(
         psId, assetId, course.id, bankScope, blueprintId, code, title, description,
         durationMinutes, passScorePct, shuffleQuestions ? 1 : 0, totalQuestions, totalPoints,
@@ -3003,7 +2779,7 @@ export function registerResourceCoreAndWorkflowRoutes(route, { uploadsDir, stora
         `INSERT INTO resource_workflow_logs (
            id, asset_id, asset_version_number, from_status, to_status, action, approval_level, comment,
            actor_id, actor_name, actor_roles_json, created_at
-         ) VALUES (?, ?, 1, 'NEW', 'DRAFT', 'CREATE', 0, 'Khởi tạo Bộ đề kiểm tra mới', ?, ?, ?, ?)`
+         ) VALUES (?, ?, 1, 'NEW', 'OFFICIAL', 'CREATE', 0, 'Khởi tạo Bộ đề kiểm tra mới', ?, ?, ?, ?)`
       ).run(`rwl_${crypto.randomBytes(5).toString('hex')}`, assetId, user.id, user.full_name || '', JSON.stringify(user.roles || []), now);
     });
 

@@ -672,23 +672,18 @@ export const CurriculumOverviewTab: React.FC<{
           </dl>
 
           {(canManage ||
-            (canOperateLifecycle && effLifecycle === 'DRAFT') ||
-            (canApprove && effLifecycle === 'PENDING_APPROVAL')) && (
+            (canOperateLifecycle && (effLifecycle === 'DRAFT' || effLifecycle === 'PENDING_APPROVAL'))) && (
             <div className="trn-summary-rail__actions">
               {canManage && (
                 <Btn id="curr-blueprint-overview-submit" type="submit" variant="primary" loading={busy}>
                   Lưu cấu hình Khung CT
                 </Btn>
               )}
-              {canOperateLifecycle && effLifecycle === 'DRAFT' ? (
-                <Btn type="button" variant="secondary" loading={busy} onClick={() => runLifecycle('SUBMIT_REVIEW')}>
-                  Gửi duyệt ban hành
-                </Btn>
-              ) : canApprove && effLifecycle === 'PENDING_APPROVAL' ? (
-                <Btn type="button" variant="primary" loading={busy} onClick={() => runLifecycle('APPROVE_PUBLISH')}>
+              {canOperateLifecycle && (effLifecycle === 'DRAFT' || effLifecycle === 'PENDING_APPROVAL') && (
+                <Btn type="button" variant="secondary" loading={busy} onClick={() => runLifecycle('APPROVE_PUBLISH')}>
                   <IconCheck size={15} /> Ban hành chính thức
                 </Btn>
-              ) : null}
+              )}
             </div>
           )}
         </aside>

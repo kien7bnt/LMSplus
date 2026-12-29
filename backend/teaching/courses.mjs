@@ -843,15 +843,12 @@ export function registerCourseRoutes(route, { uploadsDir, storage } = {}) {
     return { deleted_id: course.id };
   });
 
-  // ---------- Đổi trạng thái (xuất bản / lưu trữ / ngừng hoạt động)
+  // ---------- Đổi trạng thái (xuất bản / lưu trữ / ngừng hoạt động — không cần chờ duyệt)
   route('POST', '/courses/:id/status', async ({ db, user, body, params, log }) => {
     const course = await requireCourse(db, params.id);
     if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền thay đổi trạng thái khóa học.');
     assertCourseNotPendingApproval(course, 'thay đổi trạng thái môn học');
     const status = oneOf(body, 'status', COURSE_STATUSES, { required: true, label: 'trạng thái' });
-    if (status === 'PUBLISHED') {
-      await assertCourseAssetsOfficialForPublish(db, course.id);
-    }
     await db.prepare('UPDATE courses SET status = ?, archived_at = ?, updated_at = ? WHERE id = ?')
       .run(status, status === 'ARCHIVED' ? nowIso() : null, nowIso(), course.id);
     log('INFO', `[teaching] course ${course.code} status -> ${status} by ${user.id}`);

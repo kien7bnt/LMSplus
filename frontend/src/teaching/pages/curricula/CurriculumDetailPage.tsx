@@ -225,7 +225,7 @@ export const CurriculumDetailPage: React.FC = () => {
           <div>
             <strong>
               {effLifecycle === 'PENDING_APPROVAL'
-                ? 'Khung chương trình đang chờ phê duyệt ban hành (tạm khóa chỉnh sửa).'
+                ? 'Khung chương trình có thể chỉnh sửa và ban hành trực tiếp theo quyền biên tập.'
                 : effLifecycle === 'PUBLISHED'
                   ? 'Khung chương trình đã ban hành bất biến (bảo vệ snapshot của các lớp khóa học).'
                   : 'Khung chương trình đã ngừng áp dụng.'}

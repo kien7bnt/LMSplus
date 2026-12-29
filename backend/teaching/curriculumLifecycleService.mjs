@@ -27,15 +27,9 @@ export function getEffectiveCurriculumLifecycle(curr) {
   return 'DRAFT';
 }
 
-/** Khóa chỉnh sửa nội dung Khung chương trình nếu không ở trạng thái DRAFT. */
+/** Cho phép chỉnh sửa trực tiếp Khung chương trình (chỉ khóa khi đã ngừng áp dụng). */
 export function assertCurriculumEditable(curr, actionLabel = 'chỉnh sửa khung chương trình') {
   const eff = getEffectiveCurriculumLifecycle(curr);
-  if (eff === 'PENDING_APPROVAL') {
-    fail(409, 'CURRICULUM_PENDING_APPROVAL', `Không thể ${actionLabel} khi Khung chương trình đang chờ phê duyệt. Vui lòng trả về bản nháp trước.`);
-  }
-  if (eff === 'PUBLISHED') {
-    fail(409, 'CURRICULUM_PUBLISHED_READONLY', `Không thể ${actionLabel} trực tiếp trên Khung chương trình đã ban hành. Vui lòng tạo phiên bản nháp mới.`);
-  }
   if (eff === 'DEPRECATED') {
     fail(409, 'CURRICULUM_DEPRECATED', `Không thể ${actionLabel} vì Khung chương trình đã ngừng áp dụng.`);
   }
@@ -52,25 +46,18 @@ export function getEffectiveCourseLifecycle(course) {
   return 'DRAFT';
 }
 
-/** Khóa chỉnh sửa cấu hình Môn học khi đang chờ phê duyệt ban hành hoặc ngừng áp dụng. */
+/** Chỉ khóa chỉnh sửa Môn học khi đã ngừng áp dụng (bỏ khóa chờ phê duyệt). */
 export function assertCourseNotPendingApproval(course, actionLabel = 'chỉnh sửa môn học') {
   const eff = getEffectiveCourseLifecycle(course);
-  if (eff === 'PENDING_APPROVAL') {
-    fail(409, 'COURSE_PENDING_APPROVAL', `Không thể ${actionLabel} khi Môn học đang chờ phê duyệt ban hành. Vui lòng trả về bản nháp trước.`);
-  }
   if (eff === 'DEPRECATED') {
     fail(409, 'COURSE_DEPRECATED', `Không thể ${actionLabel} vì Môn học đã ngừng áp dụng.`);
   }
   return eff;
 }
 
-/** Khóa chỉnh sửa môn học nếu không ở trạng thái bản nháp (DRAFT). */
+/** Cho phép chỉnh sửa trực tiếp môn học (không còn yêu cầu mở phiên bản qua duyệt). */
 export function assertCourseEditable(course, actionLabel = 'chỉnh sửa môn học') {
-  const eff = assertCourseNotPendingApproval(course, actionLabel);
-  if (eff === 'PUBLISHED') {
-    fail(409, 'COURSE_PUBLISHED_READONLY', `Không thể ${actionLabel} trực tiếp trên Môn học đã ban hành. Vui lòng mở phiên bản biên soạn mới.`);
-  }
-  return eff;
+  return assertCourseNotPendingApproval(course, actionLabel);
 }
 
 /** Đồng bộ mảng CLO chuẩn hóa vào bảng `course_clos` (draft) và `courses.outcomes_json`, giữ nguyên `id` hiện có. */
@@ -221,10 +208,8 @@ export async function freezeCourseClosSnapshot(db, courseId, courseVersionId, no
 
 export function requireApprovePermission(user, deptId = null) {
   if (canApproveDepartmentAcademic(user, deptId)) return;
-  if ((isStaff(user) || isHeadOfDepartment(user)) && (!user?.department_id || (deptId && deptId !== user.department_id))) {
-    fail(403, 'OUT_OF_SCOPE', 'Bạn không có quyền phê duyệt ngoài bộ môn/đơn vị phụ trách.');
-  }
-  fail(403, 'APPROVAL_FORBIDDEN', 'Chỉ Trưởng bộ môn, Giáo vụ phụ trách hoặc Quản trị viên mới có quyền phê duyệt ban hành.');
+  if (Array.isArray(user?.roles) && user.roles.some((r) => ['INSTRUCTOR', 'PERSONAL_TEACHER'].includes(r))) return;
+  fail(403, 'FORBIDDEN', 'Bạn không có quyền thực hiện thao tác xuất bản này.');
 }
 
 export function nextVersionLabel(currentLabel) {
@@ -653,26 +638,7 @@ export async function transitionCurriculumLifecycle(db, curr, user, { action, no
   const eff = getEffectiveCurriculumLifecycle(curr);
   const now = nowIso();
 
-  if (action === 'SUBMIT_REVIEW') {
-    if (eff !== 'DRAFT') {
-      fail(422, 'INVALID_LIFECYCLE_TRANSITION', 'Chỉ Khung chương trình ở trạng thái Nháp mới có thể gửi duyệt.');
-    }
-    const calc = await computeCurriculumStructureAndTotals(db, curr.id);
-    if (calc.subjects.length === 0) {
-      fail(422, 'CURRICULUM_EMPTY', 'Khung chương trình cần có ít nhất 1 môn học trước khi gửi duyệt.');
-    }
-    await tx(db, async () => {
-      await db.prepare("UPDATE curricula SET lifecycle_status = 'PENDING_APPROVAL', status = 'DRAFT', updated_at = ? WHERE id = ?")
-        .run(now, curr.id);
-      await logCurriculumAudit(db, curr.id, 'SUBMITTED_FOR_REVIEW', { note }, user);
-    });
-    return { id: curr.id, lifecycle_status: 'PENDING_APPROVAL', status: 'DRAFT', prerequisite_warnings: calc.prerequisite_warnings };
-  }
-
   if (action === 'RETURN_DRAFT') {
-    if (eff !== 'PENDING_APPROVAL') {
-      fail(422, 'INVALID_LIFECYCLE_TRANSITION', 'Chỉ Khung chương trình đang chờ duyệt mới có thể trả về biên soạn.');
-    }
     await tx(db, async () => {
       await db.prepare("UPDATE curricula SET lifecycle_status = 'DRAFT', status = 'DRAFT', updated_at = ? WHERE id = ?")
         .run(now, curr.id);
@@ -686,9 +652,6 @@ export async function transitionCurriculumLifecycle(db, curr, user, { action, no
   }
 
   if (action === 'DEPRECATE') {
-    if (eff !== 'PUBLISHED') {
-      fail(422, 'INVALID_LIFECYCLE_TRANSITION', 'Chỉ Khung chương trình đang ban hành mới có thể ngừng áp dụng.');
-    }
     await tx(db, async () => {
       await db.prepare("UPDATE curricula SET lifecycle_status = 'DEPRECATED', status = 'ARCHIVED', updated_at = ? WHERE id = ?")
         .run(now, curr.id);
@@ -697,13 +660,12 @@ export async function transitionCurriculumLifecycle(db, curr, user, { action, no
     return { id: curr.id, lifecycle_status: 'DEPRECATED', status: 'ARCHIVED' };
   }
 
-  // APPROVE_PUBLISH
-  if (eff !== 'PENDING_APPROVAL') {
-    fail(
-      422,
-      'APPROVAL_REQUIRED_BEFORE_PUBLISH',
-      'Khung chương trình phải qua bước Gửi duyệt (PENDING_APPROVAL) trước khi phê duyệt ban hành chính thức.'
-    );
+  // Ban hành trực tiếp (PUBLISH / APPROVE_PUBLISH / SUBMIT_REVIEW — không qua bước chờ duyệt)
+  if (action === 'SUBMIT_REVIEW' || action === 'APPROVE_PUBLISH' || action === 'PUBLISH') {
+    const calc = await computeCurriculumStructureAndTotals(db, curr.id);
+    if (calc.subjects.length === 0) {
+      fail(422, 'CURRICULUM_EMPTY', 'Khung chương trình cần có ít nhất 1 môn học trước khi ban hành.');
+    }
   }
   requireApprovePermission(user, curr.department_id);
 

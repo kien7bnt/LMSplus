@@ -2575,7 +2575,6 @@ textarea.t-input {
 .t-own-grid {
   display: grid;
   grid-template-columns: minmax(220px, 0.9fr) minmax(300px, 1.4fr);
-  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   background: var(--bg-surface);
   overflow: hidden;
@@ -2590,8 +2589,9 @@ textarea.t-input {
 }
 
 .t-own-col--owner {
+  border-radius: var(--radius-md);
   background: var(--bg-surface-subtle);
-  border-right: 1px solid var(--border-subtle);
+  border: 1px solid var(--border-subtle);
 }
 
 .t-own-head {
@@ -3006,13 +3006,13 @@ input[type='checkbox']:disabled {
 }
 
 /* Modal */
-/* Khóa & ẩn thanh cuộn trang nền khi có popup/modal đang mở */
+/* Khóa & ẩn thanh cuộn trang nền khi có popup/modal đang mở.
+ * Chỉ đặt overflow: hidden trên <html> (root scroller), KHÔNG đặt trên <body>
+ * để tránh biến <body> thành scroll container mới làm gãy position: sticky của header & sidebar. */
 html.t-modal-open,
-body.t-modal-open,
 html:has(.t-modal-backdrop),
-body:has(.t-modal-backdrop),
 html:has(.em-drawer-backdrop),
-body:has(.em-drawer-backdrop) {
+html:has(.trn-drawer-backdrop) {
   overflow: hidden !important;
   scrollbar-gutter: auto !important;
   overscroll-behavior: none;

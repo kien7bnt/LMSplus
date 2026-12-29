@@ -24,6 +24,7 @@ export const CourseGeneralInfoPanel: React.FC<{
   onRetryProfile: () => void;
   isDraftEditable: boolean;
   onSaved: () => void;
+  onEditCourse?: () => void;
 }> = ({
   course: c,
   profile,
@@ -32,6 +33,7 @@ export const CourseGeneralInfoPanel: React.FC<{
   onRetryProfile,
   isDraftEditable,
   onSaved,
+  onEditCourse,
 }) => {
   const toast = useToast();
   const [editing, setEditing] = useState(false);
@@ -135,7 +137,16 @@ export const CourseGeneralInfoPanel: React.FC<{
       : 'Chưa cập nhật';
 
   return (
-    <Card title="Thông tin chung">
+    <Card
+      title="Thông tin chung"
+      actions={
+        isDraftEditable && onEditCourse ? (
+          <Btn small variant="ghost" icon={<IconPencil size={14} />} onClick={onEditCourse}>
+            Sửa thông tin môn học
+          </Btn>
+        ) : undefined
+      }
+    >
       <div className="t-course-info-card">
         <div className="t-info-grid">
           <div className="t-info-item">
@@ -217,7 +228,7 @@ export const CourseGeneralInfoPanel: React.FC<{
                   </Btn>
                 </div>
               ) : (
-                <Btn small variant="secondary" icon={<IconPencil size={14} />} onClick={() => setEditing(true)}>
+                <Btn small variant="ghost" icon={<IconPencil size={14} />} onClick={() => setEditing(true)}>
                   Sửa thông tin
                 </Btn>
               )

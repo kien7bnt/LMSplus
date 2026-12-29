@@ -212,8 +212,8 @@ export const CourseOwnershipPanel: React.FC<{ courseId: string; onChanged?: () =
                 <div className="t-own-table-wrap">
                   <table className="t-own-table" style={{ tableLayout: 'fixed', width: '100%' }}>
                     <colgroup>
-                      <col style={{ width: '68%' }} />
-                      <col style={{ width: '32%' }} />
+                      <col style={{ width: '66%' }} />
+                      <col style={{ width: '34%' }} />
                     </colgroup>
                     <tbody>
                       {linkedRels.map((rel) => (
@@ -248,7 +248,7 @@ export const CourseOwnershipPanel: React.FC<{ courseId: string; onChanged?: () =
           {own.transfers.length > 0 && (
             <div className="t-own-transfers">
               <h4 className="t-own-label" style={{ margin: '0 0 8px' }}>
-                Lịch sử &amp; yêu cầu chuyển giao chủ quản ({own.transfers.length})
+                Lịch sử chuyển giao chủ quản ({own.transfers.length})
               </h4>
               <div className="t-list">
                 {own.transfers.map((tr) => (
@@ -266,26 +266,6 @@ export const CourseOwnershipPanel: React.FC<{ courseId: string; onChanged?: () =
                         {tr.reason ? ` · Lý do: ${tr.reason}` : ''}
                       </div>
                     </div>
-                    {tr.status === 'PENDING' && own.capabilities.can_decide_transfer && (
-                      <div className="t-actions">
-                        <Btn
-                          small
-                          variant="primary"
-                          loading={decidingId === tr.id}
-                          onClick={() => decideTransfer(tr.id, 'APPROVE')}
-                        >
-                          Phê duyệt
-                        </Btn>
-                        <Btn
-                          small
-                          variant="danger"
-                          loading={decidingId === tr.id}
-                          onClick={() => decideTransfer(tr.id, 'REJECT')}
-                        >
-                          Từ chối
-                        </Btn>
-                      </div>
-                    )}
                   </div>
                 ))}
               </div>

@@ -1,6 +1,19 @@
 import React, { useMemo, useState } from 'react';
 import { BankQuestionRow, QuestionType, masterApi } from '../api';
-import { Btn, EmptyState, ErrorState, Loading, SearchInput, SegmentedControl, UiSelect, fmtScore, label, normalizeViText, useAsync } from '../ui';
+import { IconCheck, IconEye } from './Icons';
+import {
+  Btn,
+  EmptyState,
+  ErrorState,
+  Loading,
+  SearchInput,
+  SegmentedControl,
+  UiSelect,
+  fmtScore,
+  label,
+  normalizeViText,
+  useAsync,
+} from '../ui';
 import { MathText } from './LatexSupport';
 
 const DIFFICULTY_LABELS: Record<string, string> = {
@@ -94,6 +107,8 @@ export interface BankQuestionPickerProps {
   onChange: (next: BankQuestionAttachment[]) => void;
   onInsertPrompt?: (text: string, totalPoints: number) => void;
   embedded?: boolean;
+  maxHeight?: number | string;
+  fillHeight?: boolean;
 }
 
 export const BankQuestionPicker: React.FC<BankQuestionPickerProps> = ({
@@ -102,11 +117,14 @@ export const BankQuestionPicker: React.FC<BankQuestionPickerProps> = ({
   selected,
   onChange,
   embedded = false,
+  maxHeight = 260,
+  fillHeight = false,
 }) => {
   const [search, setSearch] = useState('');
   const [scopeFilter, setScopeFilter] = useState<'lesson' | 'all'>(lessonId ? 'lesson' : 'all');
   const [difficultyFilter, setDifficultyFilter] = useState<string>('');
   const [typeFilter, setTypeFilter] = useState<string>('');
+  const [previewId, setPreviewId] = useState<string | null>(null);
 
   const req = useAsync(
     () => (courseId ? masterApi.listQuestionBank({ course_id: courseId, page: 1, page_size: 200 }) : Promise.resolve(null)),
@@ -130,8 +148,8 @@ export const BankQuestionPicker: React.FC<BankQuestionPickerProps> = ({
     return allItems.filter((row) => row.lesson_id === lessonId).length;
   }, [allItems, lessonId]);
 
-  const effectiveScopeFilter: 'lesson' | 'all' =
-    scopeFilter === 'lesson' && lessonId && lessonMatchCount > 0 ? 'lesson' : 'all';
+  const showScopeToggle = Boolean(lessonId && lessonMatchCount > 0 && lessonMatchCount < allItems.length);
+  const effectiveScopeFilter: 'lesson' | 'all' = showScopeToggle && scopeFilter === 'lesson' ? 'lesson' : 'all';
 
   const filteredItems = useMemo(() => {
     const q = normalizeViText(search.trim());
@@ -178,6 +196,15 @@ export const BankQuestionPicker: React.FC<BankQuestionPickerProps> = ({
     setScopeFilter('all');
   };
 
+  const hasPreviewableDetail = (row: BankQuestionRow) =>
+    Boolean(
+      (row.options && row.options.length > 0) ||
+        row.answer_key?.sample_answer ||
+        row.answer_key?.boolean_answer !== undefined ||
+        (row.answer_key?.accepted_texts && row.answer_key.accepted_texts.length > 0) ||
+        row.explanation
+    );
+
   if (!courseId) return null;
 
   const content = (
@@ -200,72 +227,78 @@ export const BankQuestionPicker: React.FC<BankQuestionPickerProps> = ({
         </div>
       )}
 
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-        <div style={{ flex: '1 1 220px', minWidth: 200 }}>
-          <SearchInput
-            value={search}
-            onChange={setSearch}
-            placeholder="Tìm theo nội dung câu hỏi, tên bài..."
-            label="Tìm câu hỏi trong ngân hàng"
-          />
+      {/* Thanh lọc 2 hàng cân đối */}
+      <div className="ab-picker-toolbar">
+        <div className="ab-picker-toolbar__row">
+          <div style={{ flex: '1 1 220px', minWidth: 180 }}>
+            <SearchInput
+              value={search}
+              onChange={setSearch}
+              placeholder="Tìm theo nội dung câu hỏi, tên bài..."
+              label="Tìm câu hỏi trong ngân hàng"
+            />
+          </div>
+          {filteredItems.length > 0 && (
+            <Btn type="button" small variant="secondary" onClick={handleSelectAllFiltered}>
+              Chọn đang lọc ({filteredItems.length})
+            </Btn>
+          )}
         </div>
-        {lessonId && lessonMatchCount > 0 && (
-          <SegmentedControl<'lesson' | 'all'>
-            ariaLabel="Phạm vi câu hỏi"
-            size="sm"
-            value={effectiveScopeFilter}
-            onChange={setScopeFilter}
-            options={[
-              { value: 'lesson', label: `Bài đang chọn (${lessonMatchCount})` },
-              { value: 'all', label: `Cả môn (${allItems.length})` },
-            ]}
-          />
-        )}
-        <UiSelect
-          className="t-input"
-          style={{ width: 152 }}
-          value={difficultyFilter}
-          aria-label="Lọc theo mức độ khó"
-          onChange={(e) => setDifficultyFilter(e.target.value)}
-        >
-          <option value="">Tất cả mức độ</option>
-          <option value="EASY">Dễ</option>
-          <option value="MEDIUM">Trung bình</option>
-          <option value="HARD">Khó</option>
-          <option value="VERY_HARD">Rất khó</option>
-        </UiSelect>
-        {availableTypes.length > 1 && (
-          <UiSelect
-            className="t-input"
-            style={{ width: 172 }}
-            value={typeFilter}
-            aria-label="Lọc theo loại câu hỏi"
-            onChange={(e) => setTypeFilter(e.target.value)}
-          >
-            <option value="">Tất cả loại câu</option>
-            {availableTypes.map((qt) => (
-              <option key={qt} value={qt}>
-                {label('questionType', qt)}
-              </option>
-            ))}
-          </UiSelect>
-        )}
-        {hasActiveFilter && (
-          <Btn type="button" small variant="ghost" onClick={handleClearFilters}>
-            Xóa lọc
-          </Btn>
-        )}
-        {filteredItems.length > 0 && (
-          <Btn type="button" small variant="secondary" onClick={handleSelectAllFiltered}>
-            Chọn đang lọc ({filteredItems.length})
-          </Btn>
+
+        {(showScopeToggle || allItems.length > 0) && (
+          <div className="ab-picker-toolbar__row">
+            {showScopeToggle && (
+              <SegmentedControl<'lesson' | 'all'>
+                ariaLabel="Phạm vi câu hỏi"
+                size="sm"
+                value={effectiveScopeFilter}
+                onChange={setScopeFilter}
+                options={[
+                  { value: 'lesson', label: `Bài đang chọn (${lessonMatchCount})` },
+                  { value: 'all', label: `Cả môn (${allItems.length})` },
+                ]}
+              />
+            )}
+            <UiSelect
+              className="t-input"
+              style={{ width: 148 }}
+              value={difficultyFilter}
+              aria-label="Lọc theo mức độ khó"
+              onChange={(e) => setDifficultyFilter(e.target.value)}
+            >
+              <option value="">Tất cả mức độ</option>
+              <option value="EASY">Dễ</option>
+              <option value="MEDIUM">Trung bình</option>
+              <option value="HARD">Khó</option>
+              <option value="VERY_HARD">Rất khó</option>
+            </UiSelect>
+            {availableTypes.length > 1 && (
+              <UiSelect
+                className="t-input"
+                style={{ width: 170 }}
+                value={typeFilter}
+                aria-label="Lọc theo loại câu hỏi"
+                onChange={(e) => setTypeFilter(e.target.value)}
+              >
+                <option value="">Tất cả loại câu</option>
+                {availableTypes.map((qt) => (
+                  <option key={qt} value={qt}>
+                    {label('questionType', qt)}
+                  </option>
+                ))}
+              </UiSelect>
+            )}
+            {hasActiveFilter && (
+              <Btn type="button" small variant="ghost" onClick={handleClearFilters}>
+                Xóa lọc
+              </Btn>
+            )}
+          </div>
         )}
       </div>
 
       {req.loading && <Loading rows={3} />}
-      {!req.loading && req.error && (
-        <ErrorState error={req.error} onRetry={req.reload} />
-      )}
+      {!req.loading && req.error && <ErrorState error={req.error} onRetry={req.reload} />}
       {!req.loading && !req.error && filteredItems.length === 0 && (
         <EmptyState
           title="Chưa có câu hỏi phù hợp"
@@ -285,70 +318,113 @@ export const BankQuestionPicker: React.FC<BankQuestionPickerProps> = ({
       )}
       {!req.loading && !req.error && filteredItems.length > 0 && (
         <div
-          style={{
-            maxHeight: 260,
-            overflowY: 'auto',
-            background: 'var(--bg-surface)',
-            border: '1px solid var(--border-subtle)',
-            borderRadius: 'var(--radius-md)',
-            padding: 8,
-            display: 'flex',
-            flexDirection: 'column',
-            gap: 6,
-          }}
+          className={`ab-picker-list${fillHeight ? ' ab-picker-list--fill' : ''}`}
+          style={fillHeight ? undefined : { maxHeight }}
         >
           {filteredItems.map((row) => {
             const checked = selectedIds.has(row.id);
+            const isPreviewOpen = previewId === row.id;
+            const canPreview = hasPreviewableDetail(row);
+            const correctIds = new Set(row.answer_key?.correct_option_ids || []);
             return (
-              <label
-                key={row.id}
-                style={{
-                  display: 'flex',
-                  gap: 10,
-                  alignItems: 'flex-start',
-                  padding: '10px 12px',
-                  borderRadius: 'var(--radius-sm)',
-                  border: `1px solid ${checked ? 'var(--border-brand-subtle)' : 'var(--border-subtle)'}`,
-                  background: checked ? 'var(--bg-selected)' : 'var(--bg-surface)',
-                  cursor: 'pointer',
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  onChange={() => toggleQuestion(row)}
-                  style={{ marginTop: 3, flexShrink: 0 }}
-                />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.45 }}>
-                    <MathText text={row.prompt} />
-                  </div>
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      marginTop: 6,
-                      flexWrap: 'wrap',
-                    }}
-                  >
-                    <span className="em-qbadge em-qbadge--type">
-                      {label('questionType', row.question_type)}
-                    </span>
-                    <span className="em-qbadge em-qbadge--diff" data-level={row.difficulty || 'MEDIUM'}>
-                      {DIFFICULTY_LABELS[row.difficulty] || 'Trung bình'}
-                    </span>
-                    <span className="em-qbadge em-qbadge--points tabular-nums">
-                      {fmtScore(row.points || 1)} điểm
-                    </span>
-                    {effectiveScopeFilter === 'all' && row.lesson_title && (
-                      <span className="t-small t-muted" style={{ fontSize: 12 }}>
-                        · {row.lesson_title}
-                      </span>
+              <div key={row.id} className={`ab-picker-item${checked ? ' is-selected' : ''}`}>
+                <div className="ab-picker-item__head">
+                  <label className="ab-picker-item__label">
+                    <input
+                      type="checkbox"
+                      className="ab-picker-item__check"
+                      checked={checked}
+                      onChange={() => toggleQuestion(row)}
+                    />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: 13, color: 'var(--text-primary)', lineHeight: 1.45 }}>
+                        <MathText text={row.prompt} />
+                      </div>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          marginTop: 6,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span className="em-qbadge em-qbadge--type">
+                          {label('questionType', row.question_type)}
+                        </span>
+                        <span className="em-qbadge em-qbadge--diff" data-level={row.difficulty || 'MEDIUM'}>
+                          {DIFFICULTY_LABELS[row.difficulty] || 'Trung bình'}
+                        </span>
+                        <span className="em-qbadge em-qbadge--points tabular-nums">
+                          {fmtScore(row.points || 1)} điểm
+                        </span>
+                        {effectiveScopeFilter === 'all' && showScopeToggle && row.lesson_title && (
+                          <span className="t-small t-muted" style={{ fontSize: 12 }}>
+                            · {row.lesson_title}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </label>
+                  {canPreview && (
+                    <button
+                      type="button"
+                      className={`ab-picker-item__preview-btn${isPreviewOpen ? ' is-open' : ''}`}
+                      aria-expanded={isPreviewOpen}
+                      aria-label={isPreviewOpen ? 'Ẩn xem nhanh đáp án' : 'Xem nhanh đáp án'}
+                      title={isPreviewOpen ? 'Ẩn xem nhanh' : 'Xem nhanh đáp án'}
+                      onClick={() => setPreviewId((prev) => (prev === row.id ? null : row.id))}
+                    >
+                      <IconEye size={15} />
+                    </button>
+                  )}
+                </div>
+
+                {isPreviewOpen && (
+                  <div className="ab-picker-preview">
+                    {row.options && row.options.length > 0 && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                        {row.options.map((opt, idx) => {
+                          const isCorrect = correctIds.has(opt.id);
+                          const letter = OPTION_LETTERS[idx] || String(idx + 1);
+                          return (
+                            <div
+                              key={opt.id || idx}
+                              className={`ab-picker-preview__opt${isCorrect ? ' is-correct' : ''}`}
+                            >
+                              <span style={{ flexShrink: 0, fontWeight: 700 }}>{letter}.</span>
+                              <span style={{ flex: 1, minWidth: 0 }}>
+                                <MathText text={opt.text} />
+                              </span>
+                              {isCorrect && <IconCheck size={13} />}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                    {row.answer_key?.boolean_answer !== undefined && (
+                      <div className="ab-picker-preview__opt is-correct">
+                        <span>Đáp án đúng: {row.answer_key.boolean_answer ? 'Đúng' : 'Sai'}</span>
+                      </div>
+                    )}
+                    {row.answer_key?.accepted_texts && row.answer_key.accepted_texts.length > 0 && (
+                      <div className="t-small" style={{ color: 'var(--text-secondary)' }}>
+                        <strong>Đáp án chấp nhận:</strong> {row.answer_key.accepted_texts.join(' / ')}
+                      </div>
+                    )}
+                    {row.answer_key?.sample_answer && (
+                      <div className="t-small" style={{ color: 'var(--text-secondary)' }}>
+                        <strong>Gợi ý đáp án:</strong> <MathText text={row.answer_key.sample_answer} />
+                      </div>
+                    )}
+                    {row.explanation && (
+                      <div className="t-small t-muted">
+                        <strong>Giải thích:</strong> <MathText text={row.explanation} />
+                      </div>
                     )}
                   </div>
-                </div>
-              </label>
+                )}
+              </div>
             );
           })}
         </div>
@@ -362,7 +438,11 @@ export const BankQuestionPicker: React.FC<BankQuestionPickerProps> = ({
   );
 
   if (embedded) {
-    return <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>{content}</div>;
+    return (
+      <div className={`ab-picker-root${fillHeight ? ' ab-picker-root--fill' : ''}`}>
+        {content}
+      </div>
+    );
   }
 
   return (

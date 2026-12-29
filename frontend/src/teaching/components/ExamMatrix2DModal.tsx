@@ -467,17 +467,17 @@ export const ExamMatrix2DBuilderModal: React.FC<{
 
       if (submitReview && savedBp.asset_id) {
         await masterApi.transitionAssetWorkflow(savedBp.asset_id, {
-          action: 'SUBMIT_REVIEW',
-          comment: `Gửi thẩm định ${matrixLabel.toLowerCase()} từ Wizard`,
+          action: 'PUBLISH_OFFICIAL',
+          comment: `Công bố chính thức ${matrixLabel.toLowerCase()} từ Wizard`,
         });
       }
 
       toast({
         title: submitReview
-          ? 'Đã lưu Ma trận & Gửi thẩm định thành công'
+          ? `Đã lưu & xuất bản ${matrixLabel} thành công`
           : existing
             ? `Đã cập nhật ${matrixLabel}`
-            : `Đã lưu bản nháp ${matrixLabel}`,
+            : `Đã lưu ${matrixLabel}`,
         tone: 'success',
       });
       onSaved();
@@ -547,9 +547,9 @@ export const ExamMatrix2DBuilderModal: React.FC<{
                 <Btn variant="secondary" loading={saving} disabled={grandTotalQuestions === 0} onClick={() => void handleSave(false)}>
                   {existing ? 'Lưu thay đổi' : 'Lưu bản nháp'}
                 </Btn>
-                {(!existing || existing.workflow_status === 'DRAFT') && (
+                {(!existing || existing.workflow_status !== 'OFFICIAL') && (
                   <Btn variant="primary" loading={saving} disabled={grandTotalQuestions === 0} onClick={() => void handleSave(true)}>
-                    Lưu &amp; Gửi thẩm định
+                    Lưu &amp; Xuất bản
                   </Btn>
                 )}
               </>

@@ -244,8 +244,8 @@ export const TeachingDashboard: React.FC = () => {
   const pendingLeavesCount = leaveItems.length || data?.leave_requests_pending || 0;
   const academicPendingSyllabi = deptSummary.data?.pending_syllabus_courses || [];
   const academicPendingCurricula = deptSummary.data?.pending_curricula || [];
-  const academicPendingCount =
-    isHod || isStaff ? academicPendingSyllabi.length + academicPendingCurricula.length : 0;
+  // Bỏ phân cấp duyệt học thuật: chỉ còn đơn xin nghỉ cần xử lý.
+  const academicPendingCount = 0;
 
   const todayDone = data
     ? Math.max(
@@ -605,9 +605,6 @@ export const TeachingDashboard: React.FC = () => {
                 { value: 'attendance', label: 'Điểm danh', count: data.sessions_need_attendance.length },
                 { value: 'logs', label: 'Nhật ký', count: data.logs_unconfirmed.length },
                 { value: 'leaves', label: 'Đơn xin nghỉ', count: leaveItems.length },
-                ...(isHod || isStaff
-                  ? [{ value: 'academic' as PendingFilter, label: 'Duyệt học thuật', count: academicPendingCount }]
-                  : []),
               ]}
             />
 

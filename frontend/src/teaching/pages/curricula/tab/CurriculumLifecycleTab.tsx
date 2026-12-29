@@ -76,19 +76,9 @@ export const CurriculumLifecycleTab: React.FC<{
           </div>
           {canOperateLifecycle && (
             <div className="t-actions">
-              {lc === 'DRAFT' && (
-                <Btn variant="primary" loading={busy} onClick={() => runLifecycle('SUBMIT_REVIEW')}>
-                  Gửi duyệt ban hành
-                </Btn>
-              )}
-              {canApprove && lc === 'PENDING_APPROVAL' && (
+              {(lc === 'DRAFT' || lc === 'PENDING_APPROVAL') && (
                 <Btn variant="primary" loading={busy} onClick={() => runLifecycle('APPROVE_PUBLISH')}>
                   <IconCheck size={15} /> Ban hành chính thức ({data.curriculum.version})
-                </Btn>
-              )}
-              {canApprove && lc === 'PENDING_APPROVAL' && (
-                <Btn loading={busy} onClick={() => runLifecycle('RETURN_DRAFT')}>
-                  Trả về biên soạn
                 </Btn>
               )}
               {lc === 'PUBLISHED' && (
@@ -99,7 +89,7 @@ export const CurriculumLifecycleTab: React.FC<{
                     onClick={() => runLifecycle('START_NEW_VERSION')}
                     icon={<IconPlus size={16} />}
                   >
-                    Mở phiên bản nháp mới
+                    Mở phiên bản mới
                   </Btn>
                   {canApprove && (
                     <Btn variant="danger" loading={busy} onClick={() => runLifecycle('DEPRECATE')}>

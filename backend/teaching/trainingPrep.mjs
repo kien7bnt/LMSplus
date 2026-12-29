@@ -11,7 +11,7 @@ import {
   fail, nowIso, text, intField, oneOf, dateField, isoDateTimeField, tx, mapAsync,
 } from './http.mjs';
 import {
-  DEFAULT_TENANT_ID, canManageCourse, canViewCourse, canApproveDepartmentAcademic, hasRbacPermission, isAdmin, isStaff, isHeadOfDepartment, isInstructor, sameDept, sameTenant, safeJson, userTenantId,
+  DEFAULT_TENANT_ID, canManageCourse, canEditCourseDraft, canViewCourse, canApproveDepartmentAcademic, hasRbacPermission, isAdmin, isStaff, isHeadOfDepartment, isInstructor, sameDept, sameTenant, safeJson, userTenantId,
 } from './scope.mjs';
 import { buildCourseSnapshotPayload } from './masterSchema.mjs';
 import { syncCohortRosterToClasses } from './curriculaAndCohorts.mjs';
@@ -663,58 +663,40 @@ export function registerTrainingPrepRoutes(route) {
     return { items: await getEffectiveSessionPlan(db, course.id) };
   });
 
-  // 1.2.6 Quy trình duyệt Ban hành & So sánh phiên bản Môn học
+  // 1.2.6 Ban hành trực tiếp & So sánh phiên bản Môn học (không qua phân cấp duyệt)
   route('POST', '/courses/:id/lifecycle', async ({ db, user, body, params }) => {
     const course = await requireCourseRow(db, params.id);
-    const action = oneOf(body, 'action', ['SUBMIT_REVIEW', 'APPROVE_PUBLISH', 'RETURN_DRAFT', 'DEPRECATE', 'START_NEW_VERSION'], {
+    const action = oneOf(body, 'action', ['SUBMIT_REVIEW', 'APPROVE_PUBLISH', 'PUBLISH', 'RETURN_DRAFT', 'DEPRECATE', 'START_NEW_VERSION'], {
       required: true,
-      label: 'thao tác phê duyệt',
+      label: 'thao tác trạng thái',
     });
     const note = text(body, 'note', { max: 500, label: 'ghi chú' }) || '';
     const now = nowIso();
     const eff = getEffectiveCourseLifecycle(course);
 
-    if (action === 'SUBMIT_REVIEW') {
-      if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền gửi duyệt môn học.');
-      if (eff !== 'DRAFT') fail(422, 'INVALID_LIFECYCLE_TRANSITION', 'Chỉ có thể gửi duyệt khi Môn học đang ở trạng thái Bản nháp (DRAFT).');
-      const comps = await db.prepare('SELECT weight_pct FROM course_assessment_components WHERE course_id = ?').all(course.id);
-      if (comps.length > 0) {
-        const sum = comps.reduce((s, c) => s + Number(c.weight_pct || 0), 0);
-        if (Math.abs(sum - 100) >= 0.01) {
-          fail(422, 'ASSESSMENT_WEIGHT_INVALID', `Tổng trọng số đầu điểm phải bằng 100% trước khi gửi duyệt (hiện tại ${sum}%).`);
-        }
-      }
-      await db.prepare("UPDATE courses SET lifecycle_status = 'PENDING_APPROVAL', updated_at = ? WHERE id = ?").run(now, course.id);
-      return { id: course.id, lifecycle_status: 'PENDING_APPROVAL' };
+    if (!canManageCourse(db, user, course) && !await canEditCourseDraft(db, user, course)) {
+      fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền quản lý môn học này.');
     }
 
     if (action === 'RETURN_DRAFT') {
-      requireApprovePermission(user, course.department_id);
-      if (eff !== 'PENDING_APPROVAL') fail(422, 'INVALID_LIFECYCLE_TRANSITION', 'Chỉ có thể trả về biên soạn khi Môn học đang chờ duyệt.');
       await db.prepare("UPDATE courses SET lifecycle_status = 'DRAFT', status = 'DRAFT', updated_at = ? WHERE id = ?").run(now, course.id);
       return { id: course.id, lifecycle_status: 'DRAFT' };
     }
 
     if (action === 'START_NEW_VERSION') {
-      if (!canManageCourse(db, user, course)) fail(403, 'COURSE_MANAGE_FORBIDDEN', 'Bạn không có quyền tạo phiên bản mới.');
-      if (!['PUBLISHED', 'DEPRECATED'].includes(eff)) {
-        fail(422, 'INVALID_LIFECYCLE_TRANSITION', 'Chỉ mở phiên bản mới từ Môn học đã ban hành hoặc ngừng áp dụng.');
-      }
       const nextLabel = body.version_label ? text(body, 'version_label', { max: 40, label: 'nhãn phiên bản' }) : null;
       return await createCourseDraftFromPublished(db, course, user, { versionLabel: nextLabel });
     }
 
     if (action === 'DEPRECATE') {
-      requireApprovePermission(user, course.department_id);
       await db.prepare("UPDATE courses SET lifecycle_status = 'DEPRECATED', status = 'INACTIVE', updated_at = ? WHERE id = ?")
         .run(now, course.id);
       return { id: course.id, lifecycle_status: 'DEPRECATED' };
     }
 
-    // APPROVE_PUBLISH
-    requireApprovePermission(user, course.department_id);
-    if (!['DRAFT', 'PENDING_APPROVAL'].includes(eff)) {
-      fail(422, 'INVALID_LIFECYCLE_TRANSITION', 'Môn học đã ở trạng thái không thể ban hành lại nếu chưa mở bản nháp mới.');
+    // PUBLISH / APPROVE_PUBLISH / SUBMIT_REVIEW — ban hành trực tiếp không cần chờ duyệt
+    if (eff === 'DEPRECATED') {
+      fail(422, 'INVALID_LIFECYCLE_TRANSITION', 'Môn học đã ngừng áp dụng.');
     }
     const verLabel = body.version_label ? text(body, 'version_label', { max: 40, label: 'nhãn phiên bản' }) : null;
     const pub = await publishCourseVersionSnapshot(db, course, user, {
@@ -1166,14 +1148,14 @@ export function registerTrainingPrepRoutes(route) {
     return { items: await getEffectiveSessionPlan(db, course.id, curr.id) };
   });
 
-  // 1.2.6 Duyệt Ban hành, Snapshot & Diff Khung chương trình
+  // 1.2.6 Ban hành trực tiếp, Snapshot & Diff Khung chương trình (không qua phân cấp duyệt)
   route('POST', '/curricula/:id/lifecycle', async ({ db, user, body, params }) => {
     const curr = await requireCurriculumRow(db, params.id);
     requireApprovePermission(user, curr.department_id);
     if ((isAdmin(user) || isStaff(user)) && !hasRbacPermission(user, 'curricula.manage', true)) {
       fail(403, 'FORBIDDEN', 'Tài khoản của bạn chưa được cấp quyền quản lý Khung chương trình.');
     }
-    const action = oneOf(body, 'action', ['SUBMIT_REVIEW', 'APPROVE_PUBLISH', 'RETURN_DRAFT', 'DEPRECATE', 'START_NEW_VERSION'], {
+    const action = oneOf(body, 'action', ['SUBMIT_REVIEW', 'APPROVE_PUBLISH', 'PUBLISH', 'RETURN_DRAFT', 'DEPRECATE', 'START_NEW_VERSION'], {
       required: true,
       label: 'thao tác trạng thái khung',
     });

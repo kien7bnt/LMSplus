@@ -294,7 +294,7 @@ export const AssetDetailAndWorkflowModal: React.FC<{
   return (
     <Modal
       titleBadge={detail?.bank_scope ? <Badge kind="bankScope" value={detail.bank_scope} /> : undefined}
-      title={detail ? `${detail.asset_code} · Quy trình & Phiên bản học liệu` : 'Chi tiết học liệu & Quy trình duyệt'}
+      title={detail ? `${detail.asset_code} · Trạng thái & Phiên bản học liệu` : 'Chi tiết học liệu'}
       onClose={onClose}
       width={780}
       footer={
@@ -332,82 +332,55 @@ export const AssetDetailAndWorkflowModal: React.FC<{
             </div>
             <div
               className="m-semantic-notice tabular-nums"
-              data-tone={detail.workflow_status === 'OFFICIAL' ? 'success' : detail.workflow_status === 'APPROVED' ? 'warning' : 'info'}
+              data-tone={detail.workflow_status === 'OFFICIAL' ? 'success' : 'info'}
               style={{ padding: '10px 14px', minWidth: 200 }}
             >
-              <div className="t-small" style={{ fontWeight: 600 }}>Tiến độ phê duyệt</div>
+              <div className="t-small" style={{ fontWeight: 600 }}>Trạng thái học liệu</div>
               <div style={{ fontSize: 15, fontWeight: 700, marginTop: 4 }}>
-                Cấp {detail.current_approval_level} / {detail.required_approval_levels}
+                {detail.workflow_status === 'OFFICIAL' ? 'Sẵn sàng sử dụng' : label('assetWorkflow', detail.workflow_status)}
               </div>
-              <div className="t-small t-muted" style={{ marginTop: 2 }}>{detail.workflow_config?.name}</div>
+              <div className="t-small t-muted" style={{ marginTop: 2 }}>Chỉnh sửa &amp; xuất bản trực tiếp</div>
             </div>
           </div>
 
-          {detail.workflow_status === 'APPROVED' && (
-            <div className="m-semantic-notice" data-tone="warning" style={{ padding: 12 }}>
-              <strong>Đã qua thẩm định chuyên môn, chờ công bố Chính thức:</strong> Theo cấu hình quy trình, trạng thái Đã duyệt vẫn tách biệt với Chính thức.
-              {detail.bank_scope === 'EXAM_BANK'
-                ? ' Câu hỏi ở bước này chưa thể dùng để sinh ma trận đề thi chính thức cho tới khi bấm Công bố chính thức.'
-                : ' Vui lòng thực hiện bước Công bố chính thức để niêm phong phát hành rộng rãi.'}
-            </div>
-          )}
+
 
           {renderContentPreview(detail)}
 
           {/* Thao tác chuyển trạng thái Workflow */}
           <div style={{ padding: 16, borderRadius: 'var(--radius-md)', border: '1px solid var(--border-subtle)', background: 'var(--bg-surface-subtle)', display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <strong>Thao tác quy trình duyệt</strong>
-              {detail.capabilities.next_approval_label && (
-                <span className="t-small t-muted">Bước tiếp theo: {detail.capabilities.next_approval_label}</span>
-              )}
+              <strong>Trạng thái &amp; Phiên bản</strong>
             </div>
 
-            {(detail.capabilities.can_submit_review ||
-              detail.capabilities.can_approve_step ||
-              detail.capabilities.can_return_revision ||
-              detail.capabilities.can_publish_official) ? (
+            {detail.capabilities.can_edit ? (
               <>
-                <Field label="Nhận xét / Lý do (bắt buộc khi trả lại chỉnh sửa)" wide>
+                <Field label="Ghi chú thay đổi (tùy chọn)" wide>
                   <textarea
                     className="t-input"
                     rows={2}
                     value={comment}
                     onChange={(e) => setComment(e.target.value)}
-                    placeholder="Ghi chú thẩm định chuyên môn hoặc yêu cầu chỉnh sửa cụ thể…"
+                    placeholder="Ghi chú cập nhật nội dung hoặc lý do chuyển trạng thái…"
                     maxLength={1000}
                   />
                 </Field>
                 <div className="t-actions" style={{ flexWrap: 'wrap' }}>
-                  {detail.capabilities.can_submit_review && (
-                    <Btn variant="primary" loading={busyAction === 'SUBMIT_REVIEW'} disabled={Boolean(busyAction)} onClick={() => runWorkflow('SUBMIT_REVIEW')}>
-                      Gửi thẩm định
-                    </Btn>
-                  )}
-                  {detail.capabilities.can_approve_step && (
-                    <Btn variant="primary" loading={busyAction === 'APPROVE_STEP'} disabled={Boolean(busyAction)} onClick={() => runWorkflow('APPROVE_STEP')}>
-                      Phê duyệt cấp {detail.capabilities.next_approval_level}
-                    </Btn>
-                  )}
-                  {detail.capabilities.can_publish_official && (
+                  {detail.workflow_status !== 'OFFICIAL' && (
                     <Btn variant="primary" loading={busyAction === 'PUBLISH_OFFICIAL'} disabled={Boolean(busyAction)} onClick={() => runWorkflow('PUBLISH_OFFICIAL')}>
-                      Công bố Chính thức
+                      Công bố chính thức
                     </Btn>
                   )}
-                  {detail.capabilities.can_return_revision && (
-                    <Btn variant="danger" loading={busyAction === 'RETURN_REVISION'} disabled={Boolean(busyAction)} onClick={() => runWorkflow('RETURN_REVISION')}>
-                      Trả lại chỉnh sửa
+                  {detail.workflow_status === 'OFFICIAL' && (
+                    <Btn variant="secondary" loading={busyAction === 'RETURN_REVISION'} disabled={Boolean(busyAction)} onClick={() => runWorkflow('RETURN_REVISION')}>
+                      Chuyển về bản nháp
                     </Btn>
                   )}
                 </div>
               </>
             ) : (
               <p className="t-small t-muted" style={{ margin: 0 }}>
-                {detail.workflow_status === 'OFFICIAL'
-                  ? 'Phiên bản hiện tại đã ở trạng thái Chính thức và được khóa nội dung để đảm bảo tính ổn định.'
-                  : detail.workflow_status === 'REVIEW'
-                    ? 'Học liệu đang chờ người có thẩm quyền thẩm định. Bạn không thể tự duyệt mục do chính mình biên soạn.'
-                    : 'Không có thao tác chuyển trạng thái khả dụng với vai trò hiện tại của bạn.'}
+                Bạn không có quyền chỉnh sửa học liệu này.
               </p>
             )}
 

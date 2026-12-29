@@ -507,13 +507,11 @@ export function registerDepartmentRoutes(route) {
       },
       children,
       courses,
-      pending_syllabus_courses: courses.filter((c) =>
-        ['SYLLABUS_SUBMITTED', 'PENDING_APPROVAL', 'DRAFT'].includes(c.syllabus_status || c.status) && c.relation_type === 'OWNER'
-      ),
-      pending_curricula: pendingCurricula,
+      pending_syllabus_courses: [],
+      pending_curricula: [],
       members,
       personnel_positions,
-      can_approve_academic: isAdmin(user) || isHeadOfDepartment(user) || isStaff(user),
+      can_approve_academic: false,
     };
   });
 
@@ -1151,7 +1149,8 @@ export function registerDepartmentRoutes(route) {
     const effectiveDate = dateField(body, 'effective_date', { label: 'ngày hiệu lực chuyển giao' }) || nowIso().slice(0, 10);
     const keepPreviousAsCoTeaching = Boolean(body.keep_previous_as_co_teaching);
     const reason = text(body, 'reason', { max: 500, label: 'lý do chuyển giao' }) || 'Chuyển giao đơn vị chủ quản môn học';
-    const executeImmediately = isAdmin(user) && body.require_approval !== true;
+    // Bỏ phân cấp chờ duyệt: thực thi ngay cho người có quyền quản lý/sở hữu môn học
+    const executeImmediately = true;
     const now = nowIso();
     const transferId = `cot_${crypto.randomBytes(5).toString('hex')}`;
 

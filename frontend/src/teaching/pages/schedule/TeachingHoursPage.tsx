@@ -697,19 +697,7 @@ export const TeachingHoursPage: React.FC = () => {
                                   </button>
                                 </>
                               )}
-                            {isStaffOrAdmin && ts.status === 'TEACHER_CONFIRMED' && (
-                              <button
-                                type="button"
-                                className="t-icon-action t-icon-action--primary"
-                                disabled={busy}
-                                onClick={() => handleApprove(ts.id)}
-                                aria-label={`Duyệt bảng công ${ts.instructor_name}`}
-                                title="Duyệt bảng công"
-                              >
-                                <IconCheckSquare size={15} />
-                              </button>
-                            )}
-                            {isStaffOrAdmin && ts.status === 'APPROVED' && (
+                            {isStaffOrAdmin && ts.status !== 'LOCKED' && (
                               <button
                                 type="button"
                                 className="t-icon-action t-icon-action--primary"

@@ -548,7 +548,7 @@ export const CourseAssessmentPanel: React.FC<{
                   </Btn>
                 </div>
               ) : (
-                <Btn small variant="secondary" icon={<IconEdit size={14} />} onClick={() => setEditingConditions(true)}>
+                <Btn small variant="ghost" icon={<IconEdit size={14} />} onClick={() => setEditingConditions(true)}>
                   Sửa điều kiện
                 </Btn>
               )
@@ -657,7 +657,7 @@ export const CourseAssessmentPanel: React.FC<{
                   </Btn>
                 </div>
               ) : (
-                <Btn small variant="secondary" icon={<IconEdit size={14} />} onClick={() => setEditingScale(true)}>
+                <Btn small variant="ghost" icon={<IconEdit size={14} />} onClick={() => setEditingScale(true)}>
                   Sửa thang điểm
                 </Btn>
               )

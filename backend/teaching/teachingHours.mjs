@@ -940,11 +940,7 @@ export function registerTeachingHoursRoutes(route) {
     if (!canApproveDepartmentAcademic(user, sheet.department_id)) {
       fail(403, 'DEPARTMENT_MISMATCH', 'Bạn chỉ được duyệt bảng giờ giảng thuộc tổ/bộ môn của mình.');
     }
-    if (sheet.status !== 'TEACHER_CONFIRMED' && !body.force_approve) {
-      fail(422, 'TEACHER_CONFIRMATION_REQUIRED', 'Bảng giờ giảng chưa được giảng viên xác nhận (hoặc đang có phản hồi sai sót cần xử lý trước khi duyệt).');
-    }
-
-    const reviewNote = text(body, 'review_note', { max: 1000, label: 'ghi chú duyệt' }) || '';
+    const reviewNote = text(body, 'review_note', { max: 1000, label: 'ghi chú' }) || '';
     const now = nowIso();
 
     await db.prepare(
@@ -968,9 +964,6 @@ export function registerTeachingHoursRoutes(route) {
     }
     if (sheet.status === 'LOCKED') {
       return sheet;
-    }
-    if (sheet.status !== 'APPROVED') {
-      fail(422, 'APPROVAL_REQUIRED_BEFORE_LOCK', 'Chỉ bảng giờ giảng Đã duyệt (APPROVED) mới được khóa và chuyển sang Tài chính.');
     }
 
     const now = nowIso();

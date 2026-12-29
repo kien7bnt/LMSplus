@@ -145,7 +145,7 @@ const CourseStatusDropdown: React.FC<{
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={disabled}
-        title={disabled ? 'Môn học đang chờ phê duyệt ban hành — tạm khóa đổi trạng thái' : 'Điều chỉnh trạng thái môn học'}
+        title={disabled ? 'Môn học đã ngừng áp dụng — tạm khóa đổi trạng thái' : 'Điều chỉnh trạng thái môn học'}
         onClick={() => setOpen((v) => !v)}
       >
         <span className={`t-status-dot t-status-dot--${current.tone}`} aria-hidden="true" />
@@ -385,6 +385,7 @@ export const CourseDetailPage: React.FC = () => {
             activeSubTab={infoSubTab}
             onSubTabChange={(next) => setParams({ section: 'info', sub: next })}
             onChanged={reloadAll}
+            onEditCourse={() => setEditOpen(true)}
           />
         ) : (
           <SummaryRailLayout
@@ -418,6 +419,7 @@ export const CourseDetailPage: React.FC = () => {
               activeSubTab={infoSubTab}
               onSubTabChange={(next) => setParams({ section: 'info', sub: next })}
               onChanged={reloadAll}
+              onEditCourse={() => setEditOpen(true)}
             />
           </SummaryRailLayout>
         ))}

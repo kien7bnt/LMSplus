@@ -23,7 +23,8 @@ export const CourseInfoTab: React.FC<{
   activeSubTab: CourseInfoSubTab;
   onSubTabChange: (tab: CourseInfoSubTab) => void;
   onChanged: () => void;
-}> = ({ course, activeSubTab, onSubTabChange, onChanged }) => {
+  onEditCourse?: () => void;
+}> = ({ course, activeSubTab, onSubTabChange, onChanged, onEditCourse }) => {
   const toast = useToast();
   const profileReq = useAsync(() => masterApi.getCourseTrainingProfile(course.id), [course.id]);
   const [openingVersion, setOpeningVersion] = useState(false);
@@ -65,7 +66,7 @@ export const CourseInfoTab: React.FC<{
         >
           <span>
             {lifecycleStatus === 'PENDING_APPROVAL'
-              ? 'Phiên bản đang chờ phê duyệt ban hành — hồ sơ đào tạo và trọng số đầu điểm đang tạm khóa.'
+              ? 'Môn học có thể chỉnh sửa và xuất bản trực tiếp theo quyền biên tập.'
               : lifecycleStatus === 'PUBLISHED'
                 ? 'Phiên bản đã ban hành (bất biến để bảo vệ snapshot lớp học). Cần tạo phiên bản nháp mới trước khi chỉnh sửa thông số.'
                 : 'Phiên bản này đã ngừng áp dụng và chỉ được phép xem lại.'}
@@ -96,6 +97,7 @@ export const CourseInfoTab: React.FC<{
               onRetryProfile={profileReq.reload}
               isDraftEditable={isDraftEditable}
               onSaved={handleProfileSaved}
+              onEditCourse={onEditCourse}
             />
           )}
 

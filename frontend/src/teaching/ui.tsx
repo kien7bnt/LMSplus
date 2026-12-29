@@ -822,7 +822,6 @@ export function lockBodyScroll() {
   openModalCount += 1;
   if (openModalCount === 1) {
     document.documentElement.classList.add('t-modal-open');
-    document.body.classList.add('t-modal-open');
   }
 }
 
@@ -830,7 +829,6 @@ export function unlockBodyScroll() {
   openModalCount = Math.max(0, openModalCount - 1);
   if (openModalCount === 0) {
     document.documentElement.classList.remove('t-modal-open');
-    document.body.classList.remove('t-modal-open');
   }
 }
 
@@ -2060,7 +2058,7 @@ export const SlideOverDrawer: React.FC<{
     };
   }, []);
 
-  return (
+  const drawer = (
     <div className="trn-drawer-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <aside
         className="trn-drawer"
@@ -2088,4 +2086,6 @@ export const SlideOverDrawer: React.FC<{
       </aside>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(drawer, document.body) : drawer;
 };

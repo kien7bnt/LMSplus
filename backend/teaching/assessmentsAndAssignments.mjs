@@ -11,7 +11,7 @@ import path from 'node:path';
 import { fail, nowIso, text, intField, oneOf, isoDateTimeField, tx, compareVietnameseName , mapAsync} from './http.mjs';
 import { sanitizeExternalHttpUrl, validateUploadMagicBytes } from '../common/security.mjs';
 import { createStorageAdapter } from '../storage/adapter.mjs';
-import { isAdmin, isStaff, isHeadOfDepartment, sameDept, canApproveDepartmentAcademic, canEditCourseDraft, canManageCourse, canViewCourse, safeJson } from './scope.mjs';
+import { isAdmin, isStaff, isHeadOfDepartment, sameDept, canApproveDepartmentAcademic, canEditCourseDraft, canManageCourse, canViewCourse, isPersonalCourseOwner, safeJson } from './scope.mjs';
 import {
   assertOfficialExamAssetIfRequired,
   assertOfficialExamQuestionIfRequired,
@@ -2969,6 +2969,8 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
     const passScorePct = body?.pass_score_pct !== undefined ? Math.min(100, Math.max(0, Number(body.pass_score_pct))) : 50;
     const isMandatory = body?.is_mandatory === false ? 0 : 1;
     const sortOrder = intField(body, 'sort_order', { min: 1, max: 1000, fallback: 10 }) ?? 10;
+    // Bỏ phân cấp duyệt: mẫu bài kiểm tra mặc định OFFICIAL dùng được ngay (trừ khi chủ động lưu nháp)
+    const workflowStatus = body?.workflow_status === 'DRAFT' ? 'DRAFT' : 'OFFICIAL';
     const id = `cet_${crypto.randomBytes(5).toString('hex')}`;
     const now = nowIso();
 
@@ -2977,12 +2979,12 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
          id, course_id, bank_scope, scope_type, topic_id, chapter_id, lesson_id, paper_set_id, blueprint_id, question_ids_json,
          title, description, time_limit_minutes, max_attempts, shuffle_questions, scoring_policy, pass_score_pct,
          is_mandatory, sort_order, status, workflow_status, created_by, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', 'DRAFT', ?, ?, ?)`
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?)`
     ).run(
       id, course.id, bankScope, scopeLinks.scope_type, scopeLinks.topic_id, scopeLinks.chapter_id, scopeLinks.lesson_id,
       paperSetId, blueprintId, JSON.stringify(questionIds),
       title, description, timeLimitMinutes, maxAttempts, shuffleQuestions, scoringPolicy, passScorePct,
-      isMandatory, sortOrder, user.id, now, now
+      isMandatory, sortOrder, workflowStatus, user.id, now, now
     );
     const assetId = await syncLegacyToAssetCore(db, user, {
       legacyTable: 'course_exam_templates',
@@ -2993,7 +2995,7 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
       departmentId: course.department_id || null,
       title,
       description,
-      workflowStatus: 'DRAFT',
+      workflowStatus,
       lessonId: scopeLinks.lesson_id || null,
       resourceRole: 'ASSESSMENT',
       usageType: isMandatory ? 'MANDATORY' : 'OPTIONAL',
@@ -3141,13 +3143,16 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
       outcomes: outs,
       outcome_ids: outs.map((o) => o.id),
       can_edit: await canEditCourseDraft(db, user, course),
-      can_approve: Boolean(isAdmin(user) || canApproveDepartmentAcademic(user, course.department_id || null)),
+      can_approve: false,
     };
   });
 
   route('POST', '/courses/:id/exam-templates/:templateId/approve', async ({ db, user, body, params }) => {
     const course = await db.prepare('SELECT * FROM courses WHERE id = ?').get(params.id);
     if (!course) fail(404, 'COURSE_NOT_FOUND', 'Không tìm thấy môn học.');
+    if (!await canEditCourseDraft(db, user, course)) {
+      fail(403, 'CONTENT_EDIT_FORBIDDEN', 'Bạn không có quyền cập nhật trạng thái bài kiểm tra này.');
+    }
     const tpl = await db
       .prepare('SELECT * FROM course_exam_templates WHERE id = ? AND course_id = ? AND deleted_at IS NULL')
       .get(params.templateId, course.id);
@@ -3155,19 +3160,11 @@ export function registerAssessmentAndAssignmentRoutes(route, { storage, jwtSecre
 
     const action = oneOf(body || {}, 'action', ['SUBMIT_REVIEW', 'APPROVE', 'RETURN_DRAFT'], {
       fallback: 'APPROVE',
-      label: 'hành động phê duyệt',
+      label: 'hành động trạng thái',
     });
 
-    if (action === 'SUBMIT_REVIEW') {
-      if (!await canEditCourseDraft(db, user, course)) {
-        fail(403, 'CONTENT_EDIT_FORBIDDEN', 'Bạn không có quyền gửi duyệt bài kiểm tra này.');
-      }
-    } else if (!isAdmin(user) && !canApproveDepartmentAcademic(user, course.department_id || null)) {
-      fail(403, 'APPROVE_FORBIDDEN', 'Bạn không có quyền phê duyệt bài kiểm tra này.');
-    }
-
     const now = nowIso();
-    const nextStatus = action === 'SUBMIT_REVIEW' ? 'REVIEW' : action === 'RETURN_DRAFT' ? 'DRAFT' : 'OFFICIAL';
+    const nextStatus = action === 'RETURN_DRAFT' ? 'DRAFT' : 'OFFICIAL';
     await db
       .prepare(
         `UPDATE course_exam_templates
@@ -3354,7 +3351,6 @@ export async function inheritCourseTemplatesToClass(db, cls, user, { courseSnaps
        FROM assignment_bank_items ab
        LEFT JOIN resource_assets ra ON ra.id = ab.asset_id
        WHERE ab.course_id = ? AND ab.deleted_at IS NULL
-         AND COALESCE(ra.workflow_status, ab.workflow_status, 'OFFICIAL') = 'OFFICIAL'
        ORDER BY ab.created_at`
     )
     .all(cls.course_id);
@@ -3428,11 +3424,6 @@ export async function inheritCourseTemplatesToClass(db, cls, user, { courseSnaps
       if (resolvedPaperSetId) {
         const ps = await db.prepare('SELECT * FROM exam_paper_sets WHERE id = ? AND deleted_at IS NULL').get(resolvedPaperSetId);
         if (!ps) { skippedTemplates++; continue; }
-        const psAsset = ps.asset_id ? await db.prepare('SELECT workflow_status FROM resource_assets WHERE id = ?').get(ps.asset_id) : null;
-        if ((ps.bank_scope || 'EXAM_BANK') === 'EXAM_BANK' && (psAsset?.workflow_status || ps.workflow_status) !== 'OFFICIAL') {
-          skippedTemplates++;
-          continue;
-        }
         const psQs = await db
           .prepare(
             `SELECT qb.*, psq.bank_question_id, psq.points AS set_points, psq.sort_order AS set_sort_order
@@ -3454,11 +3445,6 @@ export async function inheritCourseTemplatesToClass(db, cls, user, { courseSnaps
       } else if (resolvedBlueprintId && course) {
         const bp = await db.prepare('SELECT * FROM exam_blueprints WHERE id = ? AND deleted_at IS NULL').get(resolvedBlueprintId);
         if (!bp) { skippedTemplates++; continue; }
-        const bpAsset = bp.asset_id ? await db.prepare('SELECT workflow_status FROM resource_assets WHERE id = ?').get(bp.asset_id) : null;
-        if ((bpAsset?.workflow_status || bp.workflow_status) !== 'OFFICIAL') {
-          skippedTemplates++;
-          continue;
-        }
         const gen = await selectOfficialQuestionsForBlueprint(db, bp, course);
         resolvedQs = [];
         for (const g of gen.questions) {

@@ -238,6 +238,10 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
     () => Boolean(meRes.data?.user?.roles?.some((r) => ['ADMIN', 'SUPER_ADMIN', 'ACADEMIC_STAFF'].includes(r))),
     [meRes.data]
   );
+  const isPersonalOnly = useMemo(() => {
+    const roles = meRes.data?.user?.roles || [];
+    return roles.includes('PERSONAL_TEACHER') && !roles.some((r) => ['ADMIN', 'SUPER_ADMIN', 'ACADEMIC_STAFF', 'HEAD_OF_DEPARTMENT', 'INSTRUCTOR'].includes(r));
+  }, [meRes.data]);
 
   const lessonOptions = useMemo<LeafLessonOption[]>(() => {
     const out: LeafLessonOption[] = [];
@@ -329,12 +333,17 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
           <div className="em-header-title">
             <div>
               <h1>{bankScope === 'EXAM_BANK' ? 'Kho khảo thí' : 'Kho giảng dạy'}</h1>
+              <p className="em-qb-subheading">
+                {bankScope === 'EXAM_BANK'
+                  ? 'Quản lý câu hỏi thi, ma trận đề thi và bộ đề thi chính thức.'
+                  : isPersonalOnly
+                    ? 'Câu hỏi, bài tập/kiểm tra và học liệu cá nhân gắn trực tiếp với môn học và buổi dạy của bạn.'
+                    : 'Quản lý câu hỏi, bài tập/kiểm tra, ma trận kiểm tra và tài liệu đồng bộ theo đề cương.'}
+              </p>
             </div>
           </div>
           <div className="t-actions" style={{ flexWrap: 'wrap' }}>
-            <Btn variant="quiet" onClick={() => setWorkflowConfigOpen(true)}>
-              Cấu hình Quy trình
-            </Btn>
+            {/* Bỏ cấu hình phân cấp duyệt: giảng viên chỉnh sửa và xóa trực tiếp */}
             {bankScope === 'EXAM_BANK' && (
               <Btn
                 variant="secondary"
@@ -414,7 +423,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
                 </span>
                 <div>
                   <div className="em-vault-card__title">2. Kho khảo thí (Câu hỏi thi, Ma trận đề thi &amp; Đề thi)</div>
-                  <div className="em-vault-card__rule">Nháp → Duyệt Khoa → Duyệt Khảo thí → Chính thức mới được sinh đề &amp; mở{'\u00A0'}thi</div>
+                  <div className="em-vault-card__rule">Tạo, chỉnh sửa, sinh đề và xóa trực tiếp theo quyền biên tập</div>
                 </div>
               </div>
               <span className={`em-vault-badge ${bankScope === 'EXAM_BANK' ? 'is-active' : ''}`}>
@@ -503,6 +512,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
             {teachingTab === 'questions' ? (
               <QuestionBankEduMatePanel
                 bankScope="TEACHING_BANK"
+                isPersonalOnly={isPersonalOnly}
                 treeCourses={treeRes.data?.courses || []}
                 selectedNode={selected}
                 editableCourseIds={editableCourseIds}
@@ -560,6 +570,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
             ) : teachingTab === 'assessments' ? (
               <AssignmentsExamsTab
                 embeddedCourseId={embeddedCourseId}
+                isPersonalOnly={isPersonalOnly}
                 selectedNode={selected}
                 treeCourses={treeRes.data?.courses || []}
                 editableCourseIds={editableCourseIds}
@@ -664,7 +675,7 @@ export const BanksPage: React.FC<{ embeddedCourseId?: string; lockedScope?: Bank
         onImported={(cnt) => {
           setImportQuestionOpen(false);
           push(
-            `Đã import ${cnt} câu hỏi vào ${bankScope === 'EXAM_BANK' ? 'Kho khảo thí' : 'Kho giảng dạy'} (Bản nháp)`,
+            `Đã import ${cnt} câu hỏi vào ${bankScope === 'EXAM_BANK' ? 'Kho khảo thí' : 'Kho giảng dạy'}`,
             '',
             'success'
           );

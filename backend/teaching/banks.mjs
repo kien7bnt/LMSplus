@@ -36,7 +36,7 @@ const BANK_ALLOWED_EXT = {
   mp4: 'video/mp4',
   webm: 'video/webm',
 };
-import { canApproveDepartmentAcademic, canEditCourseDraft, canViewCourse, courseScopeSql, isAdmin, safeJson } from './scope.mjs';
+import { canApproveDepartmentAcademic, canEditCourseDraft, canViewCourse, courseScopeSql, isAdmin, isPersonalCourseOwner, isPersonalTeacher, safeJson } from './scope.mjs';
 import { resolveLessonTreeIds } from './masterSchema.mjs';
 import { buildCourseTree } from './contentTreeAndSnapshots.mjs';
 import { normalizeQuestionSpec, hydrateQuestionMedia, signQuestionMediaUrl, QuizValidationError } from './quizEngine.mjs';
@@ -168,25 +168,19 @@ function computeTextSimilarity(rawA, rawB) {
   return Math.min(1, Math.round((0.6 * jaccardWords + 0.4 * cosineTri) * 1000) / 1000);
 }
 
-async function assertLegacyItemEditable(db, row) {
-  let wfStatus = row?.workflow_status || 'DRAFT';
-  if (row?.asset_id) {
-    const asset = await db.prepare('SELECT workflow_status FROM resource_assets WHERE id = ? AND deleted_at IS NULL').get(row.asset_id);
-    if (asset?.workflow_status) wfStatus = asset.workflow_status;
-  }
-  if (['REVIEW', 'APPROVED', 'OFFICIAL'].includes(wfStatus)) {
-    fail(
-      409,
-      'ASSET_LOCKED_CREATE_NEW_VERSION',
-      `Học liệu đang ở trạng thái "${wfStatus}", không thể sửa trực tiếp. Hãy mở phiên bản nháp mới trong Quy trình học liệu.`
-    );
-  }
+async function assertLegacyItemEditable() {
+  // Bỏ phân cấp duyệt: người có quyền sửa được chỉnh sửa và xóa trực tiếp.
 }
 
 async function resolveCourseFilterScope(db, user, url) {
   const scope = courseScopeSql(user);
   const courses = await db
-    .prepare(`SELECT c.id, c.code, c.title, c.subject, c.status FROM courses c WHERE ${scope.sql} AND c.status <> 'ARCHIVED' ORDER BY c.title`)
+    .prepare(
+      `SELECT c.id, c.code, c.title, c.subject, c.status,
+              c.tenant_id, c.department_id, c.instructor_id, c.co_instructor_ids_json,
+              c.created_by, c.workspace_id, c.owner_user_id
+       FROM courses c WHERE ${scope.sql} AND c.status <> 'ARCHIVED' ORDER BY c.title`
+    )
     .all(...scope.params);
   const courseId = url.searchParams.get('course_id');
   if (courseId) {
@@ -243,7 +237,7 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
       if (!await canEditCourseDraft(db, user, course)) {
         fail(403, 'BANK_EDIT_FORBIDDEN', 'Bạn không có quyền tải tệp đính kèm cho môn học này.');
       }
-    } else if (!isAdmin(user) && !isStaff(user) && !isHeadOfDepartment(user) && !(user.roles || []).includes('INSTRUCTOR') && !(user.roles || []).includes('TEACHING_ASSISTANT')) {
+    } else if (!isAdmin(user) && !isStaff(user) && !isHeadOfDepartment(user) && !isPersonalTeacher(user) && !(user.roles || []).includes('INSTRUCTOR') && !(user.roles || []).includes('TEACHING_ASSISTANT')) {
       fail(403, 'BANK_EDIT_FORBIDDEN', 'Bạn không có quyền tải tệp đính kèm câu hỏi.');
     }
 
@@ -612,7 +606,7 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
       if (!clo) fail(422, 'INVALID_CLO_REFERENCE', 'Chuẩn đầu ra CLO không thuộc môn học này.');
     }
     const bloomLevel = parseBloomLevelInput(body?.bloom_level, { strict: true, fallback: null });
-    const workflowStatus = 'DRAFT';
+    const workflowStatus = body?.workflow_status === 'DRAFT' ? 'DRAFT' : 'OFFICIAL';
     const tags = Array.isArray(body.tags) ? body.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12) : [];
     const now = nowIso();
 
@@ -680,7 +674,7 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
     if (!row) fail(404, 'QUESTION_NOT_FOUND', 'Không tìm thấy câu hỏi.');
     const crs = await db.prepare('SELECT * FROM courses WHERE id = ?').get(row.course_id);
     if (!await canEditCourseDraft(db, user, crs)) fail(403, 'BANK_EDIT_FORBIDDEN', 'Bạn không có quyền sửa câu hỏi này.');
-    await assertLegacyItemEditable(db, row);
+    await assertLegacyItemEditable(db, row, { allowPersonalOwner: isPersonalCourseOwner(user, crs) });
 
     let lessonId = row.lesson_id;
     let chapterId = row.chapter_id;
@@ -779,7 +773,7 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
     });
     const items = Array.isArray(body.items) ? body.items : [];
     if (!items.length || items.length > 200) fail(422, 'VALIDATION_ERROR', 'Cần gửi từ 1 đến 200 câu hỏi để import.');
-    const workflowStatus = 'DRAFT';
+    const workflowStatus = body?.workflow_status === 'DRAFT' ? 'DRAFT' : 'OFFICIAL';
     const now = nowIso();
     const createdIds = [];
     await tx(db, async () => {
@@ -948,107 +942,18 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
         }
         const wfStatus = asset?.workflow_status || row.workflow_status || 'DRAFT';
 
-        if (action === 'approve') {
-          if (!['REVIEW', 'APPROVED'].includes(wfStatus)) {
-            skipped.push({
-              id: qid,
-              reason: wfStatus === 'OFFICIAL'
-                ? 'Câu hỏi đã ở trạng thái Chính thức.'
-                : 'Chỉ câu hỏi đã gửi duyệt mới có thể phê duyệt hàng loạt.',
-            });
+        if (action === 'approve' || action === 'submit_review') {
+          if (!crs || !await canEditCourseDraft(db, user, crs)) {
+            skipped.push({ id: qid, reason: 'Không có quyền biên tập môn học này.' });
             continue;
           }
-          if (asset) {
-            const wf = await resolveWorkflowConfig(db, {
-              bankScope: asset.bank_scope,
-              assetKind: asset.asset_kind,
-              departmentId: asset.department_id,
-            });
-            const caps = await computeAssetCapabilities(db, user, asset, wf);
-            const curLevel = Number(asset.current_approval_level || 0);
-            const reqLevels = Number(wf.required_levels || asset.required_approval_levels || 1);
-
-            let wfAction = 'APPROVE_STEP';
-            let toStatus = wfStatus;
-            let nextLevel = curLevel;
-            let logComment = 'Phê duyệt hàng loạt';
-
-            if (wfStatus === 'REVIEW') {
-              if (!caps.can_approve_step) {
-                skipped.push({ id: qid, reason: 'Bạn không có quyền phê duyệt câu hỏi này (hoặc không được tự duyệt).' });
-                continue;
-              }
-              nextLevel = curLevel + 1;
-              toStatus = nextLevel >= reqLevels
-                ? (wf.require_official_release ? 'APPROVED' : 'OFFICIAL')
-                : 'REVIEW';
-            } else {
-              if (!caps.can_publish_official) {
-                skipped.push({ id: qid, reason: 'Bạn không có quyền công bố Chính thức cho câu hỏi này.' });
-                continue;
-              }
-              wfAction = 'PUBLISH_OFFICIAL';
-              toStatus = 'OFFICIAL';
-              nextLevel = reqLevels;
-              logComment = 'Công bố Chính thức hàng loạt';
-            }
-
+          await db.prepare("UPDATE question_bank_items SET workflow_status = 'OFFICIAL', updated_at = ? WHERE id = ?").run(now, qid);
+          if (row.asset_id) {
             await db.prepare(
-              `UPDATE resource_assets
-               SET workflow_status = ?, workflow_config_id = ?, current_approval_level = ?, required_approval_levels = ?,
-                   approved_by = CASE WHEN ? = 'APPROVED' THEN ? ELSE approved_by END,
-                   approved_at = CASE WHEN ? = 'APPROVED' THEN ? ELSE approved_at END,
-                   official_published_by = CASE WHEN ? = 'OFFICIAL' THEN ? ELSE official_published_by END,
-                   official_published_at = CASE WHEN ? = 'OFFICIAL' THEN ? ELSE official_published_at END,
-                   official_version_id = CASE WHEN ? = 'OFFICIAL' THEN latest_version_id ELSE official_version_id END,
-                   updated_at = ?
-               WHERE id = ?`
-            ).run(
-              toStatus, wf.id, nextLevel, reqLevels,
-              toStatus, user.id,
-              toStatus, now,
-              toStatus, user.id,
-              toStatus, now,
-              toStatus,
-              now, asset.id
-            );
-
-            if (asset.latest_version_id) {
-              await db.prepare('UPDATE resource_asset_versions SET workflow_status = ? WHERE id = ?').run(toStatus, asset.latest_version_id);
-            }
-
-            await db.prepare(
-              `INSERT INTO resource_workflow_logs (
-                 id, asset_id, asset_version_number, from_status, to_status, action, approval_level,
-                 comment, actor_id, actor_name, actor_roles_json, created_at
-               ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-            ).run(
-              `rwl_${crypto.randomBytes(5).toString('hex')}`,
-              asset.id,
-              Number(asset.current_version_number || 1),
-              wfStatus,
-              toStatus,
-              wfAction,
-              nextLevel,
-              logComment,
-              user.id,
-              user.full_name || '',
-              JSON.stringify(user.roles || []),
-              now
-            );
-
-            const updated = await db.prepare('SELECT * FROM resource_assets WHERE id = ?').get(asset.id);
-            await syncAssetToLegacyRecord(db, updated, now);
-            affected++;
-            continue;
+              "UPDATE resource_assets SET workflow_status = 'OFFICIAL', official_published_by = ?, official_published_at = ?, official_version_id = COALESCE(official_version_id, latest_version_id), updated_at = ? WHERE id = ?"
+            ).run(user.id, now, now, row.asset_id);
+            await db.prepare("UPDATE resource_asset_versions SET workflow_status = 'OFFICIAL' WHERE asset_id = ? AND version_number = (SELECT current_version_number FROM resource_assets WHERE id = ?)").run(row.asset_id, row.asset_id);
           }
-
-          if (!isAdmin(user) && !canApproveDepartmentAcademic(user, crs?.department_id || null)) {
-            skipped.push({ id: qid, reason: 'Bạn không có quyền phê duyệt câu hỏi này.' });
-            continue;
-          }
-          const nextLegacyStatus = wfStatus === 'REVIEW' ? 'APPROVED' : 'OFFICIAL';
-          await db.prepare('UPDATE question_bank_items SET workflow_status = ?, updated_at = ? WHERE id = ?').run(nextLegacyStatus, now, qid);
           affected++;
           continue;
         }
@@ -1058,10 +963,6 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
           continue;
         }
         if (action === 'move_curriculum') {
-          if (['REVIEW', 'APPROVED', 'OFFICIAL'].includes(wfStatus) && !isAdmin(user)) {
-            skipped.push({ id: qid, reason: `Câu hỏi đang ở trạng thái ${wfStatus}, chỉ Quản trị viên mới được phân loại lại vị trí đề cương.` });
-            continue;
-          }
           let resolvedLessonId = null;
           let resolvedChapterId = null;
           let resolvedTopicId = null;
@@ -1101,11 +1002,6 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
           continue;
         }
 
-        if (['REVIEW', 'APPROVED', 'OFFICIAL'].includes(wfStatus)) {
-          skipped.push({ id: qid, reason: `Câu hỏi đang ở trạng thái ${wfStatus}, không thể sửa/xóa hàng loạt.` });
-          continue;
-        }
-
         if (action === 'delete') {
           await db.prepare('UPDATE question_bank_items SET deleted_at = ?, updated_at = ? WHERE id = ?').run(now, now, qid);
           if (row.asset_id) {
@@ -1117,27 +1013,6 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
           await db.prepare('UPDATE question_bank_items SET difficulty = ?, updated_at = ? WHERE id = ?').run(difficulty, now, qid);
           if (row.asset_id) {
             await db.prepare('UPDATE resource_assets SET difficulty = ?, updated_at = ? WHERE id = ?').run(difficulty, now, row.asset_id);
-          }
-          affected++;
-        } else if (action === 'submit_review') {
-          await db.prepare("UPDATE question_bank_items SET workflow_status = 'REVIEW', updated_at = ? WHERE id = ?").run(now, qid);
-          if (row.asset_id) {
-            await db.prepare("UPDATE resource_assets SET workflow_status = 'REVIEW', submitted_at = ?, updated_at = ? WHERE id = ?").run(now, now, row.asset_id);
-            await db.prepare(
-              `INSERT INTO resource_workflow_logs (
-                 id, asset_id, asset_version_number, from_status, to_status, action, approval_level,
-                 comment, actor_id, actor_name, actor_roles_json, created_at
-               ) VALUES (?, ?, ?, ?, 'REVIEW', 'SUBMIT_REVIEW', 0, 'Gửi thẩm định hàng loạt', ?, ?, ?, ?)`
-            ).run(
-              `rwl_${crypto.randomBytes(5).toString('hex')}`,
-              row.asset_id,
-              Number(asset?.current_version_number || row.current_version || 1),
-              wfStatus,
-              user.id,
-              user.full_name || '',
-              JSON.stringify(user.roles || []),
-              now
-            );
           }
           affected++;
         }
@@ -1423,7 +1298,7 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
         ? null
         : Math.max(0, Math.min(90, Math.round(Number(body.relative_due_days)))));
     const isMandatory = body.is_mandatory === false ? 0 : 1;
-    const workflowStatus = 'DRAFT';
+    const workflowStatus = body?.workflow_status === 'DRAFT' ? 'DRAFT' : 'OFFICIAL';
     const rubric = Array.isArray(body.rubric) ? body.rubric.slice(0, 20) : [];
     const attachments = Array.isArray(body.attachments) ? body.attachments.slice(0, 100) : [];
     const attachedQs = attachments.filter(
@@ -1498,7 +1373,7 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
     });
     const items = Array.isArray(body.items) ? body.items : [];
     if (!items.length || items.length > 100) fail(422, 'VALIDATION_ERROR', 'Cần gửi từ 1 đến 100 bài tập.');
-    const workflowStatus = 'DRAFT';
+    const workflowStatus = body?.workflow_status === 'DRAFT' ? 'DRAFT' : 'OFFICIAL';
     const now = nowIso();
     const createdIds = [];
     await tx(db, async () => {
@@ -1554,7 +1429,7 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
     if (!row) fail(404, 'ASSIGNMENT_NOT_FOUND', 'Không tìm thấy bài tập mẫu.');
     const crs = await db.prepare('SELECT * FROM courses WHERE id = ?').get(row.course_id);
     if (!await canEditCourseDraft(db, user, crs)) fail(403, 'BANK_EDIT_FORBIDDEN', 'Bạn không có quyền sửa bài tập này.');
-    await assertLegacyItemEditable(db, row);
+    await assertLegacyItemEditable(db, row, { allowPersonalOwner: isPersonalCourseOwner(user, crs) });
 
     let lessonId = row.lesson_id;
     let chapterId = row.chapter_id;
@@ -1766,7 +1641,7 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
     const description = text(body, 'description', { max: 2000, label: 'mô tả' }) || '';
     const visibility = oneOf(body, 'visibility', ['ENROLLED', 'INSTRUCTOR_ONLY'], { fallback: 'ENROLLED', label: 'quyền xem' });
     const usageType = oneOf(body, 'usage_type', ['MANDATORY', 'REFERENCE'], { fallback: 'MANDATORY', label: 'phân loại tài liệu' });
-    const workflowStatus = 'DRAFT';
+    const workflowStatus = body?.workflow_status === 'DRAFT' ? 'DRAFT' : 'OFFICIAL';
     const tags = Array.isArray(body?.tags) ? body.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12) : [];
     const hasFile = typeof body?.data_base64 === 'string' && body.data_base64.trim().length > 0;
     const id = `res_${crypto.randomBytes(6).toString('hex')}`;
@@ -1888,7 +1763,7 @@ export function registerBankRoutes(route, { uploadsDir, storage, jwtSecret } = {
     if (!row) fail(404, 'RESOURCE_NOT_FOUND', 'Không tìm thấy tài nguyên.');
     const crs = await db.prepare('SELECT * FROM courses WHERE id = ?').get(row.course_id);
     if (!await canEditCourseDraft(db, user, crs)) fail(403, 'BANK_EDIT_FORBIDDEN', 'Bạn không có quyền sửa tài nguyên này.');
-    await assertLegacyItemEditable(db, row);
+    await assertLegacyItemEditable(db, row, { allowPersonalOwner: isPersonalCourseOwner(user, crs) });
     let lessonId = row.lesson_id;
     let chapterId = row.chapter_id;
     let topicId = row.topic_id;

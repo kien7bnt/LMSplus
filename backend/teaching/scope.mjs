@@ -228,19 +228,35 @@ export function isCourseAuthor(user, course) {
   return parseCourseAuthorIds(course).includes(String(user.id));
 }
 
+export function isPersonalCourseOwner(user, course) {
+  if (!user?.id || !course) return false;
+  if (!isPersonalTeacher(user)) return false;
+  if (!course.workspace_id) return false;
+  const uid = String(user.id);
+  return (
+    String(course.owner_user_id || '') === uid ||
+    String(course.instructor_id || '') === uid ||
+    String(course.created_by || '') === uid
+  );
+}
+
 export function canCreateCourse(user) {
   return isAdmin(user) || isStaff(user) || isHeadOfDepartment(user) || isInstructor(user);
 }
 
 export function canDeleteCourse(user, course) {
-  if (!course || !sameTenant(user, course)) return false;
+  if (!course) return false;
+  if (isPersonalCourseOwner(user, course) && (!course.tenant_id || sameTenant(user, course))) return true;
+  if (!sameTenant(user, course)) return false;
   if (isAdmin(user)) return true;
   if ((isStaff(user) || isHeadOfDepartment(user)) && sameDept(user, course.department_id)) return true;
   return isInstructor(user) && String(course.instructor_id || '') === String(user?.id || '');
 }
 
 export function canManageCourse(db, user, course) {
-  if (!course || !sameTenant(user, course)) return false;
+  if (!course) return false;
+  if (isPersonalCourseOwner(user, course) && (!course.tenant_id || sameTenant(user, course))) return true;
+  if (!sameTenant(user, course)) return false;
   if (isAdmin(user)) return true;
   if ((isStaff(user) || isHeadOfDepartment(user)) && sameDept(user, course.department_id)) return true;
   if (isInstructor(user) && isCourseAuthor(user, course)) return true;
@@ -249,8 +265,9 @@ export function canManageCourse(db, user, course) {
 
 /** Trợ giảng được cấp quyền hoặc giảng viên/cán bộ đơn vị CO_TEACHING → chỉ sửa bản nháp. */
 export async function canEditCourseDraft(db, user, course) {
-  if (!course || !sameTenant(user, course)) return false;
+  if (!course) return false;
   if (canManageCourse(db, user, course)) return true;
+  if (!sameTenant(user, course)) return false;
   const userDepts = userDepartmentIds(user);
   if (userDepts.length > 0 && !isStudent(user) && !isTA(user)) {
     try {
@@ -275,8 +292,9 @@ export async function canEditCourseDraft(db, user, course) {
 }
 
 export async function canViewCourse(db, user, course) {
-  if (!course || !sameTenant(user, course)) return false;
+  if (!course) return false;
   if (canManageCourse(db, user, course)) return true;
+  if (!sameTenant(user, course)) return false;
   const userDepts = userDepartmentIds(user);
   if (userDepts.length > 0 && !isStudent(user)) {
     try {
@@ -328,7 +346,16 @@ export function courseScopeSql(user, alias = 'c') {
                  JOIN teaching_staff_assignments t ON t.subject_class_id = sc.id
                  WHERE t.user_id = ? AND t.is_active = 1)`);
   params.push(user.id);
-  return { sql: `(${tenantCond} AND (${clauses.join(' OR ')}))`, params: [tenantId, ...params] };
+  const orgSql = `(${tenantCond} AND (${clauses.join(' OR ')}))`;
+  const orgParams = [tenantId, ...params];
+  if (isPersonalTeacher(user)) {
+    const personalCond = `(${alias}.workspace_id IS NOT NULL AND ${alias}.workspace_id <> '' AND (${alias}.owner_user_id = ? OR ${alias}.instructor_id = ? OR ${alias}.created_by = ?))`;
+    return {
+      sql: `(${orgSql} OR ${personalCond})`,
+      params: [...orgParams, user.id, user.id, user.id],
+    };
+  }
+  return { sql: orgSql, params: orgParams };
 }
 
 // ----------------------------------------------------------------- Classes

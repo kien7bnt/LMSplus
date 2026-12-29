@@ -102,7 +102,7 @@ const CourseLifecycleAndDiffSection: React.FC<{ course: CourseDetail; onChanged:
   return (
     <div className="t-course-panel-stack">
       <Card
-        title="Quy trình Phiên bản & Ban hành (Đang biên soạn → Chờ duyệt → Đã ban hành → Ngừng áp dụng)"
+        title="Phiên bản & Ban hành (Đang biên soạn → Đã ban hành → Ngừng áp dụng)"
         actions={<Badge kind="lifecycleStatus" value={lifecycle_status} />}
       >
         <div
@@ -117,37 +117,27 @@ const CourseLifecycleAndDiffSection: React.FC<{ course: CourseDetail; onChanged:
           <div>
             <strong className="tabular-nums">Mã phiên bản hiện hành: {version_code}</strong>
             <p className="t-sub" style={{ margin: '4px 0 0' }}>
-              Sửa môn đã ban hành sẽ tạo phiên bản mới: lớp đang học giữ phiên bản cũ, lớp mở sau dùng phiên bản mới
-              (có tùy chọn đẩy sang lớp đang học).
+              Chỉnh sửa và ban hành trực tiếp theo quyền biên tập, không cần gửi phê duyệt. Lớp đang học giữ phiên bản cũ,
+              lớp mở sau dùng phiên bản mới (có tùy chọn đẩy sang lớp đang học).
             </p>
           </div>
           <div className="t-actions">
-            {can_manage && lifecycle_status === 'DRAFT' && (
-              <Btn variant="primary" loading={busyAction} onClick={() => runLifecycle('SUBMIT_REVIEW')}>
-                Gửi duyệt ban hành
-              </Btn>
-            )}
-            {can_approve && (lifecycle_status === 'PENDING_APPROVAL' || lifecycle_status === 'DRAFT') && (
+            {(can_manage || can_approve) && (lifecycle_status === 'DRAFT' || lifecycle_status === 'PENDING_APPROVAL') && (
               <Btn variant="primary" loading={busyAction} onClick={() => runLifecycle('APPROVE_PUBLISH')}>
-                <IconCheck size={15} /> Phê duyệt &amp; Ban hành ({version_code})
+                <IconCheck size={15} /> Ban hành phiên bản ({version_code})
               </Btn>
             )}
-            {can_approve && lifecycle_status === 'PENDING_APPROVAL' && (
-              <Btn loading={busyAction} onClick={() => runLifecycle('RETURN_DRAFT')}>
-                Trả về biên soạn
-              </Btn>
-            )}
-            {can_manage && lifecycle_status === 'PUBLISHED' && (
+            {(can_manage || can_approve) && lifecycle_status === 'PUBLISHED' && (
               <Btn
                 variant="secondary"
                 loading={busyAction}
                 onClick={() => runLifecycle('START_NEW_VERSION')}
                 icon={<IconPlus size={16} />}
               >
-                Mở phiên bản biên soạn mới
+                Mở phiên bản mới
               </Btn>
             )}
-            {can_approve && lifecycle_status === 'PUBLISHED' && (
+            {(can_manage || can_approve) && lifecycle_status === 'PUBLISHED' && (
               <Btn variant="danger" loading={busyAction} onClick={() => runLifecycle('DEPRECATE')}>
                 Ngừng áp dụng
               </Btn>
